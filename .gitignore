@@ -1,0 +1,78 @@
+# Hex Voice Assistant - files that must not be committed
+# ---------------------------------------------------------------------------
+
+# Build, test and publish output
+bin/
+obj/
+dist/
+artifacts/
+publish/
+publish-*/
+TestResults/
+*.trx
+*.coverage
+coverage/
+coverage.cobertura.xml
+BenchmarkDotNet.Artifacts/
+*.nupkg
+*.snupkg
+
+# Compiled binaries that land outside the build folders
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.ipch
+*.obj
+*.tlog
+*.cache
+
+# Visual Studio / .NET user state
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+*.VC.db
+*.VC.opendb
+
+# Logs and local runtime state. Only a copy of applications.json at the repo
+# root is ignored; the source command mappings under src/HexVoiceAssistant/config/
+# remain tracked.
+*.log
+logs/
+/logs/
+*.lnk
+app-settings.json
+/applications.json
+*.tmp
+*.temp
+
+# Temporary update / uninstall staging folders
+HexVoiceAssistant-update*/
+HexVoiceAssistant-uninstall*/
+update/
+updates/
+.update/
+
+# Python cruft
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Editor and OS cruft
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini

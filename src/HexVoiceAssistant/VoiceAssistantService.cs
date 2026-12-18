@@ -1,0 +1,595 @@
+using System.Media;
+
+namespace HexVoiceAssistant;
+
+public enum AssistantState
+{
+    Stopped,
+    Starting,
+    Listening,
+    Recording,
+    Transcribing,
+    Processing,
+    Stopping,
+    Error,
+}
+
+public sealed record AssistantStatus(AssistantState State, string Message);
+
+public sealed class AssistantStartException : Exception
+{
+    public AssistantStartException(string message) : base(message) { }
+    public AssistantStartException(string message, Exception innerException) : base(message, innerException) { }
+}
+
+public sealed class VoiceAssistantService : IDisposable
+{
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(15);
+    private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan StartHexTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DictationStartTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DictationStopTimeout = TimeSpan.FromSeconds(180);
+    private static readonly TimeSpan CancelTimeout = TimeSpan.FromSeconds(15);
+
+    private readonly SemaphoreSlim _lifecycle = new(1, 1);
+    private readonly object _stateGate = new();
+    private CancellationTokenSource? _runCts;
+    private Task? _runTask;
+    private HexCli? _hex;
+    private AppCatalog? _catalog;
+    private volatile bool _recording;
+    private AssistantState _state = AssistantState.Stopped;
+    private bool _disposed;
+
+    public event Action<AssistantStatus>? StatusChanged;
+    public event Action<string>? NotificationRequested;
+
+    public Func<string, CancellationToken, Task<bool>>? ConfirmCloseRequested { get; set; }
+
+    public AssistantState State
+    {
+        get
+        {
+            lock (_stateGate) return _state;
+        }
+    }
+
+    public bool IsActive => State is AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or
+        AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping;
+
+    public async Task StartAsync()
+    {
+        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_disposed) throw new ObjectDisposedException(nameof(VoiceAssistantService));
+            if (State is not AssistantState.Stopped and not AssistantState.Error) return;
+
+            await CleanStaleRunAsync().ConfigureAwait(false);
+
+            var cts = new CancellationTokenSource();
+            _runCts = cts;
+            var token = cts.Token;
+            try
+            {
+                SetState(AssistantState.Starting, "Checking Hex CLI...");
+                _hex = HexCli.Locate() ?? throw new AssistantStartException(
+                    "Hex CLI was not found. Install Hex and make sure hex.com is at %APPDATA%\\hex\\bin\\hex.com or on PATH.");
+                await EnsureHexReadyAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+
+                SetState(AssistantState.Starting, "Loading command mappings...");
+                _catalog = ConfigStore.LoadCatalog();
+                token.ThrowIfCancellationRequested();
+
+                _runTask = Task.Run(() => PollLoopAsync(token), CancellationToken.None);
+                SetState(AssistantState.Listening, "Listening - hold Ctrl + Left Alt to speak.");
+                AppLog.Info("Assistant started. Push-to-talk: hold Ctrl + Left Alt.");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                _runTask = null;
+                _runCts = null;
+                cts.Dispose();
+                SetState(AssistantState.Stopped, "Assistant stopped.");
+            }
+            catch (Exception ex)
+            {
+                _runTask = null;
+                _runCts = null;
+                cts.Dispose();
+                var message = ex switch
+                {
+                    AssistantStartException startException => startException.Message,
+                    InvalidDataException dataException => "Could not load command mappings. " + dataException.Message,
+                    _ => "Could not start the assistant: " + ex.Message,
+                };
+                AppLog.Error("START_FAILED: " + ex.Message);
+                SetState(AssistantState.Error, message);
+                throw new AssistantStartException(message, ex);
+            }
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    public async Task StopAsync()
+    {
+        if (_disposed) return;
+
+        var cts = _runCts;
+        if (cts is not null)
+        {
+            try { cts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+
+        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_runCts is null && _runTask is null)
+            {
+                if (State != AssistantState.Stopped) SetState(AssistantState.Stopped, "Assistant stopped.");
+                return;
+            }
+
+            if (State != AssistantState.Error) SetState(AssistantState.Stopping, "Stopping...");
+            var task = _runTask;
+            _runTask = null;
+            if (task is not null)
+            {
+                try { await task.ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { AppLog.Error("LISTENER_SHUTDOWN_ERROR: " + ex.Message); }
+            }
+
+            _recording = false;
+            await CancelDictationAsync().ConfigureAwait(false);
+            _runCts?.Dispose();
+            _runCts = null;
+            SetState(AssistantState.Stopped, "Assistant stopped.");
+            AppLog.Info("Assistant stopped.");
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { _runCts?.Cancel(); }
+        catch (ObjectDisposedException) { }
+        _runCts?.Dispose();
+        _runCts = null;
+        _lifecycle.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    private async Task CleanStaleRunAsync()
+    {
+        if (_runTask is null && _runCts is null) return;
+
+        try { _runCts?.Cancel(); }
+        catch (ObjectDisposedException) { }
+
+        if (_runTask is not null)
+        {
+            try { await _runTask.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { AppLog.Error("STALE_LISTENER_ERROR: " + ex.Message); }
+        }
+        _runTask = null;
+        _runCts?.Dispose();
+        _runCts = null;
+        _recording = false;
+        await CancelDictationAsync().ConfigureAwait(false);
+    }
+
+    private async Task EnsureHexReadyAsync(CancellationToken token)
+    {
+        var hex = _hex ?? throw new AssistantStartException("Hex CLI was not found.");
+        var status = await hex.RunAsync(new[] { "status" }, StatusTimeout, token).ConfigureAwait(false);
+        if (status.TimedOut) throw new AssistantStartException("Hex did not respond to 'hex status' within 15 seconds.");
+
+        if (status.ExitCode == 3)
+        {
+            SetState(AssistantState.Starting, "Starting Hex...");
+            var start = await hex.RunAsync(new[] { "start" }, StartHexTimeout, token).ConfigureAwait(false);
+            if (start.TimedOut) throw new AssistantStartException("Hex did not start within 30 seconds.");
+            if (start.ExitCode != 0)
+                throw new AssistantStartException("Hex could not be started: " + Shorten(DescribeHexResult(start), 300));
+
+            status = await hex.RunAsync(new[] { "status" }, StatusTimeout, token).ConfigureAwait(false);
+            if (status.TimedOut) throw new AssistantStartException("Hex started but did not respond to 'hex status'.");
+        }
+
+        if (status.ExitCode != 0)
+            throw new AssistantStartException("Hex is not ready: " + Shorten(DescribeHexResult(status), 300));
+
+        AppLog.Info("Hex status OK.");
+    }
+
+    private async Task PollLoopAsync(CancellationToken token)
+    {
+        var wasChordHeld = false;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var chordHeld = IsChordHeld();
+                if (chordHeld && !wasChordHeld && !_recording)
+                {
+                    await TryStartRecordingAsync(token).ConfigureAwait(false);
+                }
+                else if (!chordHeld && _recording)
+                {
+                    await StopRecordingAndProcessAsync(token).ConfigureAwait(false);
+                }
+
+                wasChordHeld = chordHeld;
+                await Task.Delay(PollInterval, token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _recording = false;
+            AppLog.Error("LISTENER_STOPPED: " + ex);
+            await CancelDictationAsync().ConfigureAwait(false);
+            SetState(AssistantState.Error, "The voice listener stopped unexpectedly. Check the activity log.");
+        }
+    }
+
+    private static bool IsChordHeld()
+    {
+        var ctrl = (NativeMethods.GetAsyncKeyState(NativeMethods.VkControl) & 0x8000) != 0;
+        var leftAlt = (NativeMethods.GetAsyncKeyState(NativeMethods.VkLMenu) & 0x8000) != 0;
+        return ctrl && leftAlt;
+    }
+
+    private async Task TryStartRecordingAsync(CancellationToken token)
+    {
+        try
+        {
+            var hex = _hex ?? throw new InvalidOperationException("Hex CLI is not available.");
+            var result = await hex.RunAsync(new[] { "dictation", "start" }, DictationStartTimeout, token).ConfigureAwait(false);
+            if (token.IsCancellationRequested) return;
+
+            if (!result.TimedOut && result.ExitCode == 0)
+            {
+                _recording = true;
+                SetState(AssistantState.Recording, "Recording - release either key to transcribe.");
+                AppLog.Info("DICTATION_START");
+                PlayTone();
+            }
+            else
+            {
+                var detail = result.TimedOut ? "Hex did not respond." : DescribeHexResult(result);
+                AppLog.Error("DICTATION_START_FAILED: " + detail);
+                SetState(AssistantState.Listening, "Hex could not start recording. " + Shorten(detail, 160));
+                Notify("Hex couldn't start recording. " + Shorten(detail, 140));
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("DICTATION_START_FAILED: " + ex.Message);
+            SetState(AssistantState.Listening, "Hex could not start recording.");
+            Notify("Hex couldn't start recording. " + Shorten(ex.Message, 140));
+        }
+    }
+
+    private async Task StopRecordingAndProcessAsync(CancellationToken token)
+    {
+        _recording = false;
+        SetState(AssistantState.Transcribing, "Transcribing...");
+
+        HexRunResult result;
+        try
+        {
+            var hex = _hex ?? throw new InvalidOperationException("Hex CLI is not available.");
+            result = await hex.RunAsync(new[] { "dictation", "stop", "--print" }, DictationStopTimeout, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("TRANSCRIPTION_FAILED: " + ex.Message);
+            SetState(AssistantState.Listening, "Hex transcription failed.");
+            Notify("Hex couldn't transcribe that. " + Shorten(ex.Message, 140));
+            return;
+        }
+
+        if (token.IsCancellationRequested) return;
+        if (result.TimedOut)
+        {
+            AppLog.Error("TRANSCRIPTION_FAILED: timed out");
+            SetState(AssistantState.Listening, "Transcription timed out.");
+            Notify("Transcription timed out.");
+            return;
+        }
+        if (result.ExitCode == 4)
+        {
+            AppLog.Info("NO_SPEECH");
+            SetState(AssistantState.Listening, "No speech detected - hold the keys and speak a little longer.");
+            return;
+        }
+        if (result.ExitCode != 0)
+        {
+            var detail = DescribeHexResult(result);
+            AppLog.Error($"TRANSCRIPTION_FAILED: exit {result.ExitCode}; {detail}");
+            SetState(AssistantState.Listening, "Hex transcription failed. " + Shorten(detail, 160));
+            Notify("Hex couldn't transcribe that. " + Shorten(detail, 140));
+            return;
+        }
+
+        var transcript = result.StandardOutput.Trim();
+        if (transcript.Length == 0)
+        {
+            AppLog.Warn("TRANSCRIPTION_EMPTY: " + result.CombinedOutput);
+            SetState(AssistantState.Listening, "Hex returned no transcript.");
+            return;
+        }
+
+        AppLog.Info("HEARD: " + transcript);
+        SetState(AssistantState.Processing, "Command: " + Shorten(transcript, 160));
+        try
+        {
+            await ExecuteTranscriptAsync(transcript, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("COMMAND_FAILED: " + ex);
+            Notify("Something went wrong while running that command: " + Shorten(ex.Message, 140));
+        }
+
+        if (!token.IsCancellationRequested)
+            SetState(AssistantState.Listening, "Listening - hold Ctrl + Left Alt to speak.");
+    }
+
+    private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token)
+    {
+        if (_catalog is null) return;
+        var action = VoiceCommandParser.Parse(transcript, _catalog);
+
+        void RunAction(string logName, string? successMessage, Action actionToRun)
+        {
+            try
+            {
+                actionToRun();
+                AppLog.Info(logName);
+                if (!string.IsNullOrEmpty(successMessage)) Notify(successMessage);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error(logName + "_FAILED: " + ex.Message);
+                Notify("That action failed: " + Shorten(ex.Message, 140));
+            }
+        }
+
+        switch (action.Kind)
+        {
+            case VoiceActionKind.Empty:
+                AppLog.Info("EMPTY_TRANSCRIPT");
+                Notify("I didn't catch a command.");
+                break;
+
+            case VoiceActionKind.Cancel:
+                AppLog.Info("ACTION CANCEL");
+                Notify("Okay, cancelled.");
+                break;
+
+            case VoiceActionKind.ShowDesktop:
+                RunAction("ACTION SHOW_DESKTOP", "Showing desktop", ShellActions.MinimizeAll);
+                break;
+
+            case VoiceActionKind.MinimizeAll:
+                RunAction("ACTION MINIMIZE_ALL", "Minimised all windows", ShellActions.MinimizeAll);
+                break;
+
+            case VoiceActionKind.RestoreAll:
+                RunAction("ACTION RESTORE_ALL", "Restored windows", ShellActions.RestoreAll);
+                break;
+
+            case VoiceActionKind.MinimizeActiveWindow:
+                RunAction("ACTION MINIMIZE_ACTIVE", "Minimised the active window", () =>
+                {
+                    var handle = NativeMethods.GetForegroundWindow();
+                    if (handle == IntPtr.Zero) throw new InvalidOperationException("There is no active window to minimise.");
+                    NativeMethods.ShowWindow(handle, NativeMethods.SwMinimize);
+                });
+                break;
+
+            case VoiceActionKind.LockComputer:
+                RunAction("ACTION LOCK", null, () =>
+                {
+                    if (!NativeMethods.LockWorkStation())
+                        throw new InvalidOperationException("Windows refused the lock request.");
+                });
+                break;
+
+            case VoiceActionKind.OpenDownloads:
+                RunAction("ACTION OPEN_DOWNLOADS", "Opening Downloads", () =>
+                {
+                    var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+                    if (!Directory.Exists(downloads)) throw new DirectoryNotFoundException("The Downloads folder was not found.");
+                    if (!AppLauncher.TryOpenShellTarget(downloads, out var error))
+                        throw new InvalidOperationException(error ?? "Could not open Downloads.");
+                });
+                break;
+
+            case VoiceActionKind.OpenFileExplorer:
+                RunAction("ACTION FILE_EXPLORER", "Opening File Explorer", () =>
+                {
+                    if (!AppLauncher.TryOpenShellTarget("explorer.exe", out var error))
+                        throw new InvalidOperationException(error ?? "Could not open File Explorer.");
+                });
+                break;
+
+            case VoiceActionKind.OpenTaskManager:
+                RunAction("ACTION TASK_MANAGER", "Opening Task Manager", () =>
+                {
+                    if (!AppLauncher.TryOpenShellTarget("taskmgr.exe", out var error))
+                        throw new InvalidOperationException(error ?? "Could not open Task Manager.");
+                });
+                break;
+
+            case VoiceActionKind.OpenSettings:
+                RunAction("ACTION SETTINGS", "Opening Settings", () =>
+                {
+                    if (!AppLauncher.TryOpenShellTarget("ms-settings:", out var error))
+                        throw new InvalidOperationException(error ?? "Could not open Settings.");
+                });
+                break;
+
+            case VoiceActionKind.OpenApplication:
+                if (action.App is not null)
+                {
+                    if (AppLauncher.TryOpen(action.App, out var error))
+                    {
+                        AppLog.Info("OPEN " + action.App.Name);
+                        Notify("Opening " + action.App.Name);
+                    }
+                    else
+                    {
+                        AppLog.Error($"APP_NOT_FOUND {action.App.Name} target={action.App.Target}: {error}");
+                        Notify($"I couldn't find {action.App.Name}. Add its EXE path or Start Menu name to applications.json.");
+                    }
+                }
+                break;
+
+            case VoiceActionKind.CloseApplication:
+                if (action.App is not null)
+                    await CloseApplicationAsync(action.App, token).ConfigureAwait(false);
+                break;
+
+            default:
+                AppLog.Warn("UNMATCHED: " + transcript);
+                Notify("I heard: " + Shorten(transcript, 120) + ". I couldn't match that to an approved command.");
+                break;
+        }
+    }
+
+    private async Task CloseApplicationAsync(AppEntry app, CancellationToken token)
+    {
+        if (app.ProcessNames.Count == 0)
+        {
+            AppLog.Warn("CLOSE_NO_MAPPING " + app.Name);
+            Notify("No close-process mapping exists for " + app.Name + ".");
+            return;
+        }
+
+        var confirmed = false;
+        var confirm = ConfirmCloseRequested;
+        if (confirm is not null)
+        {
+            SetState(AssistantState.Processing, "Waiting for confirmation to close " + app.Name + "...");
+            try
+            {
+                confirmed = await confirm(app.Name, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("CONFIRM_FAILED: " + ex.Message);
+                confirmed = false;
+            }
+        }
+
+        if (!confirmed)
+        {
+            AppLog.Info("CLOSE_CANCELLED " + app.Name);
+            Notify("Kept " + app.Name + " open.");
+            return;
+        }
+
+        token.ThrowIfCancellationRequested();
+        var closed = AppLauncher.CloseProcesses(app.ProcessNames);
+        if (closed > 0)
+        {
+            AppLog.Info($"CLOSE {app.Name} processes={closed}");
+            Notify("Closed " + app.Name + ".");
+        }
+        else
+        {
+            AppLog.Info("CLOSE_NOT_RUNNING " + app.Name);
+            Notify(app.Name + " doesn't appear to be running.");
+        }
+    }
+
+    private async Task CancelDictationAsync()
+    {
+        if (_hex is null) return;
+        try
+        {
+            var result = await _hex.RunAsync(new[] { "dictation", "cancel" }, CancelTimeout, CancellationToken.None).ConfigureAwait(false);
+            if (result.TimedOut) AppLog.Warn("Hex dictation cancel timed out.");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Could not cancel Hex dictation: " + ex.Message);
+        }
+    }
+
+    private void SetState(AssistantState state, string message)
+    {
+        lock (_stateGate) _state = state;
+        var handlers = StatusChanged;
+        if (handlers is null) return;
+        foreach (Action<AssistantStatus> handler in handlers.GetInvocationList())
+        {
+            try { handler(new AssistantStatus(state, message)); }
+            catch (Exception ex) { AppLog.Warn("STATUS_HANDLER_FAILED: " + ex.Message); }
+        }
+    }
+
+    private void Notify(string message)
+    {
+        var handlers = NotificationRequested;
+        if (handlers is null) return;
+        foreach (Action<string> handler in handlers.GetInvocationList())
+        {
+            try { handler(message); }
+            catch (Exception ex) { AppLog.Warn("NOTIFICATION_HANDLER_FAILED: " + ex.Message); }
+        }
+    }
+
+    private static string DescribeHexResult(HexRunResult result)
+    {
+        if (result.StandardError.Length > 0) return result.StandardError;
+        if (result.StandardOutput.Length > 0) return result.StandardOutput;
+        return "exit code " + result.ExitCode;
+    }
+
+    private static string Shorten(string value, int maxLength)
+    {
+        var singleLine = value.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (singleLine.Length <= maxLength) return singleLine;
+        return maxLength > 3 ? singleLine[..(maxLength - 3)] + "..." : singleLine[..maxLength];
+    }
+
+    private static void PlayTone()
+    {
+        try { SystemSounds.Asterisk.Play(); }
+        catch { /* Sounds are optional. */ }
+    }
+}

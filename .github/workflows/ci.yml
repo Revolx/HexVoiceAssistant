@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    name: Build, test and publish
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: |
+          dotnet restore src/HexVoiceAssistant/HexVoiceAssistant.csproj
+          dotnet restore tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj
+
+      - name: Run tests
+        run: dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release
+
+      - name: Publish self-contained single-file EXE
+        run: dotnet publish src/HexVoiceAssistant/HexVoiceAssistant.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
+
+      - name: Verify publish output is exactly one EXE
+        shell: bash
+        run: |
+          set -euo pipefail
+          entries=$(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+          count=$(printf '%s\n' "$entries" | grep -c . || true)
+          if [ "$count" -ne 1 ] || [ "$entries" != "HexVoiceAssistant.exe" ] || [ ! -f dist/HexVoiceAssistant.exe ]; then
+            echo "::error::Expected dist to contain exactly one file, HexVoiceAssistant.exe."
+            echo "Found $count top-level entries:"
+            printf '%s\n' "$entries"
+            find dist -mindepth 1 -printf '  %P\n' | sort
+            exit 1
+          fi
+          echo "Publish output verified: dist/HexVoiceAssistant.exe"
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          hash=$(sha256sum HexVoiceAssistant.exe | awk '{print $1}')
+          printf '%s  %s\n' "$hash" "HexVoiceAssistant.exe" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          echo "SHA256SUMS.txt:"
+          cat SHA256SUMS.txt
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: |
+            dist/HexVoiceAssistant.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets
+
+      - name: Verify tag matches project version
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' src/HexVoiceAssistant/HexVoiceAssistant.csproj | head -n 1 | tr -d '[:space:]')
+          if [ -z "$version" ]; then
+            echo "::error::Could not read <Version> from src/HexVoiceAssistant/HexVoiceAssistant.csproj."
+            exit 1
+          fi
+          tag_version="${TAG_NAME#v}"
+          if [ "$tag_version" != "$version" ]; then
+            echo "::error::Tag '$TAG_NAME' does not match <Version>$version</Version> in src/HexVoiceAssistant/HexVoiceAssistant.csproj."
+            exit 1
+          fi
+          echo "Tag '$TAG_NAME' matches project version $version."
+
+      - name: Verify downloaded assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          test -f HexVoiceAssistant.exe
+          test -f SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          assets=(release-assets/HexVoiceAssistant.exe release-assets/SHA256SUMS.txt)
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG_NAME already exists; replacing assets."
+            gh release upload "$TAG_NAME" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            echo "Creating release $TAG_NAME."
+            gh release create "$TAG_NAME" "${assets[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Hex Voice Assistant $TAG_NAME" \
+              --generate-notes \
+              --latest \
+              --verify-tag
+          fi
+          echo "Release $TAG_NAME is ready with HexVoiceAssistant.exe and SHA256SUMS.txt."

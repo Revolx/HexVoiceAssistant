@@ -1,79 +1,393 @@
-# Hex Voice Assistant (Windows 10/11)
+# Hex Voice Assistant
 
-A local voice-command starter for Windows. Hex handles speech-to-text; this assistant interprets common phrasing and maps it to approved Windows actions or configured applications.
+[![CI](https://github.com/Revolx/HexVoiceAssistant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Revolx/HexVoiceAssistant/actions/workflows/ci.yml)
 
-## Push-to-talk
-- Hold **Ctrl + Left Alt** together (either key can be pressed first).
-- Speak, then release either key to finish.
-- Keep the assistant console open.
+Hex Voice Assistant is a push-to-talk voice command app for Windows. Hex turns your speech into text; this app matches the transcript to a small set of approved Windows actions or to applications you have configured, and runs the match. It ships as one self-contained C# WinForms executable: no installer package, no PowerShell or batch scripts, and no separate .NET runtime.
 
-## Examples
-- "Open Discord", "Can you launch Steam?", "Bring up Chrome"
-- "OP Auto Clicker", "Open OP Auto Clicker", "Start the auto clicker"
-- "Show desktop" or "Minimise all apps" — minimises all open windows (normal Windows Show Desktop behaviour)
-- "Restore all windows" — brings minimised windows back
-- "Minimise this window" — minimises only the foreground window
-- "Open Downloads", "Open Task Manager", "Open Settings"
-- "Lock my computer"
-- "Close Discord" — asks for confirmation first
+Current version: **0.6.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj).
 
-## OP Auto Clicker
-The config includes common aliases for OP Auto Clicker and the launcher searches Windows Start Menu entries using normalized app names. If it is not registered in the Start Menu, edit `config\applications.json` and replace the OP Auto Clicker value with the full path to its `.exe`, for example `C:\Program Files\OP Auto Clicker\OPAutoClicker.exe` (use the actual path on your PC).
+**At a glance**
+
+- Hold **Ctrl + Left Alt**, speak, then release either key.
+- Close commands always ask for confirmation, and spoken text is never executed as a shell command.
+- The first normal launch installs the app per-user to `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, creates a Desktop shortcut, and restarts from there. No administrator rights are needed.
+- Settings, command mappings, and logs live in `%LOCALAPPDATA%\HexVoiceAssistant`.
+- `--portable`, `--minimized`, and the internal update and uninstall helper modes all run from the same EXE.
+
+> **Scope:** Hex is a separate prerequisite that handles speech-to-text and is not bundled. There is no always-on wake word and no AI/LLM interpretation of arbitrary commands: capture only starts while the push-to-talk chord is held, and matching is local and limited to the built-in actions plus the apps in your command mappings.
+
+**Jump to:** [How it works](#how-the-single-exe-works) · [Requirements](#requirements) · [Install](#install-and-first-run) · [Usage](#using-push-to-talk) · [Examples](#example-commands) · [Command mappings](#command-mappings) · [Settings](#settings) · [Updates](#updates) · [Uninstall](#uninstall) · [Data](#data-locations) · [Safety](#safety-and-security) · [Layout](#repository-layout) · [Build](#build-test-and-publish) · [Releases](#release-and-ci-model) · [Troubleshooting](#troubleshooting) · [Legacy scripts](#legacy-scripts-removed)
+
+## How the single EXE works
+
+`HexVoiceAssistant.exe` is a single-file, self-contained Windows x64 build of the C# WinForms app. The .NET 8 runtime, the GUI, the voice engine, the default command mappings, and the update and uninstall helpers all live inside that one file. There are no supporting folders or scripts to ship.
+
+- **One process.** The GUI and the voice engine run in the same process. The engine polls the keyboard for Ctrl + Left Alt and calls the Hex CLI for dictation; it does not start PowerShell, cmd, or a console engine.
+- **Per-user install.** A normal launch from anywhere other than the install folder copies the EXE to `%LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe`, creates a **Hex Voice Assistant** shortcut on the current user's Desktop, launches the installed copy, and exits. Nothing is written to `Program Files` or the registry, and no administrator rights are requested.
+- **Clean install folder.** The install folder contains only `HexVoiceAssistant.exe`; stray files are removed when installing or updating.
+- **Separate per-user data.** Settings, the editable command mappings, and logs are kept in `%LOCALAPPDATA%\HexVoiceAssistant`, so replacing or reinstalling the EXE does not wipe them.
+- **Single instance.** Only one copy runs per Windows session; launching the EXE again brings the existing window back (including from the tray).
+- **Built-in helpers.** The same EXE is reused for updates (`--apply-update`) and uninstall (`--uninstall-worker`). Those helper modes are internal and are started automatically by the app; there are no helper scripts.
+
+| Invocation | Purpose |
+| --- | --- |
+| `HexVoiceAssistant.exe` | Normal launch. Installs on first run from a non-installed location, then shows the app. |
+| `HexVoiceAssistant.exe --portable` | Runs in place without installing and without creating a Desktop shortcut. |
+| `HexVoiceAssistant.exe --minimized` | Starts in the tray (also forwarded after a first-run install). The Start with Windows shortcut uses this flag. |
+| `HexVoiceAssistant.exe --apply-update` | Internal update-helper mode, launched automatically from a temporary download. |
+| `HexVoiceAssistant.exe --uninstall-worker` | Internal uninstall-helper mode, launched automatically from a temporary copy. |
 
 ## Requirements
-- Windows 10/11
-- Hex installed and configured
-- Hex CLI available at `%APPDATA%\hex\bin\hex.com` or on PATH
-- PowerShell
 
-## Run
-1. Extract the ZIP to a permanent folder.
-2. Double-click `Run-Assistant.bat`.
-3. Wait for **HEX VOICE ASSISTANT READY**.
-4. Hold Ctrl + Left Alt, speak a command, release either key.
+**To run**
 
-## How command matching works
-- Ignores common polite lead-ins such as "please", "can you", and "could you".
-- Accepts open/launch/start/run/bring up/load/fire up phrasing.
-- Supports exact aliases and conservative word-overlap matching.
-- Bare app names can launch directly.
-- Unknown commands are logged rather than executed as shell commands.
+- Windows 10 or 11, x64.
+- Hex installed, signed in, and configured with a working microphone, with its CLI at `%APPDATA%\hex\bin\hex.com` or on `PATH` (`hex.com` or `hex.exe`). Hex is not bundled with this app.
+- No .NET runtime is required for the published EXE: it is self-contained. No administrator rights, PowerShell, or Git Bash are required to run it.
+- The app itself needs network access to GitHub only for update checks and downloads.
 
-## Safety
-Spoken text is never passed to PowerShell or `Invoke-Expression`. Only configured apps and explicit built-in actions are executable. Closing apps requires confirmation.
+**To build and test from source**
 
-## Not implemented
-- "Hey Computer" wake-word detection.
-- Full AI interpretation of arbitrary commands.
-- Automatic release publishing.
+- Windows 10 or 11, x64.
+- The [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (SDK only needed to build and test; the published EXE does not need a separately installed runtime).
+- Git to clone the repository. Any shell works for the commands below; CI runs on `windows-latest`.
+- To run a locally built EXE, you still need Hex as described above.
 
+## Install and first run
 
-## Desktop application
+1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.6.0` is the initial release.
+2. Put the EXE anywhere convenient and double-click it.
+3. On the first normal launch, the app:
+   - copies itself to `%LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe`;
+   - creates a **Hex Voice Assistant** shortcut on your Desktop;
+   - starts the installed copy and closes the first process.
+4. From then on, use the Desktop shortcut or the installed EXE in `%LOCALAPPDATA%\Programs\HexVoiceAssistant`. The original download is no longer needed once installation succeeds.
 
-See `README-DESKTOP-APP.md`. Build the GUI with `Build-DesktopApp.ps1`. It runs the existing voice engine hidden and provides Start/Stop, tray support, settings, logs and a GitHub release update checker.
+Running a normal (non-portable) EXE from another location again replaces the installed copy and refreshes the Desktop shortcut. If the copy fails, the app reports the error; if only the shortcut fails, it shows a warning and the installed EXE still works.
 
-## Desktop app setup and personal data
+**Portable mode**
 
-The desktop app is designed for a per-user installation under `%LOCALAPPDATA%\Programs\HexVoiceAssistant`. First launch copies the application files there and creates a **Hex Voice Assistant** shortcut on the current user's Desktop. No administrator rights are required. Settings, command mappings, and logs are stored separately under `%LOCALAPPDATA%\HexVoiceAssistant`, so each Windows account has its own preferences and history. Do not upload that data folder when sharing project files.
+```text
+HexVoiceAssistant.exe --portable
+```
 
-## Desktop requirements
+- Runs from wherever the EXE is, with no installation and no Desktop shortcut.
+- Still uses `%LOCALAPPDATA%\HexVoiceAssistant` for settings, command mappings, and logs.
+- In-app update installation and Start with Windows require the installed copy and are not available in portable mode.
 
-- Windows 10 or 11, x64
-- .NET 8 Desktop Runtime for framework-dependent builds (the self-contained publish includes the .NET runtime)
-- Hex CLI installed and signed in for local speech transcription
-- A microphone and Windows microphone permission for Hex
+**Starting in the tray**
 
-The installer does not bundle Hex. Install Hex using its official distribution and complete its sign-in/setup before starting voice commands. The assistant checks `hex status` at engine startup and reports a missing or unconfigured CLI in the desktop log.
+`--minimized` starts the app in the notification area instead of showing the window. If used on a first-run install, the flag is forwarded to the installed copy. The Start with Windows option creates a Startup-folder shortcut that uses this flag. To bring the window back, use the tray icon or launch the app again.
+
+## Using push-to-talk
+
+1. Open the app. If **Start assistant when this app opens** is on, the assistant starts listening immediately; otherwise start it from the app. The status shows **Listening** when it is ready.
+2. Hold **Ctrl + Left Alt** together (either key can be pressed first). The app polls the keyboard and runs `hex dictation start`; the status changes to **Recording**.
+3. Speak while holding the keys.
+4. Release either key. The app runs `hex dictation stop --print`, shows **Transcribing**, then matches and runs the command. The status returns to **Listening**.
+
+- **Hex startup check.** When listening starts, the app locates the Hex CLI and runs `hex status`. If Hex reports it is not running, the app runs `hex start`, waits for it, and runs `hex status` again. A missing CLI or a Hex failure is shown as an error and written to the activity log; listening does not start until it is resolved.
+- **Global while listening.** Push-to-talk is polled globally, so it works while another window has focus or the app is in the tray. No global hotkey is registered.
+- **Stopping.** Stopping the assistant cancels any dictation in progress.
+- **Confirmation for closing.** For `Close <app>`, the app asks you to confirm before terminating anything. Nothing is closed unless you confirm; closing terminates the running processes mapped to that app, so save your work first.
+- **Hex shortcut overlap.** With Hex 3.9.0 defaults (Left Option/Left Alt in hold mode, Paste Last on Ctrl+Alt+V), a Left Alt press is cancelled when Left Ctrl joins, so the assistant records once and no native Hex paste occurs. That behavior depends on Hex's shortcut settings and timing. For deterministic separation, rebind Hex's own dictation shortcut away from Left Alt, for example `hex settings set dictation_hotkey f18`; this is a required Hex setting, so `none` is not a valid value.
+- **No wake word.** The app never listens for a wake phrase; capture only begins while Ctrl + Left Alt is held. A leading "Hey Computer", "Okay Computer", or "Computer" is ignored if it happens to be spoken, but it never starts capture.
+
+## Example commands
+
+Commands are matched locally after normalizing the transcript. Case and punctuation are ignored, as are common polite lead-ins such as "please", "can you", and "could you". You can use an app's configured name or one of its aliases, with or without a launch verb such as open, open up, launch, start, run, bring up, fire up, or load. A bare app name also launches it.
+
+| Say (examples) | Result |
+| --- | --- |
+| `Open Discord` | Launches Discord. `Open Chrome`, `Open VS Code`, and `Open OP Auto Clicker` work the same way; `OP Auto Clicker` on its own also works. |
+| `Close Discord` | Asks for confirmation, then terminates the processes mapped for Discord. `Close <app>` works for any configured app that has a `processes` mapping. |
+| `Show desktop` or `Minimise all windows` | Minimises all open windows. |
+| `Restore all windows` | Restores windows minimised by Show desktop / Minimise all windows. |
+| `Minimise this window` | Minimises the foreground window. |
+| `Lock my computer` | Locks Windows. |
+| `Open Downloads` | Opens the current user's Downloads folder. |
+| `Open File Explorer` | Opens File Explorer. |
+| `Open Task Manager` | Opens Task Manager. |
+| `Open Settings` | Opens Windows Settings. |
+
+Both "minimise" and "minimize" spellings are accepted. "Cancel", "never mind", or "forget it" is acknowledged without running an action.
+
+Commands that do not match a built-in action or a mapped app are not executed: the app shows what it heard, logs it, and reports that it could not match the command. "Close" is checked before "Open", so `Close VS Code` is treated as a close request rather than a launch.
+
+## Command mappings
+
+The default mappings live in [`src/HexVoiceAssistant/config/applications.json`](src/HexVoiceAssistant/config/applications.json) and are embedded in the EXE. The first time the app loads command mappings, it copies that default to `%LOCALAPPDATA%\HexVoiceAssistant\applications.json`. The app reads the data-folder copy; edits to the source file only affect new installs and builds.
+
+Use **Edit commands** in the app to open the data-folder copy in Notepad. Save your changes, then stop and start the assistant (or restart the app); mappings are loaded when the assistant starts.
+
+**File structure**
+
+```json
+{
+  "applications": {
+    "Discord": "discord",
+    "My Tool": "C:\\Tools\\MyTool.exe"
+  },
+  "aliases": {
+    "Discord": ["discord"],
+    "My Tool": ["my tool", "tool"]
+  },
+  "processes": {
+    "Discord": ["Discord"],
+    "My Tool": ["MyTool"]
+  }
+}
+```
+
+| Section | Purpose |
+| --- | --- |
+| `applications` | Required and must not be empty. Each key is an app name you can say; each value is how to launch it: an executable name or full path, a name that matches a Start Menu shortcut, or a shell target (`https://...`, `shell:...`, `ms-settings:...`). |
+| `aliases` | Optional. Extra spoken names for an app key. App names and aliases are matched case-insensitively after punctuation is normalized. |
+| `processes` | Optional; required for `Close <app>`. Process names (without `.exe`) to terminate after you confirm a close. |
+
+Launching an app first looks for a Start Menu shortcut whose name matches the app name or an alias, then falls back to the configured target. If an app cannot be found (for example, OP Auto Clicker is not in the Start Menu), set its value to the full path of its `.exe`.
+
+**Validation and errors**
+
+- The file must be valid JSON (comments and trailing commas are tolerated). `applications` must exist and contain at least one app, and app names and targets must not be empty.
+- Targets ending in `.ps1`, `.bat`, or `.cmd` are rejected.
+- If the file is invalid or fails validation, the app reports the error and logs it, and does not start listening. It does not silently fall back to the embedded defaults. Fix the file, or delete it to restore the embedded default the next time mappings are loaded.
+- The source file under `src/` is tracked in Git. The per-user copy in `%LOCALAPPDATA%` is local data and is not part of the repository.
+
+## Settings
+
+Settings are saved for the current Windows user in `%LOCALAPPDATA%\HexVoiceAssistant\app-settings.json`. They survive updates and reinstalls unless you remove user data during uninstall.
+
+| Setting | Effect |
+| --- | --- |
+| Theme | `System` (follows the Windows app theme), `Light`, or `Dark`. |
+| Minimize to system tray when closed | When on, closing the window hides it to the notification area instead of exiting; the tray icon brings it back. When off, closing the window exits the app. |
+| Start assistant when this app opens | When on, listening starts automatically when the app opens. When off, start the assistant from the app. |
+| Start with Windows (runs minimized to the tray) | Installed copy only. Adds or removes a **Hex Voice Assistant** shortcut in your Startup folder that launches the installed EXE with `--minimized`; no registry entry or administrator rights are needed. |
 
 ## Updates
 
-The desktop app has a built-in **Update now** action for the fixed public repository `Revolx/HexVoiceAssistant`; no repository name needs to be entered. Updates are based on GitHub releases. A release tag must use a version newer than the app's current version and point to the commit containing the update. The app compares that commit with its per-user installed commit, stages changed source/config files, applies them after closing, and restarts.
+Update checks are built into the app and use GitHub Releases for the public repository [`Revolx/HexVoiceAssistant`](https://github.com/Revolx/HexVoiceAssistant).
 
-Publishing a commit alone does not create an app update. Create a GitHub release for the commit when you want installed copies to see it. Keep user settings and logs out of GitHub; only source, shared defaults, and documentation belong in the repository.
+- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.7.0`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
+- **Assets.** A release must publish `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (standard `sha256sum` format: `<sha256>  HexVoiceAssistant.exe`). The app downloads the checksum, downloads the EXE into a temporary folder under `%TEMP%\HexVoiceAssistant-update-*`, and verifies its SHA-256 before doing anything with it. A mismatch stops the update.
+- **Install.** The app closes, and the downloaded EXE is launched in update-helper mode (`--apply-update`). The helper waits for the app to exit, replaces the installed EXE, removes stray files from the install folder, and starts the installed app again. It runs from the temporary download, not from the install folder, so that staging folder is left under `%TEMP%`; stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
+- **Stop the assistant first.** The in-app update action is disabled while the assistant is running. Stop the assistant before updating.
+- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.6.0` is the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
 
-## Preferences
+You can verify a release download yourself by comparing the SHA-256 of `HexVoiceAssistant.exe` with the value in `SHA256SUMS.txt`.
 
-The desktop preferences include **System**, **Light**, and **Dark** themes. System follows the Windows app color preference. Minimize-to-tray and start-on-launch choices are saved for the current Windows user.
+## Uninstall
 
+Use **Uninstall** in the app. It lets you choose whether to also remove settings, command mappings, and logs.
 
-**Easiest desktop build:** double-click `Build-DesktopApp.bat`. It checks for PowerShell and the .NET 8 SDK and opens the official SDK download page if required.
+1. The app asks whether to remove user data, then starts a temporary copy of the same EXE in uninstall-helper mode (`--uninstall-worker`) from `%TEMP%\HexVoiceAssistant-uninstall-*` and exits.
+2. The helper waits for the app to exit, removes the Desktop and Startup shortcuts, deletes `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, and, if you chose it, deletes `%LOCALAPPDATA%\HexVoiceAssistant`.
+3. If you keep user data, a later reinstall reuses your settings, command mappings, and logs.
+
+If uninstall fails, the helper shows an error; you can remove the install folder, the two shortcuts, and (optionally) the data folder manually. If you only ever ran the app with `--portable`, nothing was installed: delete the EXE, and delete `%LOCALAPPDATA%\HexVoiceAssistant` if you also want to remove your settings and logs.
+
+## Data locations
+
+| What | Location |
+| --- | --- |
+| Installed app | `%LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe` |
+| App data root | `%LOCALAPPDATA%\HexVoiceAssistant` |
+| Settings | `%LOCALAPPDATA%\HexVoiceAssistant\app-settings.json` |
+| Editable command mappings | `%LOCALAPPDATA%\HexVoiceAssistant\applications.json` |
+| Default command mappings (tracked in Git) | `src\HexVoiceAssistant\config\applications.json` |
+| Activity log | `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log` (rotated to `activity.log.1` on startup when it exceeds about 2 MB) |
+| Desktop shortcut | `Hex Voice Assistant.lnk` on your Desktop (wherever Windows places it, including OneDrive-redirected Desktops) |
+| Startup shortcut (Start with Windows) | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Hex Voice Assistant.lnk` |
+| Update staging | `%TEMP%\HexVoiceAssistant-update-*` (the update helper runs from here; leftovers older than a day are cleaned up on later launches) |
+| Uninstall helper | `%TEMP%\HexVoiceAssistant-uninstall-*` (the helper runs from here; leftovers older than a day are cleaned up on later launches) |
+| Hex CLI (managed by Hex) | `%APPDATA%\hex\bin\hex.com`, or `hex.com` / `hex.exe` on `PATH` |
+
+Nothing in the per-user data folder belongs in the repository. The activity log records heard transcripts and executed actions as well as errors; review it before sharing it.
+
+## Safety and security
+
+- **No shell execution of speech.** Spoken text is never passed to PowerShell, cmd, or any shell interpreter. The transcript is only matched against the built-in actions and configured apps; unmatched text does nothing except display and log.
+- **Closing requires confirmation.** `Close <app>` always asks first and only terminates processes mapped under `processes` for that app. Save your work before confirming.
+- **Restricted mappings.** Targets ending in `.ps1`, `.bat`, or `.cmd` are rejected when mappings load. Everything else is launched through the Windows shell as configured; the app is not a sandbox, so only add apps and targets you trust.
+- **No elevation.** The app runs with your normal user rights, installs per-user, and uses Startup-folder shortcuts rather than system services or registry startup entries.
+- **Verified updates.** Updates come only from GitHub Releases for `Revolx/HexVoiceAssistant`, must be newer than the running version, and are SHA-256 verified against the release checksum before the downloaded EXE is run in helper mode. A checksum mismatch aborts the update.
+- **Local data and privacy.** Settings, mappings, and logs stay in `%LOCALAPPDATA%\HexVoiceAssistant`. The app has no telemetry and makes no network requests of its own except the GitHub update check; Hex handles speech-to-text under its own setup and terms.
+- **Not included.** There is no always-on wake word, no AI/LLM command interpretation, and no arbitrary command execution.
+
+## Repository layout
+
+Key files (the folders contain a few more UI and test files):
+
+```text
+HexVoiceAssistant/
+├─ .github/workflows/ci.yml       Build/test/publish and tag-driven GitHub Release
+├─ .gitignore                     Build output, local data, temp helpers, editor/Python cruft
+├─ README.md
+├─ src/
+│  └─ HexVoiceAssistant/
+│     ├─ HexVoiceAssistant.csproj  net8.0-windows WinForms app; version in <Version>
+│     ├─ Program.cs                Entry point, CLI modes, first-run install and restart
+│     ├─ MainForm.cs               WinForms UI, tray behaviour, update/uninstall commands
+│     ├─ VoiceAssistantService.cs  Push-to-talk polling, Hex CLI orchestration, actions
+│     ├─ HexCli.cs                 Locates and runs the Hex CLI
+│     ├─ VoiceCommandParser.cs     Transcript to built-in action or app
+│     ├─ VoiceCommandText.cs       Transcript normalization
+│     ├─ AppConfig.cs              Command mapping model and app matching
+│     ├─ AppLauncher.cs            Start Menu/target launching and process closing
+│     ├─ ShellActions.cs           Show desktop / restore windows
+│     ├─ NativeMethods.cs          Key polling, foreground window, lock workstation
+│     ├─ UpdateService.cs          Release check, download, SHA-256 verify, update helper
+│     ├─ InstallationService.cs    Self-install, uninstall helper, startup shortcut
+│     ├─ ShortcutService.cs        .lnk creation and removal
+│     ├─ SingleInstance.cs         Single instance per session; show existing window
+│     ├─ AppSettings.cs            Settings model and store
+│     ├─ ConfigStore.cs            Embedded defaults, config load/validation
+│     ├─ AppPaths.cs               Install, data, shortcut, and log paths
+│     ├─ AppLog.cs                 Activity log with rotation
+│     ├─ AppInfo.cs                Name, repository, URL, and version helpers
+│     ├─ AssemblyInfo.cs           InternalsVisibleTo for tests
+│     └─ config/applications.json  Embedded default command mappings (tracked)
+└─ tests/
+   └─ HexVoiceAssistant.Tests/     xUnit tests for parsing, config, versions, checksums, and CLI options
+```
+
+## Build, test, and publish
+
+Prerequisites: Windows 10/11 x64 and the .NET 8 SDK. Run these from the repository root in PowerShell, cmd, or Git Bash; no scripts are required.
+
+**Test**
+
+```text
+dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release
+```
+
+**Publish**
+
+```text
+dotnet publish src/HexVoiceAssistant/HexVoiceAssistant.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
+```
+
+The publish output is a single file, `dist\HexVoiceAssistant.exe`; debug symbols are embedded and no PDB is produced. CI verifies that `dist` contains exactly one file before packaging it with `SHA256SUMS.txt`.
+
+Run the result:
+
+```text
+dist\HexVoiceAssistant.exe             # installs on first run, then restarts installed
+dist\HexVoiceAssistant.exe --portable  # runs in place without installing
+```
+
+The `dist` folder is ignored by Git; delete it after copying the EXE if you like.
+
+## Release and CI model
+
+The workflow is [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and runs on `windows-latest`. It is triggered by pushes to `main`, pull requests, and tags matching `v*`.
+
+**`build` job** (all triggers):
+
+1. `actions/checkout@v4`, then `actions/setup-dotnet@v4` with .NET SDK `8.0.x`.
+2. Restore both projects, then run `dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release`.
+3. Publish with the exact single-file command from [Build, test, and publish](#build-test-and-publish) into `dist`.
+4. Verify that `dist` contains exactly one file, `HexVoiceAssistant.exe`; fail otherwise.
+5. Generate `dist\SHA256SUMS.txt` in standard `sha256sum` format (`<sha256>  HexVoiceAssistant.exe`) and self-check it.
+6. Upload `HexVoiceAssistant.exe` and `SHA256SUMS.txt` as the `release-assets` artifact (`actions/upload-artifact@v4`, kept for 7 days).
+
+**`release` job** (only for tags matching `v*`; needs `build`; `contents: write`):
+
+1. Check out the tagged commit and download the `release-assets` artifact.
+2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.6.0` must match `<Version>0.6.0</Version>`). A mismatch fails the job; no release is created or updated.
+3. Re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE.
+4. Using the preinstalled `gh` CLI with `GH_TOKEN: ${{ github.token }}`, create a GitHub Release for the tag with `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (title `Hex Voice Assistant vX.Y.Z`, generated notes, marked latest). If a release for the tag already exists, upload both assets with `gh release upload --clobber` instead, so reruns are idempotent and replace the assets without duplicating the release.
+
+The workflow uses no `.ps1`/`.bat` helper files and no third-party release actions. A few steps use the runner's `bash` for version, file-count, and checksum checks.
+
+The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
+
+1. Bump `<Version>` in the project file (for example to `0.7.0`) and commit it to `main`.
+2. Tag that commit with the matching tag and push the tag:
+
+   ```text
+   git tag v0.7.0
+   git push origin v0.7.0
+   ```
+
+3. The tag push runs CI. When the `build` and `release` jobs pass, the release is available and installed copies can update to it.
+
+Pushing to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with both assets. `v0.6.0` is the initial release.
+
+## Developer testing overrides
+
+These environment variables exist for isolated tests and local development. Normal users do not need them.
+
+| Variable | Effect |
+| --- | --- |
+| `HEXVOICE_DATA_ROOT` | Use a different folder for settings, command mappings, and logs. |
+| `HEXVOICE_INSTALL_ROOT` | Use a different per-user install folder. |
+| `HEXVOICE_DESKTOP_DIR` | Put the Desktop shortcut in a different folder. |
+| `HEXVOICE_STARTUP_DIR` | Put the Startup shortcut in a different folder. |
+| `HEXVOICE_HEX_PATH` | Use a specific Hex CLI executable instead of the normal lookup. |
+| `HEXVOICE_UPDATE_FEED_URL` | Point the update checker at a local mock release feed. Only absolute loopback URLs are accepted; any other value is ignored. |
+
+A typical isolated run uses temporary folders for the first four variables and `--portable` so the real per-user install and data are untouched. The test suite itself does not touch the network, Hex, the registry, or user data.
+
+## Troubleshooting
+
+Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log`. It records startup, Hex status, heard transcripts, executed actions, and errors.
+
+**Hex not found or Hex not ready**
+
+- The app reports `Hex CLI was not found...` or `Hex is not ready...` and does not listen.
+- Confirm Hex is installed, signed in, and has microphone access. Its CLI must be at `%APPDATA%\hex\bin\hex.com` or available as `hex.com` / `hex.exe` on `PATH`.
+- Run `hex status` in a terminal to check Hex. When you start listening, the app runs `hex status`; if Hex is not running, it tries `hex start` and checks again. If Hex still fails, the error output is shown and logged.
+- For a non-default Hex install, add the folder containing `hex.com` to `PATH`, then stop and start the assistant.
+
+**No update is offered**
+
+- Updates are published by CI from `v*` tags; `v0.6.0` is the initial release. Pushing to `main` alone does not create a release.
+- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.7.0`, and whose version is strictly newer than the app's current `0.6.0`. If you are already on the latest version, no update is offered.
+- The release must contain `HexVoiceAssistant.exe` and `SHA256SUMS.txt`; if the EXE or a valid checksum is missing, the app reports an update error.
+- If the update check fails with a network or GitHub rate-limit error, try again later.
+
+**Malformed or invalid command mappings**
+
+- The app reports an error such as `Could not load command mappings...` and does not start listening; it does not silently fall back to the default mappings. The activity log has the details.
+- Open the data-folder copy with **Edit commands** (Notepad), or edit `%LOCALAPPDATA%\HexVoiceAssistant\applications.json` directly. Fix the JSON or the validation error (for example an empty `applications` section, an empty target, or a `.ps1`/`.bat`/`.cmd` target). Save, then stop and start the assistant.
+- If you edit the file while the assistant is already listening, the change is picked up only when the assistant next starts.
+- To restore the embedded defaults, close the app, delete `%LOCALAPPDATA%\HexVoiceAssistant\applications.json`, and start the assistant again; the file is recreated from the embedded default. Your other settings and logs are unaffected.
+
+**Update is disabled or will not apply**
+
+- The in-app update action is disabled while the assistant is running. Stop the assistant first, then check for and apply updates.
+- Update installation works only for the installed copy. If you are running with `--portable`, install normally or download the new release instead.
+- The update helper waits for the app to exit, replaces the installed EXE, and restarts it. If the replacement fails (for example, the EXE is locked or permissions are blocked), the app shows an error and tries to restart the previous installed copy.
+
+**Duplicate dictation or double captures**
+
+- Hex 3.9.0's default Left Option hold is cancelled when Ctrl joins, which is why the assistant's Ctrl + Left Alt recording normally survives without a native paste. If you have changed Hex's dictation or Paste Last shortcuts, or see duplicate capture/paste, rebind Hex's dictation shortcut away from Left Alt (for example `hex settings set dictation_hotkey f18`); `none` is not valid for this required setting.
+
+**Nothing happens when you press the keys**
+
+- Hold both keys down until the status shows **Recording**; releasing either key ends recording. If Hex returns no speech, the app reports `No speech detected`.
+- Check that the assistant status is **Listening** (not Error), that Hex is running (`hex status`), that the microphone works in Hex, and check the activity log.
+
+**Update fails verification**
+
+- If the downloaded EXE's SHA-256 does not match `SHA256SUMS.txt`, the update is aborted and nothing from the download is run. Retry; if it keeps failing, the release's assets may be inconsistent. Report it on the repository.
+
+**Windows SmartScreen or antivirus warning**
+
+- The EXE is not code-signed, so Windows SmartScreen may warn the first time you run a downloaded release. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases), and verify the SHA-256 against `SHA256SUMS.txt` if you want to check the file. Antivirus may also inspect the self-extracting single-file EXE on first run.
+
+**Install or shortcut fails**
+
+- If the EXE cannot be copied to `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, the app shows an error; check free space, permissions, and security software. If the copy succeeds but the Desktop shortcut cannot be created, the app shows a warning; launch the installed EXE directly or create a shortcut to it yourself.
+
+## Legacy scripts removed
+
+The earlier PowerShell and batch scripts (`Start-VoiceAssistant.ps1`, `Run-Assistant.bat`, `Build-DesktopApp.ps1`, `Build-DesktopApp.bat`, installer/startup/update scripts, and the old `DesktopApp` project) have been removed. Nothing in the repository uses `.ps1` or `.bat` files, and none are needed to build, test, install, run, update, or uninstall the app.
+
+Build, test, and publish are plain `dotnet` commands; installation, updates, and uninstall are built into `HexVoiceAssistant.exe`. If you have old shortcuts or notes that point at the removed scripts, replace them with the installed `HexVoiceAssistant.exe` (or a locally built `dist\HexVoiceAssistant.exe`).
+
+## License
+
+No license has been selected for this repository yet. No `LICENSE` file is included; the code is not offered under an open-source license until one is added.
