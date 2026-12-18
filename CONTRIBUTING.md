@@ -113,7 +113,7 @@ If you are contributing on behalf of an employer or another entity, make sure yo
 - **PR policy** verifies that every non-merge commit has a matching DCO sign-off and that the CLA box is checked. The `DCO and CLA` check is required to merge.
 - A maintainer reviews the code, tests, and any UI impact before merging.
 
-Both required checks must pass before a pull request can be merged (branch protection is enabled on `main`). Bot-authored dependency pull requests, such as Dependabot updates, are exempt from the DCO and CLA requirements; the `DCO and CLA` check reports success for them, while CI still builds and tests the change. The maintainer may still ask for changes or close a pull request that does not fit the project.
+Both required checks must pass before a pull request can be merged, and direct pushes to `main` are blocked (branch protection is enabled on `main`). Changes to `main` therefore go through pull requests. Bot-authored dependency pull requests, such as Dependabot updates, are exempt from the DCO and CLA requirements; the `DCO and CLA` check reports success for them, while CI still builds and tests the change. The maintainer may still ask for changes or close a pull request that does not fit the project.
 
 ## Questions
 
