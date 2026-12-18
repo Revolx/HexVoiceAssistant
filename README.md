@@ -38,7 +38,7 @@ The Home page, theme gallery, and sidebar icon are shown below. The icon at the 
 - **Separate per-user data.** Settings, the editable command mappings, and logs are kept in `%LOCALAPPDATA%\HexVoiceAssistant`, so replacing or reinstalling the EXE does not wipe them.
 - **Single instance.** Only one copy runs per Windows session; launching the EXE again brings the existing window back (including from the tray).
 - **Built-in helpers.** The same EXE is reused for updates (`--apply-update`) and uninstall (`--uninstall-worker`). Those helper modes are internal and are started automatically by the app; there are no helper scripts.
- - **One icon everywhere.** The README icon (`docs/images/icon.png`) is embedded in the EXE and displayed in the sidebar; the executable icon (`HexVoiceAssistant.ico`) is used for the EXE, window, taskbar, tray, and shortcuts. All of them come from the same artwork.
+- **One icon everywhere.** The README icon (`docs/images/icon.png`) is embedded in the EXE and displayed in the sidebar; the executable icon (`HexVoiceAssistant.ico`) is used for the EXE, window, taskbar, tray, and shortcuts. All of them come from the same artwork.
 
 | Invocation | Purpose |
 | --- | --- |
