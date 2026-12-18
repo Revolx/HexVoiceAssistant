@@ -23,6 +23,10 @@ public static class AppPaths
     public static string StartupShortcutPath =>
         Path.Combine(Override("HEXVOICE_STARTUP_DIR") ?? Environment.GetFolderPath(Environment.SpecialFolder.Startup), AppInfo.Name + ".lnk");
 
+    /// <summary>Start Menu shortcut indexed by Windows Search ("Hex", "Voice Assistant").</summary>
+    public static string StartMenuShortcutPath =>
+        Path.Combine(Override("HEXVOICE_START_MENU_DIR") ?? Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppInfo.Name + ".lnk");
+
     public static string CurrentExecutablePath =>
         Environment.ProcessPath ?? throw new InvalidOperationException("Unable to determine the current executable path.");
 

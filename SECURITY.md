@@ -19,7 +19,7 @@ Please do not open a public issue for a vulnerability. Include the affected vers
 In scope:
 
 - `HexVoiceAssistant.exe`, including its update helper (`--apply-update`).
-- The per-user installer, Desktop and Startup shortcut creation, and uninstaller (`--uninstall-worker`).
+- The per-user installer, Desktop/Start Menu/Startup shortcut creation, and uninstaller (`--uninstall-worker`).
 - Command mapping (`applications.json`) and settings parsing and validation.
 - Hex CLI commands issued by the app (`status`, `start`, `dictation ...`) and app-closing/process-termination behavior.
 - Hands-free mode's loopback integration with Hex's local API: reading the discovery file, sending the bearer/owner tokens only to `127.0.0.1`, and calling `/capabilities`, `/dictations`, the levels/partials event streams, heartbeat, finish, and cancel. The app does not call `/audio`, change Hex settings, or read Hex history.

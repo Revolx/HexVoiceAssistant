@@ -235,8 +235,26 @@ internal sealed partial class MainForm
         _updateOnLaunchToggle.Enabled = installed && canChangeSettings;
         _minimizeToggle.Enabled = canChangeSettings;
         _startToggle.Enabled = canChangeSettings;
+        UpdateMaintenanceHints(active);
         UpdateStatusColor();
         RefreshHandsFreeUi();
+    }
+
+    private void UpdateMaintenanceHints(bool active)
+    {
+        if (_updatesNote is null || _advancedNote is null) return;
+
+        _updatesNote.Text = active
+            ? "Stop the assistant to check for updates. Updates are downloaded from GitHub Releases and verified before they run."
+            : "Updates are downloaded from GitHub Releases and verified before they run.";
+        _updatesNote.Tag = active ? "warning" : "muted";
+        _updatesNote.ForeColor = active ? _palette.Warning : _palette.TextSecondary;
+
+        _advancedNote.Text = active
+            ? "Stop the assistant to uninstall it. Uninstalling asks whether to also remove your settings, logs, and command mappings."
+            : "Uninstalling asks whether to also remove your settings, logs, and command mappings.";
+        _advancedNote.Tag = active ? "warning" : "muted";
+        _advancedNote.ForeColor = active ? _palette.Warning : _palette.TextSecondary;
     }
 
     private static string TitleForState(AssistantState state) => state switch
