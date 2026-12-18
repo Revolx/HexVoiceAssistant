@@ -365,7 +365,8 @@ internal sealed partial class MainForm
                 _pendingUpdateTag = latest.TagName;
                 AppLog.Info("UPDATE_STAGED: " + latest.TagName);
                 SetUpdateBadge(true);
-                SetUpdateStatus($"Version {latest.TagName} is ready. It will install when you exit, or click Restart to update to apply it now.");
+                var exitHint = _settings.MinimizeToTray ? " (tray → Exit)" : "";
+                SetUpdateStatus($"Version {latest.TagName} is ready. It will install when you exit{exitHint}, or click Restart to update to apply it now.");
                 return;
             }
 
@@ -426,6 +427,15 @@ internal sealed partial class MainForm
             UpdateControlStates(_currentState);
             ShowErrorMessage("Update failed", ex.Message);
         }
+    }
+
+    private PendingUpdateCloseChoice AskPendingUpdateClose()
+    {
+        using var dialog = new PendingUpdateCloseDialog(_pendingUpdateTag ?? "the latest version", _palette);
+        var result = Visible && WindowState != FormWindowState.Minimized
+            ? dialog.ShowDialog(this)
+            : dialog.ShowDialog();
+        return result == DialogResult.OK ? dialog.Choice : PendingUpdateCloseChoice.Cancel;
     }
 
     private void LaunchPendingUpdateOnExit()
@@ -574,13 +584,48 @@ internal sealed partial class MainForm
     {
         if (_allowClose) return;
 
+        AppLog.Info($"CLOSE_REQUEST: reason={e.CloseReason} exitRequested={_exitRequested} minimizeToTray={_settings.MinimizeToTray} pendingUpdate={_pendingUpdatePath is not null}");
         if (!_exitRequested && _settings.MinimizeToTray && e.CloseReason == CloseReason.UserClosing)
         {
-            e.Cancel = true;
-            if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
-            Hide();
-            ShowBalloon("Still running in the system tray.");
-            return;
+            var stayInTray = true;
+            var balloon = "Still running in the system tray.";
+            if (_pendingUpdatePath is not null)
+            {
+                if (!File.Exists(_pendingUpdatePath))
+                {
+                    _pendingUpdatePath = null;
+                    _pendingUpdateTag = null;
+                }
+                else
+                {
+                    var closeChoice = AskPendingUpdateClose();
+                    AppLog.Info("PENDING_UPDATE_CLOSE_PROMPT: " + closeChoice);
+                    if (closeChoice == PendingUpdateCloseChoice.Cancel)
+                    {
+                        e.Cancel = true;
+                        return;
+                    }
+
+                    if (closeChoice == PendingUpdateCloseChoice.StayInTray)
+                    {
+                        balloon = "Update ready. Use Exit from the tray menu to install it.";
+                    }
+                    else
+                    {
+                        stayInTray = false;
+                        _exitRequested = true;
+                    }
+                }
+            }
+
+            if (stayInTray)
+            {
+                e.Cancel = true;
+                if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
+                Hide();
+                ShowBalloon(balloon);
+                return;
+            }
         }
 
         e.Cancel = true;

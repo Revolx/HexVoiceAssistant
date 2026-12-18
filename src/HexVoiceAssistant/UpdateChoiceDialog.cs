@@ -94,7 +94,7 @@ internal sealed class UpdateChoiceDialog : Form
         };
         var installBody = new Label
         {
-            Text = "Download and verify the update now, then keep working. It installs quietly when you next exit Hex Voice Assistant, and the new version starts the next time you open it. You can also click Restart to update later on the Updates page.",
+            Text = "Download and verify the update now, then keep working. It installs quietly when you next fully exit Hex Voice Assistant, and the new version starts the next time you open it. You can also click Restart to update later on the Updates page.",
             AutoSize = false,
             Dock = DockStyle.Fill,
             Height = 58,
