@@ -30,6 +30,8 @@ internal sealed partial class MainForm
 
     private bool _handsFreeUiSyncing;
     private string _lastStatusMessage = "Assistant stopped.";
+    private HandsFreeBubble? _bubble;
+    private string _lastHandsFreeCaption = string.Empty;
 
     private void WireHeaderMicChip(Panel header)
     {
@@ -150,10 +152,10 @@ internal sealed partial class MainForm
         AddAutoRow(graceLayout, graceHelp);
         page.Controls.Add(graceCard);
 
-        var footer = MakeLabel("Microphone stays open while hands-free is on. Hex processes audio locally on this PC. Commands run only after your wake phrase. Stop the assistant to close the microphone.", 8.75F, FontStyle.Regular, "muted");
+        var footer = MakeLabel("Microphone stays open while hands-free is on. Hex processes audio locally on this PC. Commands run only after your wake phrase. Stop the assistant to close the microphone. A floating bubble shows the same status and live caption while hands-free is active.", 8.75F, FontStyle.Regular, "muted");
         footer.AutoSize = false;
         footer.Dock = DockStyle.Fill;
-        footer.Height = 38;
+        footer.Height = 54;
         footer.Margin = new Padding(0, 0, 0, 8);
         page.Controls.Add(footer);
 
@@ -436,11 +438,92 @@ internal sealed partial class MainForm
             }
 
             UpdateHomeHandsFreeCopy(openMic, modeSelected, state, wake, stop, grace);
+            UpdateHandsFreeBubble(openMic, state, wake, stop, grace);
         }
         finally
         {
             _handsFreeUiSyncing = false;
         }
+    }
+
+    private void UpdateHandsFreeBubble(bool openMic, AssistantState state, string wake, string stop, int grace)
+    {
+        var visible = openMic && state is (AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or AssistantState.Transcribing or AssistantState.Processing);
+        if (!visible || _shutdownStarted || IsDisposed || !IsHandleCreated)
+        {
+            if (!visible) _lastHandsFreeCaption = string.Empty;
+            try { _bubble?.HideBubble(); } catch (ObjectDisposedException) { }
+            return;
+        }
+
+        string title;
+        string detail;
+        string? caption = null;
+        var accent = HandsFreeBubble.ListeningAccent;
+        switch (state)
+        {
+            case AssistantState.Starting:
+                title = "Starting hands-free...";
+                detail = "Checking Hex...";
+                break;
+            case AssistantState.Listening:
+                _lastHandsFreeCaption = string.Empty;
+                title = "Listening for \"" + wake + "\"";
+                detail = "Say the wake phrase, then your command.";
+                break;
+            case AssistantState.Recording:
+                title = "Listening...";
+                detail = "Pause " + grace + "s" + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + " to finish.";
+                accent = HandsFreeBubble.CapturingAccent;
+                var heard = StripStatusPrefix(_lastStatusMessage, "Hearing: ");
+                if (heard.Length > 0)
+                {
+                    _lastHandsFreeCaption = heard;
+                    caption = "Hearing: " + ShortenBubble(heard);
+                }
+                break;
+            case AssistantState.Transcribing:
+                title = "Transcribing...";
+                detail = "Hex is turning your speech into a command.";
+                accent = HandsFreeBubble.CapturingAccent;
+                if (_lastHandsFreeCaption.Length > 0) caption = "Hearing: " + ShortenBubble(_lastHandsFreeCaption);
+                break;
+            default:
+                title = "Running command...";
+                detail = "Matching your command to an approved action.";
+                accent = HandsFreeBubble.CapturingAccent;
+                var command = StripStatusPrefix(_lastStatusMessage, "Command: ");
+                if (command.Length > 0)
+                {
+                    _lastHandsFreeCaption = command;
+                    caption = "Command: " + ShortenBubble(command);
+                }
+                else if (_lastHandsFreeCaption.Length > 0)
+                {
+                    caption = "Hearing: " + ShortenBubble(_lastHandsFreeCaption);
+                }
+                break;
+        }
+
+        try
+        {
+            _bubble ??= new HandsFreeBubble();
+            _bubble.ShowState(title, detail, caption, accent);
+        }
+        catch (ObjectDisposedException)
+        {
+            _bubble = null;
+        }
+    }
+
+    private static string StripStatusPrefix(string message, string prefix) =>
+        message.StartsWith(prefix, StringComparison.Ordinal) ? message[prefix.Length..].Trim() : string.Empty;
+
+    private static string ShortenBubble(string value, int maxLength = 72)
+    {
+        var singleLine = value.Replace("\r", " ").Replace("\n", " ").Trim();
+        if (singleLine.Length <= maxLength) return singleLine;
+        return maxLength > 3 ? singleLine[..(maxLength - 3)] + "..." : singleLine[..maxLength];
     }
 
     private string BuildSignInSummary(bool modeSelected, bool consented)

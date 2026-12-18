@@ -8,7 +8,7 @@ Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Left Alt**
 
 The desktop UI uses a modern sidebar with **Home**, **Hands-free**, **Appearance**, **Commands**, **Updates**, and **Settings** pages. Choose from seven themes — **System**, **Light**, **Dark**, **Midnight**, **Ocean**, **Forest**, and **Blossom** — and pick one from the theme gallery in **Appearance**. Uninstall is deliberately tucked into **Settings → Advanced**, not the main screen.
 
-Current version: **0.10.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj). Hands-free mode requires Hex 3.9.0 or later on Windows with a GGUF streaming model; push-to-talk continues to work through the Hex CLI.
+Current version: **0.10.1**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj). Hands-free mode requires Hex 3.9.0 or later on Windows with a GGUF streaming model; push-to-talk continues to work through the Hex CLI.
 
 ## Not affiliated with Hex
 
@@ -81,7 +81,7 @@ The main window, theme gallery, and sidebar icon are shown below; the optional *
 
 ## Install and first run
 
-1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.10.0` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
+1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.10.1` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
 2. Put the EXE anywhere convenient and double-click it.
 3. The **license agreement** appears first, with the full license (or use `--portable`; portable runs ask too). Read it and choose **Agree and continue**, or choose **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user, and you will only be asked again if the license text changes.
 4. After you agree, the first normal launch:
@@ -180,6 +180,19 @@ If **Hands-free** is selected but consent is missing or stale, the mode stays se
 - **Errors.** If Hex's local API, service capture, or streaming model is unavailable, or Hex is busy, the app reports a sanitized error in the status area and tray. The mode remains **Hands-free** so nothing switches silently; stop the assistant and turn **Hands-free mode** off to use push-to-talk.
 - **Updates.** Updating from v0.9.4 keeps **Push-to-talk**: existing installs are not migrated to hands-free, and the first time you turn hands-free on you must accept the consent dialog. Install-on-exit behavior is unchanged.
 
+**Floating status bubble**
+
+While hands-free is active, a small borderless bubble sits in the bottom-right of the primary screen, above the taskbar. It is click-through and never takes focus, so it does not interrupt typing or full-screen work. It is shown for hands-free only (push-to-talk keeps Hex's own HUD) and shows:
+
+- **Waiting for wake:** a teal bubble reading **Listening for "hey computer"** with a short hint. Pre-wake speech never appears here.
+- **Capturing:** a violet bubble reading **Listening...**, with the pause/stop hint and a live **Hearing: ...** line showing the post-wake transcript so you can confirm it is being interpreted correctly.
+- **Transcribing / processing:** a violet bubble reading **Transcribing...** or **Running command...**; the post-wake caption or **Command: ...** stays visible while it finishes.
+- **Stopped, stopping, or error:** the bubble hides. The Hands-free page and tray notification show error details.
+
+The bubble uses its own teal/violet palette rather than the app theme so it stays readable over any window and is visually distinct from Hex's HUD. It updates live from the same status stream as the Hands-free page and Home hint.
+
+![Floating hands-free bubble showing the live post-wake caption](docs/images/hands-free-bubble.png)
+
 See [Privacy and microphone](#privacy-and-microphone) for what happens to speech in both modes.
 
 ## Privacy and microphone
@@ -198,7 +211,7 @@ Push-to-talk and hands-free treat speech differently. This section describes bot
 - **In hands-free mode, the app does not write what you say to its activity log.** No pre-wake, ambient, wake-only, or unmatched speech and no final command transcript are written to the log. The log records hands-free metadata instead: start/finish/discard events and reasons, executed actions and app names, and sanitized errors. Post-wake speech is shown in the live caption while you speak and may appear briefly in the status while the command is processed, including post-wake speech that later turns out not to match an approved command; that caption is not written to the log, and unmatched-command notifications are generic. In push-to-talk mode the log can still contain the transcripts described above; the two modes are not the same.
 - **Hex's own processing, logs, and settings apply.** Hex handles microphone capture and transcription locally; this app checks the live transcript for the wake phrase, and Hex's own history, logs, retention, and settings are controlled by Hex, not by this app. This app does not change Hex settings, does not read `/audio`, and does not control what Hex stores. Do not assume that Hex keeps no logs or that no audio reaches Hex: while hands-free is open, Hex is receiving and processing microphone audio.
 - **Local loopback only.** The app talks to Hex's local API at `127.0.0.1`, using a token read from Hex's read-only local API discovery file. It does not send speech or other data to a cloud service of its own, and it has no telemetry.
-- **Visible microphone state.** While hands-free is waiting for the wake phrase or capturing a command, the app header shows **Microphone on** on every page, the **Hands-free** page shows a microphone-on status line and live caption area, the **Home** page shows the listening state, and the tray tooltip shows **Hex Voice Assistant - microphone on**. Hex ends the capture before transcription and command processing, so the indicator is off during those steps and returns on when listening re-arms. Windows also shows its own microphone-in-use indicator. Stop the assistant to close the microphone and return the indicator and tooltip to their normal state.
+- **Visible microphone state.** While hands-free is waiting for the wake phrase or capturing a command, the app header shows **Microphone on** on every page, the **Hands-free** page shows a microphone-on status line and live caption area, the **Home** page shows the listening state, the tray tooltip shows **Hex Voice Assistant - microphone on**, and the floating status bubble is visible (teal while waiting, violet while capturing). Hex ends the capture before transcription and command processing, so the microphone indicator is off and the bubble shows only the transcribing/processing status during those steps, then both return on when listening re-arms. The bubble shows only post-wake text, never pre-wake speech. Windows also shows its own microphone-in-use indicator. Stop the assistant to close the microphone and return the indicator, tooltip, and bubble to their normal state.
 - **Opt-in and control.** Hands-free is off by default and requires the explicit consent dialog before the microphone opens in hands-free mode; consent is stored in `app-settings.json` with its version and time, and the app asks again if the consent version changes. **Stop assistant** cancels a capture, closes the microphone, and runs no command. The stop phrase ends only the current capture; push-to-talk remains the default.
 - **No telemetry or cloud.** The app contacts GitHub only for update checks and approved downloads. Its only hands-free network traffic is to Hex's local API on loopback (`127.0.0.1`). Speech transcription is handled by Hex under Hex's setup and terms, not by a service operated by this project.
 
@@ -286,7 +299,7 @@ The tray menu includes **Settings...**, **Start assistant**, **Stop assistant**,
 
 Update checks are built into the app and use GitHub Releases for the public repository [`Revolx/HexVoiceAssistant`](https://github.com/Revolx/HexVoiceAssistant).
 
-- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.10.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
+- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.10.2`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
 - **Launch check.** When enabled (the default for installed copies), the app performs a read-only update check when it opens and reports availability in **Updates**, with an accent dot on the **Updates** item in the sidebar, plus a tray notification if the window is hidden. It never downloads or installs without the normal confirmation. You can turn this off with **Check for updates when this app opens**. A failed background check is logged and shown only in the status label, never as a popup.
 - **Assets.** A release must publish `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (standard `sha256sum` format: `<sha256>  HexVoiceAssistant.exe`). Releases also include `LICENSE` so the binary and license travel together; the updater only needs the EXE and checksum. The app downloads the checksum, downloads the EXE into a temporary folder under `%TEMP%\HexVoiceAssistant-update-*`, verifies its SHA-256, cross-checks GitHub's release asset digest when present, and confirms the downloaded EXE's embedded file version matches the release tag. Any mismatch stops the update before the downloaded EXE is run.
 - **Choose when to install.** When a newer release is found, the app offers three choices:
@@ -296,13 +309,13 @@ Update checks are built into the app and use GitHub Releases for the public repo
 - **Applying the update.** For **Restart now**, the downloaded EXE is launched in update-helper mode (`--apply-update`); it waits for the app to exit, replaces the installed EXE, removes stray files from the install folder, and starts the installed app again. For **Install on exit**, the same helper is started only when you exit, with `--no-launch`, so the app is updated without reopening. Either way the helper runs from the temporary download, and stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
 - **Pending update.** After **Install on exit**, the Updates page reports that the update is ready (with a `tray → Exit` hint when minimize-to-tray is on), and the **Check for updates** button (and tray menu item) becomes **Restart to update**. Click it to apply the staged update immediately. Otherwise, exit from the tray to install it; if minimize-to-tray is on, closing the window shows a prompt where you can choose **Exit and update**, **Stay in tray**, or **Cancel**. If a pending update cannot be applied at exit, it is offered again on the next launch when launch checks are enabled, or you can click **Check for updates**. If the updated app carries a changed license, it shows the license agreement once before continuing.
 - **Stop the assistant first.** The in-app update actions are disabled while the assistant is running. Stop the assistant before checking for updates. If an update is pending, exiting stops the assistant before the update helper runs.
-- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.10.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
+- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.10.1` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
 
 Windows locks a running executable, so the app cannot replace its own EXE in place. **Install on exit** is the workaround: it avoids closing and reopening during the update, and the new version appears the next time you open the app. **Restart now** remains available for anyone who wants the new version immediately.
 
 **Upgrading from 0.8.x, 0.9.0, or 0.9.1:** the older version you are running still controls that first update, so it will close and reopen once to install 0.9.2 or later. The install-on-exit behavior applies to updates from 0.9.2 onward.
 
-**Upgrading to 0.10.0:** update behavior is unchanged. Existing v0.9.4 installs keep their settings and command mappings, stay on **Push-to-talk**, and do not start using the microphone hands-free after the update. Hands-free is opt-in: it is off by default, and the first time you select it you must accept a consent dialog; existing consent is not assumed. No new startup flag or scheduled task is added. **Install on exit** continues to work the same way.
+**Upgrading to 0.10.0 or 0.10.1:** update behavior is unchanged. Existing v0.9.4 installs keep their settings and command mappings, stay on **Push-to-talk**, and do not start using the microphone hands-free after the update. v0.10.1 adds the floating hands-free status bubble and live-transcript bubble; v0.10.0 installs update to it normally. Hands-free is opt-in: it is off by default, and the first time you select it you must accept a consent dialog; existing consent is not assumed. No new startup flag or scheduled task is added. **Install on exit** continues to work the same way.
 
 <img src="docs/images/update-choice.png" width="620" alt="Update available dialog with Install on exit, Restart now, and Later buttons">
 
@@ -370,8 +383,8 @@ HexVoiceAssistant/
 ├─ CLA.md                         Contributor License Agreement accepted with pull requests
 ├─ CONTRIBUTING.md                Contribution process, DCO sign-off, CLA, tests, and PR checks
 ├─ SECURITY.md                    Security policy and private reporting
-├─ README.md                      Screenshots, usage, build, release, troubleshooting
-├─ docs/images/                   README icon, Home/theme-gallery/Hands-free/consent/license-agreement/update-dialog screenshots, social-preview source (upload manually in GitHub Settings → Social preview)
+├─ - **Hands-free mode is optional and off by default.** Opt in on the **Hands-free** page, accept the consent dialog, then say your wake phrase at the very start of an utterance (default "hey computer"). Finish with the stop phrase (default "stop listening") or after the silence grace (default 5 seconds, configurable 3–10). Commands run only from the final transcript after a wake phrase. Requires Hex 3.9.0+ on Windows with a GGUF streaming model. See [Hands-free mode](#using-hands-free-mode).                      Screenshots, usage, build, release, troubleshooting
+├─ docs/images/                   README icon, Home/theme-gallery/Hands-free/bubble/consent/license-agreement/update-dialog screenshots, social-preview source (upload manually in GitHub Settings → Social preview)
 ├─ src/
 │  └─ HexVoiceAssistant/
 │     ├─ HexVoiceAssistant.csproj  net8.0-windows WinForms app; version in <Version>
@@ -381,6 +394,7 @@ HexVoiceAssistant/
 │     ├─ MainForm.Actions.cs       Engine events, update/uninstall flows, startup and shutdown logic
 │     ├─ MainForm.HandsFree.cs     Hands-free page, consent flow, live caption, mic indicator, sign-in summary
 │     ├─ HandsFreeConsentDialog.cs Explicit opt-in consent and read-only audio information dialog
+│     ├─ HandsFreeBubble.cs        Always-on-top click-through status/live-caption bubble
 │     ├─ ThemePalette.cs           Seven theme palettes and System-theme resolution
 │     ├─ UiControls.cs             Themed cards, buttons, nav items, toggles, and theme tiles
 │     ├─ UiDrawing.cs              Rounded-rectangle and colour helpers
@@ -464,7 +478,7 @@ The workflow is [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and runs 
 **`release` job** (only for tags matching `v*`; needs `build`; `contents: write`):
 
 1. Check out the tagged commit and download the `release-assets` artifact.
-2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.10.0` must match `<Version>0.10.0</Version>`). A mismatch fails the job; no release is created or updated.
+2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.10.1` must match `<Version>0.10.1</Version>`). A mismatch fails the job; no release is created or updated.
 3. Verify the downloaded `LICENSE` matches the tracked file, re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE, and confirm all three assets are present.
 4. Using the preinstalled `gh` CLI with `GH_TOKEN: ${{ github.token }}`, create a GitHub Release for the tag with `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` (title `Hex Voice Assistant vX.Y.Z`, generated notes, marked latest). If a release for the tag already exists, upload all three assets with `gh release upload --clobber` instead, so reruns are idempotent and replace the assets without duplicating the release.
 
@@ -472,17 +486,17 @@ The workflow uses no `.ps1`/`.bat` helper files and no third-party release actio
 
 The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
 
-1. Bump `<Version>` in the project file (for example to `0.10.1`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
+1. Bump `<Version>` in the project file (for example to `0.10.2`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
 2. Tag that merged commit with the matching tag and push the tag:
 
    ```text
-   git tag v0.10.1
-   git push origin v0.10.1
+   git tag v0.10.2
+   git push origin v0.10.2
    ```
 
 3. The tag push runs CI. When the `build` and `release` jobs pass, the release is available and installed copies can update to it.
 
-Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.10.0` is the current release and `v0.6.0` was the initial release.
+Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.10.1` is the current release and `v0.6.0` was the initial release.
 
 ## Developer testing overrides
 
@@ -513,8 +527,8 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **No update is offered**
 
-- Updates are published by CI from `v*` tags; `v0.10.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
-- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.10.1`, and whose version is strictly newer than the app's current version (for example, `v0.10.1` is offered to a `0.10.0` app, while `v0.10.0` is not). If you are already on the latest version, no update is offered.
+- Updates are published by CI from `v*` tags; `v0.10.1` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
+- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.10.2`, and whose version is strictly newer than the app's current version (for example, `v0.10.2` is offered to a `0.10.1` app, while `v0.10.1` is not). If you are already on the latest version, no update is offered.
 - If the launch check is disabled, use **Check for updates** manually; the manual check behaves identically.
 - The release must contain `HexVoiceAssistant.exe` and `SHA256SUMS.txt`; if the EXE or a valid checksum is missing, the app reports an update error. Releases also include `LICENSE`, which the updater does not download.
 - If the update check fails with a network or GitHub rate-limit error, try again later.
@@ -581,7 +595,7 @@ Starting with **v0.9.0**, Hex Voice Assistant is released under the [Hex Voice A
 - **In the app:** open **License** in the sidebar to read the full license. The same `LICENSE` file is embedded in the executable and included with each release.
 - **First-run agreement:** before installing or starting for the first time, the app shows the full license and requires **Agree and continue**; **Decline and exit** leaves nothing installed. The accepted version, a fingerprint of the license text, and the acceptance time are stored in `app-settings.json`. If the license text changes, the app asks once again. This applies to portable runs and to an app that has just been updated. Acceptance is a condition of use and does not change the license terms.
 
-The license text and terms were not changed for **v0.10.0**, so existing installs do not need to accept the license again.
+The license text and terms were not changed for **v0.10.0** or **v0.10.1**, so existing installs do not need to accept the license again.
 
 ### Trademarks and affiliation
 
