@@ -32,7 +32,7 @@ Out of scope:
 
 ## Security Properties
 
-- **Updates.** The app checks the latest GitHub Release of the fixed public repository `Revolx/HexVoiceAssistant`; update assets are downloaded only from that release. The downloaded EXE is verified by SHA-256 against the release's `SHA256SUMS.txt` or its asset digest (when both are present, both must match), and its embedded version must match the release version. A mismatch aborts the update before the download is run. Updates apply only to the installed copy, not `--portable`.
+- **Updates.** The app checks the latest GitHub Release of the fixed public repository `Revolx/HexVoiceAssistant` on launch (when the launch check is enabled) and when requested; update assets are downloaded only from that release after explicit confirmation. The downloaded EXE is verified by SHA-256 against the release's `SHA256SUMS.txt` or its asset digest (when both are present, both must match), and its embedded version must match the release version. A mismatch aborts the update before the download is run. Updates apply only to the installed copy, not `--portable`.
 - **No execution of speech.** Spoken text is never passed to PowerShell, cmd, or another shell or interpreter. Transcripts are matched locally against built-in actions and configured apps; unmatched text is only displayed and logged.
 - **Only mapped targets execute.** Apps launch only from built-in actions or the local command mapping (a matching Start Menu shortcut or the configured target). Script targets (`.ps1`, `.bat`, `.cmd`) are rejected when mappings load.
 - **Closing requires confirmation.** `Close <app>` asks first and terminates only the processes listed for that app under `processes`.

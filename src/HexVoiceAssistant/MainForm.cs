@@ -24,6 +24,7 @@ internal sealed class MainForm : Form
     private readonly ComboBox _themeBox = new() { Width = 140, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 2, 0, 0) };
     private readonly CheckBox _trayCheck = new() { Text = "Minimize to system tray when closed", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
     private readonly CheckBox _startCheck = new() { Text = "Start assistant when this app opens", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
+    private readonly CheckBox _updateOnLaunchCheck = new() { Text = "Check for updates when this app opens", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
     private readonly CheckBox _startWithWindowsCheck = new() { Text = "Start with Windows (runs minimized to the tray)", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
 
     private NotifyIcon _tray = null!;
@@ -39,6 +40,8 @@ internal sealed class MainForm : Form
     private bool _maintenanceBusy;
     private bool _suppressSettingEvents;
     private bool _trayHintShown;
+    private bool _autoUpdateCheckRunning;
+    private CancellationTokenSource? _autoUpdateCheckCts;
 
     public MainForm(VoiceAssistantService service, CommandLineOptions options)
     {
@@ -256,6 +259,7 @@ internal sealed class MainForm : Form
         leftFlow.Controls.Add(themeRow);
         leftFlow.Controls.Add(_trayCheck);
         leftFlow.Controls.Add(_startCheck);
+        leftFlow.Controls.Add(_updateOnLaunchCheck);
         leftFlow.Controls.Add(_startWithWindowsCheck);
 
         StyleSecondary(_updateButton);
@@ -286,12 +290,14 @@ internal sealed class MainForm : Form
         if (_themeBox.SelectedIndex < 0) _themeBox.SelectedIndex = 0;
         _trayCheck.Checked = _settings.MinimizeToTray;
         _startCheck.Checked = _settings.StartAssistantOnLaunch;
+        _updateOnLaunchCheck.Checked = _settings.CheckForUpdatesOnLaunch;
         _startWithWindowsCheck.Checked = _settings.StartWithWindows;
         _startWithWindowsCheck.Enabled = !_portable && InstallationService.IsRunningInstalled();
 
         _themeBox.SelectedIndexChanged += OnThemeChanged;
         _trayCheck.CheckedChanged += OnMinimizeToTrayChanged;
         _startCheck.CheckedChanged += OnStartAssistantOnLaunchChanged;
+        _updateOnLaunchCheck.CheckedChanged += OnCheckForUpdatesOnLaunchChanged;
         _startWithWindowsCheck.CheckedChanged += OnStartWithWindowsChanged;
     }
 
@@ -366,6 +372,13 @@ internal sealed class MainForm : Form
     {
         if (_suppressSettingEvents) return;
         _settings.StartAssistantOnLaunch = _startCheck.Checked;
+        SaveSettings();
+    }
+
+    private void OnCheckForUpdatesOnLaunchChanged(object? sender, EventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.CheckForUpdatesOnLaunch = _updateOnLaunchCheck.Checked;
         SaveSettings();
     }
 
@@ -485,6 +498,7 @@ internal sealed class MainForm : Form
         _trayStopItem.Enabled = canStop;
         _trayUpdateItem.Enabled = canMaintain;
         _startWithWindowsCheck.Enabled = installed && !_maintenanceBusy && !_shutdownStarted;
+        _updateOnLaunchCheck.Enabled = installed && !_maintenanceBusy && !_shutdownStarted;
         UpdateStatusColor();
     }
 
@@ -662,6 +676,7 @@ internal sealed class MainForm : Form
         }
 
         _maintenanceBusy = true;
+        CancelAutoUpdateCheck();
         UpdateControlStates(_currentState);
         try
         {
@@ -714,6 +729,54 @@ internal sealed class MainForm : Form
             _maintenanceBusy = false;
             if (!IsDisposed && !_exitRequested && !_shutdownStarted) UpdateControlStates(_currentState);
         }
+    }
+
+    private async Task CheckForUpdatesOnLaunchAsync()
+    {
+        if (!_settings.CheckForUpdatesOnLaunch || _portable || !InstallationService.IsRunningInstalled()) return;
+        if (_maintenanceBusy || _shutdownStarted || _autoUpdateCheckRunning) return;
+
+        _autoUpdateCheckRunning = true;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        _autoUpdateCheckCts = cts;
+        try
+        {
+            var latest = await UpdateService.GetLatestAvailableAsync(AppInfo.Version, cts.Token);
+            if (IsDisposed || _shutdownStarted || cts.IsCancellationRequested || _maintenanceBusy) return;
+
+            if (latest is null)
+            {
+                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").");
+                return;
+            }
+
+            AppLog.Info("UPDATE_AVAILABLE_ON_LAUNCH: " + latest.TagName);
+            var action = _service.IsActive
+                ? "Stop the assistant, then click Check for updates."
+                : "Click Check for updates to install it.";
+            SetUpdateStatus($"Version {latest.TagName} is available. {action}");
+            if (!Visible) ShowBalloon($"Hex Voice Assistant {latest.TagName} is available.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("UPDATE_CHECK_ON_LAUNCH_FAILED: " + ex.Message);
+            if (!IsDisposed && !_shutdownStarted && !_maintenanceBusy)
+                SetUpdateStatus("Could not check for updates. Click Check for updates to try again.");
+        }
+        finally
+        {
+            _autoUpdateCheckRunning = false;
+            if (ReferenceEquals(_autoUpdateCheckCts, cts)) _autoUpdateCheckCts = null;
+        }
+    }
+
+    private void CancelAutoUpdateCheck()
+    {
+        try { _autoUpdateCheckCts?.Cancel(); }
+        catch (ObjectDisposedException) { }
     }
 
     private async Task UninstallAsync()
@@ -771,6 +834,7 @@ internal sealed class MainForm : Form
         }
 
         if (_settings.StartAssistantOnLaunch) _ = StartAssistantAsync();
+        if (_settings.CheckForUpdatesOnLaunch) _ = CheckForUpdatesOnLaunchAsync();
     }
 
     private async void OnFormClosing(object? sender, FormClosingEventArgs e)

@@ -6,7 +6,7 @@
 
 Hex Voice Assistant is a push-to-talk voice command app for Windows. Hex turns your speech into text; this app matches the transcript to a small set of approved Windows actions or to applications you have configured, and runs the match. It ships as one self-contained C# WinForms executable: no installer package, no PowerShell or batch scripts, and no separate .NET runtime.
 
-Current version: **0.7.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj).
+Current version: **0.8.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj).
 
 **At a glance**
 
@@ -59,7 +59,7 @@ Current version: **0.7.0**, controlled by `<Version>` in [`src/HexVoiceAssistant
 
 ## Install and first run
 
-1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.7.0` is the current release and `v0.6.0` was the initial release.
+1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.8.0` is the current release and `v0.6.0` was the initial release.
 2. Put the EXE anywhere convenient and double-click it.
 3. On the first normal launch, the app:
    - copies itself to `%LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe`;
@@ -167,17 +167,19 @@ Settings are saved for the current Windows user in `%LOCALAPPDATA%\HexVoiceAssis
 | Theme | `System` (follows the Windows app theme), `Light`, or `Dark`. |
 | Minimize to system tray when closed | When on, closing the window hides it to the notification area instead of exiting; the tray icon brings it back. When off, closing the window exits the app. |
 | Start assistant when this app opens | When on, listening starts automatically when the app opens. When off, start the assistant from the app. |
+| Check for updates when this app opens | On by default for installed copies. Performs a read-only GitHub release check on launch and reports availability; it does not download or install without confirmation. Disabled in portable mode. |
 | Start with Windows (runs minimized to the tray) | Installed copy only. Adds or removes a **Hex Voice Assistant** shortcut in your Startup folder that launches the installed EXE with `--minimized`; no registry entry or administrator rights are needed. |
 
 ## Updates
 
 Update checks are built into the app and use GitHub Releases for the public repository [`Revolx/HexVoiceAssistant`](https://github.com/Revolx/HexVoiceAssistant).
 
-- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.7.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
+- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.8.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
+- **Launch check.** When enabled (the default for installed copies), the app performs a read-only update check when it opens and reports availability in the update status, plus a tray notification if the window is hidden. It never downloads or installs without the normal confirmation. You can turn this off with **Check for updates when this app opens**. A failed background check is logged and shown only in the status label, never as a popup.
 - **Assets.** A release must publish `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (standard `sha256sum` format: `<sha256>  HexVoiceAssistant.exe`). The app downloads the checksum, downloads the EXE into a temporary folder under `%TEMP%\HexVoiceAssistant-update-*`, verifies its SHA-256, cross-checks GitHub's release asset digest when present, and confirms the downloaded EXE's embedded file version matches the release tag. Any mismatch stops the update before the downloaded EXE is run.
 - **Install.** The app closes, and the downloaded EXE is launched in update-helper mode (`--apply-update`). The helper waits for the app to exit, replaces the installed EXE, removes stray files from the install folder, and starts the installed app again. It runs from the temporary download, not from the install folder, so that staging folder is left under `%TEMP%`; stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
 - **Stop the assistant first.** The in-app update action is disabled while the assistant is running. Stop the assistant before updating.
-- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.7.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
+- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.8.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
 
 You can verify a release download yourself by comparing the SHA-256 of `HexVoiceAssistant.exe` with the value in `SHA256SUMS.txt`.
 
@@ -216,7 +218,7 @@ Nothing in the per-user data folder belongs in the repository. The activity log 
 - **Restricted mappings.** Targets ending in `.ps1`, `.bat`, or `.cmd` are rejected when mappings load. Everything else is launched through the Windows shell as configured; the app is not a sandbox, so only add apps and targets you trust.
 - **No elevation.** The app runs with your normal user rights, installs per-user, and uses Startup-folder shortcuts rather than system services or registry startup entries.
 - **Verified updates.** Updates come only from GitHub Releases for `Revolx/HexVoiceAssistant`, must be newer than the running version, and are SHA-256 verified against the release checksum and GitHub's asset digest when present. The downloaded EXE's embedded version must also match the release tag. Any mismatch aborts the update before the downloaded EXE is run in helper mode.
-- **Local data and privacy.** Settings, mappings, and logs stay in `%LOCALAPPDATA%\HexVoiceAssistant`. The app has no telemetry and makes no network requests of its own except the GitHub update check; Hex handles speech-to-text under its own setup and terms.
+- **Local data and privacy.** Settings, mappings, and logs stay in `%LOCALAPPDATA%\HexVoiceAssistant`. The app has no telemetry and makes no network requests of its own except GitHub update checks (manual and, when enabled, one on launch) and update downloads you approve; Hex handles speech-to-text under its own setup and terms.
 - **Not included.** There is no always-on wake word, no AI/LLM command interpretation, and no unrestricted command execution.
 - **Reporting vulnerabilities.** Please report security issues privately; see the [security policy](SECURITY.md) for scope and contact details.
 
@@ -315,17 +317,17 @@ The workflow uses no `.ps1`/`.bat` helper files and no third-party release actio
 
 The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
 
-1. Bump `<Version>` in the project file (for example to `0.8.0`) and commit it to `main`.
+1. Bump `<Version>` in the project file (for example to `0.9.0`) and commit it to `main`.
 2. Tag that commit with the matching tag and push the tag:
 
    ```text
-   git tag v0.8.0
-   git push origin v0.8.0
+   git tag v0.9.0
+   git push origin v0.9.0
    ```
 
 3. The tag push runs CI. When the `build` and `release` jobs pass, the release is available and installed copies can update to it.
 
-Pushing to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with both assets. `v0.7.0` is the current release and `v0.6.0` was the initial release.
+Pushing to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with both assets. `v0.8.0` is the current release and `v0.6.0` was the initial release.
 
 ## Developer testing overrides
 
@@ -355,8 +357,9 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **No update is offered**
 
-- Updates are published by CI from `v*` tags; `v0.7.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
-- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.8.0`, and whose version is strictly newer than the app's current `0.7.0`. If you are already on the latest version, no update is offered.
+- Updates are published by CI from `v*` tags; `v0.8.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
+- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.9.0`, and whose version is strictly newer than the app's current `0.8.0`. If you are already on the latest version, no update is offered.
+- If the launch check is disabled, use **Check for updates** manually; the manual check behaves identically.
 - The release must contain `HexVoiceAssistant.exe` and `SHA256SUMS.txt`; if the EXE or a valid checksum is missing, the app reports an update error.
 - If the update check fails with a network or GitHub rate-limit error, try again later.
 

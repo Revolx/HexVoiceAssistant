@@ -9,7 +9,7 @@
     <AssemblyName>HexVoiceAssistant</AssemblyName>
     <RootNamespace>HexVoiceAssistant</RootNamespace>
     <ApplicationIcon>HexVoiceAssistant.ico</ApplicationIcon>
-    <Version>0.7.0</Version>
+    <Version>0.8.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>embedded</DebugType>
     <DebugSymbols>false</DebugSymbols>

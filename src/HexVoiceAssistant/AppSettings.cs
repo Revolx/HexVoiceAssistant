@@ -7,6 +7,7 @@ public sealed class AppSettings
     public string Theme { get; set; } = "System";
     public bool MinimizeToTray { get; set; } = true;
     public bool StartAssistantOnLaunch { get; set; } = false;
+    public bool CheckForUpdatesOnLaunch { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
 }
 
