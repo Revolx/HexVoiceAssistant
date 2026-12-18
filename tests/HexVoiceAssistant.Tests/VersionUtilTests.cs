@@ -91,4 +91,24 @@ public class VersionUtilTests
     {
         Assert.False(VersionUtil.IsNewer(tag, new Version(0, 6, 0)));
     }
+
+    [Fact]
+    public void TryGetFileVersion_ReadsTheAppAssemblyVersion()
+    {
+        var assemblyPath = typeof(UpdateService).Assembly.Location;
+        Assert.True(File.Exists(assemblyPath));
+        Assert.True(UpdateService.TryGetFileVersion(assemblyPath, out var version));
+        Assert.Equal(VersionUtil.Normalize(AppInfo.Version), version);
+        Assert.False(UpdateService.TryGetFileVersion(
+            Path.Combine(Path.GetTempPath(), "hexvoice-missing-" + Guid.NewGuid().ToString("N") + ".exe"),
+            out _));
+    }
+
+    [Fact]
+    public void EnsureDownloadedVersionMatches_AcceptsCurrentAndRejectsDifferentVersion()
+    {
+        var assemblyPath = typeof(UpdateService).Assembly.Location;
+        UpdateService.EnsureDownloadedVersionMatches(assemblyPath, AppInfo.Version);
+        Assert.Throws<InvalidDataException>(() => UpdateService.EnsureDownloadedVersionMatches(assemblyPath, new Version(9, 9, 9, 9)));
+    }
 }

@@ -37,6 +37,7 @@ public sealed class VoiceAssistantService : IDisposable
     private Task? _runTask;
     private HexCli? _hex;
     private AppCatalog? _catalog;
+    private ConfigFileChangeTracker? _configTracker;
     private volatile bool _recording;
     private AssistantState _state = AssistantState.Stopped;
     private bool _disposed;
@@ -80,6 +81,7 @@ public sealed class VoiceAssistantService : IDisposable
 
                 SetState(AssistantState.Starting, "Loading command mappings...");
                 _catalog = ConfigStore.LoadCatalog();
+                _configTracker = new ConfigFileChangeTracker(AppPaths.ConfigPath);
                 token.ThrowIfCancellationRequested();
 
                 _runTask = Task.Run(() => PollLoopAsync(token), CancellationToken.None);
@@ -365,6 +367,7 @@ public sealed class VoiceAssistantService : IDisposable
 
     private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token)
     {
+        ReloadConfigIfChanged();
         if (_catalog is null) return;
         var action = VoiceCommandParser.Parse(transcript, _catalog);
 
@@ -483,6 +486,23 @@ public sealed class VoiceAssistantService : IDisposable
                 AppLog.Warn("UNMATCHED: " + transcript);
                 Notify("I heard: " + Shorten(transcript, 120) + ". I couldn't match that to an approved command.");
                 break;
+        }
+    }
+
+    private void ReloadConfigIfChanged()
+    {
+        if (_catalog is null || _configTracker is null || !_configTracker.HasChanged()) return;
+
+        try
+        {
+            _catalog = ConfigStore.LoadCatalog();
+            AppLog.Info("CONFIG_RELOADED: " + AppPaths.ConfigPath);
+            Notify("Command mappings reloaded.");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("CONFIG_RELOAD_FAILED: " + ex.Message);
+            Notify("applications.json could not be reloaded. The previous command mappings are still active.");
         }
     }
 

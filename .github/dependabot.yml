@@ -1,0 +1,16 @@
+version: 2
+
+updates:
+  # The test project is the only project with NuGet package references.
+  - package-ecosystem: "nuget"
+    directory: "/tests/HexVoiceAssistant.Tests"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  # Actions used by .github/workflows/ci.yml.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

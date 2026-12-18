@@ -136,13 +136,18 @@ public static class UpdateService
             File.Move(partialPath, finalPath, overwrite: true);
 
             progress?.Report("Verifying the update...");
+            string actualHash;
             await using (var hashStream = File.OpenRead(finalPath))
             {
                 var actualBytes = await SHA256.HashDataAsync(hashStream, cancellationToken).ConfigureAwait(false);
-                var actualHash = Convert.ToHexString(actualBytes);
-                if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("The downloaded update did not match the published SHA-256 checksum.");
+                actualHash = Convert.ToHexString(actualBytes);
             }
+            if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The downloaded update did not match the published SHA-256 checksum.");
+            if (update.ExecutableDigest is not null &&
+                !string.Equals(actualHash, update.ExecutableDigest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The downloaded update did not match the release asset digest.");
+            EnsureDownloadedVersionMatches(finalPath, update.Version);
             return finalPath;
         }
         catch
@@ -254,6 +259,32 @@ public static class UpdateService
     }
 
     public static bool IsSha256(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
+
+    public static void EnsureDownloadedVersionMatches(string path, Version expectedVersion)
+    {
+        if (!TryGetFileVersion(path, out var actualVersion))
+            throw new InvalidDataException("The downloaded update does not contain a readable version.");
+        var expected = VersionUtil.Normalize(expectedVersion);
+        if (VersionUtil.Normalize(actualVersion) != expected)
+            throw new InvalidDataException($"The downloaded update reports version {actualVersion}, but the release is {expected}.");
+    }
+
+    public static bool TryGetFileVersion(string path, out Version version)
+    {
+        version = new Version(0, 0, 0, 0);
+        try
+        {
+            var info = FileVersionInfo.GetVersionInfo(path);
+            if (VersionUtil.TryParseTag(info.FileVersion, out version)) return true;
+            if (VersionUtil.TryParseTag(info.ProductVersion, out version)) return true;
+            version = new Version(0, 0, 0, 0);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static string? NormalizeDigest(string? digest)
     {

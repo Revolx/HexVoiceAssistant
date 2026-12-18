@@ -67,6 +67,31 @@ internal static class Program
         AppLog.Initialize();
         AppLog.Info("Application process started. Version " + AppInfo.VersionText);
 
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, eventArgs) =>
+        {
+            AppLog.Error("UI_THREAD_EXCEPTION: " + eventArgs.Exception);
+            try
+            {
+                MessageBox.Show(
+                    "Hex Voice Assistant hit an unexpected error. The details were written to the activity log." +
+                    Environment.NewLine + Environment.NewLine + eventArgs.Exception.Message,
+                    AppInfo.Name,
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            catch
+            {
+            }
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>
+            AppLog.Error("UNHANDLED_EXCEPTION: " + eventArgs.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, eventArgs) =>
+        {
+            AppLog.Error("UNOBSERVED_TASK_EXCEPTION: " + eventArgs.Exception);
+            eventArgs.SetObserved();
+        };
+
         var options = CommandLineOptions.Parse(args);
 
         if (options.Mode == AppMode.ApplyUpdate)

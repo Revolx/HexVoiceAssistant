@@ -63,6 +63,16 @@ internal sealed class MainForm : Form
         Font = new Font("Segoe UI", 9F);
         BackColor = Color.FromArgb(246, 247, 250);
 
+        try
+        {
+            var appIcon = System.Drawing.Icon.ExtractAssociatedIcon(AppPaths.CurrentExecutablePath);
+            if (appIcon is not null) Icon = appIcon;
+        }
+        catch
+        {
+            // The default form icon is fine if the embedded icon cannot be read.
+        }
+
         BuildLayout();
         BuildTray();
         WireEngineEvents();
@@ -302,7 +312,7 @@ internal sealed class MainForm : Form
         _tray = new NotifyIcon
         {
             Text = AppInfo.Name,
-            Icon = SystemIcons.Application,
+            Icon = Icon ?? SystemIcons.Application,
             ContextMenuStrip = _trayMenu,
             Visible = true,
         };
