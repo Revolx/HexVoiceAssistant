@@ -123,6 +123,8 @@ internal static class Program
             return 0;
         }
 
+        if (!EnsureLicenseAccepted()) return 0;
+
         if (options.Mode != AppMode.Portable && !InstallationService.IsRunningInstalled())
         {
             try
@@ -152,5 +154,40 @@ internal static class Program
         _ = Task.Run(UpdateService.CleanupLeftovers);
         Application.Run(form);
         return 0;
+    }
+
+    private static bool EnsureLicenseAccepted()
+    {
+        var settings = SettingsStore.Load();
+        if (LicenseText.IsAccepted(settings.AcceptedLicenseFingerprint)) return true;
+
+        var palette = ThemeCatalog.Resolve(settings.Theme, ThemeCatalog.SystemPrefersDark());
+        using var dialog = new LicenseConsentDialog(palette);
+        if (dialog.ShowDialog() != DialogResult.OK)
+        {
+            AppLog.Info("LICENSE_DECLINED version=" + LicenseText.Version);
+            return false;
+        }
+
+        settings.AcceptedLicenseVersion = LicenseText.Version;
+        settings.AcceptedLicenseFingerprint = LicenseText.Fingerprint;
+        settings.LicenseAcceptedAtUtc = DateTimeOffset.UtcNow;
+        try
+        {
+            SettingsStore.Save(settings);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("LICENSE_ACCEPTANCE_SAVE_FAILED: " + ex);
+            MessageBox.Show(
+                "The license acceptance could not be saved:" + Environment.NewLine + Environment.NewLine + ex.Message,
+                AppInfo.Name,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return false;
+        }
+
+        AppLog.Info("LICENSE_ACCEPTED version=" + LicenseText.Version);
+        return true;
     }
 }

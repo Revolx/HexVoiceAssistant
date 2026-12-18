@@ -1,0 +1,87 @@
+name: PR policy
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  contribution-terms:
+    name: DCO and CLA
+    # Automated dependency PRs (for example Dependabot) cannot accept the CLA.
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check DCO sign-offs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          # The base and head commits normally come with the checkout. Fetch them
+          # explicitly when a fork or an advanced base branch leaves one missing.
+          git fetch --no-tags origin "$BASE_SHA" 2>/dev/null || true
+          if ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          fi
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "::error::Could not resolve the pull request base commit."
+            exit 1
+          fi
+
+          mapfile -t commits < <(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
+          failed=0
+          for commit in "${commits[@]}"; do
+            subject=$(git log -1 --format=%s "$commit")
+            author_email=$(git log -1 --format=%ae "$commit" | tr '[:upper:]' '[:lower:]')
+            committer_email=$(git log -1 --format=%ce "$commit" | tr '[:upper:]' '[:lower:]')
+            body=$(git log -1 --format=%B "$commit")
+            signed=0
+            while IFS= read -r line; do
+              case "$line" in
+                Signed-off-by:*)
+                  email=$(printf '%s\n' "$line" | sed -n 's/.*<\([^>]*\)>.*/\1/p' | tr '[:upper:]' '[:lower:]')
+                  if [ -n "$email" ] && { [ "$email" = "$author_email" ] || [ "$email" = "$committer_email" ]; }; then
+                    signed=1
+                  fi
+                  ;;
+              esac
+            done <<< "$body"
+            if [ "$signed" -ne 1 ]; then
+              echo "::error::Commit ${commit:0:12} lacks a Signed-off-by line matching the author or committer: $subject"
+              failed=1
+            fi
+          done
+
+          if [ "$failed" -ne 0 ]; then
+            echo "Every non-merge commit in this pull request must be signed off under the DCO."
+            echo "Create signed-off commits with: git commit -s"
+            echo "For the last commit: git commit --amend --signoff --no-edit"
+            echo "For a branch: git rebase --signoff origin/main"
+            echo "See CONTRIBUTING.md for details."
+            exit 1
+          fi
+          echo "All non-merge commits carry a matching DCO sign-off."
+
+      - name: Check CLA acceptance
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          if ! grep -Eiq '^[[:space:]]*-[[:space:]]*\[[xX]\][[:space:]]+I have read and agree to the Contributor License Agreement' <<< "${PR_BODY:-}"; then
+            echo "::error::The CLA acceptance box in the pull request description is not checked."
+            echo "Read CLA.md and check: - [x] I have read and agree to the Contributor License Agreement (CLA.md)."
+            echo "See CONTRIBUTING.md for details."
+            exit 1
+          fi
+          echo "CLA acceptance checkbox is checked."

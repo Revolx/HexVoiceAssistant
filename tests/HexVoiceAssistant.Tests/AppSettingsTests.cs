@@ -15,6 +15,28 @@ public class AppSettingsTests
         Assert.False(settings.StartAssistantOnLaunch);
         Assert.True(settings.CheckForUpdatesOnLaunch);
         Assert.False(settings.StartWithWindows);
+        Assert.Null(settings.AcceptedLicenseVersion);
+        Assert.Null(settings.AcceptedLicenseFingerprint);
+        Assert.Null(settings.LicenseAcceptedAtUtc);
+    }
+
+    [Fact]
+    public void LicenseAcceptance_RoundTripsThroughJson()
+    {
+        var original = new AppSettings
+        {
+            AcceptedLicenseVersion = "1.0.0",
+            AcceptedLicenseFingerprint = new string('a', 64),
+            LicenseAcceptedAtUtc = new DateTimeOffset(2026, 12, 18, 5, 0, 0, TimeSpan.Zero),
+        };
+
+        var json = JsonSerializer.Serialize(original);
+        var loaded = JsonSerializer.Deserialize<AppSettings>(json);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(original.AcceptedLicenseVersion, loaded!.AcceptedLicenseVersion);
+        Assert.Equal(original.AcceptedLicenseFingerprint, loaded.AcceptedLicenseFingerprint);
+        Assert.Equal(original.LicenseAcceptedAtUtc, loaded.LicenseAcceptedAtUtc);
     }
 
     [Fact]

@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace HexVoiceAssistant;
@@ -61,7 +59,7 @@ internal sealed class LicenseDialog : Form
         };
         var subtitle = new Label
         {
-            Text = "Hex Voice Assistant Noncommercial License 1.0.0 · source-available, not open source",
+            Text = $"Hex Voice Assistant Noncommercial License {LicenseText.Version} · source-available, not open source",
             AutoSize = true,
             Font = new Font("Segoe UI", 9F),
             ForeColor = palette.TextSecondary,
@@ -85,7 +83,7 @@ internal sealed class LicenseDialog : Form
             BackColor = palette.CardBackground,
             ForeColor = palette.TextPrimary,
             Font = new Font("Consolas", 8.75F),
-            Text = ReadLicenseText(),
+            Text = LicenseText.DisplayText,
             TabStop = true,
             ShortcutsEnabled = true,
         };
@@ -154,45 +152,6 @@ internal sealed class LicenseDialog : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private static string ReadLicenseText()
-    {
-        string raw;
-        try
-        {
-            using var stream = typeof(LicenseDialog).Assembly.GetManifestResourceStream("HexVoiceAssistant.LICENSE");
-            if (stream is null) return "The license text could not be loaded. See the LICENSE file in the repository." + Environment.NewLine;
-            using var reader = new StreamReader(stream);
-            raw = reader.ReadToEnd();
-        }
-        catch
-        {
-            return "The license text could not be loaded. See the LICENSE file in the repository." + Environment.NewLine;
-        }
-
-        // Present the embedded Markdown license as clean plain text for on-screen reading.
-        var normalized = raw.Replace("\r\n", "\n").Replace('\r', '\n');
-        var builder = new StringBuilder();
-        foreach (var sourceLine in normalized.Split('\n'))
-        {
-            var line = sourceLine.TrimEnd();
-            var content = line.TrimStart();
-            if (content.StartsWith("#", StringComparison.Ordinal))
-            {
-                line = content.TrimStart('#').TrimStart();
-            }
-            else if (content.StartsWith(">", StringComparison.Ordinal))
-            {
-                line = content[1..].TrimStart();
-            }
-
-            if (line.StartsWith("- ", StringComparison.Ordinal)) line = "• " + line[2..];
-            line = line.Replace("**", string.Empty, StringComparison.Ordinal);
-            line = Regex.Replace(line, @"\[([^\]]+)\]\([^)]+\)", "$1");
-            builder.AppendLine(line);
-        }
-
-        return builder.ToString().TrimEnd() + Environment.NewLine;
-    }
 
     private static void OpenLicenseUrl()
     {

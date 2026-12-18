@@ -9,6 +9,9 @@ public sealed class AppSettings
     public bool StartAssistantOnLaunch { get; set; } = false;
     public bool CheckForUpdatesOnLaunch { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
+    public string? AcceptedLicenseVersion { get; set; }
+    public string? AcceptedLicenseFingerprint { get; set; }
+    public DateTimeOffset? LicenseAcceptedAtUtc { get; set; }
 }
 
 public static class SettingsStore
