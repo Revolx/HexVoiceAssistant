@@ -358,8 +358,8 @@ The workflow uses no `.ps1`/`.bat` helper files and no third-party release actio
 
 The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
 
-1. Bump `<Version>` in the project file (for example to `0.9.4`) and commit it to `main`.
-2. Tag that commit with the matching tag and push the tag:
+1. Bump `<Version>` in the project file (for example to `0.9.4`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
+2. Tag that merged commit with the matching tag and push the tag:
 
    ```text
    git tag v0.9.4
@@ -368,7 +368,7 @@ The app version comes from the single `<Version>` property in `src/HexVoiceAssis
 
 3. The tag push runs CI. When the `build` and `release` jobs pass, the release is available and installed copies can update to it.
 
-Pushing to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.9.3` is the current release and `v0.6.0` was the initial release.
+Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.9.3` is the current release and `v0.6.0` was the initial release.
 
 ## Developer testing overrides
 
@@ -451,7 +451,7 @@ Pull requests are welcome, and the maintainer reviews and merges them. Sign off 
 
 - **DCO:** every non-merge commit in a pull request must include a `Signed-off-by:` line matching the commit author or committer. Create signed-off commits with `git commit -s`.
 - **CLA:** read [CLA.md](CLA.md) and check the acceptance box in the pull request template. The CLA lets the maintainer use, distribute, and relicense contributions; it is not a copyright assignment, and contributors keep their copyright.
-- **Checks:** the `DCO and CLA` PR policy check and the `Build, test and publish` CI check are required before a pull request can be merged. The policy check verifies DCO sign-offs and CLA acceptance; CI builds and runs the tests. Automated dependency pull requests pass the policy check as exempt while CI still builds and tests them.
+- **Checks:** branch protection requires the `DCO and CLA` PR policy check and the `Build, test and publish` CI check before a pull request can be merged, and blocks direct pushes to `main`. Changes to `main` therefore go through pull requests. The policy check verifies DCO sign-offs and CLA acceptance; CI builds and runs the tests. Automated dependency pull requests pass the policy check as exempt while CI still builds and tests them.
 - **Security:** report vulnerabilities privately using [SECURITY.md](SECURITY.md), not in a public pull request.
 
 ## License
