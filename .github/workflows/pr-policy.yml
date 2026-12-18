@@ -10,17 +10,24 @@ permissions:
 jobs:
   contribution-terms:
     name: DCO and CLA
-    # Automated dependency PRs (for example Dependabot) cannot accept the CLA.
-    if: github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     steps:
+      # Automated dependency PRs (for example Dependabot) cannot accept the CLA.
+      # Keep the job running and successful for them so the required check does
+      # not block dependency updates.
+      - name: Exempt automated dependency PRs
+        if: github.event.pull_request.user.type == 'Bot'
+        run: echo "Automated dependency pull request; DCO and CLA requirements are exempt."
+
       - name: Check out pull request history
+        if: github.event.pull_request.user.type != 'Bot'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Check DCO sign-offs
+        if: github.event.pull_request.user.type != 'Bot'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -74,6 +81,7 @@ jobs:
           echo "All non-merge commits carry a matching DCO sign-off."
 
       - name: Check CLA acceptance
+        if: github.event.pull_request.user.type != 'Bot'
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |

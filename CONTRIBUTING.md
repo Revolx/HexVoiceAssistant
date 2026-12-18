@@ -105,15 +105,15 @@ If you are contributing on behalf of an employer or another entity, make sure yo
 3. Run the test command above. For UI changes, also run the app with an isolated data root and check the affected pages and themes.
 4. Create signed-off commits (`git commit -s`).
 5. Open the pull request, fill in the template, check the CLA box, and describe what you tested.
-6. The maintainer reviews the change and merges it when it is ready. Address review comments with additional signed-off commits or an updated branch.
+6. The maintainer reviews the change and merges it when it is ready and the required checks pass. Address review comments with additional signed-off commits or an updated branch.
 
 ## What gets checked
 
-- **CI** builds the app and runs the test suite for every pull request.
-- **PR policy** verifies that every non-merge commit has a matching DCO sign-off and that the CLA box is checked.
+- **CI** builds the app and runs the test suite for every pull request. The `Build, test and publish` check is required to merge.
+- **PR policy** verifies that every non-merge commit has a matching DCO sign-off and that the CLA box is checked. The `DCO and CLA` check is required to merge.
 - A maintainer reviews the code, tests, and any UI impact before merging.
 
-Bot-authored dependency pull requests, such as Dependabot updates, are exempt from the PR policy check. The maintainer may still ask for changes or close a pull request that does not fit the project.
+Both required checks must pass before a pull request can be merged (branch protection is enabled on `main`). Bot-authored dependency pull requests, such as Dependabot updates, are exempt from the DCO and CLA requirements; the `DCO and CLA` check reports success for them, while CI still builds and tests the change. The maintainer may still ask for changes or close a pull request that does not fit the project.
 
 ## Questions
 

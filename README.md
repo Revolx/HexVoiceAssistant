@@ -451,7 +451,7 @@ Pull requests are welcome, and the maintainer reviews and merges them. Sign off 
 
 - **DCO:** every non-merge commit in a pull request must include a `Signed-off-by:` line matching the commit author or committer. Create signed-off commits with `git commit -s`.
 - **CLA:** read [CLA.md](CLA.md) and check the acceptance box in the pull request template. The CLA lets the maintainer use, distribute, and relicense contributions; it is not a copyright assignment, and contributors keep their copyright.
-- **Checks:** the `PR policy` workflow verifies DCO sign-offs and CLA acceptance, and CI builds and runs the tests. Automated dependency pull requests are exempt from the PR policy check.
+- **Checks:** the `DCO and CLA` PR policy check and the `Build, test and publish` CI check are required before a pull request can be merged. The policy check verifies DCO sign-offs and CLA acceptance; CI builds and runs the tests. Automated dependency pull requests pass the policy check as exempt while CI still builds and tests them.
 - **Security:** report vulnerabilities privately using [SECURITY.md](SECURITY.md), not in a public pull request.
 
 ## License
