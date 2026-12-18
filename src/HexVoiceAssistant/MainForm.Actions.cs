@@ -663,6 +663,7 @@ internal sealed partial class MainForm
         if (_shutdownStarted) return;
 
         _shutdownStarted = true;
+        try { _bubble?.HideBubble(); } catch (ObjectDisposedException) { }
         if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
         _exitRequested = true;
         _maintenanceBusy = true;
@@ -727,6 +728,15 @@ internal sealed partial class MainForm
                     _tray.Dispose();
                 }
                 _trayMenu?.Dispose();
+            }
+            catch
+            {
+            }
+            try
+            {
+                _bubble?.Close();
+                _bubble?.Dispose();
+                _bubble = null;
             }
             catch
             {
