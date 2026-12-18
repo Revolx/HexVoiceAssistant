@@ -21,7 +21,7 @@ dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Rele
 For a single-file build like the release:
 
 ```text
-dotnet publish src/HexVoiceAssistant/HexVoiceAssistant.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
+dotnet publish src/HexVoiceAssistant/HexVoiceAssistant.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
 
 To run a local build without touching your normal install, use a temporary data root and portable mode:
