@@ -22,7 +22,8 @@ In scope:
 - The per-user installer, Desktop and Startup shortcut creation, and uninstaller (`--uninstall-worker`).
 - Command mapping (`applications.json`) and settings parsing and validation.
 - Hex CLI commands issued by the app (`status`, `start`, `dictation ...`) and app-closing/process-termination behavior.
-- Local data handling: settings, command mappings, logs, and update/uninstall staging folders.
+- Hands-free mode's loopback integration with Hex's local API: reading the discovery file, sending the bearer/owner tokens only to `127.0.0.1`, and calling `/capabilities`, `/dictations`, the levels/partials event streams, heartbeat, finish, and cancel. The app does not call `/audio`, change Hex settings, or read Hex history.
+- Local data handling: settings (including hands-free consent), command mappings, logs, and update/uninstall staging folders.
 
 Out of scope:
 
@@ -33,16 +34,19 @@ Out of scope:
 ## Security Properties
 
 - **Updates.** The app checks the latest GitHub Release of the fixed public repository `Revolx/HexVoiceAssistant` on launch (when the launch check is enabled) and when requested; update assets are downloaded only from that release after explicit confirmation. The downloaded EXE is verified by SHA-256 against the release's `SHA256SUMS.txt` or its asset digest (when both are present, both must match), and its embedded version must match the release version. A mismatch aborts the update before the download is run. Updates apply only to the installed copy, not `--portable`.
-- **No execution of speech.** Spoken text is never passed to PowerShell, cmd, or another shell or interpreter. Transcripts are matched locally against built-in actions and configured apps; unmatched text is only displayed and logged.
+- **No execution of speech.** Spoken text is never passed to PowerShell, cmd, or another shell or interpreter. Transcripts are matched locally against built-in actions and configured apps. In push-to-talk mode unmatched text is displayed and logged. In hands-free mode, pre-wake, ambient, wake-only, and no-wake speech is never displayed, executed, or written to the activity log; post-wake speech appears in the live caption while the user speaks (including speech that later does not match an approved command), but unmatched post-wake speech is not written to the activity log or included in notifications, and final command transcripts are never logged.
 - **Only mapped targets execute.** Apps launch only from built-in actions or the local command mapping (a matching Start Menu shortcut or the configured target). Script targets (`.ps1`, `.bat`, `.cmd`) are rejected when mappings load.
 - **Closing requires confirmation.** `Close <app>` asks first and terminates only the processes listed for that app under `processes`.
 - **Per-user, no elevation.** Installation is per-user under `%LOCALAPPDATA%`; no administrator rights, services, or registry startup entries are used.
-- **No telemetry.** The app contacts GitHub only for update checks and downloads; Hex handles speech-to-text under its own setup and terms.
+- **Hands-free is opt-in and fail-closed.** Hands-free is off by default and requires an explicit consent dialog (versioned in settings) before the microphone is opened in that mode. The wake phrase must appear at the absolute start of the utterance, and commands run only from the final transcript after the wake phrase; partial transcripts never execute actions. The app discards pre-wake text, does not caption or log it, and logs hands-free metadata and executed action names rather than transcripts. It never silently falls back to push-to-talk or another listening mode. While a hands-free capture is active, Hex ignores its own shortcut and CLI capture requests; the app does not issue CLI dictations in that mode. **Stop assistant** cancels the capture and closes the microphone.
+- **Loopback-only integration and token handling.** Hands-free connects only to Hex's local API at `127.0.0.1` (system proxy disabled, redirects disabled). It reads the discovery file and bearer/owner tokens read-only; tokens are sent only to loopback and are never written to logs, settings, UI, notifications, or error messages. The app does not read `/audio`, call stream/control endpoints, or modify Hex settings, history, or logs.
+- **No telemetry.** The app contacts GitHub only for update checks and downloads. Hands-free network traffic goes only to Hex's local API on loopback; Hex handles microphone capture and speech-to-text under its own setup and terms.
 
 ## Limitations and Trust Model
 
 - The EXE is not code-signed (no Authenticode signature), so Windows SmartScreen may warn on first run. You can check a download against `SHA256SUMS.txt` from the official release.
 - There is no sandbox. Anything the app launches runs with your normal user rights.
-- Local data, the install folder, `%TEMP%` staging folders, and the Hex CLI are trusted. Anyone who can modify them can influence what the app runs. Review the activity log before sharing it; it records transcripts and executed actions.
+- Local data, the install folder, `%TEMP%` staging folders, the Hex CLI, and Hex's local API discovery file are trusted. Anyone who can modify them can influence what the app runs. Review the activity log before sharing it; push-to-talk can record heard/unmatched transcripts, while hands-free records metadata, executed action names, and sanitized errors rather than transcript text (post-wake speech can appear in the live caption while the user speaks).
+- **Open-microphone tradeoff.** While hands-free is listening, Hex keeps the microphone open and processes nearby speech locally, including speech before the wake phrase. The app discards pre-wake text and never runs or logs it, but it cannot prevent Hex from receiving or processing that audio, and Hex's own history, logs, retention, and settings are outside this app's control. Stop the assistant when you are not using hands-free. Hands-free also requires Hex 3.9.0+ on Windows with a streaming model; non-streaming models do not produce live partials, and the app stops with a clear error instead of listening without captions.
 
-Last updated: December 2026
+Last updated: December 2026 (hands-free mode added in v0.10.0)

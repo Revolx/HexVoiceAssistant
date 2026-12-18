@@ -39,6 +39,7 @@ public sealed class VoiceAssistantService : IDisposable
     private AppCatalog? _catalog;
     private ConfigFileChangeTracker? _configTracker;
     private volatile bool _recording;
+    private bool _handsFreeRun;
     private AssistantState _state = AssistantState.Stopped;
     private bool _disposed;
 
@@ -84,14 +85,57 @@ public sealed class VoiceAssistantService : IDisposable
                 _configTracker = new ConfigFileChangeTracker(AppPaths.ConfigPath);
                 token.ThrowIfCancellationRequested();
 
-                _runTask = Task.Run(() => PollLoopAsync(token), CancellationToken.None);
-                SetState(AssistantState.Listening, "Listening - hold Ctrl + Left Alt to speak.");
-                AppLog.Info("Assistant started. Push-to-talk: hold Ctrl + Left Alt.");
+                var settings = SettingsStore.Load();
+                if (HandsFreeSettings.IsOpenMic(settings))
+                {
+                    if (!HandsFreeSettings.IsConsentCurrent(settings))
+                        throw new AssistantStartException("Hands-free needs consent. Open the Hands-free page to review and enable it.");
+
+                    var client = new HexLocalApiClient();
+                    try
+                    {
+                        await HandsFreeRunner.ProbeAsync(client, token).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        client.Dispose();
+                        throw;
+                    }
+
+                    var options = HandsFreeRunner.OptionsFromSettings(settings);
+                    if (VoiceCommandText.Normalize(options.WakePhrase).Length == 0)
+                        throw new AssistantStartException("The wake phrase is not valid. Update it on the Hands-free page.");
+                    if (options.StopPhrase.Length > 0 && string.Equals(
+                        VoiceCommandText.Normalize(options.WakePhrase),
+                        VoiceCommandText.Normalize(options.StopPhrase),
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new AssistantStartException("The wake phrase and stop phrase must be different. Update them on the Hands-free page.");
+                    }
+                    var runner = new HandsFreeRunner(
+                        options,
+                        client,
+                        SetState,
+                        (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
+                        Notify);
+                    _handsFreeRun = true;
+                    SetState(AssistantState.Starting, "Starting hands-free...");
+                    _runTask = Task.Run(() => runner.RunAsync(token), CancellationToken.None);
+                    AppLog.Info("Hands-free mode starting. Wake phrase configured in settings.");
+                }
+                else
+                {
+                    _handsFreeRun = false;
+                    _runTask = Task.Run(() => PollLoopAsync(token), CancellationToken.None);
+                    SetState(AssistantState.Listening, "Listening - hold Ctrl + Left Alt to speak.");
+                    AppLog.Info("Assistant started. Push-to-talk: hold Ctrl + Left Alt.");
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 _runTask = null;
                 _runCts = null;
+                _handsFreeRun = false;
                 cts.Dispose();
                 SetState(AssistantState.Stopped, "Assistant stopped.");
             }
@@ -99,6 +143,7 @@ public sealed class VoiceAssistantService : IDisposable
             {
                 _runTask = null;
                 _runCts = null;
+                _handsFreeRun = false;
                 cts.Dispose();
                 var message = ex switch
                 {
@@ -148,7 +193,8 @@ public sealed class VoiceAssistantService : IDisposable
             }
 
             _recording = false;
-            await CancelDictationAsync().ConfigureAwait(false);
+            if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
+            _handsFreeRun = false;
             _runCts?.Dispose();
             _runCts = null;
             SetState(AssistantState.Stopped, "Assistant stopped.");
@@ -189,7 +235,8 @@ public sealed class VoiceAssistantService : IDisposable
         _runCts?.Dispose();
         _runCts = null;
         _recording = false;
-        await CancelDictationAsync().ConfigureAwait(false);
+        if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
+        _handsFreeRun = false;
     }
 
     private async Task EnsureHexReadyAsync(CancellationToken token)
@@ -365,7 +412,7 @@ public sealed class VoiceAssistantService : IDisposable
             SetState(AssistantState.Listening, "Listening - hold Ctrl + Left Alt to speak.");
     }
 
-    private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token)
+    private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token, bool handsFree = false)
     {
         ReloadConfigIfChanged();
         if (_catalog is null) return;
@@ -483,8 +530,16 @@ public sealed class VoiceAssistantService : IDisposable
                 break;
 
             default:
-                AppLog.Warn("UNMATCHED: " + transcript);
-                Notify("I heard: " + Shorten(transcript, 120) + ". I couldn't match that to an approved command.");
+                if (handsFree)
+                {
+                    AppLog.Warn("UNMATCHED_HANDSFREE");
+                    Notify("I could not match that to an approved command.");
+                }
+                else
+                {
+                    AppLog.Warn("UNMATCHED: " + transcript);
+                    Notify("I heard: " + Shorten(transcript, 120) + ". I couldn't match that to an approved command.");
+                }
                 break;
         }
     }

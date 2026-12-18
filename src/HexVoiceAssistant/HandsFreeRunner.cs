@@ -1,0 +1,362 @@
+namespace HexVoiceAssistant;
+
+/// <summary>
+/// Runs the optional open-microphone hands-free mode against the Hex local API.
+/// The runner never writes transcript text to the activity log or notifications;
+/// only metadata and the post-wake command passed to the command executor are used.
+/// </summary>
+internal sealed class HandsFreeRunner
+{
+    private const string DictationSource = "HexVoiceAssistant";
+    private const int MaxStartAttempts = 4;
+    private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan CaptionThrottle = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan PartialWatchdog = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan ResetGrace = TimeSpan.FromMilliseconds(1200);
+    private static readonly TimeSpan MaxUtterance = TimeSpan.FromSeconds(30);
+
+    private readonly HandsFreeOptions _options;
+    private readonly IHexDictationClient _client;
+    private readonly Action<AssistantState, string> _report;
+    private readonly Func<string, CancellationToken, Task> _execute;
+    private readonly Action<string> _notify;
+
+    public HandsFreeRunner(
+        HandsFreeOptions options,
+        IHexDictationClient client,
+        Action<AssistantState, string> report,
+        Func<string, CancellationToken, Task> execute,
+        Action<string> notify)
+    {
+        _options = options;
+        _client = client;
+        _report = report;
+        _execute = execute;
+        _notify = notify;
+    }
+
+    public static HandsFreeOptions OptionsFromSettings(AppSettings settings) =>
+        new(
+            settings.WakePhrase,
+            settings.StopPhrase,
+            TimeSpan.FromSeconds(HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceSeconds)),
+            ResetGrace,
+            MaxUtterance: MaxUtterance);
+
+    /// <summary>Preflight used by StartAsync so missing Hex/local-API/streaming support fails before listening starts.</summary>
+    public static async Task ProbeAsync(IHexDictationClient client, CancellationToken token)
+    {
+        HexApiCapabilities capabilities;
+        try
+        {
+            capabilities = await client.GetCapabilitiesAsync(token).ConfigureAwait(false);
+        }
+        catch (HexLocalApiException ex)
+        {
+            throw new AssistantStartException(StartErrorMessage(ex), ex);
+        }
+
+        if (!capabilities.ServiceCapture)
+            throw new AssistantStartException("Hands-free needs Hex 3.9.0 or later with its local API. Start Hex and try again, or switch to push-to-talk in the Hands-free page.");
+        if (!capabilities.DictationPartials)
+            throw new AssistantStartException("Hands-free needs Hex 3.9.0 or later with live partial transcripts. Start Hex and choose a streaming speech model, or switch to push-to-talk in the Hands-free page.");
+    }
+
+    public async Task RunAsync(CancellationToken token)
+    {
+        var started = false;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                IHexDictationSession? session = null;
+                try
+                {
+                    session = await StartSessionAsync(token).ConfigureAwait(false);
+                    if (!started)
+                    {
+                        started = true;
+                        AppLog.Info("HANDSFREE_STARTED");
+                        _notify("Hands-free listening - microphone on.");
+                    }
+
+                    var policy = new HandsFreePolicy(_options);
+                    _report(AssistantState.Listening, ListeningMessage);
+                    await RunSessionAsync(session, policy, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (HandsFreeFatalException ex)
+                {
+                    AppLog.Error("HANDSFREE_ERROR: " + ex.LogDetail);
+                    _report(AssistantState.Error, ex.Message);
+                    _notify(ex.Message);
+                    return;
+                }
+                catch (HexLocalApiException ex)
+                {
+                    var message = started ? RuntimeErrorMessage(ex) : StartErrorMessage(ex);
+                    AppLog.Error("HANDSFREE_ERROR: code=" + ex.Code);
+                    _report(AssistantState.Error, message);
+                    _notify(message);
+                    return;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    var message = "Hands-free stopped unexpectedly. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page.";
+                    AppLog.Error("HANDSFREE_ERROR: " + ex.GetType().Name);
+                    _report(AssistantState.Error, message);
+                    _notify(message);
+                    return;
+                }
+                finally
+                {
+                    if (session is not null)
+                    {
+                        if (token.IsCancellationRequested) await CancelQuietlyAsync(session).ConfigureAwait(false);
+                        try { await session.DisposeAsync().ConfigureAwait(false); }
+                        catch (Exception) { }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            try { (_client as IDisposable)?.Dispose(); }
+            catch (Exception) { }
+        }
+    }
+
+    private string ListeningMessage =>
+        "Hands-free listening - microphone on. Say \"" + _options.WakePhrase + "\" to start.";
+
+    private async Task<IHexDictationSession> StartSessionAsync(CancellationToken token)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await _client.StartDictationAsync(DictationSource, token).ConfigureAwait(false);
+            }
+            catch (HexLocalApiException ex) when (attempt < MaxStartAttempts && IsTransientStartError(ex.Code))
+            {
+                AppLog.Warn("HANDSFREE_START_RETRY: code=" + ex.Code + "; attempt=" + attempt);
+                await Task.Delay(TimeSpan.FromMilliseconds(500 * (1 << (attempt - 1))), token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static bool IsTransientStartError(string code) => code is
+        "dictation-busy" or "service-capture-busy" or "service-capture-unavailable" or "timeout" or "network-error" or "request-timeout";
+
+    private async Task RunSessionAsync(IHexDictationSession session, HandsFreePolicy policy, CancellationToken token)
+    {
+        var wasAwake = false;
+        var voiceSeen = false;
+        var lastVoiceAt = DateTimeOffset.MinValue;
+        var voiceBoutStart = DateTimeOffset.MinValue;
+        var lastPartialProgressAt = DateTimeOffset.MinValue;
+        var lastPartialSnapshot = string.Empty;
+        var lastCaption = string.Empty;
+        var lastCaptionAt = DateTimeOffset.MinValue;
+        string? endedCode = null;
+
+        void ReportError(string message, string logDetail) =>
+            throw new HandsFreeFatalException(message, logDetail);
+
+        void ShowCaption(string? caption, bool force)
+        {
+            var text = caption?.Trim() ?? string.Empty;
+            var now = DateTimeOffset.UtcNow;
+            if (!force && string.Equals(text, lastCaption, StringComparison.Ordinal)) return;
+            if (!force && now - lastCaptionAt < CaptionThrottle) return;
+            lastCaption = text;
+            lastCaptionAt = now;
+            _report(AssistantState.Recording, text.Length == 0 ? "Listening..." : "Hearing: " + Shorten(text, 160));
+        }
+
+        async Task<bool> HandleActionAsync(HandsFreeAction action, bool fromPartial)
+        {
+            switch (action.Kind)
+            {
+                case HandsFreeActionKind.None:
+                    if (fromPartial && policy.IsAwake)
+                    {
+                        ShowCaption(policy.Caption, force: !wasAwake);
+                        wasAwake = true;
+                    }
+                    return false;
+
+                case HandsFreeActionKind.CancelAndRestart:
+                    AppLog.Info("HANDSFREE_DISCARDED: reason=" + action.Reason);
+                    await CancelQuietlyAsync(session).ConfigureAwait(false);
+                    policy.Reset();
+                    return true;
+
+                case HandsFreeActionKind.Finish:
+                    wasAwake = false;
+                    _report(AssistantState.Transcribing, "Transcribing...");
+                    string transcript;
+                    try
+                    {
+                        transcript = await session.FinishAsync(token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        return true;
+                    }
+                    catch (HexLocalApiException ex) when (ex.Code is "capture-discarded" or "cancelled")
+                    {
+                        AppLog.Info("HANDSFREE_DISCARDED: reason=finish-" + ex.Code);
+                        policy.Reset();
+                        return true;
+                    }
+                    catch (HexLocalApiException ex)
+                    {
+                        ReportError(RuntimeErrorMessage(ex), "finish code=" + ex.Code);
+                        return true;
+                    }
+
+                    if (token.IsCancellationRequested) return true;
+                    var final = policy.ExtractFinal(transcript);
+                    AppLog.Info("HANDSFREE_FINISHED: reason=" + action.Reason + "; wake=" + (final.HasWake ? "yes" : "no") + "; result=" + final.Reason);
+                    if (!final.HasWake || final.Command.Length == 0)
+                    {
+                        policy.Reset();
+                        return true;
+                    }
+
+                    _report(AssistantState.Processing, "Command: " + Shorten(final.Command, 160));
+                    try
+                    {
+                        await _execute(final.Command, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Error("HANDSFREE_COMMAND_FAILED: " + ex.GetType().Name);
+                    }
+                    policy.Reset();
+                    return true;
+            }
+            return false;
+        }
+
+        while (!token.IsCancellationRequested)
+        {
+            while (session.Events.TryRead(out var ev))
+            {
+                var now = DateTimeOffset.UtcNow;
+                switch (ev)
+                {
+                    case HexPartialEvent partial:
+                        var stable = partial.Stable ?? string.Empty;
+                        var tentative = partial.Tentative ?? string.Empty;
+                        var snapshot = (stable + " " + tentative).Trim();
+                        if (!string.Equals(snapshot, lastPartialSnapshot, StringComparison.Ordinal))
+                        {
+                            lastPartialSnapshot = snapshot;
+                            if (VoiceCommandText.Normalize(snapshot).Length > 0) lastPartialProgressAt = now;
+                        }
+                        if (await HandleActionAsync(policy.OnPartial(stable, tentative, now), fromPartial: true).ConfigureAwait(false)) return;
+                        break;
+
+                    case HexLevelEvent level:
+                        if (level.RmsDb >= _options.VoiceRmsDb || level.PeakDb >= _options.VoicePeakDb)
+                        {
+                            if (!voiceSeen || now - lastVoiceAt > TimeSpan.FromSeconds(1.5)) voiceBoutStart = now;
+                            lastVoiceAt = now;
+                            voiceSeen = true;
+                        }
+                        if (await HandleActionAsync(policy.OnLevel(level.RmsDb, level.PeakDb, now), fromPartial: false).ConfigureAwait(false)) return;
+                        break;
+
+                    case HexSessionEndedEvent ended:
+                        endedCode = ended.ErrorCode ?? "ended";
+                        break;
+                }
+                if (endedCode is not null) break;
+            }
+
+            if (endedCode is not null)
+            {
+                ReportError("Hex ended the hands-free capture unexpectedly. Start the assistant again, or switch to push-to-talk in the Hands-free page.", "session-ended code=" + endedCode);
+                return;
+            }
+
+            // Streaming models update partials while voice is present. If a voice bout lasts longer than the
+            // watchdog without any non-empty partial progress, the selected model is not streaming (or is stalled);
+            // fail with a clear error instead of leaving the user talking to a silent caption.
+            var watchdogNow = DateTimeOffset.UtcNow;
+            if (voiceSeen
+                && watchdogNow - lastVoiceAt <= TimeSpan.FromSeconds(1.5)
+                && watchdogNow - voiceBoutStart > PartialWatchdog
+                && lastPartialProgressAt < voiceBoutStart)
+            {
+                ReportError("Live text is not available for the current Hex speech model. Hands-free needs a streaming model such as Parakeet Unified English on a supported GPU. Switch to push-to-talk in the Hands-free page, or choose a streaming model in Hex.", "no-partials");
+                return;
+            }
+
+            if (await HandleActionAsync(policy.Tick(DateTimeOffset.UtcNow), fromPartial: false).ConfigureAwait(false)) return;
+            await Task.Delay(TickInterval, token).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task CancelQuietlyAsync(IHexDictationSession session)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await session.CancelAsync(cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    public static string StartErrorMessage(HexLocalApiException ex) => ex.Code switch
+    {
+        "discovery-not-found" or "network-error" or "timeout" or "request-timeout" =>
+            "Hands-free needs Hex 3.9.0 or later running on Windows. Start Hex and try again, or switch to push-to-talk in the Hands-free page.",
+        "unsupported-api-version" or "discovery-invalid" or "discovery-unreadable" =>
+            "Hands-free needs Hex 3.9.0 or later. Update Hex, or switch to push-to-talk in the Hands-free page.",
+        "service-capture-unavailable" =>
+            "The Hex listener did not answer. Start Hex and try again, or switch to push-to-talk in the Hands-free page.",
+        "service-capture-busy" or "dictation-busy" =>
+            "Hex is busy recording. Finish that capture and try again, or switch to push-to-talk in the Hands-free page.",
+        _ => "Hands-free could not start. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page.",
+    };
+
+    public static string RuntimeErrorMessage(HexLocalApiException ex) => ex.Code switch
+    {
+        "microphone-lost" or "microphone-unavailable" =>
+            "Hex could not use the microphone. Check that it is connected and allowed, then start the assistant again.",
+        "service-capture-busy" or "dictation-busy" =>
+            "Hex is busy recording. Finish that capture and start the assistant again, or switch to push-to-talk in the Hands-free page.",
+        "timeout" or "gateway-timeout" or "dictation-timeout" or "request-timeout" =>
+            "Hex did not respond in time. Start the assistant again, or switch to push-to-talk in the Hands-free page.",
+        _ => "Hands-free stopped unexpectedly. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page.",
+    };
+
+    private static string Shorten(string value, int maxLength)
+    {
+        var singleLine = value.Replace("\r", " ").Replace("\n", " ").Trim();
+        if (singleLine.Length <= maxLength) return singleLine;
+        return maxLength > 3 ? singleLine[..(maxLength - 3)] + "..." : singleLine[..maxLength];
+    }
+
+    private sealed class HandsFreeFatalException : Exception
+    {
+        public string LogDetail { get; }
+
+        public HandsFreeFatalException(string message, string logDetail) : base(message)
+        {
+            LogDetail = logDetail;
+        }
+    }
+}

@@ -193,6 +193,7 @@ internal sealed partial class MainForm : Form
         _pageSubtitle.Location = new Point(1, 34);
         header.Controls.Add(_pageTitle);
         header.Controls.Add(_pageSubtitle);
+        WireHeaderMicChip(header);
         content.Controls.Add(header, 0, 0);
 
         _pageHost = new Panel { Dock = DockStyle.Fill, Tag = "page", Margin = new Padding(0), Padding = new Padding(0) };
@@ -238,14 +239,14 @@ internal sealed partial class MainForm : Form
         var navFlow = new FlowLayoutPanel
         {
             Location = new Point(12, 94),
-            Size = new Size(196, 250),
+            Size = new Size(196, 300),
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             Margin = new Padding(0),
             Padding = new Padding(0),
             Tag = "sidebar",
         };
-        var navButtons = new[] { _navHome, _navAppearance, _navCommands, _navUpdates, _navSettings };
+        var navButtons = new[] { _navHome, _navHandsFree, _navAppearance, _navCommands, _navUpdates, _navSettings };
         foreach (var nav in navButtons)
         {
             nav.Size = new Size(196, 44);
@@ -253,6 +254,7 @@ internal sealed partial class MainForm : Form
             navFlow.Controls.Add(nav);
         }
         _navHome.Click += (_, _) => ShowPage("Home");
+        _navHandsFree.Click += (_, _) => ShowPage("Hands-free");
         _navAppearance.Click += (_, _) => ShowPage("Appearance");
         _navCommands.Click += (_, _) => ShowPage("Commands");
         _navUpdates.Click += (_, _) => ShowPage("Updates");
@@ -263,6 +265,7 @@ internal sealed partial class MainForm : Form
     private void BuildPages()
     {
         BuildHomePage();
+        BuildHandsFreePage();
         BuildAppearancePage();
         BuildCommandsPage();
         BuildUpdatesPage();
@@ -429,9 +432,13 @@ internal sealed partial class MainForm : Form
         statusRow.Controls.Add(_statusLabel);
         left.Controls.Add(statusRow, 0, 0);
         left.Controls.Add(_detailLabel, 0, 1);
-        var hint = MakeLabel("Hold Ctrl + Left Alt to talk.", 9.25F, FontStyle.Bold, "accent");
-        hint.Margin = new Padding(0, 2, 0, 0);
-        left.Controls.Add(hint, 0, 2);
+        _homeHint = MakeLabel("Hold Ctrl + Left Alt to talk.", 9.25F, FontStyle.Bold, "accent");
+        _homeHint.AutoSize = false;
+        _homeHint.Height = 20;
+        _homeHint.Dock = DockStyle.Fill;
+        _homeHint.AutoEllipsis = true;
+        _homeHint.Margin = new Padding(0, 2, 0, 0);
+        left.Controls.Add(_homeHint, 0, 2);
         heroLayout.Controls.Add(left, 0, 0);
 
         var actions = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(24, 0, 0, 0), Padding = new Padding(0) };
@@ -453,19 +460,19 @@ internal sealed partial class MainForm : Form
         var howTitle = MakeLabel("How it works", 11.5F, FontStyle.Bold);
         howTitle.Margin = new Padding(0, 0, 0, 8);
         AddAutoRow(howLayout, howTitle);
-        var howBody = MakeLabel("Hold Ctrl + Left Alt together.\nSpeak your command.\nRelease either key to send it.", 9.25F, FontStyle.Regular);
-        howBody.Margin = new Padding(0, 0, 0, 10);
-        AddAutoRow(howLayout, howBody);
-        var howNote = MakeLabel("Hex handles transcription. Only approved actions run.", 8.75F, FontStyle.Regular, "muted");
-        howNote.MaximumSize = new Size(300, 0);
-        AddAutoRow(howLayout, howNote);
+        _howBody = MakeLabel("Hold Ctrl + Left Alt together.\nSpeak your command.\nRelease either key to send it.", 9.25F, FontStyle.Regular);
+        _howBody.Margin = new Padding(0, 0, 0, 10);
+        AddAutoRow(howLayout, _howBody);
+        _howNote = MakeLabel("Hex handles transcription. Only approved actions run.", 8.75F, FontStyle.Regular, "muted");
+        _howNote.MaximumSize = new Size(300, 0);
+        AddAutoRow(howLayout, _howNote);
 
         var examplesCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(24), Margin = new Padding(8, 0, 0, 0) };
         var examplesLayout = NewCardLayout(examplesCard);
         var examplesTitle = MakeLabel("Try saying", 11.5F, FontStyle.Bold);
         examplesTitle.Margin = new Padding(0, 0, 0, 8);
         AddAutoRow(examplesLayout, examplesTitle);
-        var examplesBody = MakeLabel("“Open Discord”\n“Open VS Code”\n“Minimize this window”\n“Close Chrome”", 9.25F, FontStyle.Regular);
+        var examplesBody = MakeLabel("“Show desktop”\n“Open Downloads”\n“Minimize this window”\n“Lock my computer”", 9.25F, FontStyle.Regular);
         examplesBody.Margin = new Padding(0, 0, 0, 10);
         AddAutoRow(examplesLayout, examplesBody);
         var examplesNote = MakeLabel("Or add your own apps in Commands.", 8.75F, FontStyle.Regular, "muted");
@@ -598,7 +605,7 @@ internal sealed partial class MainForm : Form
         _startWithWindowsToggle.CheckedChanged += OnStartWithWindowsChanged;
 
         rows.Controls.Add(MakeSettingRow("Minimize to system tray when closed", "Closing the window keeps the assistant running in the tray.", _minimizeToggle), 0, 0);
-        rows.Controls.Add(MakeSettingRow("Start assistant when this app opens", "Begin listening automatically when the app launches.", _startToggle), 0, 1);
+        rows.Controls.Add(MakeSettingRow("Start listening when this app opens", "Begin listening automatically when the app launches, using hands-free when it is on.", _startToggle), 0, 1);
         rows.Controls.Add(MakeSettingRow("Start with Windows (runs minimized to the tray)", "Open this app automatically when you sign in.", _startWithWindowsToggle), 0, 2);
         AddAutoRow(behaviorLayout, rows);
         page.Controls.Add(behavior);
@@ -633,6 +640,10 @@ internal sealed partial class MainForm : Form
 
         switch (pageName)
         {
+            case "Hands-free":
+                _pageTitle.Text = "Hands-free";
+                _pageSubtitle.Text = "Wake-phrase commands with live captions.";
+                break;
             case "Appearance":
                 _pageTitle.Text = "Appearance";
                 _pageSubtitle.Text = "Choose the look and feel of your assistant.";
@@ -656,11 +667,13 @@ internal sealed partial class MainForm : Form
         }
 
         _navHome.Selected = pageName == "Home";
+        _navHandsFree.Selected = pageName == "Hands-free";
         _navAppearance.Selected = pageName == "Appearance";
         _navCommands.Selected = pageName == "Commands";
         _navUpdates.Selected = pageName == "Updates";
         _navSettings.Selected = pageName == "Settings";
         LayoutPage(page);
+        RefreshHandsFreeUi();
     }
 
     private void SelectTheme(string themeName)
@@ -684,6 +697,7 @@ internal sealed partial class MainForm : Form
         ApplyThemeToControl(this, _palette);
         UpdateThemeSelection();
         UpdateStatusColor();
+        RefreshHandsFreeUi();
         if (IsHandleCreated) WindowChrome.Apply(Handle, _palette);
     }
 
@@ -717,6 +731,11 @@ internal sealed partial class MainForm : Form
             link.ActiveLinkColor = palette.AccentHover;
             link.VisitedLinkColor = palette.Accent;
             link.ForeColor = palette.TextSecondary;
+        }
+        else if (control is TextBox textBox)
+        {
+            textBox.BackColor = SurfaceFor(textBox, palette);
+            textBox.ForeColor = palette.TextPrimary;
         }
         else if (control is Label label)
         {
