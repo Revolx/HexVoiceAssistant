@@ -151,7 +151,11 @@ internal static class Program
         using var service = new VoiceAssistantService();
         using var form = new MainForm(service, options);
         instance.SetShowHandler(form.ShowFromTray);
-        _ = Task.Run(UpdateService.CleanupLeftovers);
+        _ = Task.Run(() =>
+        {
+            UpdateService.CleanupLeftovers();
+            ExtractionCache.CleanupCurrentUserCaches();
+        });
         Application.Run(form);
         return 0;
     }
