@@ -4,8 +4,35 @@ using Xunit;
 
 namespace HexVoiceAssistant.Tests;
 
+/// <summary>
+/// SettingsStore resolves its paths from HEXVOICE_DATA_ROOT. Tests that write settings files run in
+/// a non-parallel collection so the process-wide override cannot overlap any other test, and each
+/// test restores the environment variable and removes its temp directory.
+/// </summary>
+[CollectionDefinition(SettingsStoreCollection.Name, DisableParallelization = true)]
+public sealed class SettingsStoreCollection
+{
+    public const string Name = "HexVoiceAssistant.SettingsStore";
+}
+
+[Collection(SettingsStoreCollection.Name)]
 public class AppSettingsTests
 {
+    private const string SettingsFileName = "app-settings.json";
+
+    private const string LegacySettingsJson = """
+        {
+          "Theme": "Dark",
+          "MinimizeToTray": false,
+          "StartAssistantOnLaunch": true,
+          "CheckForUpdatesOnLaunch": false,
+          "StartWithWindows": true,
+          "AcceptedLicenseVersion": "1.0.0",
+          "AcceptedLicenseFingerprint": "legacy-fingerprint",
+          "LicenseAcceptedAtUtc": "2026-01-02T03:04:05+00:00"
+        }
+        """;
+
     [Fact]
     public void Defaults_AreSafeAndEnableLaunchUpdateChecks()
     {
@@ -18,6 +45,12 @@ public class AppSettingsTests
         Assert.Null(settings.AcceptedLicenseVersion);
         Assert.Null(settings.AcceptedLicenseFingerprint);
         Assert.Null(settings.LicenseAcceptedAtUtc);
+        Assert.Equal("PushToTalk", settings.ActivationMode);
+        Assert.Equal("hey computer", settings.WakePhrase);
+        Assert.Equal("stop listening", settings.StopPhrase);
+        Assert.Equal(5, settings.SilenceGraceSeconds);
+        Assert.Null(settings.HandsFreeConsentVersion);
+        Assert.Null(settings.HandsFreeConsentAcceptedAtUtc);
     }
 
     [Fact]
@@ -53,5 +86,319 @@ public class AppSettingsTests
         var settings = JsonSerializer.Deserialize<AppSettings>("{\"CheckForUpdatesOnLaunch\":false}", new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         Assert.NotNull(settings);
         Assert.False(settings.CheckForUpdatesOnLaunch);
+    }
+
+    [Fact]
+    public void HandsFreeFields_RoundTripThroughJson()
+    {
+        var original = new AppSettings
+        {
+            ActivationMode = "OpenMic",
+            WakePhrase = "Hey Computer",
+            StopPhrase = "Stop Listening Now",
+            SilenceGraceSeconds = 8,
+            HandsFreeConsentVersion = "1",
+            HandsFreeConsentAcceptedAtUtc = new DateTimeOffset(2026, 12, 18, 5, 30, 0, TimeSpan.Zero),
+        };
+
+        var json = JsonSerializer.Serialize(original);
+        var loaded = JsonSerializer.Deserialize<AppSettings>(json);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(original.ActivationMode, loaded!.ActivationMode);
+        Assert.Equal(original.WakePhrase, loaded.WakePhrase);
+        Assert.Equal(original.StopPhrase, loaded.StopPhrase);
+        Assert.Equal(original.SilenceGraceSeconds, loaded.SilenceGraceSeconds);
+        Assert.Equal(original.HandsFreeConsentVersion, loaded.HandsFreeConsentVersion);
+        Assert.Equal(original.HandsFreeConsentAcceptedAtUtc, loaded.HandsFreeConsentAcceptedAtUtc);
+        Assert.True(HandsFreeSettings.IsConsentCurrent(loaded));
+    }
+
+    [Fact]
+    public void LegacyJson_MissingHandsFreeFields_LoadsDefaultsAndPreservesExistingFields()
+    {
+        WithTempDataRoot(root =>
+        {
+            File.WriteAllText(Path.Combine(root, SettingsFileName), LegacySettingsJson);
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal("Dark", loaded.Theme);
+            Assert.False(loaded.MinimizeToTray);
+            Assert.True(loaded.StartAssistantOnLaunch);
+            Assert.False(loaded.CheckForUpdatesOnLaunch);
+            Assert.True(loaded.StartWithWindows);
+            Assert.Equal("1.0.0", loaded.AcceptedLicenseVersion);
+            Assert.Equal("legacy-fingerprint", loaded.AcceptedLicenseFingerprint);
+            Assert.Equal(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), loaded.LicenseAcceptedAtUtc);
+
+            Assert.Equal("PushToTalk", loaded.ActivationMode);
+            Assert.Equal("hey computer", loaded.WakePhrase);
+            Assert.Equal("stop listening", loaded.StopPhrase);
+            Assert.Equal(5, loaded.SilenceGraceSeconds);
+            Assert.Null(loaded.HandsFreeConsentVersion);
+            Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
+            Assert.False(HandsFreeSettings.IsConsentCurrent(loaded));
+            Assert.False(HandsFreeSettings.IsOpenMic(loaded));
+        });
+    }
+
+    [Fact]
+    public void Load_MissingSettingsFile_ReturnsDefaults()
+    {
+        WithTempDataRoot(_ =>
+        {
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal("System", loaded.Theme);
+            Assert.True(loaded.MinimizeToTray);
+            Assert.True(loaded.CheckForUpdatesOnLaunch);
+            Assert.Equal("PushToTalk", loaded.ActivationMode);
+            Assert.Equal("hey computer", loaded.WakePhrase);
+            Assert.Equal("stop listening", loaded.StopPhrase);
+            Assert.Equal(5, loaded.SilenceGraceSeconds);
+            Assert.Null(loaded.HandsFreeConsentVersion);
+            Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
+        });
+    }
+
+    [Fact]
+    public void Load_NormalizesHandsFreeValuesAndPreservesUnrelatedSettings()
+    {
+        WithTempDataRoot(root =>
+        {
+            File.WriteAllText(Path.Combine(root, SettingsFileName), """
+                {
+                  "Theme": "Ocean",
+                  "MinimizeToTray": false,
+                  "StartWithWindows": true,
+                  "ActivationMode": "  openmic  ",
+                  "WakePhrase": "  Hey    Computer  ",
+                  "StopPhrase": "   ",
+                  "SilenceGraceSeconds": 99,
+                  "HandsFreeConsentVersion": "1",
+                  "HandsFreeConsentAcceptedAtUtc": "2026-12-18T05:00:00+00:00"
+                }
+                """);
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal("OpenMic", loaded.ActivationMode);
+            Assert.Equal("Hey Computer", loaded.WakePhrase);
+            Assert.Equal("", loaded.StopPhrase);
+            Assert.Equal(10, loaded.SilenceGraceSeconds);
+            Assert.Equal("1", loaded.HandsFreeConsentVersion);
+            Assert.Equal(new DateTimeOffset(2026, 12, 18, 5, 0, 0, TimeSpan.Zero), loaded.HandsFreeConsentAcceptedAtUtc);
+            Assert.True(HandsFreeSettings.IsConsentCurrent(loaded));
+            Assert.True(HandsFreeSettings.IsOpenMic(loaded));
+
+            Assert.Equal("Ocean", loaded.Theme);
+            Assert.False(loaded.MinimizeToTray);
+            Assert.True(loaded.StartWithWindows);
+            Assert.True(loaded.CheckForUpdatesOnLaunch);
+            Assert.Null(loaded.AcceptedLicenseVersion);
+        });
+    }
+
+    [Fact]
+    public void Load_UnknownActivationMode_FallsBackToPushToTalkWithoutWipingOtherSettings()
+    {
+        WithTempDataRoot(root =>
+        {
+            File.WriteAllText(Path.Combine(root, SettingsFileName), """
+                {
+                  "ActivationMode": "AlwaysListening",
+                  "WakePhrase": "  Jarvis\t wake  ",
+                  "StopPhrase": "  stop   now ",
+                  "SilenceGraceSeconds": 1,
+                  "StartWithWindows": true,
+                  "MinimizeToTray": false
+                }
+                """);
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal("PushToTalk", loaded.ActivationMode);
+            Assert.False(HandsFreeSettings.IsOpenMic(loaded));
+            Assert.Equal("Jarvis wake", loaded.WakePhrase);
+            Assert.Equal("stop now", loaded.StopPhrase);
+            Assert.Equal(3, loaded.SilenceGraceSeconds);
+            Assert.True(loaded.StartWithWindows);
+            Assert.False(loaded.MinimizeToTray);
+            Assert.Equal("System", loaded.Theme);
+        });
+    }
+
+    [Fact]
+    public void Load_NullHandsFreeStrings_UseSafeDefaults()
+    {
+        WithTempDataRoot(root =>
+        {
+            File.WriteAllText(Path.Combine(root, SettingsFileName), """
+                {
+                  "ActivationMode": null,
+                  "WakePhrase": null,
+                  "StopPhrase": null,
+                  "StartWithWindows": true
+                }
+                """);
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal("PushToTalk", loaded.ActivationMode);
+            Assert.Equal("hey computer", loaded.WakePhrase);
+            Assert.Equal("", loaded.StopPhrase);
+            Assert.True(loaded.StartWithWindows);
+        });
+    }
+
+    [Fact]
+    public void Save_NormalizesHandsFreeFieldsBeforeWritingAndPreservesUnrelatedSettings()
+    {
+        WithTempDataRoot(root =>
+        {
+            var settings = new AppSettings
+            {
+                Theme = "Dark",
+                MinimizeToTray = false,
+                StartWithWindows = true,
+                AcceptedLicenseVersion = "1.0.0",
+                AcceptedLicenseFingerprint = "saved-fingerprint",
+                LicenseAcceptedAtUtc = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero),
+                ActivationMode = "  openmic ",
+                WakePhrase = "  Hey    Computer ",
+                StopPhrase = "  stop   listening  ",
+                SilenceGraceSeconds = 0,
+                HandsFreeConsentVersion = "1",
+                HandsFreeConsentAcceptedAtUtc = new DateTimeOffset(2026, 12, 18, 5, 0, 0, TimeSpan.Zero),
+            };
+
+            SettingsStore.Save(settings);
+
+            Assert.Equal("OpenMic", settings.ActivationMode);
+            Assert.Equal("Hey Computer", settings.WakePhrase);
+            Assert.Equal("stop listening", settings.StopPhrase);
+            Assert.Equal(3, settings.SilenceGraceSeconds);
+
+            var json = File.ReadAllText(Path.Combine(root, SettingsFileName));
+            using var document = JsonDocument.Parse(json);
+            var rootElement = document.RootElement;
+            Assert.Equal("OpenMic", rootElement.GetProperty("ActivationMode").GetString());
+            Assert.Equal("Hey Computer", rootElement.GetProperty("WakePhrase").GetString());
+            Assert.Equal("stop listening", rootElement.GetProperty("StopPhrase").GetString());
+            Assert.Equal(3, rootElement.GetProperty("SilenceGraceSeconds").GetInt32());
+            Assert.Equal("1", rootElement.GetProperty("HandsFreeConsentVersion").GetString());
+            Assert.Equal("Dark", rootElement.GetProperty("Theme").GetString());
+            Assert.True(rootElement.GetProperty("StartWithWindows").GetBoolean());
+            Assert.Equal("1.0.0", rootElement.GetProperty("AcceptedLicenseVersion").GetString());
+
+            var loaded = SettingsStore.Load();
+            Assert.Equal("OpenMic", loaded.ActivationMode);
+            Assert.Equal("Hey Computer", loaded.WakePhrase);
+            Assert.Equal("stop listening", loaded.StopPhrase);
+            Assert.Equal(3, loaded.SilenceGraceSeconds);
+            Assert.True(HandsFreeSettings.IsConsentCurrent(loaded));
+            Assert.Equal("Dark", loaded.Theme);
+            Assert.False(loaded.MinimizeToTray);
+            Assert.True(loaded.StartWithWindows);
+            Assert.Equal("saved-fingerprint", loaded.AcceptedLicenseFingerprint);
+            Assert.Equal(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), loaded.LicenseAcceptedAtUtc);
+        });
+    }
+
+    [Fact]
+    public void HandsFreeConsent_RoundTripsAndClearsThroughSettingsStore()
+    {
+        WithTempDataRoot(_ =>
+        {
+            var settings = new AppSettings
+            {
+                ActivationMode = HandsFreeSettings.OpenMic,
+                WakePhrase = "hey hex",
+                StopPhrase = "",
+                SilenceGraceSeconds = 7,
+            };
+            HandsFreeSettings.AcceptConsent(settings);
+            var acceptedAt = settings.HandsFreeConsentAcceptedAtUtc;
+
+            SettingsStore.Save(settings);
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal("1", loaded.HandsFreeConsentVersion);
+            Assert.Equal(acceptedAt, loaded.HandsFreeConsentAcceptedAtUtc);
+            Assert.True(HandsFreeSettings.IsConsentCurrent(loaded));
+            Assert.True(HandsFreeSettings.IsOpenMic(loaded));
+            Assert.Equal("hey hex", loaded.WakePhrase);
+            Assert.Equal("", loaded.StopPhrase);
+            Assert.Equal(7, loaded.SilenceGraceSeconds);
+
+            HandsFreeSettings.ClearConsent(loaded);
+            SettingsStore.Save(loaded);
+            var cleared = SettingsStore.Load();
+
+            Assert.Null(cleared.HandsFreeConsentVersion);
+            Assert.Null(cleared.HandsFreeConsentAcceptedAtUtc);
+            Assert.False(HandsFreeSettings.IsConsentCurrent(cleared));
+            Assert.Equal("OpenMic", cleared.ActivationMode);
+            Assert.Equal("hey hex", cleared.WakePhrase);
+            Assert.Equal("", cleared.StopPhrase);
+            Assert.Equal(7, cleared.SilenceGraceSeconds);
+        });
+    }
+
+    [Theory]
+    [InlineData("{ not valid json")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{\"SilenceGraceSeconds\":\"five\",\"Theme\":\"Dark\"}")]
+    public void Load_InvalidJson_ReturnsDefaultsWithoutThrowing(string json)
+    {
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, SettingsFileName);
+            File.WriteAllText(path, json);
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal("System", loaded.Theme);
+            Assert.True(loaded.MinimizeToTray);
+            Assert.True(loaded.CheckForUpdatesOnLaunch);
+            Assert.False(loaded.StartWithWindows);
+            Assert.Equal("PushToTalk", loaded.ActivationMode);
+            Assert.Equal("hey computer", loaded.WakePhrase);
+            Assert.Equal("stop listening", loaded.StopPhrase);
+            Assert.Equal(5, loaded.SilenceGraceSeconds);
+            Assert.Null(loaded.HandsFreeConsentVersion);
+            Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
+
+            // A failed load must not rewrite or repair the file.
+            Assert.Equal(json, File.ReadAllText(path));
+        });
+    }
+
+    private static void WithTempDataRoot(Action<string> test)
+    {
+        const string variable = "HEXVOICE_DATA_ROOT";
+        var root = Path.Combine(Path.GetTempPath(), "hexvoice-settings-test-" + Guid.NewGuid().ToString("N"));
+        var previous = Environment.GetEnvironmentVariable(variable);
+        Directory.CreateDirectory(root);
+        Environment.SetEnvironmentVariable(variable, root);
+        try
+        {
+            test(root);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, previous);
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+                // Cleanup is best effort; the test result is more important than a stale temp folder.
+            }
+        }
     }
 }

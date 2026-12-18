@@ -12,6 +12,12 @@ public sealed class AppSettings
     public string? AcceptedLicenseVersion { get; set; }
     public string? AcceptedLicenseFingerprint { get; set; }
     public DateTimeOffset? LicenseAcceptedAtUtc { get; set; }
+    public string ActivationMode { get; set; } = HandsFreeSettings.PushToTalk;
+    public string WakePhrase { get; set; } = HandsFreeSettings.DefaultWakePhrase;
+    public string StopPhrase { get; set; } = HandsFreeSettings.DefaultStopPhrase;
+    public int SilenceGraceSeconds { get; set; } = 5;
+    public string? HandsFreeConsentVersion { get; set; }
+    public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
 }
 
 public static class SettingsStore
@@ -31,7 +37,7 @@ public static class SettingsStore
             if (!File.Exists(AppPaths.SettingsPath)) return new AppSettings();
             var json = File.ReadAllText(AppPaths.SettingsPath);
             var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-            settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
+            Normalize(settings);
             return settings;
         }
         catch (Exception ex)
@@ -43,12 +49,21 @@ public static class SettingsStore
 
     public static void Save(AppSettings settings)
     {
-        settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
+        Normalize(settings);
         Directory.CreateDirectory(AppPaths.DataRoot);
         var json = JsonSerializer.Serialize(settings, JsonOptions);
         var temp = AppPaths.SettingsPath + ".tmp";
         File.WriteAllText(temp, json);
         File.Move(temp, AppPaths.SettingsPath, overwrite: true);
+    }
+
+    private static void Normalize(AppSettings settings)
+    {
+        settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
+        settings.ActivationMode = HandsFreeSettings.NormalizeMode(settings.ActivationMode);
+        settings.WakePhrase = HandsFreeSettings.NormalizeWakePhrase(settings.WakePhrase);
+        settings.StopPhrase = HandsFreeSettings.NormalizeStopPhrase(settings.StopPhrase);
+        settings.SilenceGraceSeconds = HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceSeconds);
     }
 
 }

@@ -87,6 +87,7 @@ internal sealed partial class MainForm
         if (_suppressSettingEvents) return;
         _settings.StartAssistantOnLaunch = _startToggle.Checked;
         SaveSettings();
+        RefreshHandsFreeUi();
     }
 
     private void OnCheckForUpdatesOnLaunchChanged(object? sender, EventArgs e)
@@ -114,6 +115,7 @@ internal sealed partial class MainForm
             AppLog.Error("STARTUP_SHORTCUT_FAILED: " + ex.Message);
             Ask("Could not update the Windows startup shortcut:" + Environment.NewLine + Environment.NewLine + ex.Message, AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+        RefreshHandsFreeUi();
     }
 
     private void SaveSettings()
@@ -138,6 +140,7 @@ internal sealed partial class MainForm
     {
         if (IsDisposed) return;
         _currentState = status.State;
+        _lastStatusMessage = status.Message;
         _statusLabel.Text = TitleForState(status.State);
         _detailLabel.Text = status.Message;
         UpdateControlStates(status.State);
@@ -161,9 +164,10 @@ internal sealed partial class MainForm
         }
     }
 
-    private async Task StartAssistantAsync()
+    private async Task StartAssistantAsync(bool autoStart = false)
     {
         if (_maintenanceBusy || _shutdownStarted) return;
+        if (!autoStart && !EnsureHandsFreeConsentForStart()) return;
         try
         {
             await _service.StartAsync();
@@ -173,13 +177,24 @@ internal sealed partial class MainForm
         }
         catch (AssistantStartException ex)
         {
-            ShowErrorMessage("Cannot start assistant", ex.Message);
+            if (autoStart) AutoStartFailed(ex.Message, ex);
+            else ShowErrorMessage("Cannot start assistant", ex.Message);
         }
         catch (Exception ex)
         {
             AppLog.Error("START_UI_FAILED: " + ex);
-            ShowErrorMessage("Cannot start assistant", ex.Message);
+            if (autoStart) AutoStartFailed(ex.Message, ex);
+            else ShowErrorMessage("Cannot start assistant", ex.Message);
         }
+    }
+
+    private void AutoStartFailed(string message, Exception ex)
+    {
+        AppLog.Warn("AUTO_START_FAILED: " + ex.GetType().Name + ": " + message);
+        _lastStatusMessage = message;
+        _detailLabel.Text = message;
+        RefreshHandsFreeUi();
+        ShowBalloon(message);
     }
 
     private async Task StopAssistantAsync()
@@ -221,6 +236,7 @@ internal sealed partial class MainForm
         _minimizeToggle.Enabled = canChangeSettings;
         _startToggle.Enabled = canChangeSettings;
         UpdateStatusColor();
+        RefreshHandsFreeUi();
     }
 
     private static string TitleForState(AssistantState state) => state switch
@@ -576,7 +592,22 @@ internal sealed partial class MainForm
         }
 
         if (_pages.TryGetValue(_currentPageName, out var page)) LayoutPage(page);
-        if (_settings.StartAssistantOnLaunch) _ = StartAssistantAsync();
+        if (_settings.StartAssistantOnLaunch)
+        {
+            if (HandsFreeSettings.IsOpenMic(_settings) && !HandsFreeSettings.IsConsentCurrent(_settings))
+            {
+                var message = "Hands-free listening did not start automatically because your consent needs review. Open Hands-free, then choose Start assistant to review and confirm.";
+                AppLog.Warn("AUTO_START_SKIPPED: hands-free consent missing or stale");
+                _lastStatusMessage = message;
+                _detailLabel.Text = message;
+                RefreshHandsFreeUi();
+                ShowBalloon(message);
+            }
+            else
+            {
+                _ = StartAssistantAsync(autoStart: true);
+            }
+        }
         if (_settings.CheckForUpdatesOnLaunch) _ = CheckForUpdatesOnLaunchAsync();
     }
 
@@ -644,6 +675,14 @@ internal sealed partial class MainForm
         _uninstallButton.Enabled = false;
         _openLogsButton.Enabled = false;
         _editCommandsButton.Enabled = false;
+        _handsFreeStartButton.Enabled = false;
+        _handsFreeStopButton.Enabled = false;
+        _handsFreeToggle.Enabled = false;
+        _savePhrasesButton.Enabled = false;
+        _resetPhrasesButton.Enabled = false;
+        _wakePhraseBox.Enabled = false;
+        _stopPhraseBox.Enabled = false;
+        foreach (var graceButton in _graceButtons) graceButton.Enabled = false;
         _trayStartItem.Enabled = false;
         _trayStopItem.Enabled = false;
         _trayUpdateItem.Enabled = false;
