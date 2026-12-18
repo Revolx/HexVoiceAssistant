@@ -157,7 +157,7 @@ public static class UpdateService
         }
     }
 
-    public static void LaunchUpdater(string downloadedExecutablePath)
+    public static void LaunchUpdater(string downloadedExecutablePath, bool launch = true)
     {
         if (!InstallationService.IsRunningInstalled())
             throw new InvalidOperationException("Updates are available only for the installed app.");
@@ -174,6 +174,7 @@ public static class UpdateService
         startInfo.ArgumentList.Add("--apply-update");
         startInfo.ArgumentList.Add("--parent-pid");
         startInfo.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (!launch) startInfo.ArgumentList.Add("--no-launch");
         Process.Start(startInfo);
     }
 

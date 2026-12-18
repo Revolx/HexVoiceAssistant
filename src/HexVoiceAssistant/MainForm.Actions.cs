@@ -205,6 +205,8 @@ internal sealed partial class MainForm
         var canMaintain = !active && !_maintenanceBusy && installed && !_shutdownStarted;
         var canChangeSettings = !_maintenanceBusy && !_shutdownStarted;
 
+        _checkUpdatesButton.Text = _pendingUpdatePath is null ? "Check for updates" : "Restart to update";
+        _trayUpdateItem.Text = _pendingUpdatePath is null ? "Check for updates" : "Restart to update";
         _startButton.Enabled = canStart;
         _stopButton.Enabled = canStop;
         _checkUpdatesButton.Enabled = canMaintain;
@@ -301,7 +303,20 @@ internal sealed partial class MainForm
 
     private async Task CheckForUpdatesAsync()
     {
-        if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
+        if (_maintenanceBusy || _shutdownStarted) return;
+        if (_pendingUpdatePath is not null)
+        {
+            if (File.Exists(_pendingUpdatePath))
+            {
+                ApplyPendingUpdate();
+                return;
+            }
+            _pendingUpdatePath = null;
+            _pendingUpdateTag = null;
+            SetUpdateStatus("The staged update is no longer available. Checking GitHub for the latest release...");
+            UpdateControlStates(_currentState);
+        }
+        if (_service.IsActive) return;
         if (!InstallationService.IsRunningInstalled())
         {
             SetUpdateStatus("Updates are available only for the installed app.");
@@ -326,13 +341,16 @@ internal sealed partial class MainForm
 
             SetUpdateBadge(true);
             AppLog.Info("UPDATE_AVAILABLE: " + latest.TagName);
-            var answer = Ask(
-                $"Version {latest.TagName} is available. You have v{AppInfo.VersionText}." + Environment.NewLine + Environment.NewLine +
-                "Download and install it now? The assistant will restart.",
-                AppInfo.Name,
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Information);
-            if (answer != DialogResult.Yes)
+
+            UpdateInstallChoice choice;
+            using (var choiceDialog = new UpdateChoiceDialog(latest.TagName, AppInfo.VersionText, _palette))
+            {
+                var dialogResult = Visible && WindowState != FormWindowState.Minimized
+                    ? choiceDialog.ShowDialog(this)
+                    : choiceDialog.ShowDialog();
+                choice = dialogResult == DialogResult.OK ? choiceDialog.Choice : UpdateInstallChoice.Cancel;
+            }
+            if (choice == UpdateInstallChoice.Cancel)
             {
                 SetUpdateStatus($"Update {latest.TagName} is available.");
                 return;
@@ -341,6 +359,16 @@ internal sealed partial class MainForm
             var progress = new Progress<string>(SetUpdateStatus);
             var downloadedPath = await UpdateService.DownloadAndVerifyAsync(latest, progress, token);
             if (IsDisposed || _shutdownStarted) return;
+            if (choice == UpdateInstallChoice.InstallOnExit)
+            {
+                _pendingUpdatePath = downloadedPath;
+                _pendingUpdateTag = latest.TagName;
+                AppLog.Info("UPDATE_STAGED: " + latest.TagName);
+                SetUpdateBadge(true);
+                SetUpdateStatus($"Version {latest.TagName} is ready. It will install when you exit, or click Restart to update to apply it now.");
+                return;
+            }
+
             SetUpdateStatus("Starting the updater...");
             UpdateService.LaunchUpdater(downloadedPath);
             AppLog.Info("UPDATE_LAUNCHED: " + latest.TagName);
@@ -363,6 +391,71 @@ internal sealed partial class MainForm
         {
             _maintenanceBusy = false;
             if (!IsDisposed && !_exitRequested && !_shutdownStarted) UpdateControlStates(_currentState);
+        }
+    }
+
+    private void ApplyPendingUpdate()
+    {
+        if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
+        var path = _pendingUpdatePath;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        {
+            _pendingUpdatePath = null;
+            _pendingUpdateTag = null;
+            SetUpdateStatus("The staged update is no longer available. Click Check for updates to download it again.");
+            UpdateControlStates(_currentState);
+            return;
+        }
+
+        _maintenanceBusy = true;
+        UpdateControlStates(_currentState);
+        try
+        {
+            UpdateService.LaunchUpdater(path);
+            AppLog.Info("UPDATE_LAUNCHED: " + (_pendingUpdateTag ?? "staged"));
+            _pendingUpdatePath = null;
+            _pendingUpdateTag = null;
+            _exitRequested = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("UPDATE_LAUNCH_FAILED: " + ex);
+            _maintenanceBusy = false;
+            SetUpdateStatus("Could not start the update: " + ex.Message);
+            UpdateControlStates(_currentState);
+            ShowErrorMessage("Update failed", ex.Message);
+        }
+    }
+
+    private void LaunchPendingUpdateOnExit()
+    {
+        var path = _pendingUpdatePath;
+        var tag = _pendingUpdateTag;
+        _pendingUpdatePath = null;
+        _pendingUpdateTag = null;
+        if (string.IsNullOrEmpty(path)) return;
+        if (!File.Exists(path))
+        {
+            AppLog.Warn("UPDATE_ON_EXIT_MISSING: " + path);
+            return;
+        }
+
+        try
+        {
+            UpdateService.LaunchUpdater(path, launch: false);
+            AppLog.Info("UPDATE_ON_EXIT_LAUNCHED: " + (tag ?? "staged"));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("UPDATE_ON_EXIT_FAILED: " + ex);
+            try
+            {
+                ShowErrorMessage("Update on exit failed", "The pending update could not be started. It will be offered again the next time you open Hex Voice Assistant." + Environment.NewLine + Environment.NewLine + ex.Message);
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -390,7 +483,7 @@ internal sealed partial class MainForm
             AppLog.Info("UPDATE_AVAILABLE_ON_LAUNCH: " + latest.TagName);
             var action = _service.IsActive
                 ? "Stop the assistant, then click Check for updates."
-                : "Click Check for updates to install it.";
+                : "Click Check for updates to download it.";
             SetUpdateStatus($"Version {latest.TagName} is available. {action}");
             if (!Visible) ShowBalloon($"Hex Voice Assistant {latest.TagName} is available.");
         }
@@ -431,6 +524,8 @@ internal sealed partial class MainForm
             MessageBoxIcon.Warning);
         if (choice == DialogResult.Cancel) return;
 
+        _pendingUpdatePath = null;
+        _pendingUpdateTag = null;
         _maintenanceBusy = true;
         UpdateControlStates(_currentState);
         try
@@ -517,6 +612,7 @@ internal sealed partial class MainForm
             AppLog.Error("SHUTDOWN_STOP_FAILED: " + ex);
         }
 
+        LaunchPendingUpdateOnExit();
         _allowClose = true;
         if (!IsDisposed) Close();
     }

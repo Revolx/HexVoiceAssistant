@@ -61,6 +61,8 @@ internal sealed partial class MainForm : Form
     private string _currentPageName = "Home";
     private AssistantState _currentState;
     private bool _layoutInProgress;
+    private string? _pendingUpdatePath;
+    private string? _pendingUpdateTag;
     private bool _autoUpdateCheckRunning;
     private CancellationTokenSource? _autoUpdateCheckCts;
     private bool _exitRequested;
