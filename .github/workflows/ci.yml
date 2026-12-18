@@ -58,6 +58,13 @@ jobs:
           fi
           echo "Publish output verified: dist/HexVoiceAssistant.exe"
 
+      - name: Stage license for release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp LICENSE dist/LICENSE
+          echo "Staged LICENSE for release assets."
+
       - name: Generate SHA256SUMS.txt
         shell: bash
         run: |
@@ -76,6 +83,7 @@ jobs:
           path: |
             dist/HexVoiceAssistant.exe
             dist/SHA256SUMS.txt
+            dist/LICENSE
           if-no-files-found: error
           retention-days: 7
 
@@ -118,9 +126,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          license_hash=$(sha256sum LICENSE | awk '{print $1}')
+          asset_hash=$(sha256sum release-assets/LICENSE | awk '{print $1}')
+          if [ "$license_hash" != "$asset_hash" ]; then
+            echo "::error::The release LICENSE asset does not match the tracked LICENSE."
+            exit 1
+          fi
+          echo "Release LICENSE matches the tracked LICENSE."
           cd release-assets
           test -f HexVoiceAssistant.exe
           test -f SHA256SUMS.txt
+          test -f LICENSE
           sha256sum --check SHA256SUMS.txt
 
       - name: Create or update GitHub Release
@@ -130,7 +146,7 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          assets=(release-assets/HexVoiceAssistant.exe release-assets/SHA256SUMS.txt)
+          assets=(release-assets/HexVoiceAssistant.exe release-assets/SHA256SUMS.txt release-assets/LICENSE)
           if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG_NAME already exists; replacing assets."
             gh release upload "$TAG_NAME" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
@@ -143,4 +159,4 @@ jobs:
               --latest \
               --verify-tag
           fi
-          echo "Release $TAG_NAME is ready with HexVoiceAssistant.exe and SHA256SUMS.txt."
+          echo "Release $TAG_NAME is ready with HexVoiceAssistant.exe, SHA256SUMS.txt, and LICENSE."

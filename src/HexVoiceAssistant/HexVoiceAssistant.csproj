@@ -9,7 +9,7 @@
     <AssemblyName>HexVoiceAssistant</AssemblyName>
     <RootNamespace>HexVoiceAssistant</RootNamespace>
     <ApplicationIcon>HexVoiceAssistant.ico</ApplicationIcon>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>embedded</DebugType>
     <DebugSymbols>false</DebugSymbols>
@@ -18,5 +18,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="config\applications.json" LogicalName="HexVoiceAssistant.config.applications.json" />
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="HexVoiceAssistant.LICENSE" />
+    <EmbeddedResource Include="..\..\docs\images\icon.png" LogicalName="HexVoiceAssistant.Assets.icon.png" />
   </ItemGroup>
 </Project>

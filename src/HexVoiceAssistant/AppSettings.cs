@@ -13,8 +13,6 @@ public sealed class AppSettings
 
 public static class SettingsStore
 {
-    private static readonly string[] Themes = { "System", "Light", "Dark" };
-
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -30,7 +28,7 @@ public static class SettingsStore
             if (!File.Exists(AppPaths.SettingsPath)) return new AppSettings();
             var json = File.ReadAllText(AppPaths.SettingsPath);
             var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-            settings.Theme = NormalizeTheme(settings.Theme);
+            settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
             return settings;
         }
         catch (Exception ex)
@@ -42,7 +40,7 @@ public static class SettingsStore
 
     public static void Save(AppSettings settings)
     {
-        settings.Theme = NormalizeTheme(settings.Theme);
+        settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
         Directory.CreateDirectory(AppPaths.DataRoot);
         var json = JsonSerializer.Serialize(settings, JsonOptions);
         var temp = AppPaths.SettingsPath + ".tmp";
@@ -50,9 +48,4 @@ public static class SettingsStore
         File.Move(temp, AppPaths.SettingsPath, overwrite: true);
     }
 
-    private static string NormalizeTheme(string? theme)
-    {
-        var match = Themes.FirstOrDefault(t => string.Equals(t, theme?.Trim(), StringComparison.OrdinalIgnoreCase));
-        return match ?? "System";
-    }
 }

@@ -9,9 +9,9 @@ public class AppInfoTests
     public void VersionText_RepresentsTheShippedVersion()
     {
         Assert.True(Version.TryParse(AppInfo.VersionText, out var parsed), AppInfo.VersionText);
-        Assert.Equal(new Version(0, 8, 0, 0), VersionUtil.Normalize(AppInfo.Version));
-        Assert.Equal(new Version(0, 8, 0, 0), VersionUtil.Normalize(parsed!));
-        Assert.Matches(@"^0\.8\.0(?:\.0)?$", AppInfo.VersionText);
+        Assert.Equal(new Version(0, 9, 0, 0), VersionUtil.Normalize(AppInfo.Version));
+        Assert.Equal(new Version(0, 9, 0, 0), VersionUtil.Normalize(parsed!));
+        Assert.Matches(@"^0\.9\.0(?:\.0)?$", AppInfo.VersionText);
     }
 
     [Fact]
@@ -34,6 +34,6 @@ public class AppInfoTests
     public void UserAgent_UsesExecutableNameAndVersionText()
     {
         Assert.Equal("HexVoiceAssistant/" + AppInfo.VersionText, AppInfo.UserAgent);
-        Assert.StartsWith("HexVoiceAssistant/0.8.0", AppInfo.UserAgent);
+        Assert.StartsWith("HexVoiceAssistant/0.9.0", AppInfo.UserAgent);
     }
 }

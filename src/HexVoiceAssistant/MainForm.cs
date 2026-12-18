@@ -1,47 +1,74 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
 using Microsoft.Win32;
 
 namespace HexVoiceAssistant;
 
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     private readonly VoiceAssistantService _service;
     private readonly bool _startMinimized;
     private readonly bool _portable;
     private readonly AppSettings _settings;
     private readonly CancellationTokenSource _lifetimeCts = new();
+    private ThemePalette _palette;
 
-    private readonly Button _startButton = new() { Text = "Start assistant", Width = 155, Height = 40, Margin = new Padding(0, 0, 10, 0) };
-    private readonly Button _stopButton = new() { Text = "Stop assistant", Width = 155, Height = 40, Enabled = false };
-    private readonly Button _updateButton = new() { Text = "Check for updates", Width = 170, Height = 34, Margin = new Padding(0, 0, 0, 4) };
-    private readonly Button _logsButton = new() { Text = "Open logs", Width = 105, Height = 34, Margin = new Padding(0, 0, 8, 8) };
-    private readonly Button _configButton = new() { Text = "Edit commands", Width = 125, Height = 34, Margin = new Padding(0, 0, 8, 8) };
-    private readonly Button _uninstallButton = new() { Text = "Uninstall", Width = 95, Height = 34, Margin = new Padding(0, 0, 8, 8) };
-    private readonly Label _statusLabel = new() { AutoSize = true, Text = "Assistant stopped", Font = new Font("Segoe UI", 12F, FontStyle.Bold), Location = new Point(18, 14) };
-    private readonly Label _detailLabel = new() { Text = "Start the assistant to begin using voice commands.", ForeColor = Color.DimGray, Tag = "muted" };
-    private readonly Label _updateStatus = new() { AutoSize = true, Tag = "muted", MaximumSize = new Size(330, 0), Margin = new Padding(0, 0, 0, 8), Text = "Updates are checked against GitHub Releases." };
-    private readonly ComboBox _themeBox = new() { Width = 140, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 2, 0, 0) };
-    private readonly CheckBox _trayCheck = new() { Text = "Minimize to system tray when closed", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
-    private readonly CheckBox _startCheck = new() { Text = "Start assistant when this app opens", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
-    private readonly CheckBox _updateOnLaunchCheck = new() { Text = "Check for updates when this app opens", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
-    private readonly CheckBox _startWithWindowsCheck = new() { Text = "Start with Windows (runs minimized to the tray)", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
+    private readonly ModernButton _startButton = new() { Text = "Start assistant", Kind = ButtonKind.Primary, Size = new Size(164, 44), Margin = new Padding(0, 0, 0, 10), Font = new Font("Segoe UI", 10F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _stopButton = new() { Text = "Stop assistant", Kind = ButtonKind.Secondary, Size = new Size(164, 44), Margin = new Padding(0), Font = new Font("Segoe UI", 10F, FontStyle.Bold, GraphicsUnit.Point), Enabled = false };
+    private readonly ModernButton _checkUpdatesButton = new() { Text = "Check for updates", Kind = ButtonKind.Primary, Size = new Size(172, 38), Margin = new Padding(0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _editCommandsButton = new() { Text = "Edit commands", Kind = ButtonKind.Primary, Size = new Size(160, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _openLogsButton = new() { Text = "Open logs", Kind = ButtonKind.Secondary, Size = new Size(122, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _uninstallButton = new() { Text = "Uninstall Hex Voice Assistant...", Kind = ButtonKind.DangerSubtle, Size = new Size(236, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
 
+    private readonly Label _statusDot = new() { AutoSize = true, Text = "●", Font = new Font("Segoe UI Symbol", 13F), Margin = new Padding(0, 3, 8, 0) };
+    private readonly Label _statusLabel = new() { AutoSize = true, Text = "Assistant stopped", Font = new Font("Segoe UI", 17F, FontStyle.Bold), Margin = new Padding(0) };
+    private readonly Label _detailLabel = new() { AutoSize = true, Text = "Start the assistant to begin using voice commands.", Tag = "muted", Font = new Font("Segoe UI", 9.5F), Margin = new Padding(0, 2, 0, 8), MaximumSize = new Size(430, 0), UseMnemonic = false };
+    private readonly Label _updateStatus = new() { AutoSize = true, Text = "Updates are checked against GitHub Releases.", Tag = "muted", Font = new Font("Segoe UI", 9F), Margin = new Padding(0, 0, 0, 6), MaximumSize = new Size(620, 0), UseMnemonic = false };
+    private readonly Label _pageTitle = new() { AutoSize = true, Text = "Home", Font = new Font("Segoe UI", 20F, FontStyle.Bold), UseMnemonic = false };
+    private readonly Label _pageSubtitle = new() { AutoSize = true, Text = "Your assistant at a glance.", Tag = "muted", Font = new Font("Segoe UI", 9.5F), UseMnemonic = false };
+
+    private readonly NavButton _navHome = new() { Text = "Home", Glyph = "\uE80F" };
+    private readonly NavButton _navAppearance = new() { Text = "Appearance", Glyph = "\uE790" };
+    private readonly NavButton _navCommands = new() { Text = "Commands", Glyph = "\uE765" };
+    private readonly NavButton _navUpdates = new() { Text = "Updates", Glyph = "\uE895" };
+    private readonly NavButton _navSettings = new() { Text = "Settings", Glyph = "\uE713" };
+
+    private readonly ModernButton _githubButton = new() { Text = "GitHub", Kind = ButtonKind.Link, Size = new Size(60, 26), Margin = new Padding(0), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _licenseButton = new() { Text = "License", Kind = ButtonKind.Link, Size = new Size(64, 26), Margin = new Padding(0), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
+
+    private readonly ToggleSwitch _minimizeToggle = new();
+    private readonly ToggleSwitch _startToggle = new();
+    private readonly ToggleSwitch _updateOnLaunchToggle = new();
+    private readonly ToggleSwitch _startWithWindowsToggle = new();
+
+    private readonly List<ThemeCard> _themeCards = new();
+    private readonly Dictionary<string, FlowLayoutPanel> _pages = new();
+
+    private Panel _sidebar = null!;
+    private Panel _pageHost = null!;
+    private PictureBox _brandIconBox = null!;
     private NotifyIcon _tray = null!;
     private ContextMenuStrip _trayMenu = null!;
     private ToolStripMenuItem _trayStartItem = null!;
     private ToolStripMenuItem _trayStopItem = null!;
     private ToolStripMenuItem _trayUpdateItem = null!;
+    private LicenseDialog? _licenseDialog;
+    private Icon? _appIcon;
+    private Image? _brandImage;
 
+    private string _currentPageName = "Home";
     private AssistantState _currentState;
+    private bool _layoutInProgress;
+    private bool _autoUpdateCheckRunning;
+    private CancellationTokenSource? _autoUpdateCheckCts;
     private bool _exitRequested;
     private bool _allowClose;
     private bool _shutdownStarted;
     private bool _maintenanceBusy;
     private bool _suppressSettingEvents;
     private bool _trayHintShown;
-    private bool _autoUpdateCheckRunning;
-    private CancellationTokenSource? _autoUpdateCheckCts;
 
     public MainForm(VoiceAssistantService service, CommandLineOptions options)
     {
@@ -49,6 +76,7 @@ internal sealed class MainForm : Form
         _startMinimized = options.StartMinimized;
         _portable = options.Mode == AppMode.Portable;
         _settings = SettingsStore.Load();
+        _palette = ThemeCatalog.Resolve(_settings.Theme, ThemeCatalog.SystemPrefersDark());
 
         try { AppPaths.EnsureDataDirectories(); }
         catch (Exception ex) { AppLog.Warn("DATA_DIRECTORY_FAILED: " + ex.Message); }
@@ -59,30 +87,26 @@ internal sealed class MainForm : Form
             catch (Exception ex) { AppLog.Error("DEFAULT_CONFIG_FAILED: " + ex.Message); }
         }
 
+        LoadIcons();
+
         Text = AppInfo.Name;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(760, 610);
-        Size = new Size(840, 680);
+        MinimumSize = new Size(980, 680);
+        Size = new Size(1080, 760);
         Font = new Font("Segoe UI", 9F);
-        BackColor = Color.FromArgb(246, 247, 250);
-
-        try
-        {
-            var appIcon = System.Drawing.Icon.ExtractAssociatedIcon(AppPaths.CurrentExecutablePath);
-            if (appIcon is not null) Icon = appIcon;
-        }
-        catch
-        {
-            // The default form icon is fine if the embedded icon cannot be read.
-        }
+        BackColor = _palette.WindowBackground;
+        ForeColor = _palette.TextPrimary;
+        DoubleBuffered = true;
 
         BuildLayout();
         BuildTray();
         WireEngineEvents();
         ApplyTheme();
+
         _currentState = _service.State;
         _statusLabel.Text = TitleForState(_currentState);
         UpdateControlStates(_currentState);
+        ShowPage("Home");
 
         if (InstallationService.IsRunningInstalled())
             InstallationService.SyncStartWithWindows(_settings.StartWithWindows);
@@ -97,62 +121,36 @@ internal sealed class MainForm : Form
         SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
     }
 
-    public async Task<bool> ConfirmCloseAsync(string appName, CancellationToken cancellationToken)
+    protected override void OnHandleCreated(EventArgs e)
     {
-        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (IsDisposed)
-        {
-            completion.TrySetResult(false);
-            return await completion.Task.ConfigureAwait(false);
-        }
-
-        try
-        {
-            BeginInvoke(new Action(() =>
-            {
-                if (IsDisposed)
-                {
-                    completion.TrySetResult(false);
-                    return;
-                }
-
-                using var dialog = new ConfirmDialog(appName, IsDarkTheme(), cancellationToken);
-                var result = Visible && WindowState != FormWindowState.Minimized
-                    ? dialog.ShowDialog(this)
-                    : dialog.ShowDialog();
-                completion.TrySetResult(result == DialogResult.Yes);
-            }));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-        {
-            completion.TrySetResult(false);
-        }
-
-        return await completion.Task.ConfigureAwait(false);
+        base.OnHandleCreated(e);
+        WindowChrome.Apply(Handle, _palette);
     }
 
-    public void ShowFromTray()
+    private void LoadIcons()
     {
-        if (IsDisposed || _exitRequested || _shutdownStarted) return;
         try
         {
-            if (!IsHandleCreated) CreateHandle();
-            if (InvokeRequired)
-            {
-                BeginInvoke(new Action(ShowFromTray));
-                return;
-            }
-
-            ShowInTaskbar = true;
-            if (!Visible) Show();
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-            Activate();
-            BringToFront();
-            NativeMethods.SetForegroundWindow(Handle);
+            _appIcon = Icon.ExtractAssociatedIcon(AppPaths.CurrentExecutablePath);
+            if (_appIcon is not null) Icon = _appIcon;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        catch
         {
-            AppLog.Warn("SHOW_FROM_TRAY_FAILED: " + ex.Message);
+            // The default window icon is still usable if the embedded icon cannot be read.
+        }
+
+        try
+        {
+            using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("HexVoiceAssistant.Assets.icon.png");
+            if (stream is not null)
+            {
+                using var source = Image.FromStream(stream);
+                _brandImage = new Bitmap(source);
+            }
+        }
+        catch
+        {
+            // The sidebar image is decorative.
         }
     }
 
@@ -161,144 +159,611 @@ internal sealed class MainForm : Form
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(24),
-            ColumnCount = 1,
-            RowCount = 5,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
             Tag = "page",
         };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(root);
 
-        var header = new Panel { Dock = DockStyle.Fill };
-        var title = new Label { Text = AppInfo.Name, Font = new Font("Segoe UI", 20F, FontStyle.Bold), AutoSize = true, Location = new Point(0, 0) };
-        var version = new Label { Text = "Windows desktop · v" + AppInfo.VersionText, AutoSize = true, Tag = "muted", Location = new Point(2, 42) };
-        header.Controls.Add(title);
-        header.Controls.Add(version);
-        root.Controls.Add(header, 0, 0);
+        BuildSidebar();
+        root.Controls.Add(_sidebar, 0, 0);
 
-        var statusCard = new Panel { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, Padding = new Padding(18), Tag = "card" };
-        _statusLabel.Location = new Point(18, 14);
-        _detailLabel.Location = new Point(18, 46);
-        _detailLabel.AutoSize = false;
-        _detailLabel.Height = 40;
-        _detailLabel.AutoEllipsis = true;
-        _detailLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        statusCard.Controls.Add(_statusLabel);
-        statusCard.Controls.Add(_detailLabel);
-        statusCard.Resize += (_, _) => _detailLabel.Width = Math.Max(100, statusCard.ClientSize.Width - 36);
-        root.Controls.Add(statusCard, 0, 1);
-
-        var controls = new FlowLayoutPanel
+        var content = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(0, 8, 0, 0),
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0),
+            Padding = new Padding(28, 18, 28, 22),
+            Tag = "page",
         };
-        StylePrimary(_startButton);
-        StyleSecondary(_stopButton);
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
+        content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var header = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        _pageTitle.Location = new Point(0, 0);
+        _pageSubtitle.Location = new Point(1, 34);
+        header.Controls.Add(_pageTitle);
+        header.Controls.Add(_pageSubtitle);
+        content.Controls.Add(header, 0, 0);
+
+        _pageHost = new Panel { Dock = DockStyle.Fill, Tag = "page", Margin = new Padding(0), Padding = new Padding(0) };
+        content.Controls.Add(_pageHost, 0, 1);
+        root.Controls.Add(content, 1, 0);
+
+        BuildPages();
+    }
+
+    private void BuildSidebar()
+    {
+        _sidebar = new Panel { Dock = DockStyle.Fill, Tag = "sidebar", Margin = new Padding(0), Padding = new Padding(0) };
+
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 96, Tag = "sidebar", Margin = new Padding(0) };
+        _githubButton.Location = new Point(12, 13);
+        _licenseButton.Location = new Point(76, 13);
+        _githubButton.Click += (_, _) => OpenExternalLink("https://github.com/Revolx/HexVoiceAssistant");
+        _licenseButton.Click += (_, _) => ShowLicense();
+        var versionLabel = MakeLabel("Version " + AppInfo.VersionText, 8.5F, FontStyle.Regular, "muted");
+        versionLabel.Location = new Point(20, 46);
+        footer.Controls.Add(_githubButton);
+        footer.Controls.Add(_licenseButton);
+        footer.Controls.Add(versionLabel);
+        _sidebar.Controls.Add(footer);
+
+        _brandIconBox = new PictureBox
+        {
+            Location = new Point(18, 18),
+            Size = new Size(44, 44),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Image = _brandImage,
+            Tag = "sidebar",
+        };
+        _sidebar.Controls.Add(_brandIconBox);
+
+        var brand = MakeLabel("Hex", 16F, FontStyle.Bold);
+        brand.Location = new Point(72, 15);
+        var brandSub = MakeLabel("Voice Assistant", 8.75F, FontStyle.Regular, "muted");
+        brandSub.Location = new Point(73, 41);
+        _sidebar.Controls.Add(brand);
+        _sidebar.Controls.Add(brandSub);
+
+        var navFlow = new FlowLayoutPanel
+        {
+            Location = new Point(12, 94),
+            Size = new Size(196, 250),
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            Tag = "sidebar",
+        };
+        var navButtons = new[] { _navHome, _navAppearance, _navCommands, _navUpdates, _navSettings };
+        foreach (var nav in navButtons)
+        {
+            nav.Size = new Size(196, 44);
+            nav.Margin = new Padding(0, 0, 0, 5);
+            navFlow.Controls.Add(nav);
+        }
+        _navHome.Click += (_, _) => ShowPage("Home");
+        _navAppearance.Click += (_, _) => ShowPage("Appearance");
+        _navCommands.Click += (_, _) => ShowPage("Commands");
+        _navUpdates.Click += (_, _) => ShowPage("Updates");
+        _navSettings.Click += (_, _) => ShowPage("Settings");
+        _sidebar.Controls.Add(navFlow);
+    }
+
+    private void BuildPages()
+    {
+        BuildHomePage();
+        BuildAppearancePage();
+        BuildCommandsPage();
+        BuildUpdatesPage();
+        BuildSettingsPage();
+    }
+
+    private FlowLayoutPanel CreatePage(string name)
+    {
+        var page = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true,
+            Tag = "page",
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            Visible = false,
+        };
+        page.Resize += (_, _) => LayoutPage(page);
+        _pages[name] = page;
+        _pageHost.Controls.Add(page);
+        return page;
+    }
+
+    private void LayoutPage(FlowLayoutPanel page)
+    {
+        if (_layoutInProgress || page.IsDisposed || !page.Visible) return;
+        _layoutInProgress = true;
+        try
+        {
+            // AutoScroll can keep a stale horizontal scrollbar after the window shrinks.
+            // Toggle it off while recalculating the content height and card widths.
+            var scrollOffset = -page.AutoScrollPosition.Y;
+            var fullWidth = page.ClientSize.Width + (page.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0);
+            var fullHeight = page.ClientSize.Height + (page.HorizontalScroll.Visible ? SystemInformation.HorizontalScrollBarHeight : 0);
+            page.AutoScroll = false;
+
+            var contentHeight = page.Padding.Vertical;
+            foreach (Control child in page.Controls) contentHeight += child.Height + child.Margin.Vertical;
+
+            var needsVertical = contentHeight > fullHeight;
+            var width = fullWidth - page.Padding.Horizontal;
+            if (needsVertical) width -= SystemInformation.VerticalScrollBarWidth;
+            width = Math.Max(280, width - 2);
+
+            page.SuspendLayout();
+            page.AutoScrollMinSize = new Size(0, contentHeight);
+            foreach (Control child in page.Controls) child.Width = width;
+            page.ResumeLayout(true);
+            page.AutoScroll = true;
+            if (scrollOffset > 0) page.AutoScrollPosition = new Point(0, scrollOffset);
+        }
+        finally
+        {
+            _layoutInProgress = false;
+        }
+    }
+
+    private static Label MakeLabel(string text, float size, FontStyle style, string? tag = null)
+    {
+        return new Label
+        {
+            Text = text,
+            AutoSize = true,
+            UseMnemonic = false,
+            Font = new Font("Segoe UI", size, style),
+            Tag = tag,
+            Margin = new Padding(0),
+        };
+    }
+
+    private static TableLayoutPanel NewCardLayout(CardPanel card)
+    {
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 0,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        card.Controls.Add(layout);
+        return layout;
+    }
+
+    private static void AddAutoRow(TableLayoutPanel layout, Control control)
+    {
+        var row = layout.RowCount;
+        layout.RowCount = row + 1;
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.Controls.Add(control, 0, row);
+    }
+
+    private static void AddCardTitle(TableLayoutPanel layout, string title, string description)
+    {
+        var heading = MakeLabel(title, 11.5F, FontStyle.Bold);
+        heading.Margin = new Padding(0, 0, 0, 2);
+        AddAutoRow(layout, heading);
+
+        var body = MakeLabel(description, 9F, FontStyle.Regular, "muted");
+        body.AutoSize = false;
+        body.Dock = DockStyle.Fill;
+        body.Height = 36;
+        body.Margin = new Padding(0, 0, 0, 8);
+        AddAutoRow(layout, body);
+    }
+
+    private static Panel MakeSettingRow(string title, string description, ToggleSwitch toggle)
+    {
+        var panel = new Panel { Height = 64, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 2) };
+        var titleLabel = MakeLabel(title, 9.75F, FontStyle.Bold);
+        titleLabel.Location = new Point(0, 4);
+        var descriptionLabel = MakeLabel(description, 8.75F, FontStyle.Regular, "muted");
+        descriptionLabel.Location = new Point(0, 27);
+        toggle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        toggle.AccessibleName = title;
+        toggle.Location = new Point(Math.Max(0, panel.Width - toggle.Width), 19);
+        panel.Controls.Add(descriptionLabel);
+        panel.Controls.Add(titleLabel);
+        panel.Controls.Add(toggle);
+        panel.Resize += (_, _) =>
+        {
+            toggle.Left = Math.Max(0, panel.ClientSize.Width - toggle.Width);
+            toggle.Top = 19;
+            descriptionLabel.MaximumSize = new Size(Math.Max(120, panel.ClientSize.Width - toggle.Width - 16), 0);
+        };
+        return panel;
+    }
+
+    private static FlowLayoutPanel MakeButtonRow(params Control[] controls)
+    {
+        var row = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            Margin = new Padding(0, 6, 0, 0),
+            Padding = new Padding(0),
+        };
+        foreach (var control in controls) row.Controls.Add(control);
+        return row;
+    }
+
+    private void BuildHomePage()
+    {
+        var page = CreatePage("Home");
+
+        var hero = new CardPanel { IsHero = true, Height = 182, Padding = new Padding(26, 24, 26, 24), Margin = new Padding(0, 0, 0, 16) };
+        var heroLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), Padding = new Padding(0) };
+        heroLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        heroLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        heroLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0), Padding = new Padding(0) };
+        left.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var statusRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0) };
+        statusRow.Controls.Add(_statusDot);
+        statusRow.Controls.Add(_statusLabel);
+        left.Controls.Add(statusRow, 0, 0);
+        left.Controls.Add(_detailLabel, 0, 1);
+        var hint = MakeLabel("Hold Ctrl + Left Alt to talk.", 9.25F, FontStyle.Bold, "accent");
+        hint.Margin = new Padding(0, 2, 0, 0);
+        left.Controls.Add(hint, 0, 2);
+        heroLayout.Controls.Add(left, 0, 0);
+
+        var actions = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(24, 0, 0, 0), Padding = new Padding(0) };
         _startButton.Click += async (_, _) => await StartAssistantAsync();
         _stopButton.Click += async (_, _) => await StopAssistantAsync();
-        controls.Controls.Add(_startButton);
-        controls.Controls.Add(_stopButton);
-        root.Controls.Add(controls, 0, 2);
+        actions.Controls.Add(_startButton);
+        actions.Controls.Add(_stopButton);
+        heroLayout.Controls.Add(actions, 1, 0);
+        hero.Controls.Add(heroLayout);
+        page.Controls.Add(hero);
 
-        var helpCard = new Panel { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, Padding = new Padding(18), Tag = "card" };
-        var helpTitle = new Label { Text = "Voice controls", Font = new Font("Segoe UI", 10.5F, FontStyle.Bold), AutoSize = true, Location = new Point(18, 12) };
-        var helpText = new Label
+        var bottom = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Height = 254, Margin = new Padding(0, 0, 0, 16), Padding = new Padding(0) };
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var howCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(24), Margin = new Padding(0, 0, 8, 0) };
+        var howLayout = NewCardLayout(howCard);
+        var howTitle = MakeLabel("How it works", 11.5F, FontStyle.Bold);
+        howTitle.Margin = new Padding(0, 0, 0, 8);
+        AddAutoRow(howLayout, howTitle);
+        var howBody = MakeLabel("Hold Ctrl + Left Alt together.\nSpeak your command.\nRelease either key to send it.", 9.25F, FontStyle.Regular);
+        howBody.Margin = new Padding(0, 0, 0, 10);
+        AddAutoRow(howLayout, howBody);
+        var howNote = MakeLabel("Hex handles transcription. Only approved actions run.", 8.75F, FontStyle.Regular, "muted");
+        howNote.MaximumSize = new Size(300, 0);
+        AddAutoRow(howLayout, howNote);
+
+        var examplesCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(24), Margin = new Padding(8, 0, 0, 0) };
+        var examplesLayout = NewCardLayout(examplesCard);
+        var examplesTitle = MakeLabel("Try saying", 11.5F, FontStyle.Bold);
+        examplesTitle.Margin = new Padding(0, 0, 0, 8);
+        AddAutoRow(examplesLayout, examplesTitle);
+        var examplesBody = MakeLabel("“Open Discord”\n“Open VS Code”\n“Minimize this window”\n“Close Chrome”", 9.25F, FontStyle.Regular);
+        examplesBody.Margin = new Padding(0, 0, 0, 10);
+        AddAutoRow(examplesLayout, examplesBody);
+        var examplesNote = MakeLabel("Or add your own apps in Commands.", 8.75F, FontStyle.Regular, "muted");
+        examplesNote.MaximumSize = new Size(300, 0);
+        AddAutoRow(examplesLayout, examplesNote);
+
+        bottom.Controls.Add(howCard, 0, 0);
+        bottom.Controls.Add(examplesCard, 1, 0);
+        page.Controls.Add(bottom);
+    }
+
+    private void BuildAppearancePage()
+    {
+        var page = CreatePage("Appearance");
+        var grid = new TableLayoutPanel { ColumnCount = 4, RowCount = 2, Height = 264, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(0) };
+        for (var column = 0; column < 4; column++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+        for (var row = 0; row < 2; row++) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
+
+        var index = 0;
+        foreach (var info in ThemeCatalog.Themes)
         {
-            Text = "Hold Ctrl + Left Alt while speaking, then release either key to send your command." + Environment.NewLine +
-                   "Examples: \"Open Discord\", \"Open VS Code\", \"Minimize this window\", \"Restore all windows\".",
-            AutoSize = true,
-            Location = new Point(18, 38),
-            Tag = "muted",
-        };
-        helpCard.Controls.Add(helpTitle);
-        helpCard.Controls.Add(helpText);
-        helpCard.Resize += (_, _) => helpText.MaximumSize = new Size(Math.Max(200, helpCard.ClientSize.Width - 36), 0);
-        root.Controls.Add(helpCard, 0, 3);
+            var card = new ThemeCard(info) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 14, 14) };
+            card.Click += (_, _) => SelectTheme(card.ThemeName);
+            _themeCards.Add(card);
+            grid.Controls.Add(card, index % 4, index / 4);
+            index++;
+        }
+        page.Controls.Add(grid);
 
-        var settingsCard = new Panel { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, Padding = new Padding(18), Tag = "card" };
-        var settingsTitle = new Label { Text = "Settings & updates", UseMnemonic = false, Font = new Font("Segoe UI", 10.5F, FontStyle.Bold), AutoSize = true, Location = new Point(18, 12) };
-        var settingsGrid = new TableLayoutPanel
+        var note = MakeLabel("Themes apply immediately and are saved for this Windows user.", 9F, FontStyle.Regular, "muted");
+        note.AutoSize = false;
+        note.Height = 36;
+        page.Controls.Add(note);
+    }
+
+    private void BuildCommandsPage()
+    {
+        var page = CreatePage("Commands");
+
+        var mappings = new CardPanel { Height = 200, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var mappingsLayout = NewCardLayout(mappings);
+        AddCardTitle(mappingsLayout, "Application mappings", "Your per-user command file. Changes are reloaded before the next spoken command.");
+        var pathLabel = MakeLabel(AppPaths.ConfigPath, 9F, FontStyle.Regular, "accent");
+        pathLabel.Margin = new Padding(0, 0, 0, 8);
+        pathLabel.UseMnemonic = false;
+        AddAutoRow(mappingsLayout, pathLabel);
+        _editCommandsButton.Click += (_, _) => EditCommands();
+        AddAutoRow(mappingsLayout, MakeButtonRow(_editCommandsButton));
+        page.Controls.Add(mappings);
+
+        var builtins = new CardPanel { Height = 274, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var builtinsLayout = NewCardLayout(builtins);
+        AddCardTitle(builtinsLayout, "Built-in commands", "These phrases work without configuration.");
+        var grid = new TableLayoutPanel { ColumnCount = 2, RowCount = 5, Height = 152, Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0) };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        for (var row = 0; row < 5; row++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 20));
+        var phrases = new[]
         {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Padding = new Padding(0, 36, 0, 0),
+            "•  Show desktop",
+            "•  Minimize all windows",
+            "•  Restore all windows",
+            "•  Minimize this window",
+            "•  Lock my computer",
+            "•  Open Downloads",
+            "•  Open File Explorer",
+            "•  Open Task Manager",
+            "•  Open Settings",
+            "•  Close an app (asks first)",
         };
-        settingsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        settingsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        settingsGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        var leftFlow = new FlowLayoutPanel
+        for (var i = 0; i < phrases.Length; i++)
         {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoScroll = true,
-            Margin = new Padding(0, 0, 18, 0),
-        };
-        var rightFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoScroll = true,
-            Margin = new Padding(18, 0, 0, 0),
-        };
+            var item = MakeLabel(phrases[i], 9.25F, FontStyle.Regular);
+            item.Margin = new Padding(0);
+            grid.Controls.Add(item, i % 2, i / 2);
+        }
+        AddAutoRow(builtinsLayout, grid);
+        page.Controls.Add(builtins);
+    }
 
-        var themeRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 0, 4) };
-        themeRow.Controls.Add(new Label { Text = "Theme", AutoSize = true, Margin = new Padding(0, 6, 8, 0) });
-        themeRow.Controls.Add(_themeBox);
-        leftFlow.Controls.Add(themeRow);
-        leftFlow.Controls.Add(_trayCheck);
-        leftFlow.Controls.Add(_startCheck);
-        leftFlow.Controls.Add(_updateOnLaunchCheck);
-        leftFlow.Controls.Add(_startWithWindowsCheck);
+    private void BuildUpdatesPage()
+    {
+        var page = CreatePage("Updates");
 
-        StyleSecondary(_updateButton);
-        StyleSecondary(_logsButton);
-        StyleSecondary(_configButton);
-        StyleSecondary(_uninstallButton);
-        _updateButton.Click += async (_, _) => await CheckForUpdatesAsync();
-        _logsButton.Click += (_, _) => OpenLogsFolder();
-        _configButton.Click += (_, _) => EditCommands();
+        var updates = new CardPanel { Height = 204, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var updatesLayout = NewCardLayout(updates);
+        var versionRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Height = 42, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0) };
+        versionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        versionRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        versionRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var versionLabel = MakeLabel("Version " + AppInfo.VersionText, 14F, FontStyle.Bold);
+        versionLabel.Anchor = AnchorStyles.Left | AnchorStyles.Top;
+        _checkUpdatesButton.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+        _checkUpdatesButton.Click += async (_, _) => await CheckForUpdatesAsync();
+        versionRow.Controls.Add(versionLabel, 0, 0);
+        versionRow.Controls.Add(_checkUpdatesButton, 1, 0);
+        AddAutoRow(updatesLayout, versionRow);
+        AddAutoRow(updatesLayout, _updateStatus);
+        var note = MakeLabel("Updates are downloaded from GitHub Releases and verified before they run.", 9F, FontStyle.Regular, "muted");
+        note.MaximumSize = new Size(620, 0);
+        AddAutoRow(updatesLayout, note);
+        page.Controls.Add(updates);
+
+        var automatic = new CardPanel { Height = 180, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var automaticLayout = NewCardLayout(automatic);
+        AddCardTitle(automaticLayout, "Automatic checks", "Stay informed about new versions without being interrupted.");
+        _updateOnLaunchToggle.Checked = _settings.CheckForUpdatesOnLaunch;
+        _updateOnLaunchToggle.CheckedChanged += OnCheckForUpdatesOnLaunchChanged;
+        var row = MakeSettingRow("Check for updates when this app opens", "Runs one read-only check on launch and reports available updates.", _updateOnLaunchToggle);
+        AddAutoRow(automaticLayout, row);
+        page.Controls.Add(automatic);
+    }
+
+    private void BuildSettingsPage()
+    {
+        var page = CreatePage("Settings");
+
+        var behavior = new CardPanel { Height = 316, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var behaviorLayout = NewCardLayout(behavior);
+        AddCardTitle(behaviorLayout, "Startup & behavior", "These preferences are saved for this Windows user.");
+        var rows = new TableLayoutPanel { ColumnCount = 1, RowCount = 3, Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(0) };
+        rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (var i = 0; i < 3; i++) rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        _minimizeToggle.Checked = _settings.MinimizeToTray;
+        _minimizeToggle.CheckedChanged += OnMinimizeToTrayChanged;
+        _startToggle.Checked = _settings.StartAssistantOnLaunch;
+        _startToggle.CheckedChanged += OnStartAssistantOnLaunchChanged;
+        _startWithWindowsToggle.Checked = _settings.StartWithWindows;
+        _startWithWindowsToggle.CheckedChanged += OnStartWithWindowsChanged;
+
+        rows.Controls.Add(MakeSettingRow("Minimize to system tray when closed", "Closing the window keeps the assistant running in the tray.", _minimizeToggle), 0, 0);
+        rows.Controls.Add(MakeSettingRow("Start assistant when this app opens", "Begin listening automatically when the app launches.", _startToggle), 0, 1);
+        rows.Controls.Add(MakeSettingRow("Start with Windows (runs minimized to the tray)", "Open this app automatically when you sign in.", _startWithWindowsToggle), 0, 2);
+        AddAutoRow(behaviorLayout, rows);
+        page.Controls.Add(behavior);
+
+        var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var advancedLayout = NewCardLayout(advanced);
+        AddCardTitle(advancedLayout, "Advanced", "Troubleshoot the assistant or remove it from this Windows account.");
+        var note = MakeLabel("Uninstalling asks whether to also remove your settings, logs, and command mappings.", 9F, FontStyle.Regular, "muted");
+        note.AutoSize = false;
+        note.Height = 38;
+        note.Dock = DockStyle.Fill;
+        note.Margin = new Padding(0, 0, 0, 4);
+        AddAutoRow(advancedLayout, note);
+        _openLogsButton.Click += (_, _) => OpenLogsFolder();
         _uninstallButton.Click += async (_, _) => await UninstallAsync();
+        AddAutoRow(advancedLayout, MakeButtonRow(_openLogsButton, _uninstallButton));
+        page.Controls.Add(advanced);
+    }
 
-        rightFlow.Controls.Add(_updateButton);
-        rightFlow.Controls.Add(_updateStatus);
-        var maintenanceRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, MaximumSize = new Size(360, 0) };
-        maintenanceRow.Controls.Add(_logsButton);
-        maintenanceRow.Controls.Add(_configButton);
-        maintenanceRow.Controls.Add(_uninstallButton);
-        rightFlow.Controls.Add(maintenanceRow);
+    private void ShowPage(string pageName)
+    {
+        if (!_pages.TryGetValue(pageName, out var page))
+        {
+            pageName = "Home";
+            page = _pages["Home"];
+        }
 
-        settingsGrid.Controls.Add(leftFlow, 0, 0);
-        settingsGrid.Controls.Add(rightFlow, 1, 0);
-        settingsCard.Controls.Add(settingsTitle);
-        settingsCard.Controls.Add(settingsGrid);
-        root.Controls.Add(settingsCard, 0, 4);
+        foreach (var candidate in _pages.Values) candidate.Visible = false;
+        page.Visible = true;
+        page.BringToFront();
+        _currentPageName = pageName;
 
-        _themeBox.Items.AddRange(new object[] { "System", "Light", "Dark" });
-        _themeBox.SelectedItem = _settings.Theme;
-        if (_themeBox.SelectedIndex < 0) _themeBox.SelectedIndex = 0;
-        _trayCheck.Checked = _settings.MinimizeToTray;
-        _startCheck.Checked = _settings.StartAssistantOnLaunch;
-        _updateOnLaunchCheck.Checked = _settings.CheckForUpdatesOnLaunch;
-        _startWithWindowsCheck.Checked = _settings.StartWithWindows;
-        _startWithWindowsCheck.Enabled = !_portable && InstallationService.IsRunningInstalled();
+        switch (pageName)
+        {
+            case "Appearance":
+                _pageTitle.Text = "Appearance";
+                _pageSubtitle.Text = "Choose the look and feel of your assistant.";
+                break;
+            case "Commands":
+                _pageTitle.Text = "Commands";
+                _pageSubtitle.Text = "Review built-ins and edit the apps your assistant can launch.";
+                break;
+            case "Updates":
+                _pageTitle.Text = "Updates";
+                _pageSubtitle.Text = "Keep Hex Voice Assistant current.";
+                break;
+            case "Settings":
+                _pageTitle.Text = "Settings";
+                _pageSubtitle.Text = "Startup behavior and advanced tools.";
+                break;
+            default:
+                _pageTitle.Text = "Home";
+                _pageSubtitle.Text = "Your assistant at a glance.";
+                break;
+        }
 
-        _themeBox.SelectedIndexChanged += OnThemeChanged;
-        _trayCheck.CheckedChanged += OnMinimizeToTrayChanged;
-        _startCheck.CheckedChanged += OnStartAssistantOnLaunchChanged;
-        _updateOnLaunchCheck.CheckedChanged += OnCheckForUpdatesOnLaunchChanged;
-        _startWithWindowsCheck.CheckedChanged += OnStartWithWindowsChanged;
+        _navHome.Selected = pageName == "Home";
+        _navAppearance.Selected = pageName == "Appearance";
+        _navCommands.Selected = pageName == "Commands";
+        _navUpdates.Selected = pageName == "Updates";
+        _navSettings.Selected = pageName == "Settings";
+        LayoutPage(page);
+    }
+
+    private void SelectTheme(string themeName)
+    {
+        _settings.Theme = ThemeCatalog.NormalizeName(themeName);
+        SaveSettings();
+        ApplyTheme();
+    }
+
+    private void UpdateThemeSelection()
+    {
+        foreach (var card in _themeCards)
+            card.IsSelected = string.Equals(card.ThemeName, _settings.Theme, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ApplyTheme()
+    {
+        _palette = ThemeCatalog.Resolve(_settings.Theme, ThemeCatalog.SystemPrefersDark());
+        BackColor = _palette.WindowBackground;
+        ForeColor = _palette.TextPrimary;
+        ApplyThemeToControl(this, _palette);
+        UpdateThemeSelection();
+        UpdateStatusColor();
+        if (IsHandleCreated) WindowChrome.Apply(Handle, _palette);
+    }
+
+    private void ApplyThemeToControl(Control control, ThemePalette palette)
+    {
+        var tag = control.Tag as string;
+        if (control is IThemedControl themed)
+        {
+            themed.ApplyTheme(palette, SurfaceFor(control, palette));
+        }
+        else if (string.Equals(tag, "page", StringComparison.Ordinal))
+        {
+            control.BackColor = palette.WindowBackground;
+        }
+        else if (string.Equals(tag, "sidebar", StringComparison.Ordinal))
+        {
+            control.BackColor = palette.SidebarBackground;
+        }
+        else if (string.Equals(tag, "divider", StringComparison.Ordinal))
+        {
+            control.BackColor = palette.Divider;
+        }
+        else if (control is Panel or TableLayoutPanel or FlowLayoutPanel)
+        {
+            control.BackColor = SurfaceFor(control, palette);
+        }
+
+        if (control is LinkLabel link)
+        {
+            link.LinkColor = palette.Accent;
+            link.ActiveLinkColor = palette.AccentHover;
+            link.VisitedLinkColor = palette.Accent;
+            link.ForeColor = palette.TextSecondary;
+        }
+        else if (control is Label label)
+        {
+            label.ForeColor = tag switch
+            {
+                "muted" => palette.TextSecondary,
+                "accent" => palette.Accent,
+                "success" => palette.Success,
+                "warning" => palette.Warning,
+                "danger" => palette.Danger,
+                _ => palette.TextPrimary,
+            };
+        }
+
+        foreach (Control child in control.Controls) ApplyThemeToControl(child, palette);
+    }
+
+    private static Color SurfaceFor(Control control, ThemePalette palette)
+    {
+        for (Control? parent = control.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is CardPanel card) return card.SurfaceColor;
+            var tag = parent.Tag as string;
+            if (string.Equals(tag, "sidebar", StringComparison.Ordinal)) return palette.SidebarBackground;
+            if (string.Equals(tag, "page", StringComparison.Ordinal) || parent is Form) return palette.WindowBackground;
+        }
+        return palette.WindowBackground;
+    }
+
+    private void UpdateStatusColor()
+    {
+        if (IsDisposed) return;
+        var color = _currentState switch
+        {
+            AssistantState.Listening => _palette.Success,
+            AssistantState.Recording => _palette.Warning,
+            AssistantState.Starting or AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping => _palette.Accent,
+            AssistantState.Error => _palette.Danger,
+            _ => _palette.TextPrimary,
+        };
+        _statusLabel.ForeColor = color;
+        _statusDot.ForeColor = _currentState == AssistantState.Stopped ? _palette.TextSecondary : color;
+    }
+
+    private void OnSystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != UserPreferenceCategory.General || IsDisposed) return;
+        if (!string.Equals(_settings.Theme, "System", StringComparison.OrdinalIgnoreCase)) return;
+        PostToUi(ApplyTheme);
     }
 
     private void BuildTray()
@@ -307,10 +772,12 @@ internal sealed class MainForm : Form
         _trayStartItem = new ToolStripMenuItem("Start assistant", null, async (_, _) => await StartAssistantAsync());
         _trayStopItem = new ToolStripMenuItem("Stop assistant", null, async (_, _) => await StopAssistantAsync());
         _trayUpdateItem = new ToolStripMenuItem("Check for updates", null, async (_, _) => await CheckForUpdatesAsync());
+        var settingsItem = new ToolStripMenuItem("Settings...", null, (_, _) => { ShowFromTray(); ShowPage("Settings"); });
         _trayMenu.Items.Add(new ToolStripMenuItem("Open Hex Voice Assistant", null, (_, _) => ShowFromTray()));
         _trayMenu.Items.Add(_trayStartItem);
         _trayMenu.Items.Add(_trayStopItem);
         _trayMenu.Items.Add(new ToolStripSeparator());
+        _trayMenu.Items.Add(settingsItem);
         _trayMenu.Items.Add(_trayUpdateItem);
         _trayMenu.Items.Add(new ToolStripSeparator());
         _trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => ExitApplication()));
@@ -318,597 +785,51 @@ internal sealed class MainForm : Form
         _tray = new NotifyIcon
         {
             Text = AppInfo.Name,
-            Icon = Icon ?? SystemIcons.Application,
+            Icon = _appIcon ?? SystemIcons.Application,
             ContextMenuStrip = _trayMenu,
             Visible = true,
         };
         _tray.DoubleClick += (_, _) => ShowFromTray();
     }
 
-    private void WireEngineEvents()
-    {
-        _service.StatusChanged += OnServiceStatusChanged;
-        _service.NotificationRequested += OnServiceNotification;
-        _service.ConfirmCloseRequested = ConfirmCloseAsync;
-    }
-
-    private static void StylePrimary(Button button)
-    {
-        button.BackColor = Color.FromArgb(45, 93, 180);
-        button.ForeColor = Color.White;
-        button.FlatStyle = FlatStyle.Flat;
-        button.FlatAppearance.BorderSize = 0;
-        button.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-        button.Cursor = Cursors.Hand;
-    }
-
-    private static void StyleSecondary(Button button)
-    {
-        button.BackColor = Color.FromArgb(232, 235, 241);
-        button.ForeColor = Color.FromArgb(40, 45, 55);
-        button.FlatStyle = FlatStyle.Flat;
-        button.FlatAppearance.BorderSize = 0;
-        button.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-        button.Cursor = Cursors.Hand;
-    }
-
-    private void OnThemeChanged(object? sender, EventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        if (_themeBox.SelectedItem?.ToString() is not { Length: > 0 } theme) return;
-        _settings.Theme = theme;
-        SaveSettings();
-        ApplyTheme();
-    }
-
-    private void OnMinimizeToTrayChanged(object? sender, EventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.MinimizeToTray = _trayCheck.Checked;
-        SaveSettings();
-    }
-
-    private void OnStartAssistantOnLaunchChanged(object? sender, EventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.StartAssistantOnLaunch = _startCheck.Checked;
-        SaveSettings();
-    }
-
-    private void OnCheckForUpdatesOnLaunchChanged(object? sender, EventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        _settings.CheckForUpdatesOnLaunch = _updateOnLaunchCheck.Checked;
-        SaveSettings();
-    }
-
-    private void OnStartWithWindowsChanged(object? sender, EventArgs e)
-    {
-        if (_suppressSettingEvents) return;
-        var enabled = _startWithWindowsCheck.Checked;
-        try
-        {
-            InstallationService.SetStartWithWindows(enabled);
-            _settings.StartWithWindows = enabled;
-            SaveSettings();
-        }
-        catch (Exception ex)
-        {
-            _suppressSettingEvents = true;
-            _startWithWindowsCheck.Checked = !enabled;
-            _suppressSettingEvents = false;
-            AppLog.Error("STARTUP_SHORTCUT_FAILED: " + ex.Message);
-            Ask("Could not update the Windows startup shortcut:" + Environment.NewLine + Environment.NewLine + ex.Message, AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
-    }
-
-    private void SaveSettings()
+    private void OpenExternalLink(string url)
     {
         try
         {
-            SettingsStore.Save(_settings);
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
-            AppLog.Error("SETTINGS_SAVE_FAILED: " + ex.Message);
-            SetUpdateStatus("Could not save settings: " + ex.Message);
-        }
-    }
-
-    private void OnServiceStatusChanged(AssistantStatus status)
-    {
-        PostToUi(() => ApplyEngineStatus(status));
-    }
-
-    private void ApplyEngineStatus(AssistantStatus status)
-    {
-        if (IsDisposed) return;
-        _currentState = status.State;
-        _statusLabel.Text = TitleForState(status.State);
-        _detailLabel.Text = status.Message;
-        UpdateControlStates(status.State);
-    }
-
-    private void OnServiceNotification(string message)
-    {
-        PostToUi(() => ShowBalloon(message));
-    }
-
-    private void PostToUi(Action action)
-    {
-        if (IsDisposed) return;
-        try
-        {
-            if (!IsHandleCreated) return;
-            BeginInvoke(action);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
-        {
+            AppLog.Error("OPEN_LINK_FAILED: " + ex.Message);
         }
     }
 
-    private async Task StartAssistantAsync()
+    private void ShowLicense()
     {
-        if (_maintenanceBusy || _shutdownStarted) return;
-        try
+        AppLog.Info("LICENSE_VIEW_REQUESTED");
+        if (_licenseDialog is { IsDisposed: false } existing)
         {
-            await _service.StartAsync();
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (AssistantStartException ex)
-        {
-            ShowErrorMessage("Cannot start assistant", ex.Message);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("START_UI_FAILED: " + ex);
-            ShowErrorMessage("Cannot start assistant", ex.Message);
-        }
-    }
-
-    private async Task StopAssistantAsync()
-    {
-        try
-        {
-            await _service.StopAsync();
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("STOP_UI_FAILED: " + ex);
-            ShowErrorMessage("Could not stop assistant", ex.Message);
-        }
-    }
-
-    private void UpdateControlStates(AssistantState state)
-    {
-        var active = state is AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or
-            AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping;
-        var installed = !_portable && InstallationService.IsRunningInstalled();
-        var canStart = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted;
-        var canStop = active && state != AssistantState.Stopping && !_shutdownStarted;
-        var canMaintain = !active && !_maintenanceBusy && installed && !_shutdownStarted;
-
-        _startButton.Enabled = canStart;
-        _stopButton.Enabled = canStop;
-        _updateButton.Enabled = canMaintain;
-        _uninstallButton.Enabled = canMaintain;
-        _trayStartItem.Enabled = canStart;
-        _trayStopItem.Enabled = canStop;
-        _trayUpdateItem.Enabled = canMaintain;
-        _startWithWindowsCheck.Enabled = installed && !_maintenanceBusy && !_shutdownStarted;
-        _updateOnLaunchCheck.Enabled = installed && !_maintenanceBusy && !_shutdownStarted;
-        UpdateStatusColor();
-    }
-
-    private static string TitleForState(AssistantState state) => state switch
-    {
-        AssistantState.Starting => "Assistant starting...",
-        AssistantState.Listening => "Assistant listening",
-        AssistantState.Recording => "Recording...",
-        AssistantState.Transcribing => "Transcribing...",
-        AssistantState.Processing => "Running command...",
-        AssistantState.Stopping => "Stopping...",
-        AssistantState.Error => "Assistant error",
-        _ => "Assistant stopped",
-    };
-
-    private void UpdateStatusColor()
-    {
-        if (IsDisposed) return;
-        var dark = IsDarkTheme();
-        _statusLabel.ForeColor = _currentState switch
-        {
-            AssistantState.Listening => dark ? Color.FromArgb(110, 210, 150) : Color.FromArgb(32, 135, 83),
-            AssistantState.Recording => dark ? Color.FromArgb(255, 150, 110) : Color.FromArgb(190, 80, 40),
-            AssistantState.Starting or AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping =>
-                dark ? Color.FromArgb(130, 170, 255) : Color.FromArgb(45, 93, 180),
-            AssistantState.Error => dark ? Color.FromArgb(255, 120, 120) : Color.FromArgb(190, 44, 44),
-            _ => dark ? Color.Gainsboro : Color.FromArgb(50, 55, 65),
-        };
-    }
-
-    private bool IsDarkTheme()
-    {
-        if (string.Equals(_settings.Theme, "Dark", StringComparison.OrdinalIgnoreCase)) return true;
-        if (string.Equals(_settings.Theme, "Light", StringComparison.OrdinalIgnoreCase)) return false;
-        try
-        {
-            var value = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
-            if (value is int intValue) return intValue == 0;
-            return string.Equals(value?.ToString(), "0", StringComparison.Ordinal);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private void ApplyTheme()
-    {
-        var dark = IsDarkTheme();
-        var page = dark ? Color.FromArgb(32, 33, 36) : Color.FromArgb(246, 247, 250);
-        var card = dark ? Color.FromArgb(45, 47, 52) : Color.White;
-        var text = dark ? Color.Gainsboro : Color.FromArgb(35, 38, 44);
-        var muted = dark ? Color.FromArgb(178, 180, 185) : Color.FromArgb(105, 110, 120);
-
-        BackColor = page;
-        ForeColor = text;
-        foreach (Control child in Controls) ApplyThemeToControl(child, dark, page, card, text, muted);
-        UpdateStatusColor();
-    }
-
-    private static void ApplyThemeToControl(Control control, bool dark, Color page, Color card, Color text, Color muted)
-    {
-        if (control.Tag as string == "card")
-        {
-            control.BackColor = card;
-        }
-        else if (control.Tag as string == "page")
-        {
-            control.BackColor = page;
-        }
-        else if (control is Panel or TableLayoutPanel or FlowLayoutPanel)
-        {
-            control.BackColor = IsInsideCard(control) ? card : page;
-        }
-
-        if (control is Label label)
-        {
-            label.ForeColor = string.Equals(label.Tag as string, "muted", StringComparison.Ordinal) ? muted : text;
-        }
-        else if (control is CheckBox checkBox)
-        {
-            checkBox.ForeColor = text;
-        }
-        else if (control is ComboBox comboBox)
-        {
-            comboBox.BackColor = dark ? Color.FromArgb(52, 54, 58) : Color.White;
-            comboBox.ForeColor = text;
-        }
-
-        foreach (Control child in control.Controls) ApplyThemeToControl(child, dark, page, card, text, muted);
-    }
-
-    private static bool IsInsideCard(Control control)
-    {
-        for (Control? current = control.Parent; current is not null; current = current.Parent)
-        {
-            if (string.Equals(current.Tag as string, "card", StringComparison.Ordinal)) return true;
-        }
-        return false;
-    }
-
-    private void OnSystemPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
-    {
-        if (e.Category != UserPreferenceCategory.General || IsDisposed) return;
-        PostToUi(ApplyTheme);
-    }
-
-    private void SetUpdateStatus(string text)
-    {
-        if (IsDisposed) return;
-        _updateStatus.Text = text;
-    }
-
-    private void ShowBalloon(string message)
-    {
-        if (IsDisposed || _exitRequested || _shutdownStarted || _tray is null || !_tray.Visible) return;
-        try
-        {
-            _tray.ShowBalloonTip(2200, AppInfo.Name, message, ToolTipIcon.Info);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-        {
-        }
-    }
-
-    private void ShowErrorMessage(string title, string message)
-    {
-        Ask(message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-    }
-
-    private DialogResult Ask(string message, string title, MessageBoxButtons buttons, MessageBoxIcon icon)
-    {
-        return Visible && WindowState != FormWindowState.Minimized
-            ? MessageBox.Show(this, message, title, buttons, icon)
-            : MessageBox.Show(message, title, buttons, icon);
-    }
-
-    private void OpenLogsFolder()
-    {
-        try
-        {
-            Directory.CreateDirectory(AppPaths.LogDirectory);
-            Process.Start(new ProcessStartInfo { FileName = AppPaths.LogDirectory, UseShellExecute = true });
-        }
-        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            AppLog.Error("OPEN_LOGS_FAILED: " + ex.Message);
-            ShowErrorMessage("Could not open logs", ex.Message);
-        }
-    }
-
-    private void EditCommands()
-    {
-        try
-        {
-            ConfigStore.EnsureDefaultConfig();
-            var startInfo = new ProcessStartInfo("notepad.exe") { UseShellExecute = false };
-            startInfo.ArgumentList.Add(AppPaths.ConfigPath);
-            Process.Start(startInfo);
-        }
-        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
-        {
-            AppLog.Error("EDIT_COMMANDS_FAILED: " + ex.Message);
-            ShowErrorMessage("Could not open command mappings", ex.Message);
-        }
-    }
-
-    private async Task CheckForUpdatesAsync()
-    {
-        if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
-        if (!InstallationService.IsRunningInstalled())
-        {
-            SetUpdateStatus("Updates are available only for the installed app.");
+            if (existing.WindowState == FormWindowState.Minimized) existing.WindowState = FormWindowState.Normal;
+            existing.Activate();
+            existing.BringToFront();
             return;
         }
 
-        _maintenanceBusy = true;
-        CancelAutoUpdateCheck();
-        UpdateControlStates(_currentState);
         try
         {
-            var token = _lifetimeCts.Token;
-            SetUpdateStatus("Checking GitHub for the latest release...");
-            var latest = await UpdateService.GetLatestAvailableAsync(AppInfo.Version, token);
-            if (IsDisposed || _shutdownStarted) return;
-            if (latest is null)
+            var dialog = new LicenseDialog(_palette);
+            _licenseDialog = dialog;
+            dialog.FormClosed += (_, _) =>
             {
-                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").");
-                return;
-            }
-
-            AppLog.Info("UPDATE_AVAILABLE: " + latest.TagName);
-            var answer = Ask(
-                $"Version {latest.TagName} is available. You have v{AppInfo.VersionText}." + Environment.NewLine + Environment.NewLine +
-                "Download and install it now? The assistant will restart.",
-                AppInfo.Name,
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Information);
-            if (answer != DialogResult.Yes)
-            {
-                SetUpdateStatus($"Update {latest.TagName} is available.");
-                return;
-            }
-
-            var progress = new Progress<string>(SetUpdateStatus);
-            var downloadedPath = await UpdateService.DownloadAndVerifyAsync(latest, progress, token);
-            if (IsDisposed || _shutdownStarted) return;
-            SetUpdateStatus("Starting the updater...");
-            UpdateService.LaunchUpdater(downloadedPath);
-            AppLog.Info("UPDATE_LAUNCHED: " + latest.TagName);
-            _exitRequested = true;
-            Close();
-        }
-        catch (OperationCanceledException) when (_shutdownStarted)
-        {
+                if (ReferenceEquals(_licenseDialog, dialog)) _licenseDialog = null;
+            };
+            dialog.Show(this);
+            AppLog.Info("LICENSE_VIEW_OPENED");
         }
         catch (Exception ex)
         {
-            AppLog.Error("UPDATE_FAILED: " + ex);
-            if (!IsDisposed && !_shutdownStarted)
-            {
-                SetUpdateStatus("Update failed: " + ex.Message);
-                ShowErrorMessage("Update failed", ex.Message);
-            }
+            AppLog.Error("LICENSE_VIEW_FAILED: " + ex);
+            ShowErrorMessage("Could not open license", ex.Message);
         }
-        finally
-        {
-            _maintenanceBusy = false;
-            if (!IsDisposed && !_exitRequested && !_shutdownStarted) UpdateControlStates(_currentState);
-        }
-    }
-
-    private async Task CheckForUpdatesOnLaunchAsync()
-    {
-        if (!_settings.CheckForUpdatesOnLaunch || _portable || !InstallationService.IsRunningInstalled()) return;
-        if (_maintenanceBusy || _shutdownStarted || _autoUpdateCheckRunning) return;
-
-        _autoUpdateCheckRunning = true;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
-        _autoUpdateCheckCts = cts;
-        try
-        {
-            var latest = await UpdateService.GetLatestAvailableAsync(AppInfo.Version, cts.Token);
-            if (IsDisposed || _shutdownStarted || cts.IsCancellationRequested || _maintenanceBusy) return;
-
-            if (latest is null)
-            {
-                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").");
-                return;
-            }
-
-            AppLog.Info("UPDATE_AVAILABLE_ON_LAUNCH: " + latest.TagName);
-            var action = _service.IsActive
-                ? "Stop the assistant, then click Check for updates."
-                : "Click Check for updates to install it.";
-            SetUpdateStatus($"Version {latest.TagName} is available. {action}");
-            if (!Visible) ShowBalloon($"Hex Voice Assistant {latest.TagName} is available.");
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("UPDATE_CHECK_ON_LAUNCH_FAILED: " + ex.Message);
-            if (!IsDisposed && !_shutdownStarted && !_maintenanceBusy)
-                SetUpdateStatus("Could not check for updates. Click Check for updates to try again.");
-        }
-        finally
-        {
-            _autoUpdateCheckRunning = false;
-            if (ReferenceEquals(_autoUpdateCheckCts, cts)) _autoUpdateCheckCts = null;
-        }
-    }
-
-    private void CancelAutoUpdateCheck()
-    {
-        try { _autoUpdateCheckCts?.Cancel(); }
-        catch (ObjectDisposedException) { }
-    }
-
-    private async Task UninstallAsync()
-    {
-        if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
-        if (!InstallationService.IsRunningInstalled()) return;
-
-        var choice = Ask(
-            "Uninstall Hex Voice Assistant?" + Environment.NewLine + Environment.NewLine +
-            "Yes: also remove settings, logs and command mappings." + Environment.NewLine +
-            "No: keep them." + Environment.NewLine +
-            "Cancel: do nothing.",
-            "Uninstall",
-            MessageBoxButtons.YesNoCancel,
-            MessageBoxIcon.Warning);
-        if (choice == DialogResult.Cancel) return;
-
-        _maintenanceBusy = true;
-        UpdateControlStates(_currentState);
-        try
-        {
-            await _service.StopAsync();
-            if (IsDisposed) return;
-            InstallationService.LaunchUninstallWorker(removeData: choice == DialogResult.Yes);
-            AppLog.Info("UNINSTALL_STARTED removeData=" + (choice == DialogResult.Yes));
-            _exitRequested = true;
-            Close();
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("UNINSTALL_START_FAILED: " + ex);
-            _maintenanceBusy = false;
-            UpdateControlStates(_currentState);
-            ShowErrorMessage("Uninstall failed", ex.Message);
-        }
-    }
-
-    private void ExitApplication()
-    {
-        _exitRequested = true;
-        Close();
-    }
-
-    protected override void OnShown(EventArgs e)
-    {
-        base.OnShown(e);
-        if (_startMinimized)
-        {
-            Hide();
-            if (!_trayHintShown)
-            {
-                _trayHintShown = true;
-                ShowBalloon("Running in the system tray.");
-            }
-        }
-
-        if (_settings.StartAssistantOnLaunch) _ = StartAssistantAsync();
-        if (_settings.CheckForUpdatesOnLaunch) _ = CheckForUpdatesOnLaunchAsync();
-    }
-
-    private async void OnFormClosing(object? sender, FormClosingEventArgs e)
-    {
-        if (_allowClose) return;
-
-        if (!_exitRequested && _settings.MinimizeToTray && e.CloseReason == CloseReason.UserClosing)
-        {
-            e.Cancel = true;
-            Hide();
-            ShowBalloon("Still running in the system tray.");
-            return;
-        }
-
-        e.Cancel = true;
-        if (_shutdownStarted) return;
-
-        _shutdownStarted = true;
-        _exitRequested = true;
-        _maintenanceBusy = true;
-        try { _lifetimeCts.Cancel(); }
-        catch (ObjectDisposedException) { }
-        if (_tray is not null) _tray.Visible = false;
-        _startButton.Enabled = false;
-        _stopButton.Enabled = false;
-        _updateButton.Enabled = false;
-        _uninstallButton.Enabled = false;
-        _trayStartItem.Enabled = false;
-        _trayStopItem.Enabled = false;
-        _trayUpdateItem.Enabled = false;
-
-        try
-        {
-            await _service.StopAsync();
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("SHUTDOWN_STOP_FAILED: " + ex);
-        }
-
-        _allowClose = true;
-        if (!IsDisposed) Close();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            try
-            {
-                _service.StatusChanged -= OnServiceStatusChanged;
-                _service.NotificationRequested -= OnServiceNotification;
-                _service.ConfirmCloseRequested = null;
-            }
-            catch
-            {
-            }
-            SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
-            try { _lifetimeCts.Cancel(); }
-            catch (ObjectDisposedException) { }
-            _lifetimeCts.Dispose();
-            try
-            {
-                if (_tray is not null)
-                {
-                    _tray.Visible = false;
-                    _tray.Dispose();
-                }
-                _trayMenu?.Dispose();
-            }
-            catch
-            {
-            }
-        }
-        base.Dispose(disposing);
     }
 }

@@ -6,7 +6,9 @@
 
 Hex Voice Assistant is a push-to-talk voice command app for Windows. Hex turns your speech into text; this app matches the transcript to a small set of approved Windows actions or to applications you have configured, and runs the match. It ships as one self-contained C# WinForms executable: no installer package, no PowerShell or batch scripts, and no separate .NET runtime.
 
-Current version: **0.8.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj).
+The desktop UI uses a modern sidebar with **Home**, **Appearance**, **Commands**, **Updates**, and **Settings** pages. Choose from seven themes — **System**, **Light**, **Dark**, **Midnight**, **Ocean**, **Forest**, and **Blossom** — and pick one from the theme gallery in **Appearance**. Uninstall is deliberately tucked into **Settings → Advanced**, not the main screen.
+
+Current version: **0.9.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj).
 
 **At a glance**
 
@@ -16,11 +18,15 @@ Current version: **0.8.0**, controlled by `<Version>` in [`src/HexVoiceAssistant
 - Settings, command mappings, and logs live in `%LOCALAPPDATA%\HexVoiceAssistant`.
 - `--portable`, `--minimized`, and the internal update and uninstall helper modes all run from the same EXE.
 
+The Home page, theme gallery, and sidebar icon are shown below. The icon at the top of this README is the same artwork embedded in the executable and used for the window, taskbar, tray, and shortcuts.
+
 > **Scope:** Hex is a separate prerequisite that handles speech-to-text and is not bundled. There is no always-on wake word and no AI/LLM interpretation of arbitrary commands: capture only starts while the push-to-talk chord is held, and matching is local and limited to the built-in actions plus the apps in your command mappings.
 
 **Jump to:** [How it works](#how-the-single-exe-works) · [Requirements](#requirements) · [Install](#install-and-first-run) · [Usage](#using-push-to-talk) · [Examples](#example-commands) · [Command mappings](#command-mappings) · [Settings](#settings) · [Updates](#updates) · [Uninstall](#uninstall) · [Data](#data-locations) · [Safety](#safety-and-security) · [Security policy](SECURITY.md) · [Layout](#repository-layout) · [Build](#build-test-and-publish) · [Releases](#release-and-ci-model) · [Troubleshooting](#troubleshooting) · [Legacy scripts](#legacy-scripts-removed)
 
-![Hex Voice Assistant showing the listening state](docs/images/main-window.png)
+![Hex Voice Assistant Home page in the Dark theme](docs/images/main-window.png)
+
+<img src="docs/images/themes.png" width="760" alt="Appearance page showing the seven-theme gallery">
 
 ## How the single EXE works
 
@@ -32,6 +38,7 @@ Current version: **0.8.0**, controlled by `<Version>` in [`src/HexVoiceAssistant
 - **Separate per-user data.** Settings, the editable command mappings, and logs are kept in `%LOCALAPPDATA%\HexVoiceAssistant`, so replacing or reinstalling the EXE does not wipe them.
 - **Single instance.** Only one copy runs per Windows session; launching the EXE again brings the existing window back (including from the tray).
 - **Built-in helpers.** The same EXE is reused for updates (`--apply-update`) and uninstall (`--uninstall-worker`). Those helper modes are internal and are started automatically by the app; there are no helper scripts.
+ - **One icon everywhere.** The README icon (`docs/images/icon.png`) is embedded in the EXE and displayed in the sidebar; the executable icon (`HexVoiceAssistant.ico`) is used for the EXE, window, taskbar, tray, and shortcuts. All of them come from the same artwork.
 
 | Invocation | Purpose |
 | --- | --- |
@@ -59,7 +66,7 @@ Current version: **0.8.0**, controlled by `<Version>` in [`src/HexVoiceAssistant
 
 ## Install and first run
 
-1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.8.0` is the current release and `v0.6.0` was the initial release.
+1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.9.0` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
 2. Put the EXE anywhere convenient and double-click it.
 3. On the first normal launch, the app:
    - copies itself to `%LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe`;
@@ -162,30 +169,34 @@ Launching an app first looks for a Start Menu shortcut whose name matches the ap
 
 Settings are saved for the current Windows user in `%LOCALAPPDATA%\HexVoiceAssistant\app-settings.json`. They survive updates and reinstalls unless you remove user data during uninstall.
 
+The main window has five pages: **Home** (status and Start/Stop), **Appearance** (theme gallery), **Commands** (mapping file and built-in phrases), **Updates**, and **Settings** (startup behavior, logs, and the uninstall action). The theme picker is on **Appearance**; uninstall is only on **Settings → Advanced**.
+
 | Setting | Effect |
 | --- | --- |
-| Theme | `System` (follows the Windows app theme), `Light`, or `Dark`. |
+| Theme | `System` (follows the Windows app theme), `Light`, `Dark`, `Midnight`, `Ocean`, `Forest`, or `Blossom`. Choose it visually in **Appearance**; it applies and saves immediately. |
 | Minimize to system tray when closed | When on, closing the window hides it to the notification area instead of exiting; the tray icon brings it back. When off, closing the window exits the app. |
 | Start assistant when this app opens | When on, listening starts automatically when the app opens. When off, start the assistant from the app. |
 | Check for updates when this app opens | On by default for installed copies. Performs a read-only GitHub release check on launch and reports availability; it does not download or install without confirmation. Disabled in portable mode. |
 | Start with Windows (runs minimized to the tray) | Installed copy only. Adds or removes a **Hex Voice Assistant** shortcut in your Startup folder that launches the installed EXE with `--minimized`; no registry entry or administrator rights are needed. |
 
+The tray menu includes **Settings...**, **Start assistant**, **Stop assistant**, **Check for updates**, and **Exit**. **Exit** only closes the app; it never uninstalls.
+
 ## Updates
 
 Update checks are built into the app and use GitHub Releases for the public repository [`Revolx/HexVoiceAssistant`](https://github.com/Revolx/HexVoiceAssistant).
 
-- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.8.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
-- **Launch check.** When enabled (the default for installed copies), the app performs a read-only update check when it opens and reports availability in the update status, plus a tray notification if the window is hidden. It never downloads or installs without the normal confirmation. You can turn this off with **Check for updates when this app opens**. A failed background check is logged and shown only in the status label, never as a popup.
-- **Assets.** A release must publish `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (standard `sha256sum` format: `<sha256>  HexVoiceAssistant.exe`). The app downloads the checksum, downloads the EXE into a temporary folder under `%TEMP%\HexVoiceAssistant-update-*`, verifies its SHA-256, cross-checks GitHub's release asset digest when present, and confirms the downloaded EXE's embedded file version matches the release tag. Any mismatch stops the update before the downloaded EXE is run.
+- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.9.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
+- **Launch check.** When enabled (the default for installed copies), the app performs a read-only update check when it opens and reports availability in **Updates**, with an accent dot on the **Updates** item in the sidebar, plus a tray notification if the window is hidden. It never downloads or installs without the normal confirmation. You can turn this off with **Check for updates when this app opens**. A failed background check is logged and shown only in the status label, never as a popup.
+- **Assets.** A release must publish `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (standard `sha256sum` format: `<sha256>  HexVoiceAssistant.exe`). Releases also include `LICENSE` so the binary and license travel together; the updater only needs the EXE and checksum. The app downloads the checksum, downloads the EXE into a temporary folder under `%TEMP%\HexVoiceAssistant-update-*`, verifies its SHA-256, cross-checks GitHub's release asset digest when present, and confirms the downloaded EXE's embedded file version matches the release tag. Any mismatch stops the update before the downloaded EXE is run.
 - **Install.** The app closes, and the downloaded EXE is launched in update-helper mode (`--apply-update`). The helper waits for the app to exit, replaces the installed EXE, removes stray files from the install folder, and starts the installed app again. It runs from the temporary download, not from the install folder, so that staging folder is left under `%TEMP%`; stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
 - **Stop the assistant first.** The in-app update action is disabled while the assistant is running. Stop the assistant before updating.
-- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.8.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
+- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.9.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
 
-You can verify a release download yourself by comparing the SHA-256 of `HexVoiceAssistant.exe` with the value in `SHA256SUMS.txt`.
+You can verify a release download yourself by comparing the SHA-256 of `HexVoiceAssistant.exe` with the value in `SHA256SUMS.txt`. The release also ships the `LICENSE` file that is embedded in the app; open **License** in the sidebar to read it.
 
 ## Uninstall
 
-Use **Uninstall** in the app. It lets you choose whether to also remove settings, command mappings, and logs.
+Open the app, go to **Settings** in the sidebar, and use **Advanced → Uninstall Hex Voice Assistant...**. It lets you choose whether to also remove settings, command mappings, and logs. Uninstall is intentionally not on the Home page or in the tray menu; the tray's **Exit** command only exits the app.
 
 1. The app asks whether to remove user data, then starts a temporary copy of the same EXE in uninstall-helper mode (`--uninstall-worker`) from `%TEMP%\HexVoiceAssistant-uninstall-*` and exits.
 2. The helper waits for the app to exit, removes the Desktop and Startup shortcuts, deletes `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, and, if you chose it, deletes `%LOCALAPPDATA%\HexVoiceAssistant`.
@@ -231,16 +242,22 @@ HexVoiceAssistant/
 ├─ .github/workflows/ci.yml       Build/test/publish and tag-driven GitHub Release
 ├─ .github/dependabot.yml         Weekly NuGet and GitHub Actions dependency updates
 ├─ .gitignore                     Build output, local data, temp helpers, editor/Python cruft
-├─ LICENSE                        MIT License
+├─ LICENSE                        Hex Voice Assistant Noncommercial License 1.0.0 (v0.9.0+)
 ├─ SECURITY.md                    Security policy and private reporting
-├─ README.md                      Screenshot, usage, build, release, troubleshooting
-├─ docs/images/                   README icon and application screenshot
+├─ README.md                      Screenshots, usage, build, release, troubleshooting
+├─ docs/images/                   README icon, Home/theme-gallery screenshots, social-preview source (upload manually in GitHub Settings → Social preview)
 ├─ src/
 │  └─ HexVoiceAssistant/
 │     ├─ HexVoiceAssistant.csproj  net8.0-windows WinForms app; version in <Version>
 │     ├─ HexVoiceAssistant.ico     Embedded application, taskbar, and tray icon
 │     ├─ Program.cs                Entry point, CLI modes, first-run install and restart
-│     ├─ MainForm.cs               WinForms UI, tray behaviour, update/uninstall commands
+│     ├─ MainForm.cs               Modern sidebar UI, pages, theme gallery, tray, update/uninstall commands
+│     ├─ MainForm.Actions.cs       Engine events, update/uninstall flows, startup and shutdown logic
+│     ├─ ThemePalette.cs           Seven theme palettes and System-theme resolution
+│     ├─ UiControls.cs             Themed cards, buttons, nav items, toggles, and theme tiles
+│     ├─ UiDrawing.cs              Rounded-rectangle and colour helpers
+│     ├─ LicenseDialog.cs          Modeless in-app license viewer
+│     ├─ WindowChrome.cs           Dark/light native title-bar styling
 │     ├─ ConfirmDialog.cs          Confirmation dialog for closing applications
 │     ├─ VoiceAssistantService.cs  Push-to-talk polling, Hex CLI orchestration, actions
 │     ├─ HexCli.cs                 Locates and runs the Hex CLI
@@ -263,7 +280,7 @@ HexVoiceAssistant/
 │     ├─ AssemblyInfo.cs           InternalsVisibleTo for tests
 │     └─ config/applications.json  Embedded default command mappings (tracked)
 └─ tests/
-   └─ HexVoiceAssistant.Tests/     xUnit tests for parsing, config, live reload detection, versions, checksums, and CLI options
+   └─ HexVoiceAssistant.Tests/     xUnit tests for parsing, config, themes, embedded assets, versions, checksums, and CLI options
 ```
 
 ## Build, test, and publish
@@ -282,7 +299,7 @@ dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Rele
 dotnet publish src/HexVoiceAssistant/HexVoiceAssistant.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
 
-The publish output is a single file, `dist\HexVoiceAssistant.exe`; debug symbols are embedded and no PDB is produced. CI verifies that `dist` contains exactly one file before packaging it with `SHA256SUMS.txt`.
+The publish output is a single file, `dist\HexVoiceAssistant.exe`; debug symbols are embedded and no PDB is produced. CI verifies that `dist` contains exactly one file, then stages `LICENSE` next to it and packages `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` as the release assets.
 
 Run the result:
 
@@ -299,35 +316,36 @@ The workflow is [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and runs 
 
 **`build` job** (all triggers):
 
-1. `actions/checkout@v4`, then `actions/setup-dotnet@v4` with .NET SDK `8.0.x`.
+1. `actions/checkout@v7`, then `actions/setup-dotnet@v6` with .NET SDK `8.0.x`.
 2. Restore both projects, then run `dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release`.
 3. Publish with the exact single-file command from [Build, test, and publish](#build-test-and-publish) into `dist`.
 4. Verify that `dist` contains exactly one file, `HexVoiceAssistant.exe`; fail otherwise.
-5. Generate `dist\SHA256SUMS.txt` in standard `sha256sum` format (`<sha256>  HexVoiceAssistant.exe`) and self-check it.
-6. Upload `HexVoiceAssistant.exe` and `SHA256SUMS.txt` as the `release-assets` artifact (`actions/upload-artifact@v4`, kept for 7 days).
+5. Copy the repository `LICENSE` into `dist` so the binary and license ship together.
+6. Generate `dist\SHA256SUMS.txt` in standard `sha256sum` format (`<sha256>  HexVoiceAssistant.exe`) and self-check it.
+7. Upload `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` as the `release-assets` artifact (`actions/upload-artifact@v7`, kept for 7 days).
 
 **`release` job** (only for tags matching `v*`; needs `build`; `contents: write`):
 
 1. Check out the tagged commit and download the `release-assets` artifact.
-2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.6.0` must match `<Version>0.6.0</Version>`). A mismatch fails the job; no release is created or updated.
-3. Re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE.
-4. Using the preinstalled `gh` CLI with `GH_TOKEN: ${{ github.token }}`, create a GitHub Release for the tag with `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (title `Hex Voice Assistant vX.Y.Z`, generated notes, marked latest). If a release for the tag already exists, upload both assets with `gh release upload --clobber` instead, so reruns are idempotent and replace the assets without duplicating the release.
+2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.9.0` must match `<Version>0.9.0</Version>`). A mismatch fails the job; no release is created or updated.
+3. Verify the downloaded `LICENSE` matches the tracked file, re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE, and confirm all three assets are present.
+4. Using the preinstalled `gh` CLI with `GH_TOKEN: ${{ github.token }}`, create a GitHub Release for the tag with `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` (title `Hex Voice Assistant vX.Y.Z`, generated notes, marked latest). If a release for the tag already exists, upload all three assets with `gh release upload --clobber` instead, so reruns are idempotent and replace the assets without duplicating the release.
 
-The workflow uses no `.ps1`/`.bat` helper files and no third-party release actions. A few steps use the runner's `bash` for version, file-count, and checksum checks.
+The workflow uses no `.ps1`/`.bat` helper files and no third-party release actions. A few steps use the runner's bash shell for version, file-count, checksum, and license checks.
 
 The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
 
-1. Bump `<Version>` in the project file (for example to `0.9.0`) and commit it to `main`.
+1. Bump `<Version>` in the project file (for example to `0.9.1`) and commit it to `main`.
 2. Tag that commit with the matching tag and push the tag:
 
    ```text
-   git tag v0.9.0
-   git push origin v0.9.0
+   git tag v0.9.1
+   git push origin v0.9.1
    ```
 
 3. The tag push runs CI. When the `build` and `release` jobs pass, the release is available and installed copies can update to it.
 
-Pushing to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with both assets. `v0.8.0` is the current release and `v0.6.0` was the initial release.
+Pushing to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.9.0` is the current release and `v0.6.0` was the initial release.
 
 ## Developer testing overrides
 
@@ -335,7 +353,7 @@ These environment variables exist for isolated tests and local development. Norm
 
 | Variable | Effect |
 | --- | --- |
-| `HEXVOICE_DATA_ROOT` | Use a different folder for settings, command mappings, and logs. |
+| `HEXVOICE_DATA_ROOT` | Use a different folder for settings, command mappings, and logs. A custom data root also scopes the single-instance lock, so an isolated test instance can run alongside the normal installation. |
 | `HEXVOICE_INSTALL_ROOT` | Use a different per-user install folder. |
 | `HEXVOICE_DESKTOP_DIR` | Put the Desktop shortcut in a different folder. |
 | `HEXVOICE_STARTUP_DIR` | Put the Startup shortcut in a different folder. |
@@ -357,10 +375,10 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **No update is offered**
 
-- Updates are published by CI from `v*` tags; `v0.8.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
-- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.9.0`, and whose version is strictly newer than the app's current `0.8.0`. If you are already on the latest version, no update is offered.
+- Updates are published by CI from `v*` tags; `v0.9.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
+- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.9.1`, and whose version is strictly newer than the app's current version (for example, `v0.9.1` is offered to a `0.9.0` app, while `v0.9.0` is not). If you are already on the latest version, no update is offered.
 - If the launch check is disabled, use **Check for updates** manually; the manual check behaves identically.
-- The release must contain `HexVoiceAssistant.exe` and `SHA256SUMS.txt`; if the EXE or a valid checksum is missing, the app reports an update error.
+- The release must contain `HexVoiceAssistant.exe` and `SHA256SUMS.txt`; if the EXE or a valid checksum is missing, the app reports an update error. Releases also include `LICENSE`, which the updater does not download.
 - If the update check fails with a network or GitHub rate-limit error, try again later.
 
 **Malformed or invalid command mappings**
@@ -405,4 +423,13 @@ Build, test, and publish are plain `dotnet` commands; installation, updates, and
 
 ## License
 
-Hex Voice Assistant is released under the [MIT License](LICENSE).
+Starting with **v0.9.0**, Hex Voice Assistant is released under the [Hex Voice Assistant Noncommercial License 1.0.0](LICENSE). It is a custom, source-available noncommercial license; it is **not** an OSI-approved open-source license.
+
+- **Allowed:** personal, noncommercial use, copying, modification, and sharing for personal or noncommercial purposes, provided copies keep the copyright notice, Required Notice, and license terms. Charities, educational institutions, public research organizations, public safety and health organizations, environmental protection organizations, and government institutions may use it for noncommercial purposes.
+- **Not allowed:** commercial use; selling, reselling, sublicensing, or paid distribution; monetization; integrating the software into a paid product or paid service for a commercial purpose; and any use by or on behalf of a for-profit company, partnership, LLC, corporation, commercially operated sole proprietorship, or other commercial business. This includes internal, evaluation, testing, and non-revenue company use.
+- **Commercial or company use:** requires separate written permission from the copyright holder.
+- **Protections:** the license includes a copyright grant, patent grant, warranty disclaimer, limitation of liability, termination with a cure period, and a no-other-rights clause. The software is provided as is.
+- **Prior releases:** releases up to and including **v0.8.0** were published under the MIT License and remain available under those terms. The new license applies to **v0.9.0** and later.
+- **In the app:** open **License** in the sidebar to read the full license. The same `LICENSE` file is embedded in the executable and included with each release.
+
+This is a custom license, not legal advice. If you need to rely on it for enforcement, have counsel review it.

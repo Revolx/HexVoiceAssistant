@@ -1,21 +1,226 @@
-MIT License
+# Hex Voice Assistant Noncommercial License 1.0.0
 
-Copyright (c) 2026 Revolx
+Required Notice: Copyright (c) 2026 Revolx
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This is a source-available license, not an OSI-approved open-source license. It permits personal and other noncommercial use only, and adds the "No-Company and No-Sale" term below. Commercial use, and any use by or on behalf of a for-profit company or other commercial business, requires separate written permission from the copyright holder.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This license applies to the software as distributed with this file.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Commercial use, and any use by or on behalf of a for-profit company or other commercial business, requires separate written permission from the copyright holder. Contact the copyright holder to request permission.
+
+## Summary (Non-Binding)
+
+> **This summary is not binding and is not part of the license.** It is a human-readable overview only, is subordinate to the license terms below, and does not modify, limit, or expand those terms or grant any rights. If this summary conflicts with the license terms, the license terms control.
+
+- **Individuals** may use, copy, modify, and share the software for their own personal, noncommercial purposes.
+- **No commercial use.** You may not use the software for any commercial purpose, sell or monetize it, or integrate it into a paid product or service for a commercial purpose.
+- **No company use.** You may not use the software if you are, or are acting for or on behalf of, a for-profit company, partnership, LLC, corporation, sole proprietorship operated commercially, or other commercial business. This includes internal, evaluation, testing, and other non-revenue use.
+- **No sale or paid distribution.** You may not sell, resell, sublicense, or distribute the software for a fee, or otherwise monetize it.
+- **Noncommercial organizations**, such as charities, educational institutions, public research organizations, public safety or health organizations, environmental protection organizations, and government institutions, may use the software for noncommercial purposes.
+- **Commercial permission.** Commercial use, and any use by or on behalf of a for-profit company or other commercial business, requires separate written permission from the copyright holder. Contact the copyright holder to request permission.
+- **Legal protections.** The license includes a copyright license, patent license, warranty disclaimer, limitation of liability, termination for breach, and a statement that no other rights are implied. See the license terms below.
+
+## License Terms (Binding)
+
+The binding license terms begin below. The "No-Company and No-Sale" section limits the permitted purposes and the scope of the licenses granted above, and applies together with the rest of these terms. The Required Notice appears in the "Notices" section, and additional definitions appear at the end of the "Definitions" section.
+
+## Acceptance
+
+In order to get any license under these terms, you must agree
+to them as both strict obligations and conditions to all
+your licenses.
+
+## Copyright License
+
+The licensor grants you a copyright license for the
+software to do everything you might do with the software
+that would otherwise infringe the licensor's copyright
+in it for any permitted purpose.  However, you may
+only distribute the software according to [Distribution
+License](#distribution-license) and make changes or new works
+based on the software according to [Changes and New Works
+License](#changes-and-new-works-license).
+
+## Distribution License
+
+The licensor grants you an additional copyright license
+to distribute copies of the software.  Your license
+to distribute covers distributing the software with
+changes and new works permitted by [Changes and New Works
+License](#changes-and-new-works-license).
+
+## Notices
+
+You must ensure that anyone who gets a copy of any part of
+the software from you also gets a copy of these terms or the
+URL for them above, as well as copies of any plain-text lines
+beginning with `Required Notice:` that the licensor provided
+with the software.  For example:
+
+> Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
+
+The licensor provides the following Required Notice with the software:
+
+Required Notice: Copyright (c) 2026 Revolx
+
+## Changes and New Works License
+
+The licensor grants you an additional copyright license to
+make changes and new works based on the software for any
+permitted purpose.
+
+## Patent License
+
+The licensor grants you a patent license for the software that
+covers patent claims the licensor can license, or becomes able
+to license, that you would infringe by using the software.
+
+## Noncommercial Purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+## Personal Uses
+
+Personal use for research, experiment, and testing for
+the benefit of public knowledge, personal study, private
+entertainment, hobby projects, amateur pursuits, or religious
+observance, without any anticipated commercial application,
+is use for a permitted purpose.
+
+## Noncommercial Organizations
+
+Use by any charitable organization, educational institution,
+public research organization, public safety or health
+organization, environmental protection organization,
+or government institution is use for a permitted purpose
+regardless of the source of funding or obligations resulting
+from the funding.
+
+## No-Company and No-Sale
+
+This section is an additional term and condition of these terms and of
+every license granted to you under them.  It limits the permitted
+purposes and the scope of the licenses granted above.  Notwithstanding
+anything else in these terms, including the sections titled
+"Noncommercial Purposes", "Personal Uses", and "Noncommercial
+Organizations", none of the following is a permitted purpose, and no
+license under these terms includes the right to do any of the following:
+
+1. **No commercial use.** You may not use the software for any
+   Commercial Purpose.
+
+2. **No company or commercial business use.** You may not use, copy,
+   modify, distribute, or otherwise deal with the software if you are,
+   or if you are acting for or on behalf of, any for-profit company,
+   partnership, limited liability company (LLC), corporation, sole
+   proprietorship operated commercially, or other commercial business
+   or commercial enterprise (each, a "Commercial Business").  This
+   prohibition applies to all use by or on behalf of a Commercial
+   Business, including internal use, evaluation or testing use, and use
+   that does not directly generate revenue or profit.
+
+3. **No sale, resale, sublicense, or paid distribution.** You may not
+   sell, resell, or sublicense the software or any copy, modification,
+   or new work based on the software.  You may not rent, lease, or
+   otherwise distribute the software or any such copy, modification, or
+   new work for any fee, charge, or other commercial consideration, and
+   you may not otherwise monetize the software or any copy, modification,
+   or new work based on it, or use it to make money.
+
+4. **No paid products or services.** You may not integrate the software
+   or any part of it into, or use it in connection with, any paid
+   product or paid service, or any product or service offered for a fee
+   or other commercial consideration, if that integration or use is for
+   a Commercial Purpose.
+
+5. **Written permission required.** Any commercial use, and any use by
+   or on behalf of a for-profit company or other Commercial Business,
+   requires separate written permission from the copyright holder.
+   Contact the copyright holder to request such permission.  No such
+   permission is granted unless the copyright holder gives it in
+   writing.
+
+A breach of this section is a violation of these terms and is subject to
+the Violations section.
+
+An individual's own personal, noncommercial use is permitted even if the
+individual is employed by, or provides services to, a Commercial
+Business, provided the use is not for or on behalf of that Commercial
+Business.
+
+Nothing in this section prohibits a noncommercial organization listed
+in the "Noncommercial Organizations" section from using the software
+for a noncommercial purpose, including where the organization receives
+funding from, or is subject to obligations resulting from funding
+provided by, a Commercial Business.  However, a noncommercial
+organization may not use the software on behalf of a Commercial
+Business, and paragraphs 3 and 5 apply to every user.
+
+## Fair Use
+
+You may have "fair use" rights for the software under the
+law. These terms do not limit them.
+
+## No Other Rights
+
+These terms do not allow you to sublicense or transfer any of
+your licenses to anyone else, or prevent the licensor from
+granting licenses to anyone else.  These terms do not imply
+any other licenses.
+
+## Patent Defense
+
+If you make any written claim that the software infringes or
+contributes to infringement of any patent, your patent license
+for the software granted under these terms ends immediately. If
+your company makes such a claim, your patent license ends
+immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have
+violated any of these terms, or done anything with the software
+not covered by your licenses, your licenses can nonetheless
+continue if you come into full compliance with these terms,
+and take practical steps to correct past violations, within
+32 days of receiving notice.  Otherwise, all your licenses
+end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without
+any warranty or condition, and the licensor will not be liable
+to you for any damages arising out of these terms or the use
+or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these
+terms, and the **software** is the software the licensor makes
+available under these terms.
+
+**You** refers to the individual or entity agreeing to these
+terms.
+
+**Your company** is any legal entity, sole proprietorship,
+or other kind of organization that you work for, plus all
+organizations that have control over, are under the control of,
+or are under common control with that organization.  **Control**
+means ownership of substantially all the assets of an entity,
+or the power to direct its management and policies by vote,
+contract, or otherwise.  Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the
+software under these terms.
+
+**Use** means anything you do with the software requiring one
+of your licenses.
+
+**A Commercial Business** is any for-profit company, partnership,
+limited liability company (LLC), corporation, sole proprietorship
+operated commercially, or other commercial business or commercial
+enterprise.
+
+**A Commercial Purpose** is any purpose directed toward or intended to
+generate revenue, profit, or other commercial advantage, and includes
+any use by or on behalf of a Commercial Business.

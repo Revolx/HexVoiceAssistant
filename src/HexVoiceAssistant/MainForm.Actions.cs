@@ -1,0 +1,559 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace HexVoiceAssistant;
+
+internal sealed partial class MainForm
+{
+    public async Task<bool> ConfirmCloseAsync(string appName, CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (IsDisposed)
+        {
+            completion.TrySetResult(false);
+            return await completion.Task.ConfigureAwait(false);
+        }
+
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed)
+                {
+                    completion.TrySetResult(false);
+                    return;
+                }
+
+                using var dialog = new ConfirmDialog(appName, _palette, cancellationToken);
+                var result = Visible && WindowState != FormWindowState.Minimized
+                    ? dialog.ShowDialog(this)
+                    : dialog.ShowDialog();
+                completion.TrySetResult(result == DialogResult.Yes);
+            }));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            completion.TrySetResult(false);
+        }
+
+        return await completion.Task.ConfigureAwait(false);
+    }
+
+    public void ShowFromTray()
+    {
+        if (IsDisposed || _exitRequested || _shutdownStarted) return;
+        try
+        {
+            if (!IsHandleCreated) CreateHandle();
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(ShowFromTray));
+                return;
+            }
+
+            ShowInTaskbar = true;
+            if (!Visible) Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            BringToFront();
+            NativeMethods.SetForegroundWindow(Handle);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            AppLog.Warn("SHOW_FROM_TRAY_FAILED: " + ex.Message);
+        }
+    }
+
+    private void WireEngineEvents()
+    {
+        _service.StatusChanged += OnServiceStatusChanged;
+        _service.NotificationRequested += OnServiceNotification;
+        _service.ConfirmCloseRequested = ConfirmCloseAsync;
+    }
+
+    private void OnMinimizeToTrayChanged(object? sender, EventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.MinimizeToTray = _minimizeToggle.Checked;
+        SaveSettings();
+    }
+
+    private void OnStartAssistantOnLaunchChanged(object? sender, EventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.StartAssistantOnLaunch = _startToggle.Checked;
+        SaveSettings();
+    }
+
+    private void OnCheckForUpdatesOnLaunchChanged(object? sender, EventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        _settings.CheckForUpdatesOnLaunch = _updateOnLaunchToggle.Checked;
+        SaveSettings();
+    }
+
+    private void OnStartWithWindowsChanged(object? sender, EventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        var enabled = _startWithWindowsToggle.Checked;
+        try
+        {
+            InstallationService.SetStartWithWindows(enabled);
+            _settings.StartWithWindows = enabled;
+            SaveSettings();
+        }
+        catch (Exception ex)
+        {
+            _suppressSettingEvents = true;
+            _startWithWindowsToggle.Checked = !enabled;
+            _suppressSettingEvents = false;
+            AppLog.Error("STARTUP_SHORTCUT_FAILED: " + ex.Message);
+            Ask("Could not update the Windows startup shortcut:" + Environment.NewLine + Environment.NewLine + ex.Message, AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void SaveSettings()
+    {
+        try
+        {
+            SettingsStore.Save(_settings);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("SETTINGS_SAVE_FAILED: " + ex.Message);
+            SetUpdateStatus("Could not save settings: " + ex.Message);
+        }
+    }
+
+    private void OnServiceStatusChanged(AssistantStatus status)
+    {
+        PostToUi(() => ApplyEngineStatus(status));
+    }
+
+    private void ApplyEngineStatus(AssistantStatus status)
+    {
+        if (IsDisposed) return;
+        _currentState = status.State;
+        _statusLabel.Text = TitleForState(status.State);
+        _detailLabel.Text = status.Message;
+        UpdateControlStates(status.State);
+    }
+
+    private void OnServiceNotification(string message)
+    {
+        PostToUi(() => ShowBalloon(message));
+    }
+
+    private void PostToUi(Action action)
+    {
+        if (IsDisposed) return;
+        try
+        {
+            if (!IsHandleCreated) return;
+            BeginInvoke(action);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task StartAssistantAsync()
+    {
+        if (_maintenanceBusy || _shutdownStarted) return;
+        try
+        {
+            await _service.StartAsync();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (AssistantStartException ex)
+        {
+            ShowErrorMessage("Cannot start assistant", ex.Message);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("START_UI_FAILED: " + ex);
+            ShowErrorMessage("Cannot start assistant", ex.Message);
+        }
+    }
+
+    private async Task StopAssistantAsync()
+    {
+        try
+        {
+            await _service.StopAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("STOP_UI_FAILED: " + ex);
+            ShowErrorMessage("Could not stop assistant", ex.Message);
+        }
+    }
+
+    private void UpdateControlStates(AssistantState state)
+    {
+        var active = state is AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or
+            AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping;
+        var installed = !_portable && InstallationService.IsRunningInstalled();
+        var canStart = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted;
+        var canStop = active && state != AssistantState.Stopping && !_shutdownStarted;
+        var canMaintain = !active && !_maintenanceBusy && installed && !_shutdownStarted;
+        var canChangeSettings = !_maintenanceBusy && !_shutdownStarted;
+
+        _startButton.Enabled = canStart;
+        _stopButton.Enabled = canStop;
+        _checkUpdatesButton.Enabled = canMaintain;
+        _uninstallButton.Enabled = canMaintain;
+        _editCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+        _openLogsButton.Enabled = !_shutdownStarted;
+        _trayStartItem.Enabled = canStart;
+        _trayStopItem.Enabled = canStop;
+        _trayUpdateItem.Enabled = canMaintain;
+        _startWithWindowsToggle.Enabled = installed && canChangeSettings;
+        _updateOnLaunchToggle.Enabled = installed && canChangeSettings;
+        _minimizeToggle.Enabled = canChangeSettings;
+        _startToggle.Enabled = canChangeSettings;
+        UpdateStatusColor();
+    }
+
+    private static string TitleForState(AssistantState state) => state switch
+    {
+        AssistantState.Starting => "Assistant starting...",
+        AssistantState.Listening => "Assistant listening",
+        AssistantState.Recording => "Recording...",
+        AssistantState.Transcribing => "Transcribing...",
+        AssistantState.Processing => "Running command...",
+        AssistantState.Stopping => "Stopping...",
+        AssistantState.Error => "Assistant error",
+        _ => "Assistant stopped",
+    };
+
+    private void SetUpdateStatus(string text)
+    {
+        if (IsDisposed) return;
+        _updateStatus.Text = text;
+    }
+
+    private void SetUpdateBadge(bool visible)
+    {
+        if (IsDisposed) return;
+        _navUpdates.ShowBadge = visible;
+    }
+
+    private void ShowBalloon(string message)
+    {
+        if (IsDisposed || _exitRequested || _shutdownStarted || _tray is null || !_tray.Visible) return;
+        try
+        {
+            _tray.ShowBalloonTip(2200, AppInfo.Name, message, ToolTipIcon.Info);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+        }
+    }
+
+    private void ShowErrorMessage(string title, string message)
+    {
+        Ask(message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    private DialogResult Ask(string message, string title, MessageBoxButtons buttons, MessageBoxIcon icon)
+    {
+        return Visible && WindowState != FormWindowState.Minimized
+            ? MessageBox.Show(this, message, title, buttons, icon)
+            : MessageBox.Show(message, title, buttons, icon);
+    }
+
+    private void OpenLogsFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.LogDirectory);
+            Process.Start(new ProcessStartInfo { FileName = AppPaths.LogDirectory, UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AppLog.Error("OPEN_LOGS_FAILED: " + ex.Message);
+            ShowErrorMessage("Could not open logs", ex.Message);
+        }
+    }
+
+    private void EditCommands()
+    {
+        try
+        {
+            ConfigStore.EnsureDefaultConfig();
+            var startInfo = new ProcessStartInfo("notepad.exe") { UseShellExecute = false };
+            startInfo.ArgumentList.Add(AppPaths.ConfigPath);
+            Process.Start(startInfo);
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
+        {
+            AppLog.Error("EDIT_COMMANDS_FAILED: " + ex.Message);
+            ShowErrorMessage("Could not open command mappings", ex.Message);
+        }
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
+        if (!InstallationService.IsRunningInstalled())
+        {
+            SetUpdateStatus("Updates are available only for the installed app.");
+            return;
+        }
+
+        _maintenanceBusy = true;
+        CancelAutoUpdateCheck();
+        UpdateControlStates(_currentState);
+        try
+        {
+            var token = _lifetimeCts.Token;
+            SetUpdateStatus("Checking GitHub for the latest release...");
+            var latest = await UpdateService.GetLatestAvailableAsync(AppInfo.Version, token);
+            if (IsDisposed || _shutdownStarted) return;
+            if (latest is null)
+            {
+                SetUpdateBadge(false);
+                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").");
+                return;
+            }
+
+            SetUpdateBadge(true);
+            AppLog.Info("UPDATE_AVAILABLE: " + latest.TagName);
+            var answer = Ask(
+                $"Version {latest.TagName} is available. You have v{AppInfo.VersionText}." + Environment.NewLine + Environment.NewLine +
+                "Download and install it now? The assistant will restart.",
+                AppInfo.Name,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information);
+            if (answer != DialogResult.Yes)
+            {
+                SetUpdateStatus($"Update {latest.TagName} is available.");
+                return;
+            }
+
+            var progress = new Progress<string>(SetUpdateStatus);
+            var downloadedPath = await UpdateService.DownloadAndVerifyAsync(latest, progress, token);
+            if (IsDisposed || _shutdownStarted) return;
+            SetUpdateStatus("Starting the updater...");
+            UpdateService.LaunchUpdater(downloadedPath);
+            AppLog.Info("UPDATE_LAUNCHED: " + latest.TagName);
+            _exitRequested = true;
+            Close();
+        }
+        catch (OperationCanceledException) when (_shutdownStarted)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("UPDATE_FAILED: " + ex);
+            if (!IsDisposed && !_shutdownStarted)
+            {
+                SetUpdateStatus("Update failed: " + ex.Message);
+                ShowErrorMessage("Update failed", ex.Message);
+            }
+        }
+        finally
+        {
+            _maintenanceBusy = false;
+            if (!IsDisposed && !_exitRequested && !_shutdownStarted) UpdateControlStates(_currentState);
+        }
+    }
+
+    private async Task CheckForUpdatesOnLaunchAsync()
+    {
+        if (!_settings.CheckForUpdatesOnLaunch || _portable || !InstallationService.IsRunningInstalled()) return;
+        if (_maintenanceBusy || _shutdownStarted || _autoUpdateCheckRunning) return;
+
+        _autoUpdateCheckRunning = true;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        _autoUpdateCheckCts = cts;
+        try
+        {
+            var latest = await UpdateService.GetLatestAvailableAsync(AppInfo.Version, cts.Token);
+            if (IsDisposed || _shutdownStarted || cts.IsCancellationRequested || _maintenanceBusy) return;
+
+            if (latest is null)
+            {
+                SetUpdateBadge(false);
+                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").");
+                return;
+            }
+
+            SetUpdateBadge(true);
+            AppLog.Info("UPDATE_AVAILABLE_ON_LAUNCH: " + latest.TagName);
+            var action = _service.IsActive
+                ? "Stop the assistant, then click Check for updates."
+                : "Click Check for updates to install it.";
+            SetUpdateStatus($"Version {latest.TagName} is available. {action}");
+            if (!Visible) ShowBalloon($"Hex Voice Assistant {latest.TagName} is available.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("UPDATE_CHECK_ON_LAUNCH_FAILED: " + ex.Message);
+            if (!IsDisposed && !_shutdownStarted && !_maintenanceBusy)
+                SetUpdateStatus("Could not check for updates. Click Check for updates to try again.");
+        }
+        finally
+        {
+            _autoUpdateCheckRunning = false;
+            if (ReferenceEquals(_autoUpdateCheckCts, cts)) _autoUpdateCheckCts = null;
+        }
+    }
+
+    private void CancelAutoUpdateCheck()
+    {
+        try { _autoUpdateCheckCts?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task UninstallAsync()
+    {
+        if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
+        if (!InstallationService.IsRunningInstalled()) return;
+
+        var choice = Ask(
+            "Uninstall Hex Voice Assistant?" + Environment.NewLine + Environment.NewLine +
+            "Yes: also remove settings, logs and command mappings." + Environment.NewLine +
+            "No: keep them." + Environment.NewLine +
+            "Cancel: do nothing.",
+            "Uninstall",
+            MessageBoxButtons.YesNoCancel,
+            MessageBoxIcon.Warning);
+        if (choice == DialogResult.Cancel) return;
+
+        _maintenanceBusy = true;
+        UpdateControlStates(_currentState);
+        try
+        {
+            await _service.StopAsync();
+            if (IsDisposed) return;
+            InstallationService.LaunchUninstallWorker(removeData: choice == DialogResult.Yes);
+            AppLog.Info("UNINSTALL_STARTED removeData=" + (choice == DialogResult.Yes));
+            _exitRequested = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("UNINSTALL_START_FAILED: " + ex);
+            _maintenanceBusy = false;
+            UpdateControlStates(_currentState);
+            ShowErrorMessage("Uninstall failed", ex.Message);
+        }
+    }
+
+    private void ExitApplication()
+    {
+        _exitRequested = true;
+        Close();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        if (_startMinimized)
+        {
+            Hide();
+            if (!_trayHintShown)
+            {
+                _trayHintShown = true;
+                ShowBalloon("Running in the system tray.");
+            }
+        }
+
+        if (_pages.TryGetValue(_currentPageName, out var page)) LayoutPage(page);
+        if (_settings.StartAssistantOnLaunch) _ = StartAssistantAsync();
+        if (_settings.CheckForUpdatesOnLaunch) _ = CheckForUpdatesOnLaunchAsync();
+    }
+
+    private async void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (_allowClose) return;
+
+        if (!_exitRequested && _settings.MinimizeToTray && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
+            Hide();
+            ShowBalloon("Still running in the system tray.");
+            return;
+        }
+
+        e.Cancel = true;
+        if (_shutdownStarted) return;
+
+        _shutdownStarted = true;
+        if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
+        _exitRequested = true;
+        _maintenanceBusy = true;
+        try { _lifetimeCts.Cancel(); }
+        catch (ObjectDisposedException) { }
+        if (_tray is not null) _tray.Visible = false;
+        _startButton.Enabled = false;
+        _stopButton.Enabled = false;
+        _checkUpdatesButton.Enabled = false;
+        _uninstallButton.Enabled = false;
+        _openLogsButton.Enabled = false;
+        _editCommandsButton.Enabled = false;
+        _trayStartItem.Enabled = false;
+        _trayStopItem.Enabled = false;
+        _trayUpdateItem.Enabled = false;
+
+        try
+        {
+            await _service.StopAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("SHUTDOWN_STOP_FAILED: " + ex);
+        }
+
+        _allowClose = true;
+        if (!IsDisposed) Close();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            try
+            {
+                _service.StatusChanged -= OnServiceStatusChanged;
+                _service.NotificationRequested -= OnServiceNotification;
+                _service.ConfirmCloseRequested = null;
+            }
+            catch
+            {
+            }
+            SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+            CancelAutoUpdateCheck();
+            try { _lifetimeCts.Cancel(); }
+            catch (ObjectDisposedException) { }
+            _lifetimeCts.Dispose();
+            try
+            {
+                if (_tray is not null)
+                {
+                    _tray.Visible = false;
+                    _tray.Dispose();
+                }
+                _trayMenu?.Dispose();
+            }
+            catch
+            {
+            }
+        }
+        base.Dispose(disposing);
+        _brandImage?.Dispose();
+        _brandImage = null;
+    }
+}

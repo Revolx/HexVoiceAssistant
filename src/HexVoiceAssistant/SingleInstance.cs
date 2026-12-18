@@ -1,9 +1,12 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace HexVoiceAssistant;
 
 internal sealed class SingleInstance : IDisposable
 {
-    private const string MutexName = @"Local\HexVoiceAssistant.SingleInstance";
-    private const string ShowEventName = @"Local\HexVoiceAssistant.ShowWindow";
+    private const string BaseMutexName = @"Local\HexVoiceAssistant.SingleInstance";
+    private const string BaseShowEventName = @"Local\HexVoiceAssistant.ShowWindow";
 
     private readonly Mutex _mutex;
     private readonly EventWaitHandle _showEvent;
@@ -141,6 +144,32 @@ internal sealed class SingleInstance : IDisposable
             {
                 // A late activation signal must never take down the listener thread.
             }
+        }
+    }
+
+    private static string MutexName => BaseMutexName + DataRootScope();
+
+    private static string ShowEventName => BaseShowEventName + DataRootScope();
+
+    private static string DataRootScope()
+    {
+        // A custom HEXVOICE_DATA_ROOT is used for isolated profiles and tests.
+        // Scope the single-instance mutex to that root so it cannot interfere
+        // with the normal per-user installation, while keeping the default
+        // process name unchanged for ordinary installs.
+        var root = Environment.GetEnvironmentVariable("HEXVOICE_DATA_ROOT");
+        if (string.IsNullOrWhiteSpace(root)) return string.Empty;
+        try
+        {
+            var normalized = Path.GetFullPath(root)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .ToUpperInvariant();
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
+            return "." + Convert.ToHexString(hash.AsSpan(0, 8));
+        }
+        catch
+        {
+            return string.Empty;
         }
     }
 }
