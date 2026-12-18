@@ -148,6 +148,12 @@ internal static class Program
             }
         }
 
+        if (options.Mode != AppMode.Portable && InstallationService.IsRunningInstalled())
+        {
+            // Repair the Start Menu entry for installs that predate it (or if it was removed).
+            InstallationService.EnsureStartMenuShortcut();
+        }
+
         using var service = new VoiceAssistantService();
         using var form = new MainForm(service, options);
         instance.SetShowHandler(form.ShowFromTray);

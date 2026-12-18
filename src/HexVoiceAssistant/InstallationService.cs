@@ -5,6 +5,9 @@ namespace HexVoiceAssistant;
 
 public static class InstallationService
 {
+    /// <summary>Description shown in Start Menu/Windows Search tooltips and indexed for search.</summary>
+    public const string StartMenuDescription = "Hex Voice Assistant - voice commands, dictation, and hands-free wake phrase for Windows";
+
     public static bool IsRunningInstalled() => AppPaths.IsCurrentProcessInstalled;
 
     public static string? InstallSelf()
@@ -19,17 +22,52 @@ public static class InstallationService
         }
         CleanInstallDirectoryExcept(target);
 
-        string? warning = null;
+        var warnings = new List<string>();
         try
         {
             ShortcutService.Create(AppPaths.DesktopShortcutPath, target, null, AppPaths.InstallDirectory, AppInfo.Name);
         }
         catch (Exception ex)
         {
-            warning = "The app was installed, but the Desktop shortcut could not be created:" + Environment.NewLine + ex.Message;
+            warnings.Add("The app was installed, but the Desktop shortcut could not be created:" + Environment.NewLine + ex.Message);
             AppLog.Error("DESKTOP_SHORTCUT_FAILED: " + ex.Message);
         }
-        return warning;
+
+        try
+        {
+            // The Start Menu shortcut is what makes the app appear in Windows Search for "Hex" / "Voice Assistant".
+            ShortcutService.Create(AppPaths.StartMenuShortcutPath, target, null, AppPaths.InstallDirectory, StartMenuDescription);
+            AppLog.Info("START_MENU_SHORTCUT_CREATED: " + AppPaths.StartMenuShortcutPath);
+        }
+        catch (Exception ex)
+        {
+            warnings.Add("The app was installed, but the Start Menu shortcut could not be created:" + Environment.NewLine + ex.Message);
+            AppLog.Error("START_MENU_SHORTCUT_FAILED: " + ex.Message);
+        }
+
+        return warnings.Count == 0 ? null : string.Join(Environment.NewLine + Environment.NewLine, warnings);
+    }
+
+    /// <summary>
+    /// Creates the Start Menu shortcut if it is missing. Called for installed launches (repair) and by the
+    /// update helper so installations upgraded from versions without a Start Menu entry become searchable.
+    /// Never throws; shortcut trouble must not stop the app from running.
+    /// </summary>
+    public static void EnsureStartMenuShortcut(bool force = false)
+    {
+        var target = AppPaths.InstalledExePath;
+        if (!File.Exists(target)) return;
+        var shortcut = AppPaths.StartMenuShortcutPath;
+        if (!force && File.Exists(shortcut)) return;
+        try
+        {
+            ShortcutService.Create(shortcut, target, null, AppPaths.InstallDirectory, StartMenuDescription);
+            AppLog.Info("START_MENU_SHORTCUT_READY: " + shortcut);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("START_MENU_SHORTCUT_FAILED: " + ex.Message);
+        }
     }
 
     public static void LaunchInstalled(string? arguments = null)
@@ -164,6 +202,7 @@ public static class InstallationService
                 throw new InvalidOperationException("The uninstall helper must run from a temporary location.");
 
             TryDeleteFile(AppPaths.DesktopShortcutPath);
+            TryDeleteFile(AppPaths.StartMenuShortcutPath);
             TryDeleteFile(AppPaths.StartupShortcutPath);
             DeleteDirectoryWithRetry(installDirectory, "installation");
             if (removeData) DeleteDirectoryWithRetry(AppPaths.DataRoot, "user data");

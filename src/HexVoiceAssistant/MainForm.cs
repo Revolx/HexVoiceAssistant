@@ -26,6 +26,8 @@ internal sealed partial class MainForm : Form
     private readonly Label _statusLabel = new() { AutoSize = true, Text = "Assistant stopped", Font = new Font("Segoe UI", 17F, FontStyle.Bold), Margin = new Padding(0) };
     private readonly Label _detailLabel = new() { AutoSize = true, Text = "Start the assistant to begin using voice commands.", Tag = "muted", Font = new Font("Segoe UI", 9.5F), Margin = new Padding(0, 2, 0, 8), MaximumSize = new Size(430, 0), UseMnemonic = false };
     private readonly Label _updateStatus = new() { AutoSize = true, Text = "Updates are checked against GitHub Releases.", Tag = "muted", Font = new Font("Segoe UI", 9F), Margin = new Padding(0, 0, 0, 6), MaximumSize = new Size(620, 0), UseMnemonic = false };
+    private Label _updatesNote = null!;
+    private Label _advancedNote = null!;
     private readonly Label _pageTitle = new() { AutoSize = true, Text = "Home", Font = new Font("Segoe UI", 20F, FontStyle.Bold), UseMnemonic = false };
     private readonly Label _pageSubtitle = new() { AutoSize = true, Text = "Your assistant at a glance.", Tag = "muted", Font = new Font("Segoe UI", 9.5F), UseMnemonic = false };
 
@@ -571,9 +573,9 @@ internal sealed partial class MainForm : Form
         versionRow.Controls.Add(_checkUpdatesButton, 1, 0);
         AddAutoRow(updatesLayout, versionRow);
         AddAutoRow(updatesLayout, _updateStatus);
-        var note = MakeLabel("Updates are downloaded from GitHub Releases and verified before they run.", 9F, FontStyle.Regular, "muted");
-        note.MaximumSize = new Size(620, 0);
-        AddAutoRow(updatesLayout, note);
+        _updatesNote = MakeLabel("Updates are downloaded from GitHub Releases and verified before they run.", 9F, FontStyle.Regular, "muted");
+        _updatesNote.MaximumSize = new Size(620, 0);
+        AddAutoRow(updatesLayout, _updatesNote);
         page.Controls.Add(updates);
 
         var automatic = new CardPanel { Height = 180, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
@@ -613,12 +615,12 @@ internal sealed partial class MainForm : Form
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var advancedLayout = NewCardLayout(advanced);
         AddCardTitle(advancedLayout, "Advanced", "Troubleshoot the assistant or remove it from this Windows account.");
-        var note = MakeLabel("Uninstalling asks whether to also remove your settings, logs, and command mappings.", 9F, FontStyle.Regular, "muted");
-        note.AutoSize = false;
-        note.Height = 38;
-        note.Dock = DockStyle.Fill;
-        note.Margin = new Padding(0, 0, 0, 4);
-        AddAutoRow(advancedLayout, note);
+        _advancedNote = MakeLabel("Uninstalling asks whether to also remove your settings, logs, and command mappings.", 9F, FontStyle.Regular, "muted");
+        _advancedNote.AutoSize = false;
+        _advancedNote.Height = 38;
+        _advancedNote.Dock = DockStyle.Fill;
+        _advancedNote.Margin = new Padding(0, 0, 0, 4);
+        AddAutoRow(advancedLayout, _advancedNote);
         _openLogsButton.Click += (_, _) => OpenLogsFolder();
         _uninstallButton.Click += async (_, _) => await UninstallAsync();
         AddAutoRow(advancedLayout, MakeButtonRow(_openLogsButton, _uninstallButton));
