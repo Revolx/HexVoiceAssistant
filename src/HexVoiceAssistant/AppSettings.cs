@@ -20,6 +20,7 @@ public sealed class AppSettings
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
     public bool CompactVolumeBubble { get; set; } = false;
     public string FloatingBubblePosition { get; set; } = OverlayPosition.Default;
+    public string? LastRunVersion { get; set; }
 }
 
 public static class SettingsStore

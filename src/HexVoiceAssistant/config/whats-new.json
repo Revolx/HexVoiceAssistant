@@ -1,0 +1,40 @@
+{
+  "versions": [
+    {
+      "version": "0.18.0",
+      "title": "Updates stay in the version box, with release notes",
+      "changes": [
+        "Update progress, ready state, errors, and Restart to update now live in the version box at the top of Updates — no second update card.",
+        "After an update, a short What's new summary lists the changes, including versions you skipped; reopen it any time from What's new.",
+        "Cancel download, Try again, and Dismiss stay inline in the same box; the version box stays compact when nothing is happening."
+      ]
+    },
+    {
+      "version": "0.17.0",
+      "title": "Themed dropdowns and menus, audio-driven listening wave, command search",
+      "changes": [
+        "The microphone source, installed-apps list, and tray menu now share one themed style: rounded fields and lists, accent selection, and a themed tray menu with a Commands... entry.",
+        "The compact listening wave is a 126×30 dotted waveform driven by real audio: Hex local API levels in hands-free and an in-memory RMS monitor during push-to-talk.",
+        "The Commands page can search by phrase, target, alias, or close process; Esc clears the search."
+      ]
+    },
+    {
+      "version": "0.16.0",
+      "title": "In-app command editor, fixed audio dialog, wave positions, shortcut guard",
+      "changes": [
+        "Commands are edited inside the app: add, edit, remove, or restore defaults, search installed Start Menu apps, and fill targets and close processes — no JSON or Notepad.",
+        "The How hands-free handles audio dialog's Turn on button now works when hands-free is off and the assistant is stopped, hides when it is already on, and explains why while push-to-talk is running.",
+        "Listening bar position offers six screen positions (Top/Bottom × left/middle/right) for the wave bar and the full bubble.",
+        "Hex shortcut guard temporarily moves colliding Ctrl+Alt Hex shortcuts to F18 (or off) while push-to-talk runs and restores them when you stop."
+      ]
+    },
+    {
+      "version": "0.15.0",
+      "title": "Microphone source and hear-yourself test",
+      "changes": [
+        "Choose the microphone Hex uses on Hands-free → Microphone (or System default), and hear yourself back with a 5-second local test through your speakers.",
+        "The microphone choice writes Hex's own setting for both push-to-talk and hands-free; test audio stays in memory only."
+      ]
+    }
+  ]
+}

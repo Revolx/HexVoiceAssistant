@@ -4,7 +4,7 @@ This page explains why Windows may show **“Windows protected your PC”** / **
 
 ## Current status
 
-As of **v0.17.0**, release EXEs are **not code-signed**. That is why SmartScreen shows **Publisher: Unknown publisher**. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+As of **v0.18.0**, release EXEs are **not code-signed**. That is why SmartScreen shows **Publisher: Unknown publisher** for manually downloaded EXEs, including the versioned `HexVoiceAssistant-0.18.0.exe` copy. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 
 The release workflow already supports optional Authenticode signing. Once a trusted code-signing certificate (or Azure Artifact Signing / Trusted Signing account) is configured as repository secrets, the same workflow signs the EXE before generating `SHA256SUMS.txt`. Until then, releases remain unsigned, and SmartScreen may warn.
 
@@ -13,10 +13,10 @@ The release workflow already supports optional Authenticode signing. Once a trus
 1. Confirm the file came from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) and check its SHA-256:
 
    ```powershell
-   Get-FileHash .\HexVoiceAssistant.exe -Algorithm SHA256
+   Get-FileHash .\HexVoiceAssistant-0.18.0.exe -Algorithm SHA256
    ```
 
-   Compare it with `SHA256SUMS.txt` on the release and the EXE SHA-256 in that release's notes. For **v0.12.0** the value was:
+   Compare it with `SHA256SUMS.txt` on the release and the EXE SHA-256 in that release's notes. `HexVoiceAssistant.exe` and `HexVoiceAssistant-0.18.0.exe` are identical copies, so both names share the same hash. For **v0.12.0** the value was:
 
    ```text
    HexVoiceAssistant.exe  204efba95c155cc85ad4c9505f95e2a2d4be231f442876bb8cda15898bac2f1e
@@ -26,6 +26,8 @@ The release workflow already supports optional Authenticode signing. Once a trus
 
    A browser duplicate such as `HexVoiceAssistant (1).exe` is the same build if its hash matches; the file name does not matter.
 2. If it matches, choose **More info → Run anyway** in SmartScreen. If you downloaded it from somewhere else or the hash does not match, delete it and download again from the official release.
+
+   **Avoid the prompt for routine updates:** use **Updates → Check for updates** in the installed app. The app downloads the canonical `HexVoiceAssistant.exe` itself, verifies its SHA-256 and embedded version, and applies it through the update helper; there is no browser download or SmartScreen prompt for the update, and the installed EXE's file version is updated to the new release.
 3. Optional: after checking the hash, you can remove the Mark of the Web from that one file so Windows stops treating it as an internet download:
 
    ```powershell
@@ -34,7 +36,7 @@ The release workflow already supports optional Authenticode signing. Once a trus
 
    Only do this for a file whose SHA-256 you have verified. Do not disable SmartScreen or Defender globally.
 
-Run the installer from the EXE (or `--portable`). The installed app and updates are not affected by SmartScreen because they are copies of the file you already ran; newly downloaded updates are SHA-256 verified by the app before they run.
+Run the installer from the EXE (or `--portable`). The installed app and updates are not affected by SmartScreen because they are copies of the file you already ran; newly downloaded updates are SHA-256 verified by the app before they run. The installed copy always keeps the name `HexVoiceAssistant.exe` (so shortcuts, updates, and uninstall keep working); its Windows file properties show ProductName **Hex Voice Assistant** and the current FileVersion (for example 0.18.0.0), matching the release tag.
 
 ## Why the warning appears
 
@@ -107,8 +109,9 @@ For a `v*` tag:
 
 1. Build, test, publish to `dist/HexVoiceAssistant.exe`.
 2. Sign (PFX or Azure) if configured; verify signature. If signing is configured but fails or is not `Valid`, the run fails and no release is published.
-3. Generate `SHA256SUMS.txt` from the final (signed or unsigned) EXE; stage `LICENSE`.
-4. Upload artifacts; the release job re-verifies checksums and the signature state, then creates/updates the GitHub Release.
+3. Stage `LICENSE` and a versioned copy `dist/HexVoiceAssistant-<version>.exe` from the final EXE (identical bytes).
+4. Generate `SHA256SUMS.txt` listing both EXE names with the same hash; upload artifacts.
+5. The release job re-verifies checksums and the signature state, then creates/updates the GitHub Release with `HexVoiceAssistant.exe`, `HexVoiceAssistant-<version>.exe`, `SHA256SUMS.txt`, and `LICENSE`.
 
 If no signing secrets are configured, the steps are skipped and the workflow reports a notice that the release is unsigned. Pull-request builds from forks cannot read repository secrets and stay unsigned; that is expected.
 
@@ -120,7 +123,7 @@ Get-AuthenticodeSignature .\HexVoiceAssistant.exe | Format-List Status, StatusMe
 
 `Status` should be `Valid` and the signer subject should show **Revolx** (or the legal publisher name on the certificate). You can also verify the SHA-256 against `SHA256SUMS.txt`. If the release is still unsigned, `Status` will be `NotSigned`.
 
-To verify on a machine without opening PowerShell: right-click the EXE → **Properties → Digital Signatures**, or use `signtool verify /pa /v HexVoiceAssistant.exe`. If the file is unsigned (as v0.15.0 is), **Digital Signatures** will be absent and the hash check is the available integrity check.
+To verify on a machine without opening PowerShell: right-click the EXE → **Properties → Digital Signatures**, or use `signtool verify /pa /v HexVoiceAssistant.exe`. If the file is unsigned (as v0.18.0 is), **Digital Signatures** will be absent and the hash check is the available integrity check.
 
 ## Signing an already-published release asset (manual, only if you have a certificate)
 

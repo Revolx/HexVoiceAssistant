@@ -9,7 +9,12 @@
     <AssemblyName>HexVoiceAssistant</AssemblyName>
     <RootNamespace>HexVoiceAssistant</RootNamespace>
     <ApplicationIcon>HexVoiceAssistant.ico</ApplicationIcon>
-    <Version>0.17.0</Version>
+    <Version>0.18.0</Version>
+    <Product>Hex Voice Assistant</Product>
+    <AssemblyTitle>Hex Voice Assistant</AssemblyTitle>
+    <Description>Hex Voice Assistant</Description>
+    <Company>Revolx</Company>
+    <Copyright>Copyright © 2026 Revolx</Copyright>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <DebugType>embedded</DebugType>
@@ -19,6 +24,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="config\applications.json" LogicalName="HexVoiceAssistant.config.applications.json" />
+    <EmbeddedResource Include="config\whats-new.json" LogicalName="HexVoiceAssistant.config.whats-new.json" />
     <EmbeddedResource Include="..\..\LICENSE" LogicalName="HexVoiceAssistant.LICENSE" />
     <EmbeddedResource Include="..\..\docs\images\icon.png" LogicalName="HexVoiceAssistant.Assets.icon.png" />
   </ItemGroup>
