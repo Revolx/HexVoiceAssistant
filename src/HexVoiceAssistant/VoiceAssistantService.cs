@@ -45,6 +45,8 @@ public sealed class VoiceAssistantService : IDisposable
 
     public event Action<AssistantStatus>? StatusChanged;
     public event Action<string>? NotificationRequested;
+    public event Action<VoiceCommandHistoryEntry>? CommandRecorded;
+    public event Action<double>? InputLevelChanged;
 
     public Func<string, CancellationToken, Task<bool>>? ConfirmCloseRequested { get; set; }
 
@@ -117,7 +119,8 @@ public sealed class VoiceAssistantService : IDisposable
                         client,
                         SetState,
                         (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
-                        Notify);
+                        Notify,
+                        ReportInputLevel);
                     _handsFreeRun = true;
                     SetState(AssistantState.Starting, "Starting hands-free...");
                     _runTask = Task.Run(() => runner.RunAsync(token), CancellationToken.None);
@@ -417,19 +420,63 @@ public sealed class VoiceAssistantService : IDisposable
         ReloadConfigIfChanged();
         if (_catalog is null) return;
         var action = VoiceCommandParser.Parse(transcript, _catalog);
+        var historyMode = handsFree ? "Hands-free" : "Push-to-talk";
 
-        void RunAction(string logName, string? successMessage, Action actionToRun)
+        void Record(string result, bool success, string? detail = null)
+        {
+            var handlers = CommandRecorded;
+            if (handlers is null) return;
+            var entry = new VoiceCommandHistoryEntry(DateTimeOffset.Now, historyMode, transcript, result, success, detail);
+            foreach (Action<VoiceCommandHistoryEntry> handler in handlers.GetInvocationList())
+            {
+                try { handler(entry); }
+                catch (Exception ex) { AppLog.Warn("HISTORY_HANDLER_FAILED: " + ex.Message); }
+            }
+        }
+
+        bool RunAction(string logName, string resultText, string? successMessage, Action actionToRun)
         {
             try
             {
                 actionToRun();
                 AppLog.Info(logName);
                 if (!string.IsNullOrEmpty(successMessage)) Notify(successMessage);
+                Record(resultText, true);
+                return true;
             }
             catch (Exception ex)
             {
                 AppLog.Error(logName + "_FAILED: " + ex.Message);
                 Notify("That action failed: " + Shorten(ex.Message, 140));
+                Record(resultText + " failed", false, ex.Message);
+                return false;
+            }
+        }
+
+        // Fallback for "open <app>" when the app is not in applications.json: launch an installed app by its
+        // exact Start Menu shortcut name (filler words such as "browser" ignored). Close requests and arbitrary
+        // phrases never reach this path, and there is no fuzzy fallback, so a stray utterance cannot open an
+        // unrelated app.
+        if (action.Kind == VoiceActionKind.Unmatched)
+        {
+            var fallbackTarget = VoiceCommandParser.GetFallbackOpenTarget(transcript);
+            if (!string.IsNullOrEmpty(fallbackTarget))
+            {
+                var opened = AppLauncher.TryOpenStartMenuApp(fallbackTarget, out var matchedName, out var fallbackError);
+                if (opened && !string.IsNullOrEmpty(matchedName))
+                {
+                    AppLog.Info("OPEN " + matchedName + " (Start Menu)");
+                    Notify("Opening " + matchedName);
+                    Record("Opened " + matchedName + " (Start Menu)", true);
+                    return;
+                }
+                if (!string.IsNullOrEmpty(matchedName) && !string.IsNullOrEmpty(fallbackError))
+                {
+                    AppLog.Error("APP_OPEN_FAILED " + matchedName + ": " + fallbackError);
+                    Notify("I found " + matchedName + " but couldn't open it: " + Shorten(fallbackError, 100));
+                    Record("Couldn't open " + matchedName, false, fallbackError);
+                    return;
+                }
             }
         }
 
@@ -438,27 +485,29 @@ public sealed class VoiceAssistantService : IDisposable
             case VoiceActionKind.Empty:
                 AppLog.Info("EMPTY_TRANSCRIPT");
                 Notify("I didn't catch a command.");
+                Record("No command detected", false, "Hex returned no command text.");
                 break;
 
             case VoiceActionKind.Cancel:
                 AppLog.Info("ACTION CANCEL");
                 Notify("Okay, cancelled.");
+                Record("Cancelled", true);
                 break;
 
             case VoiceActionKind.ShowDesktop:
-                RunAction("ACTION SHOW_DESKTOP", "Showing desktop", ShellActions.MinimizeAll);
+                RunAction("ACTION SHOW_DESKTOP", "Showed desktop", "Showing desktop", ShellActions.MinimizeAll);
                 break;
 
             case VoiceActionKind.MinimizeAll:
-                RunAction("ACTION MINIMIZE_ALL", "Minimised all windows", ShellActions.MinimizeAll);
+                RunAction("ACTION MINIMIZE_ALL", "Minimised all windows", "Minimised all windows", ShellActions.MinimizeAll);
                 break;
 
             case VoiceActionKind.RestoreAll:
-                RunAction("ACTION RESTORE_ALL", "Restored windows", ShellActions.RestoreAll);
+                RunAction("ACTION RESTORE_ALL", "Restored windows", "Restored windows", ShellActions.RestoreAll);
                 break;
 
             case VoiceActionKind.MinimizeActiveWindow:
-                RunAction("ACTION MINIMIZE_ACTIVE", "Minimised the active window", () =>
+                RunAction("ACTION MINIMIZE_ACTIVE", "Minimised the active window", "Minimised the active window", () =>
                 {
                     var handle = NativeMethods.GetForegroundWindow();
                     if (handle == IntPtr.Zero) throw new InvalidOperationException("There is no active window to minimise.");
@@ -467,7 +516,7 @@ public sealed class VoiceAssistantService : IDisposable
                 break;
 
             case VoiceActionKind.LockComputer:
-                RunAction("ACTION LOCK", null, () =>
+                RunAction("ACTION LOCK", "Locked the computer", null, () =>
                 {
                     if (!NativeMethods.LockWorkStation())
                         throw new InvalidOperationException("Windows refused the lock request.");
@@ -475,7 +524,7 @@ public sealed class VoiceAssistantService : IDisposable
                 break;
 
             case VoiceActionKind.OpenDownloads:
-                RunAction("ACTION OPEN_DOWNLOADS", "Opening Downloads", () =>
+                RunAction("ACTION OPEN_DOWNLOADS", "Opened Downloads", "Opening Downloads", () =>
                 {
                     var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
                     if (!Directory.Exists(downloads)) throw new DirectoryNotFoundException("The Downloads folder was not found.");
@@ -485,7 +534,7 @@ public sealed class VoiceAssistantService : IDisposable
                 break;
 
             case VoiceActionKind.OpenFileExplorer:
-                RunAction("ACTION FILE_EXPLORER", "Opening File Explorer", () =>
+                RunAction("ACTION FILE_EXPLORER", "Opened File Explorer", "Opening File Explorer", () =>
                 {
                     if (!AppLauncher.TryOpenShellTarget("explorer.exe", out var error))
                         throw new InvalidOperationException(error ?? "Could not open File Explorer.");
@@ -493,7 +542,7 @@ public sealed class VoiceAssistantService : IDisposable
                 break;
 
             case VoiceActionKind.OpenTaskManager:
-                RunAction("ACTION TASK_MANAGER", "Opening Task Manager", () =>
+                RunAction("ACTION TASK_MANAGER", "Opened Task Manager", "Opening Task Manager", () =>
                 {
                     if (!AppLauncher.TryOpenShellTarget("taskmgr.exe", out var error))
                         throw new InvalidOperationException(error ?? "Could not open Task Manager.");
@@ -501,7 +550,7 @@ public sealed class VoiceAssistantService : IDisposable
                 break;
 
             case VoiceActionKind.OpenSettings:
-                RunAction("ACTION SETTINGS", "Opening Settings", () =>
+                RunAction("ACTION SETTINGS", "Opened Settings", "Opening Settings", () =>
                 {
                     if (!AppLauncher.TryOpenShellTarget("ms-settings:", out var error))
                         throw new InvalidOperationException(error ?? "Could not open Settings.");
@@ -515,18 +564,20 @@ public sealed class VoiceAssistantService : IDisposable
                     {
                         AppLog.Info("OPEN " + action.App.Name);
                         Notify("Opening " + action.App.Name);
+                        Record("Opened " + action.App.Name, true);
                     }
                     else
                     {
                         AppLog.Error($"APP_NOT_FOUND {action.App.Name} target={action.App.Target}: {error}");
                         Notify($"I couldn't find {action.App.Name}. Add its EXE path or Start Menu name to applications.json.");
+                        Record("Couldn't open " + action.App.Name, false, error);
                     }
                 }
                 break;
 
             case VoiceActionKind.CloseApplication:
                 if (action.App is not null)
-                    await CloseApplicationAsync(action.App, token).ConfigureAwait(false);
+                    await CloseApplicationAsync(action.App, token, Record).ConfigureAwait(false);
                 break;
 
             default:
@@ -534,11 +585,13 @@ public sealed class VoiceAssistantService : IDisposable
                 {
                     AppLog.Warn("UNMATCHED_HANDSFREE");
                     Notify("I could not match that to an approved command.");
+                    Record("No matching command", false, "Try a Start Menu app name (for example \"open brave\") or add an alias in Commands.");
                 }
                 else
                 {
                     AppLog.Warn("UNMATCHED: " + transcript);
                     Notify("I heard: " + Shorten(transcript, 120) + ". I couldn't match that to an approved command.");
+                    Record("No matching command", false, "Try a Start Menu app name (for example \"open brave\") or add an alias in Commands.");
                 }
                 break;
         }
@@ -561,12 +614,13 @@ public sealed class VoiceAssistantService : IDisposable
         }
     }
 
-    private async Task CloseApplicationAsync(AppEntry app, CancellationToken token)
+    private async Task CloseApplicationAsync(AppEntry app, CancellationToken token, Action<string, bool, string?> record)
     {
         if (app.ProcessNames.Count == 0)
         {
             AppLog.Warn("CLOSE_NO_MAPPING " + app.Name);
             Notify("No close-process mapping exists for " + app.Name + ".");
+            record("Couldn't close " + app.Name, false, "No close-process mapping exists for this app.");
             return;
         }
 
@@ -594,6 +648,7 @@ public sealed class VoiceAssistantService : IDisposable
         {
             AppLog.Info("CLOSE_CANCELLED " + app.Name);
             Notify("Kept " + app.Name + " open.");
+            record("Kept " + app.Name + " open", true, null);
             return;
         }
 
@@ -603,11 +658,13 @@ public sealed class VoiceAssistantService : IDisposable
         {
             AppLog.Info($"CLOSE {app.Name} processes={closed}");
             Notify("Closed " + app.Name + ".");
+            record("Closed " + app.Name, true, closed + (closed == 1 ? " process" : " processes"));
         }
         else
         {
             AppLog.Info("CLOSE_NOT_RUNNING " + app.Name);
             Notify(app.Name + " doesn't appear to be running.");
+            record(app.Name + " wasn't running", true, null);
         }
     }
 
@@ -645,6 +702,17 @@ public sealed class VoiceAssistantService : IDisposable
         {
             try { handler(message); }
             catch (Exception ex) { AppLog.Warn("NOTIFICATION_HANDLER_FAILED: " + ex.Message); }
+        }
+    }
+
+    private void ReportInputLevel(double level)
+    {
+        var handlers = InputLevelChanged;
+        if (handlers is null) return;
+        foreach (Action<double> handler in handlers.GetInvocationList())
+        {
+            try { handler(level); }
+            catch (Exception ex) { AppLog.Warn("LEVEL_HANDLER_FAILED: " + ex.Message); }
         }
     }
 

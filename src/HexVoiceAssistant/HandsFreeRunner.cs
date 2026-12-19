@@ -20,19 +20,22 @@ internal sealed class HandsFreeRunner
     private readonly Action<AssistantState, string> _report;
     private readonly Func<string, CancellationToken, Task> _execute;
     private readonly Action<string> _notify;
+    private readonly Action<double>? _levelReport;
 
     public HandsFreeRunner(
         HandsFreeOptions options,
         IHexDictationClient client,
         Action<AssistantState, string> report,
         Func<string, CancellationToken, Task> execute,
-        Action<string> notify)
+        Action<string> notify,
+        Action<double>? levelReport = null)
     {
         _options = options;
         _client = client;
         _report = report;
         _execute = execute;
         _notify = notify;
+        _levelReport = levelReport;
     }
 
     public static HandsFreeOptions OptionsFromSettings(AppSettings settings) =>
@@ -267,6 +270,7 @@ internal sealed class HandsFreeRunner
                         break;
 
                     case HexLevelEvent level:
+                        _levelReport?.Invoke(NormalizeLevel(level.RmsDb, level.PeakDb));
                         if (level.RmsDb >= _options.VoiceRmsDb || level.PeakDb >= _options.VoicePeakDb)
                         {
                             if (!voiceSeen || now - lastVoiceAt > TimeSpan.FromSeconds(1.5)) voiceBoutStart = now;
@@ -305,6 +309,15 @@ internal sealed class HandsFreeRunner
             if (await HandleActionAsync(policy.Tick(DateTimeOffset.UtcNow), fromPartial: false).ConfigureAwait(false)) return;
             await Task.Delay(TickInterval, token).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Maps Hex level frames (dBFS) to a 0..1 value for the compact volume bubble.</summary>
+    internal static double NormalizeLevel(double rmsDb, double peakDb)
+    {
+        if (!double.IsFinite(rmsDb) || !double.IsFinite(peakDb)) return 0d;
+        var rms = Math.Clamp((rmsDb + 55d) / 50d, 0d, 1d);
+        var peak = Math.Clamp((peakDb + 45d) / 45d, 0d, 1d) * 0.85d;
+        return Math.Clamp(Math.Max(rms, peak), 0d, 1d);
     }
 
     private static async Task CancelQuietlyAsync(IHexDictationSession session)

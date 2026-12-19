@@ -72,6 +72,8 @@ internal sealed partial class MainForm
     {
         _service.StatusChanged += OnServiceStatusChanged;
         _service.NotificationRequested += OnServiceNotification;
+        _service.CommandRecorded += OnServiceCommandRecorded;
+        _service.InputLevelChanged += OnServiceInputLevelChanged;
         _service.ConfirmCloseRequested = ConfirmCloseAsync;
     }
 
@@ -149,6 +151,20 @@ internal sealed partial class MainForm
     private void OnServiceNotification(string message)
     {
         PostToUi(() => ShowBalloon(message));
+    }
+
+    private void OnServiceCommandRecorded(VoiceCommandHistoryEntry entry)
+    {
+        PostToUi(() => AddHistoryEntry(entry));
+    }
+
+    private void OnServiceInputLevelChanged(double level)
+    {
+        PostToUi(() =>
+        {
+            _currentInputLevel = level;
+            UpdateVolumeBubbleLevel();
+        });
     }
 
     private void PostToUi(Action action)
@@ -698,6 +714,7 @@ internal sealed partial class MainForm
 
         _shutdownStarted = true;
         try { _bubble?.HideBubble(); } catch (ObjectDisposedException) { }
+        try { _volumeBubble?.HideBubble(); } catch (ObjectDisposedException) { }
         if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
         _exitRequested = true;
         _maintenanceBusy = true;
@@ -713,6 +730,7 @@ internal sealed partial class MainForm
         _handsFreeStartButton.Enabled = false;
         _handsFreeStopButton.Enabled = false;
         _handsFreeToggle.Enabled = false;
+        _volumeBubbleToggle.Enabled = false;
         _savePhrasesButton.Enabled = false;
         _resetPhrasesButton.Enabled = false;
         _wakePhraseBox.Enabled = false;
@@ -744,6 +762,8 @@ internal sealed partial class MainForm
             {
                 _service.StatusChanged -= OnServiceStatusChanged;
                 _service.NotificationRequested -= OnServiceNotification;
+                _service.CommandRecorded -= OnServiceCommandRecorded;
+                _service.InputLevelChanged -= OnServiceInputLevelChanged;
                 _service.ConfirmCloseRequested = null;
             }
             catch
@@ -771,6 +791,15 @@ internal sealed partial class MainForm
                 _bubble?.Close();
                 _bubble?.Dispose();
                 _bubble = null;
+            }
+            catch
+            {
+            }
+            try
+            {
+                _volumeBubble?.Close();
+                _volumeBubble?.Dispose();
+                _volumeBubble = null;
             }
             catch
             {

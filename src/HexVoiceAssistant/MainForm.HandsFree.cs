@@ -7,6 +7,7 @@ internal sealed partial class MainForm
 {
     private readonly NavButton _navHandsFree = new() { Text = "Hands-free", Glyph = "\uE720" };
     private readonly ToggleSwitch _handsFreeToggle = new();
+    private readonly ToggleSwitch _volumeBubbleToggle = new();
     private readonly ModernButton _handsFreeStartButton = new() { Text = "Start assistant", Kind = ButtonKind.Primary, Size = new Size(150, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _handsFreeStopButton = new() { Text = "Stop assistant", Kind = ButtonKind.Secondary, Size = new Size(150, 38), Enabled = false, Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _savePhrasesButton = new() { Text = "Save phrases", Kind = ButtonKind.Primary, Size = new Size(136, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
@@ -31,6 +32,8 @@ internal sealed partial class MainForm
     private bool _handsFreeUiSyncing;
     private string _lastStatusMessage = "Assistant stopped.";
     private HandsFreeBubble? _bubble;
+    private VolumeBubble? _volumeBubble;
+    private double _currentInputLevel;
     private string _lastHandsFreeCaption = string.Empty;
 
     private void WireHeaderMicChip(Panel header)
@@ -100,6 +103,15 @@ internal sealed partial class MainForm
         AddAutoRow(modeLayout, signInRow);
         page.Controls.Add(modeCard);
 
+        // ----- floating bubble card -----
+        var bubbleCard = new CardPanel { Height = 208, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var bubbleLayout = NewCardLayout(bubbleCard);
+        AddCardTitle(bubbleLayout, "Floating bubble", "What appears on screen while voice detection is active.");
+        _volumeBubbleToggle.AccessibleName = "Show compact volume bubble while listening";
+        _volumeBubbleToggle.CheckedChanged += OnVolumeBubbleToggleChanged;
+        AddAutoRow(bubbleLayout, MakeSettingRow("Compact volume bubble (less intrusive)", "Show only a small volume indicator while listening, instead of the larger text bubble. Also appears while recording push-to-talk.", _volumeBubbleToggle));
+        page.Controls.Add(bubbleCard);
+
         // ----- phrases card -----
         var phraseCard = new CardPanel { Height = 318, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var phraseLayout = NewCardLayout(phraseCard);
@@ -152,7 +164,7 @@ internal sealed partial class MainForm
         AddAutoRow(graceLayout, graceHelp);
         page.Controls.Add(graceCard);
 
-        var footer = MakeLabel("Microphone stays open while hands-free is on. Hex processes audio locally on this PC. Commands run only after your wake phrase. Stop the assistant to close the microphone. A floating bubble shows the same status and live caption while hands-free is active.", 8.75F, FontStyle.Regular, "muted");
+        var footer = MakeLabel("Microphone stays open while hands-free is on. Hex processes audio locally on this PC. Commands run only after your wake phrase. Stop the assistant to close the microphone. A floating bubble shows status and the live caption, or the compact volume bubble when that option is on.", 8.75F, FontStyle.Regular, "muted");
         footer.AutoSize = false;
         footer.Dock = DockStyle.Fill;
         footer.Height = 54;
@@ -200,6 +212,14 @@ internal sealed partial class MainForm
         {
             _settings.ActivationMode = HandsFreeSettings.PushToTalk;
         }
+        SaveSettings();
+        RefreshHandsFreeUi();
+    }
+
+    private void OnVolumeBubbleToggleChanged(object? sender, EventArgs e)
+    {
+        if (_handsFreeUiSyncing) return;
+        _settings.CompactVolumeBubble = _volumeBubbleToggle.Checked;
         SaveSettings();
         RefreshHandsFreeUi();
     }
@@ -311,6 +331,8 @@ internal sealed partial class MainForm
 
             _handsFreeToggle.Checked = modeSelected;
             _handsFreeToggle.Enabled = canEdit;
+            _volumeBubbleToggle.Checked = _settings.CompactVolumeBubble;
+            _volumeBubbleToggle.Enabled = !_maintenanceBusy && !_shutdownStarted;
             _handsFreeStartButton.Enabled = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted;
             _handsFreeStopButton.Enabled = active && state != AssistantState.Stopping && !_shutdownStarted;
             _wakePhraseBox.Enabled = canEdit;
@@ -448,6 +470,36 @@ internal sealed partial class MainForm
 
     private void UpdateHandsFreeBubble(bool openMic, AssistantState state, string wake, string stop, int grace)
     {
+        var compact = _settings.CompactVolumeBubble;
+        var pttRecording = !HandsFreeSettings.IsOpenMic(_settings) && state == AssistantState.Recording;
+        var compactListening = openMic && state == AssistantState.Listening;
+        var compactCapturing = openMic && state == AssistantState.Recording;
+        if (compact)
+        {
+            try { _bubble?.HideBubble(); } catch (ObjectDisposedException) { }
+            if (!compactListening && !compactCapturing && !pttRecording)
+            {
+                if (!openMic) _lastHandsFreeCaption = string.Empty;
+                try { _volumeBubble?.HideBubble(); } catch (ObjectDisposedException) { }
+                return;
+            }
+            if (_shutdownStarted || IsDisposed || !IsHandleCreated) return;
+            if (!openMic) _lastHandsFreeCaption = string.Empty;
+            try
+            {
+                _volumeBubble ??= new VolumeBubble();
+                var compactAccent = compactListening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
+                _volumeBubble.ShowLevel(_currentInputLevel, compactAccent, synthetic: pttRecording);
+            }
+            catch (ObjectDisposedException)
+            {
+                _volumeBubble = null;
+            }
+            return;
+        }
+
+        try { _volumeBubble?.HideBubble(); } catch (ObjectDisposedException) { }
+
         var visible = openMic && state is (AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or AssistantState.Transcribing or AssistantState.Processing);
         if (!visible || _shutdownStarted || IsDisposed || !IsHandleCreated)
         {
@@ -514,6 +566,15 @@ internal sealed partial class MainForm
         {
             _bubble = null;
         }
+    }
+
+    private void UpdateVolumeBubbleLevel()
+    {
+        if (IsDisposed || !_settings.CompactVolumeBubble || _volumeBubble is null || !_volumeBubble.Visible) return;
+        if (!HandsFreeSettings.IsOpenMic(_settings)) return;
+        var accent = _currentState == AssistantState.Listening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
+        try { _volumeBubble.SetLevel(_currentInputLevel, accent); }
+        catch (ObjectDisposedException) { _volumeBubble = null; }
     }
 
     private static string StripStatusPrefix(string message, string prefix) =>

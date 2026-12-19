@@ -4,11 +4,11 @@
 
 [![CI](https://github.com/Revolx/HexVoiceAssistant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Revolx/HexVoiceAssistant/actions/workflows/ci.yml)
 
-Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Left Alt** to dictate through [Hex](https://anoma.ly/hex); this app matches the transcript to a small set of approved Windows actions or to applications you have configured, and runs the match. An optional **Hands-free** mode can keep Hex's microphone open and listen for a wake phrase at the very start of an utterance. Push-to-talk is the default, and hands-free is off until you opt in. The app ships as one self-contained C# WinForms executable: no installer package, no PowerShell or batch scripts, and no separate .NET runtime.
+Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Left Alt** to dictate through [Hex](https://anoma.ly/hex); this app matches the transcript to a small set of approved Windows actions, applications you have configured, or an installed app by its exact Start Menu name, and runs the match. Recent commands are listed on **Home** so you can see what was heard and what happened. An optional **Hands-free** mode can keep Hex's microphone open and listen for a wake phrase at the very start of an utterance. Push-to-talk is the default, and hands-free is off until you opt in. The app ships as one self-contained C# WinForms executable: no installer package, no PowerShell or batch scripts, and no separate .NET runtime.
 
 The desktop UI uses a modern sidebar with **Home**, **Hands-free**, **Appearance**, **Commands**, **Updates**, and **Settings** pages. Choose from seven themes — **System**, **Light**, **Dark**, **Midnight**, **Ocean**, **Forest**, and **Blossom** — and pick one from the theme gallery in **Appearance**. Uninstall is deliberately tucked into **Settings → Advanced**, not the main screen.
 
-Current version: **0.12.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj). Hands-free mode requires Hex 3.9.0 or later on Windows with a GGUF streaming model; push-to-talk continues to work through the Hex CLI.
+Current version: **0.13.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj). Hands-free mode requires Hex 3.9.0 or later on Windows with a GGUF streaming model; push-to-talk continues to work through the Hex CLI.
 
 ## Not affiliated with Hex
 
@@ -21,9 +21,12 @@ Current version: **0.12.0**, controlled by `<Version>` in [`src/HexVoiceAssistan
 **At a glance**
 
 - **Push-to-talk is the default.** Hold **Ctrl + Left Alt**, speak, then release either key. No wake phrase is involved, and capture only starts while the chord is held.
+- **See what was heard on Home.** The **Recent voice commands** card lists the current session's last few commands with the transcript, mode, time, and result (opened app, Start Menu fallback, unmatched, or error). It is in-memory only and is cleared when the app exits; hands-free entries show only your post-wake command.
 - **Hands-free mode is optional and off by default.** Opt in on the **Hands-free** page, accept the consent dialog, then say your wake phrase at the very start of an utterance (default "hey computer"). Finish with the stop phrase (default "stop listening") or after the silence grace (default 5 seconds, configurable 3–10). Commands run only from the final transcript after a wake phrase. Requires Hex 3.9.0+ on Windows with a GGUF streaming model. See [Hands-free mode](#using-hands-free-mode).
 - Close commands always ask for confirmation, and spoken text is never executed as a shell command.
-- The first normal launch installs the app per-user to `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, creates **Desktop and Start Menu shortcuts**, and restarts from there. The Start Menu shortcut is what makes it appear in Windows Search for **Hex**, **Voice Assistant**, and **Hex Voice Assistant**. No administrator rights are needed.
+- **Open installed apps by Start Menu name.** `Open Brave`, `Open Brave Browser`, or `Open Discord Canary` work even when the app is not in `applications.json`, as long as an installed Start Menu shortcut has that exact name (filler words such as "browser" and "app" are ignored). Close commands still require a mapping, and there is no fuzzy guessing.
+- **Compact volume bubble (optional).** Turn on **Compact volume bubble (less intrusive)** on **Hands-free → Floating bubble** to replace the larger text bubble with a small 88×40 pill with animated volume bars during hands-free listening/capture and while recording push-to-talk. Off by default.
+- The first normal launch offers the default per-user folder (`%LOCALAPPDATA%\Programs\HexVoiceAssistant`) or a custom dedicated folder, creates **Desktop and Start Menu shortcuts** pointing at the chosen folder, and restarts from there. The Start Menu shortcut is what makes it appear in Windows Search for **Hex**, **Voice Assistant**, and **Hex Voice Assistant**. No administrator rights are needed.
 - Settings, command mappings, and logs live in `%LOCALAPPDATA%\HexVoiceAssistant`.
 - `--portable`, `--minimized`, and the internal update and uninstall helper modes all run from the same EXE. Updates can be installed when you exit so the app does not have to close and reopen during an update.
 - On first launch, the license agreement must be accepted before the app installs or starts; declining leaves nothing installed.
@@ -31,7 +34,7 @@ Current version: **0.12.0**, controlled by `<Version>` in [`src/HexVoiceAssistan
 
 The main window, theme gallery, and sidebar icon are shown below; the optional **Hands-free** page and its consent dialog appear in [Using hands-free mode](#using-hands-free-mode). The icon at the top of this README is the same artwork embedded in the executable and used for the window, taskbar, tray, and shortcuts.
 
-> **Scope:** Hex is a separate prerequisite that handles speech-to-text and is not bundled; this project is independent and not affiliated with Anomaly Innovations, Inc. **Push-to-talk (the default)** has no wake phrase and captures only while the push-to-talk chord is held. **Hands-free mode (optional, off by default, opt-in)** can keep Hex's microphone open and listen for a configured wake phrase at the start of an utterance. There is no AI/LLM interpretation of arbitrary commands: matching is local and limited to the built-in actions plus the apps in your command mappings.
+> **Scope:** Hex is a separate prerequisite that handles speech-to-text and is not bundled; this project is independent and not affiliated with Anomaly Innovations, Inc. **Push-to-talk (the default)** has no wake phrase and captures only while the push-to-talk chord is held. **Hands-free mode (optional, off by default, opt-in)** can keep Hex's microphone open and listen for a configured wake phrase at the start of an utterance. There is no AI/LLM interpretation of arbitrary commands: matching is local and limited to the built-in actions, the apps in your command mappings, and exact Start Menu app names for `Open` requests.
 
 **Jump to:** [Not affiliated](#not-affiliated-with-hex) · [How it works](#how-the-single-exe-works) · [Requirements](#requirements) · [Install](#install-and-first-run) · [Push-to-talk](#using-push-to-talk) · [Hands-free](#using-hands-free-mode) · [Privacy and microphone](#privacy-and-microphone) · [Examples](#example-commands) · [Command mappings](#command-mappings) · [Settings](#settings) · [Updates](#updates) · [Uninstall](#uninstall) · [Data](#data-locations) · [Safety](#safety-and-security) · [Security policy](SECURITY.md) · [Layout](#repository-layout) · [Build](#build-test-and-publish) · [Releases](#release-and-ci-model) · [Troubleshooting](#troubleshooting) · [Legacy scripts](#legacy-scripts-removed) · [Contributing](#contributing) · [License](#license)
 
@@ -83,7 +86,7 @@ The main window, theme gallery, and sidebar icon are shown below; the optional *
 
 ## Install and first run
 
-1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.12.0` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
+1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.13.0` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
 2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show “Windows protected your PC” with Publisher: Unknown publisher** because releases are not yet code-signed. Verify the file against `SHA256SUMS.txt`, then choose **More info → Run anyway** (or `Unblock-File` after verifying); see [Code signing and SmartScreen](docs/CODE_SIGNING.md). Never disable SmartScreen globally.
 3. The **license agreement** appears first, with the full license (or use `--portable`; portable runs ask too). Read it and choose **Agree and continue**, or choose **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user, and you will only be asked again if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (`%LOCALAPPDATA%\Programs\HexVoiceAssistant`) is preselected; use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back. Then choose **Install**.
@@ -132,7 +135,7 @@ HexVoiceAssistant.exe --portable
 1. Open the app with **Push-to-talk** selected (the default). If **Start listening when this app opens** is on — called **Start assistant when this app opens** in v0.9.x — the assistant starts listening immediately; otherwise start it from the app. The status shows **Listening** when it is ready.
 2. Hold **Ctrl + Left Alt** together (either key can be pressed first). The app polls the keyboard and runs `hex dictation start`; the status changes to **Recording**.
 3. Speak while holding the keys.
-4. Release either key. The app runs `hex dictation stop --print`, shows **Transcribing**, then matches and runs the command. The status returns to **Listening**.
+4. Release either key. The app runs `hex dictation stop --print`, shows **Transcribing**, then matches and runs the command. The status returns to **Listening**. The transcript and result appear in **Recent voice commands** on **Home**; if you turned on the compact volume bubble, the small volume pill is shown while you hold the keys and hides once recording ends.
 
 - **Hex startup check.** When listening starts, the app locates the Hex CLI and runs `hex status`. If Hex reports it is not running, the app runs `hex start`, waits for it, and runs `hex status` again. A missing CLI or a Hex failure is shown as an error and written to the activity log; listening does not start until it is resolved.
 - **Global while listening.** Push-to-talk is polled globally, so it works while another window has focus or the app is in the tray. No global hotkey is registered.
@@ -174,8 +177,9 @@ Hands-free mode is an optional open-microphone mode for Windows. It is **off by 
 | Wake phrase | `hey computer` | Required. Must contain at least one letter or number and is matched as a whole word at the very start of the utterance; case and punctuation are ignored. |
 | Stop phrase | `stop listening` | Optional; leave it blank to disable the stop phrase. It must differ from the wake phrase. It ends the current post-wake capture only, not hands-free mode. |
 | Silence grace | 5 seconds | 3–10 seconds. How long Hex waits after you stop speaking before it finishes the command. |
+| Compact volume bubble (less intrusive) | Off | In the **Floating bubble** card. On: a small 88×40 click-through volume pill while hands-free is listening/capturing and while push-to-talk is recording, replacing the larger text bubble. Off: the larger hands-free status/live-caption bubble (push-to-talk keeps Hex's own HUD). Saves and applies immediately, even while the assistant is active. |
 
-Wake and stop phrases are saved with **Save phrases**. The mode switch and silence grace save immediately. The mode, phrase, and silence controls are disabled while the assistant is active; stop the assistant to change them. The new mode, phrases, and silence grace take effect the next time the assistant starts.
+Wake and stop phrases are saved with **Save phrases**. The mode switch, silence grace, and compact volume bubble toggle save immediately. The mode, phrase, and silence controls are disabled while the assistant is active; stop the assistant to change them. The compact volume bubble toggle remains available while active and applies immediately. The new mode, phrases, and silence grace take effect the next time the assistant starts.
 
 **Auto-start at sign-in**
 
@@ -196,18 +200,34 @@ If **Hands-free** is selected but consent is missing or stale, the mode stays se
 - **Errors.** If Hex's local API, service capture, or streaming model is unavailable, or Hex is busy, the app reports a sanitized error in the status area and tray. The mode remains **Hands-free** so nothing switches silently; stop the assistant and turn **Hands-free mode** off to use push-to-talk.
 - **Updates.** Updating from v0.9.4 keeps **Push-to-talk**: existing installs are not migrated to hands-free, and the first time you turn hands-free on you must accept the consent dialog. Install-on-exit behavior is unchanged.
 
-**Floating status bubble**
+**Floating bubble: full status or compact volume pill**
 
-While hands-free is active, a small borderless bubble sits in the bottom-right of the primary screen, above the taskbar. It is click-through and never takes focus, so it does not interrupt typing or full-screen work. It is shown for hands-free only (push-to-talk keeps Hex's own HUD) and shows:
+A small borderless bubble sits in the bottom-right of the primary screen, above the taskbar. It is click-through and never takes focus, so it does not interrupt typing or full-screen work. It has two modes, chosen by **Compact volume bubble (less intrusive)** in the **Floating bubble** card on the **Hands-free** page (off by default; saves and applies immediately).
+
+**Off (default) — full status/live-caption bubble.** While hands-free is active it shows:
 
 - **Waiting for wake:** a teal bubble reading **Listening for "hey computer"** with a short hint. Pre-wake speech never appears here.
 - **Capturing:** a violet bubble reading **Listening...**, with the pause/stop hint and a live **Hearing: ...** line showing the post-wake transcript so you can confirm it is being interpreted correctly.
 - **Transcribing / processing:** a violet bubble reading **Transcribing...** or **Running command...**; the post-wake caption or **Command: ...** stays visible while it finishes.
 - **Stopped, stopping, or error:** the bubble hides. The Hands-free page and tray notification show error details.
 
-The bubble uses its own teal/violet palette rather than the app theme so it stays readable over any window and is visually distinct from Hex's HUD. It updates live from the same status stream as the Hands-free page and Home hint.
+Push-to-talk keeps Hex's own HUD when the compact option is off.
+
+**On — compact volume bubble.** The larger text bubble is replaced by a small **88×40** click-through pill with five animated volume bars and no text:
+
+- While hands-free is **listening for the wake phrase or capturing**, the pill is shown in teal (listening) or violet (capturing) and reacts to real microphone levels from Hex's local API.
+- While **push-to-talk is recording**, the same pill appears in violet with gentle animated motion (Hex's CLI does not expose live levels) and hides as soon as you release the keys.
+- It is hidden while transcribing/processing, stopped, stopping, or in error. Hands-free entries never show pre-wake speech because the pill contains no text at all.
+
+![Floating bubble toggle on the Hands-free page](docs/images/hands-free-bubble-option.png)
 
 ![Floating hands-free bubble showing the live post-wake caption](docs/images/hands-free-bubble.png)
+
+![Compact volume bubble during hands-free capture](docs/images/volume-bubble.png)
+
+![Compact volume bubble during push-to-talk recording](docs/images/volume-bubble-ptt.png)
+
+Both bubbles use their own teal/violet palette rather than the app theme so they stay readable over any window and are visually distinct from Hex's HUD. The full bubble updates live from the same status stream as the Hands-free page and Home hint.
 
 See [Privacy and microphone](#privacy-and-microphone) for what happens to speech in both modes.
 
@@ -225,19 +245,21 @@ Push-to-talk and hands-free treat speech differently. This section describes bot
 - **The microphone stays open while hands-free is listening.** Hex keeps the microphone open while waiting for the wake phrase and during each capture, and processes nearby speech locally on this PC, including speech before the wake phrase. When a capture ends, Hex finishes transcribing and the app processes the command; the microphone indicator shows off during those steps and returns on when listening re-arms. The app cannot make Hex stop processing speech while hands-free is listening; choose a private setting and stop the assistant when you are done.
 - **Pre-wake speech is discarded by this app.** The app does not display pre-wake speech, does not run it, and does not write it to the activity log, status, or notifications. Live captions appear only after the wake phrase, and only post-wake speech is captioned.
 - **In hands-free mode, the app does not write what you say to its activity log.** No pre-wake, ambient, wake-only, or unmatched speech and no final command transcript are written to the log. The log records hands-free metadata instead: start/finish/discard events and reasons, executed actions and app names, and sanitized errors. Post-wake speech is shown in the live caption while you speak and may appear briefly in the status while the command is processed, including post-wake speech that later turns out not to match an approved command; that caption is not written to the log, and unmatched-command notifications are generic. In push-to-talk mode the log can still contain the transcripts described above; the two modes are not the same.
+- **Recent voice commands on Home (session only).** The **Recent voice commands** card keeps up to 20 entries for the current app session and shows the latest 5: time, mode, what was heard, and the result (for example **Opened Brave (Start Menu)** or **No matching command** with a hint). Hands-free entries contain only the post-wake command text passed to the command executor — never pre-wake, ambient, or wake-only speech — and unmatched post-wake commands can appear there, just as they can appear in the live caption. The list lives in memory only: it is not written to `app-settings.json`, a history file, or the activity log, it is cleared with **Clear**, and it disappears when the app exits. The activity-log rules above are unchanged.
 - **Hex's own processing, logs, and settings apply.** Hex handles microphone capture and transcription locally; this app checks the live transcript for the wake phrase, and Hex's own history, logs, retention, and settings are controlled by Hex, not by this app. This app does not change Hex settings, does not read `/audio`, and does not control what Hex stores. Do not assume that Hex keeps no logs or that no audio reaches Hex: while hands-free is open, Hex is receiving and processing microphone audio.
 - **Local loopback only.** The app talks to Hex's local API at `127.0.0.1`, using a token read from Hex's read-only local API discovery file. It does not send speech or other data to a cloud service of its own, and it has no telemetry.
-- **Visible microphone state.** While hands-free is waiting for the wake phrase or capturing a command, the app header shows **Microphone on** on every page, the **Hands-free** page shows a microphone-on status line and live caption area, the **Home** page shows the listening state, the tray tooltip shows **Hex Voice Assistant - microphone on**, and the floating status bubble is visible (teal while waiting, violet while capturing). Hex ends the capture before transcription and command processing, so the microphone indicator is off and the bubble shows only the transcribing/processing status during those steps, then both return on when listening re-arms. The bubble shows only post-wake text, never pre-wake speech. Windows also shows its own microphone-in-use indicator. Stop the assistant to close the microphone and return the indicator, tooltip, and bubble to their normal state.
+- **Visible microphone state.** While hands-free is waiting for the wake phrase or capturing a command, the app header shows **Microphone on** on every page, the **Hands-free** page shows a microphone-on status line and live caption area, the **Home** page shows the listening state, the tray tooltip shows **Hex Voice Assistant - microphone on**, and a floating bubble is visible: the full status bubble (teal while waiting, violet while capturing) by default, or the compact volume pill (teal while listening, violet while capturing; no text) when **Compact volume bubble** is on. Hex ends the capture before transcription and command processing, so the microphone indicator is off, the full bubble shows only the transcribing/processing status, and the compact pill hides during those steps; they return when listening re-arms. The full bubble shows only post-wake text, never pre-wake speech; the compact pill has no text. Windows also shows its own microphone-in-use indicator. Stop the assistant to close the microphone and return the indicator, tooltip, and bubble to their normal state.
 - **Opt-in and control.** Hands-free is off by default and requires the explicit consent dialog before the microphone opens in hands-free mode; consent is stored in `app-settings.json` with its version and time, and the app asks again if the consent version changes. **Stop assistant** cancels a capture, closes the microphone, and runs no command. The stop phrase ends only the current capture; push-to-talk remains the default.
 - **No telemetry or cloud.** The app contacts GitHub only for update checks and approved downloads. Its only hands-free network traffic is to Hex's local API on loopback (`127.0.0.1`). Speech transcription is handled by Hex under Hex's setup and terms, not by a service operated by this project.
 
 ## Example commands
 
-Commands are matched locally after normalizing the transcript. Case and punctuation are ignored, as are common polite lead-ins such as "please", "can you", and "could you". You can use an app's configured name or one of its aliases, with or without a launch verb such as open, open up, launch, start, run, bring up, fire up, or load. A bare app name also launches it.
+Commands are matched locally after normalizing the transcript. Case and punctuation are ignored, as are common polite lead-ins such as "please", "can you", and "could you". You can use an app's configured name or one of its aliases, with or without a launch verb such as open, open up, launch, start, run, bring up, fire up, or load. A bare app name also launches it. For an `Open` request that is not in your mappings, the app also looks for an installed Start Menu shortcut whose name matches exactly after ignoring filler words such as "the", "app", "browser", and "client": for example, **Open Brave** or **Open Brave Browser** opens the installed **Brave** shortcut, and **Open Discord Canary** opens **Discord Canary**. There is no fuzzy guessing, and close requests never use this fallback.
 
 | Say (examples) | Result |
 | --- | --- |
 | `Open Example App` | Launches the configured Example App. `Example App`, `demo app`, and `sample app` also work with the example mapping below. |
+| `Open Brave Browser` or `Open Discord Canary` | If no mapping matches, opens the installed Start Menu shortcut whose name matches after ignoring filler words (e.g. **Brave**, **Discord Canary**). Works without editing `applications.json`. |
 | `Close Example App` | Asks for confirmation, then terminates the processes mapped for Example App (`ExampleApp`). `Close <app>` works for any configured app that has a `processes` mapping. |
 | `Show desktop` or `Minimise all windows` | Minimises all open windows. |
 | `Restore all windows` | Restores windows minimised by Show desktop / Minimise all windows. |
@@ -252,7 +274,7 @@ Both "minimise" and "minimize" spellings are accepted. "Cancel", "never mind", o
 
 **Example App** is a fictional application used only in these documentation examples. The mappings that ship in the app are real; see [the shipped defaults](src/HexVoiceAssistant/config/applications.json).
 
-Commands that do not match a built-in action or a mapped app are not executed. In push-to-talk mode the app shows what it heard, logs it, and reports that it could not match the command. In hands-free mode, post-wake speech appears only in the live caption while you speak; after capture ends, the app reports that the command could not be matched and does not write the speech to the activity log or include it in the notification. "Close" is checked before "Open", so `Close Example App` is treated as a close request rather than a launch.
+Commands that do not match a built-in action, a mapped app, or an exact Start Menu app name are not executed. In push-to-talk mode the app shows what it heard, logs it, reports that it could not match, and lists it in **Recent voice commands** on **Home** with a hint. In hands-free mode, post-wake speech appears in the live caption while you speak and in the session-only **Recent voice commands** list; after capture ends, the app reports that the command could not be matched and does not write the speech to the activity log or include it in the notification. "Close" is checked before "Open", so `Close Example App` is treated as a close request rather than a launch; close requests always need a mapped app and never fall back to Start Menu lookup. **Check Home first** when a command seems to do nothing: it shows the exact transcript and whether the app opened, could not match, or failed.
 
 ## Command mappings
 
@@ -284,7 +306,7 @@ The example below is fictional (see [Example App](#example-commands)); the real 
 | `aliases` | Optional. Extra spoken names for an app key. App names and aliases are matched case-insensitively after punctuation is normalized. |
 | `processes` | Optional; required for `Close <app>`. Process names (without `.exe`) to terminate after you confirm a close. |
 
-Launching an app first looks for a Start Menu shortcut whose name matches the app name or an alias, then falls back to the configured target. If an app cannot be found (for example, a portable app with no Start Menu shortcut), set its value to the full path of its `.exe`.
+Launching an app first looks for a Start Menu shortcut whose name matches the app name or an alias, then falls back to the configured target. If an app cannot be found (for example, a portable app with no Start Menu shortcut), set its value to the full path of its `.exe`. For `Open` requests that match no configured app at all, the app also tries an installed Start Menu shortcut by exact name (ignoring filler words such as "browser" and "app"); if you want a specific app to win over another shortcut with a similar name — for example making **Open Discord** mean Canary rather than base Discord — add an alias or change the mapping.
 
 **Validation and errors**
 
@@ -297,7 +319,7 @@ Launching an app first looks for a Start Menu shortcut whose name matches the ap
 
 Settings are saved for the current Windows user in `%LOCALAPPDATA%\HexVoiceAssistant\app-settings.json`. They survive updates and reinstalls unless you remove user data during uninstall.
 
-The main window has six pages: **Home** (status and Start/Stop), **Hands-free** (listening mode, wake/stop phrases, silence grace, live caption, and consent), **Appearance** (theme gallery), **Commands** (mapping file and built-in phrases), **Updates**, and **Settings** (startup behavior, logs, and the uninstall action). The theme picker is on **Appearance**; uninstall is only on **Settings → Advanced**.
+The main window has six pages: **Home** (status, Start/Stop, and **Recent voice commands**), **Hands-free** (listening mode, wake/stop phrases, silence grace, live caption, floating-bubble option, and consent), **Appearance** (theme gallery), **Commands** (mapping file and built-in phrases), **Updates**, and **Settings** (startup behavior, logs, and the uninstall action). The theme picker is on **Appearance**; uninstall is only on **Settings → Advanced**.
 
 | Setting | Effect |
 | --- | --- |
@@ -307,7 +329,7 @@ The main window has six pages: **Home** (status and Start/Stop), **Hands-free** 
 | Check for updates when this app opens | On by default for installed copies. Performs a read-only GitHub release check on launch and reports availability; it does not download or install without confirmation. Disabled in portable mode. |
 | Start with Windows (runs minimized to the tray) | Installed copy only. Adds or removes a **Hex Voice Assistant** shortcut in your Startup folder that launches the installed EXE with `--minimized`; no registry entry or administrator rights are needed. This opens the app at sign-in; combine it with **Start listening when this app opens** to start listening automatically. With Hands-free selected and consent current, that means hands-free listening starts at sign-in. |
 
-Hands-free options live on the **Hands-free** page: the **Hands-free mode (wake phrase required)** switch, wake phrase, stop phrase, silence grace, live caption, and the consent dialog. They are saved in the same `app-settings.json`; there is no separate hands-free startup flag, scheduled task, or registry entry. The sign-in summary row on that page summarizes how **Start with Windows** and **Start listening when this app opens** combine with your listening mode and links to **Settings**; it is a summary, not another setting.
+Hands-free options live on the **Hands-free** page: the **Hands-free mode (wake phrase required)** switch, wake phrase, stop phrase, silence grace, live caption, the **Compact volume bubble** floating-bubble toggle, and the consent dialog. They are saved in the same `app-settings.json`; there is no separate hands-free startup flag, scheduled task, or registry entry. **Recent voice commands** on Home is not a setting: it is a session-only, in-memory list described under [Privacy and microphone](#privacy-and-microphone). The sign-in summary row on that page summarizes how **Start with Windows** and **Start listening when this app opens** combine with your listening mode and links to **Settings**; it is a summary, not another setting.
 
 The tray menu includes **Settings...**, **Start assistant**, **Stop assistant**, **Check for updates** (which becomes **Restart to update** when an update is staged), and **Exit**. **Exit** only closes the app; it never uninstalls. The tray tooltip shows **Hex Voice Assistant - microphone on** while hands-free is waiting for the wake phrase or capturing a command (and during push-to-talk recording); it returns to normal while Hex finishes transcription and the command is processed. **Stop assistant** in the app or tray cancels a hands-free capture and closes the microphone.
 
@@ -315,7 +337,7 @@ The tray menu includes **Settings...**, **Start assistant**, **Stop assistant**,
 
 Update checks are built into the app and use GitHub Releases for the public repository [`Revolx/HexVoiceAssistant`](https://github.com/Revolx/HexVoiceAssistant).
 
-- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.12.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
+- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.13.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
 - **Launch check.** When enabled (the default for installed copies), the app performs a read-only update check when it opens and reports availability in **Updates**, with an accent dot on the **Updates** item in the sidebar, plus a tray notification if the window is hidden. It never downloads or installs without the normal confirmation. You can turn this off with **Check for updates when this app opens**. A failed background check is logged and shown only in the status label, never as a popup.
 - **Assets.** A release must publish `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (standard `sha256sum` format: `<sha256>  HexVoiceAssistant.exe`). Releases also include `LICENSE` so the binary and license travel together; the updater only needs the EXE and checksum. The app downloads the checksum, downloads the EXE into a temporary folder under `%TEMP%\HexVoiceAssistant-update-*`, verifies its SHA-256, cross-checks GitHub's release asset digest when present, and confirms the downloaded EXE's embedded file version matches the release tag. Any mismatch stops the update before the downloaded EXE is run.
 - **Choose when to install.** When a newer release is found, the app offers three choices:
@@ -325,15 +347,21 @@ Update checks are built into the app and use GitHub Releases for the public repo
 - **Applying the update.** For **Restart now**, the downloaded EXE is launched in update-helper mode (`--apply-update`); it waits for the app to exit, replaces the installed EXE in the recorded install folder (default or custom, passed as `--install-dir`), cleans stray files only in the default folder, refreshes the Start Menu shortcut and the Installed apps registration, and starts the installed app again. For **Install on exit**, the same helper is started only when you exit, with `--no-launch`, so the app is updated without reopening. Either way the helper runs from the temporary download, and stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
 - **Pending update.** After **Install on exit**, the Updates page reports that the update is ready (with a `tray → Exit` hint when minimize-to-tray is on), and the **Check for updates** button (and tray menu item) becomes **Restart to update**. Click it to apply the staged update immediately. Otherwise, exit from the tray to install it; if minimize-to-tray is on, closing the window shows a prompt where you can choose **Exit and update**, **Stay in tray**, or **Cancel**. If a pending update cannot be applied at exit, it is offered again on the next launch when launch checks are enabled, or you can click **Check for updates**. If the updated app carries a changed license, it shows the license agreement once before continuing.
 - **Stop the assistant first.** The in-app update actions are disabled while the assistant is running, and so is **Uninstall**. When that happens, the note on the **Updates** and **Settings → Advanced** pages changes to say **Stop the assistant to check for updates** / **Stop the assistant to uninstall it**. Stop the assistant (Home or tray), then the buttons enable. If an update is pending, exiting stops the assistant before the update helper runs.
-- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.12.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
+- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.13.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
 
 Windows locks a running executable, so the app cannot replace its own EXE in place. **Install on exit** is the workaround: it avoids closing and reopening during the update, and the new version appears the next time you open the app. **Restart now** remains available for anyone who wants the new version immediately.
 
 **Upgrading from 0.8.x, 0.9.0, or 0.9.1:** the older version you are running still controls that first update, so it will close and reopen once to install 0.9.2 or later. The install-on-exit behavior applies to updates from 0.9.2 onward.
 
-**Upgrading to 0.12.0:** update behavior is unchanged for default-folder installs; existing v0.9.4, v0.10.x, and v0.11.0 installs keep settings, command mappings, consent, and phrases. **v0.12.0** adds the first-run **install location** dialog (default folder or a custom dedicated folder). Custom folders chosen in v0.12.0 are remembered: the app, shortcuts, Installed apps entry, updates, and uninstall all follow the chosen folder, and the update helper receives `--install-dir` for it. Updating an existing v0.9.4/v0.10.x/v0.11.0 install keeps its current folder (default for all of those), replaces the installed EXE, refreshes the Start Menu shortcut, and updates the Installed apps entry — it does not show the location dialog or install window, because the app is already installed. To move an existing install to a custom folder, uninstall (optionally keeping data) and reinstall with v0.12.0, choosing the folder. The license text is unchanged, so no re-consent is required. Hands-free is opt-in: it is off by default, and the first time you select it you must accept a consent dialog; existing consent is not assumed. **Install on exit** continues to work the same way.
+**Upgrading to 0.13.0:** update behavior is unchanged; existing v0.9.4–v0.12.0 installs keep settings, command mappings, consent, phrases, and their current install folder (default or custom). **v0.13.0** adds:
 
-Earlier releases: v0.11.0 added the branded install window, Windows Installed apps entry, and custom uninstall confirmation; v0.10.2 added the Start Menu shortcut and “Stop the assistant…” hints; v0.10.1 added the floating hands-free bubble; v0.10.0 added hands-free mode.
+- **Start Menu app fallback** for `Open` requests: installed apps can be opened by their exact Start Menu name even when not in `applications.json` (filler words such as "browser" and "app" are ignored; no fuzzy guessing; close still needs a mapping). This fixes common misses such as **Open Brave**, **Open Brave Browser**, and **Open Discord Canary**.
+- **Recent voice commands on Home:** the current session's last few transcripts and results (opened, fallback, unmatched, or error) so you can see what Hex picked up and why a command did or did not run. Session-only, in memory; hands-free entries show only the post-wake command.
+- **Compact volume bubble:** a **Floating bubble** toggle on **Hands-free** that replaces the larger text bubble with a small 88×40 pill with animated volume bars while hands-free listens/captures and while push-to-talk records. Off by default; the existing full bubble behavior is unchanged when off.
+
+The license text is unchanged, so no re-consent is required. Hands-free remains opt-in and off by default. **Install on exit** and custom-folder updates/uninstall continue to work the same way.
+
+Earlier releases: v0.12.0 added the first-run install location dialog and custom dedicated folders; v0.11.0 added the branded install window, Windows Installed apps entry, and custom uninstall confirmation; v0.10.2 added the Start Menu shortcut and “Stop the assistant…” hints; v0.10.1 added the floating hands-free bubble; v0.10.0 added hands-free mode.
 
 <img src="docs/images/update-choice.png" width="620" alt="Update available dialog with Install on exit, Restart now, and Later buttons">
 
@@ -398,7 +426,7 @@ Nothing in the per-user data folder belongs in the repository. Hex's own setting
 - **Closing requires confirmation.** `Close <app>` always asks first and only terminates processes mapped under `processes` for that app. Save your work before confirming.
 - **Restricted mappings.** Targets ending in `.ps1`, `.bat`, or `.cmd` are rejected when mappings load. Everything else is launched through the Windows shell as configured; the app is not a sandbox, so only add apps and targets you trust.
 - **No elevation, and a folder you choose.** The app runs with your normal user rights and installs into `%LOCALAPPDATA%\Programs\HexVoiceAssistant` by default or a dedicated custom folder you choose. It uses Desktop, Start Menu, and Startup-folder shortcuts rather than system services or registry startup entries. The only registry footprint is a per-user `HKCU` Installed apps entry for display/uninstall; no administrator rights are requested. Custom paths are limited to writable, dedicated folders: drive roots, Windows, Program Files, user-profile/AppData/Desktop/Documents roots, the app data folder, and folders containing unrelated files are rejected; the chosen folder is recorded in `install-location.txt` and the Installed apps entry so updates and uninstall follow it.
-- **Release signing (optional, not yet configured).** As of v0.12.0 releases are unsigned, so SmartScreen may show Unknown publisher; verify SHA-256 and see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md). The release workflow supports optional Authenticode signing (PFX secret or Azure Artifact Signing) and verifies the signature before publishing; checksums are generated after signing. Self-signed certificates are not used.
+- **Release signing (optional, not yet configured).** As of v0.13.0 releases are unsigned, so SmartScreen may show Unknown publisher; verify SHA-256 and see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md). The release workflow supports optional Authenticode signing (PFX secret or Azure Artifact Signing) and verifies the signature before publishing; checksums are generated after signing. Self-signed certificates are not used.
 - **Verified updates.** Updates come only from GitHub Releases for `Revolx/HexVoiceAssistant`, must be newer than the running version, and are SHA-256 verified against the release checksum and GitHub's asset digest when present. The downloaded EXE's embedded version must also match the release tag. Any mismatch aborts the update before the downloaded EXE is run in helper mode.
 - **Hands-free is opt-in and visible.** Hands-free mode is off by default, requires the explicit consent dialog before the microphone opens, and keeps push-to-talk as the default. While it is on, the microphone-on state is shown in the app and tray; **Stop assistant** cancels a capture, closes the microphone, and runs no command. Pre-wake speech is never displayed, executed, or written to the activity log by this app. Commands run only from the final transcript after a wake phrase and stop/silence. See [Privacy and microphone](#privacy-and-microphone).
 - **Local loopback integration with Hex.** Hands-free uses only Hex's local API on `127.0.0.1`, with a token read from Hex's local API discovery file (read-only). The token is sent only to loopback and is never logged. The app does not read `/audio`, change Hex settings, or send audio to any other service. Hex ignores its own dictation shortcut and CLI requests while a hands-free capture is active.
@@ -421,9 +449,9 @@ HexVoiceAssistant/
 ├─ CLA.md                         Contributor License Agreement accepted with pull requests
 ├─ CONTRIBUTING.md                Contribution process, DCO sign-off, CLA, tests, and PR checks
 ├─ SECURITY.md                    Security policy and private reporting
-├─ - **Hands-free mode is optional and off by default.** Opt in on the **Hands-free** page, accept the consent dialog, then say your wake phrase at the very start of an utterance (default "hey computer"). Finish with the stop phrase (default "stop listening") or after the silence grace (default 5 seconds, configurable 3–10). Commands run only from the final transcript after a wake phrase. Requires Hex 3.9.0+ on Windows with a GGUF streaming model. See [Hands-free mode](#using-hands-free-mode).                      Screenshots, usage, build, release, troubleshooting
-├─ docs/images/                   README icon, Home/theme-gallery/Hands-free/bubble/consent/install-location/install-window/uninstall/license-agreement/update-dialog screenshots, social-preview source
-├─ docs/CODE_SIGNING.md           SmartScreen explanation, code-signing options, CI secrets, verification steps (upload manually in GitHub Settings → Social preview)
+├─ docs/                          Screenshots, usage, build, release, troubleshooting
+├─ docs/images/                   README icon, Home/history/theme-gallery/Hands-free/bubble/volume-bubble/consent/install-location/install-window/uninstall/license-agreement/update-dialog screenshots, social-preview source
+├─ docs/CODE_SIGNING.md           SmartScreen explanation, code-signing options, CI secrets, verification steps
 ├─ src/
 │  └─ HexVoiceAssistant/
 │     ├─ HexVoiceAssistant.csproj  net8.0-windows WinForms app; version in <Version>
@@ -431,9 +459,11 @@ HexVoiceAssistant/
 │     ├─ Program.cs                Entry point, CLI modes, first-run license agreement/install and restart
 │     ├─ MainForm.cs               Modern sidebar UI, pages, theme gallery, tray, update/uninstall commands
 │     ├─ MainForm.Actions.cs       Engine events, update/uninstall flows, startup and shutdown logic
-│     ├─ MainForm.HandsFree.cs     Hands-free page, consent flow, live caption, mic indicator, sign-in summary
+│     ├─ MainForm.HandsFree.cs     Hands-free page, consent flow, live caption, mic indicator, volume bubble toggle, sign-in summary
+│     ├─ MainForm.History.cs       Home Recent voice commands card (session-only in-memory history)
 │     ├─ HandsFreeConsentDialog.cs Explicit opt-in consent and read-only audio information dialog
-│     ├─ HandsFreeBubble.cs        Always-on-top click-through status/live-caption bubble
+│     ├─ HandsFreeBubble.cs        Always-on-top click-through full status/live-caption bubble
+│     ├─ VolumeBubble.cs           Compact click-through 88×40 volume pill (five animated bars)
 │     ├─ ThemePalette.cs           Seven theme palettes and System-theme resolution
 │     ├─ UiControls.cs             Themed cards, buttons, nav items, toggles, and theme tiles
 │     ├─ UiDrawing.cs              Rounded-rectangle and colour helpers
@@ -442,7 +472,8 @@ HexVoiceAssistant/
 │     ├─ LicenseText.cs            Embedded license text, version, and acceptance fingerprint
 │     ├─ WindowChrome.cs           Dark/light native title-bar styling
 │     ├─ ConfirmDialog.cs          Confirmation dialog for closing applications
-│     ├─ VoiceAssistantService.cs  Listening lifecycle, push-to-talk polling, Hex CLI orchestration, actions
+│     ├─ VoiceAssistantService.cs  Listening lifecycle, PTT polling, Hex CLI orchestration, actions, history/fallback, level events
+│     ├─ VoiceCommandHistory.cs    Session-only history entry record (never persisted)
 │     ├─ HandsFreeRunner.cs        Open-mic session loop: wake gating, stop/silence handling, discard rules
 │     ├─ HandsFreePolicy.cs        Pure wake/stop/silence state machine and final-transcript extraction
 │     ├─ HandsFreeSettings.cs      Hands-free defaults, normalization, and consent helpers
@@ -451,7 +482,7 @@ HexVoiceAssistant/
 │     ├─ VoiceCommandParser.cs     Transcript to built-in action or app
 │     ├─ VoiceCommandText.cs       Transcript normalization
 │     ├─ AppConfig.cs              Command mapping model and app matching
-│     ├─ AppLauncher.cs            Start Menu/target launching and process closing
+│     ├─ AppLauncher.cs            Start Menu/target launching, exact Start Menu app fallback, process closing
 │     ├─ ShellActions.cs           Show desktop / restore windows
 │     ├─ NativeMethods.cs          Key polling, foreground window, lock workstation
 │     ├─ UpdateService.cs          Release check, download, SHA-256 verify, deferred/immediate update helper (custom install folder via --install-dir)
@@ -523,7 +554,7 @@ The workflow is [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and runs 
 **`release` job** (only for tags matching `v*`; needs `build`; `contents: write`):
 
 1. Check out the tagged commit and download the `release-assets` artifact.
-2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.12.0` must match `<Version>0.12.0</Version>`). A mismatch fails the job; no release is created or updated.
+2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.13.0` must match `<Version>0.13.0</Version>`). A mismatch fails the job; no release is created or updated.
 3. Verify the downloaded `LICENSE` matches the tracked file, re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE, confirm all three assets are present, and re-check the Authenticode state (fail if signing secrets are configured but the EXE is not `Valid`; otherwise report unsigned/signed).
 4. Using the preinstalled `gh` CLI with `GH_TOKEN: ${{ github.token }}`, create a GitHub Release for the tag with `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` (title `Hex Voice Assistant vX.Y.Z`, generated notes, marked latest). If a release for the tag already exists, upload all three assets with `gh release upload --clobber` instead, so reruns are idempotent and replace the assets without duplicating the release.
 
@@ -531,17 +562,17 @@ The workflow uses no `.ps1`/`.bat` helper files. The release job uses no third-p
 
 The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
 
-1. Bump `<Version>` in the project file (for example to `0.12.1`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
+1. Bump `<Version>` in the project file (for example to `0.13.1`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
 2. Tag that merged commit with the matching tag and push the tag:
 
    ```text
-   git tag v0.12.1
-   git push origin v0.12.1
+   git tag v0.13.1
+   git push origin v0.13.1
    ```
 
 3. The tag push runs CI. When the `build` and `release` jobs pass, the release is available and installed copies can update to it.
 
-Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.12.0` is the current release and `v0.6.0` was the initial release.
+Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.13.0` is the current release and `v0.6.0` was the initial release.
 
 ## Developer testing overrides
 
@@ -556,6 +587,7 @@ These environment variables exist for isolated tests and local development. Norm
 | `HEXVOICE_START_MENU_DIR` | Put the Start Menu shortcut in a different folder (for isolated install tests; the real Start Menu is not touched). |
 | `HEXVOICE_UNINSTALL_REGISTRY_KEY` | Use a different `HKCU` registry key for the Installed apps entry (for isolated install/uninstall tests; the real Installed apps list is not touched). Test-only. |
 | `--install-dir <folder>` | Internal helper argument for `--apply-update` and `--uninstall-worker`; passed automatically so custom install folders are updated/uninstalled correctly. Not needed for normal use. |
+| `HEXVOICE_START_MENU_SEARCH_DIRS` | Semicolon-separated folders to search instead of the real Start Menu for app lookup/fallback (isolated tests; the real Start Menu is never read in those tests). Test-only. |
 | `HEXVOICE_HEX_PATH` | Use a specific Hex CLI executable instead of the normal lookup. |
 | `HEXVOICE_HEX_API_CONFIG` | Use a specific Hex local API discovery file (`local-api.json`) for hands-free testing. The client still connects only to loopback. |
 | `HEXVOICE_UPDATE_FEED_URL` | Point the update checker at a local mock release feed. Only absolute loopback URLs are accepted; any other value is ignored. |
@@ -564,7 +596,15 @@ A typical isolated run uses temporary folders for `DATA_ROOT`, `INSTALL_ROOT`, `
 
 ## Troubleshooting
 
-Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log`. It records startup, Hex status, executed actions, errors, and hands-free metadata (start/finish/discard reasons and action names); push-to-talk can also record heard/unmatched transcripts.
+Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log`. It records startup, Hex status, executed actions, errors, and hands-free metadata (start/finish/discard reasons and action names); push-to-talk can also record heard/unmatched transcripts. For the quickest check of what was heard and what happened, open **Home → Recent voice commands**.
+
+**A voice command did not open anything, or opened the wrong app**
+
+- **Check Home → Recent voice commands first.** It shows the exact transcript from Hex (or the post-wake command in hands-free), the time and mode, and the result: **Opened …**, **Opened … (Start Menu)**, **No matching command**, or a failure with the app's error. If your spoken words are not what you expected, Hex misheard or the microphone/Hex setup needs attention; the history shows what to try. In push-to-talk mode the same transcript is also in the activity log (`HEARD:`).
+- **"No matching command":** built-in actions, mapped apps, and exact Start Menu app names are supported. Say a Start Menu app name (for example **Open Brave**, **Open Brave Browser**, or **Open Discord Canary**) — filler words such as "the", "app", "browser", and "client" are ignored when matching the shortcut name. There is no fuzzy Start Menu search, so a partial name like "visual studio" needs a mapping/alias (VS Code is already mapped with aliases). Add an alias or full `.exe` path in **Commands → Edit commands** for portable apps that have no Start Menu shortcut. **Close** requests never use the Start Menu fallback; they need a `processes` mapping.
+- **"Open Discord" opened base Discord, not Canary:** `Discord` is mapped to the `discord` target in `applications.json`, so the mapping wins over the fallback. Say **Open Discord Canary** (exact shortcut name), or change the Discord mapping/alias if you want a different default.
+- **Result says "Opened …" but no window appeared:** the app did launch it; Windows may have focused an existing/minimized window, the app may still be starting, or it may be running in the background. Check the taskbar, Alt+Tab, and the notification area. Steam and Discord can take a few seconds or focus an existing session. If the wrong shortcut was chosen, use a more exact Start Menu name or add a mapping.
+- **Result says "Couldn't open …":** the target failed to start (for example a missing path or a broken Start Menu shortcut). Add the app's full `.exe` path in **Commands**, or repair the shortcut. **Open Spotify**-style requests only work when an installed Start Menu shortcut with that name exists, or when the app is mapped.
 
 **Hex not found or Hex not ready**
 
@@ -575,8 +615,8 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **No update is offered**
 
-- Updates are published by CI from `v*` tags; `v0.12.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
-- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.12.1`, and whose version is strictly newer than the app's current version (for example, `v0.12.1` is offered to a `0.12.0` app, while `v0.12.0` is not). If you are already on the latest version, no update is offered.
+- Updates are published by CI from `v*` tags; `v0.13.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
+- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.13.1`, and whose version is strictly newer than the app's current version (for example, `v0.13.1` is offered to a `0.13.0` app, while `v0.13.0` is not). If you are already on the latest version, no update is offered.
 - If the launch check is disabled, use **Check for updates** manually; the manual check behaves identically.
 - The release must contain `HexVoiceAssistant.exe` and `SHA256SUMS.txt`; if the EXE or a valid checksum is missing, the app reports an update error. Releases also include `LICENSE`, which the updater does not download.
 - If the update check fails with a network or GitHub rate-limit error, try again later.
@@ -602,7 +642,8 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 **Nothing happens when you press the keys**
 
 - Hold both keys down until the status shows **Recording**; releasing either key ends recording. If Hex returns no speech, the app reports `No speech detected`.
-- Check that the assistant status is **Listening** (not Error), that Hex is running (`hex status`), that the microphone works in Hex, and check the activity log.
+- Check that the assistant status is **Listening** (not Error), that Hex is running (`hex status`), that the microphone works in Hex, and check the activity log and **Home → Recent voice commands**.
+- With **Compact volume bubble** enabled, the small volume pill appears while you hold the chord; if it never appears, the app did not enter Recording (check the status and Hex).
 
 **Update fails verification**
 
@@ -610,14 +651,14 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **Windows SmartScreen says “Windows protected your PC” / Publisher: Unknown publisher**
 
-- This is expected for **v0.12.0**: releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- This is expected for **v0.13.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 - **Check the SHA-256** (a browser duplicate such as `HexVoiceAssistant (1).exe` is fine if the hash matches):
 
   ```powershell
   Get-FileHash .\HexVoiceAssistant.exe -Algorithm SHA256
   ```
 
-  Compare it with `SHA256SUMS.txt` on the release. For v0.12.0 the EXE hash is `204efba95c155cc85ad4c9505f95e2a2d4be231f442876bb8cda15898bac2f1e`.
+  Compare it with `SHA256SUMS.txt` on the release and the EXE SHA-256 in that release's notes. (For v0.12.0 the hash was `204efba95c155cc85ad4c9505f95e2a2d4be231f442876bb8cda15898bac2f1e`; v0.13.0's hash is in its release notes.)
 - If the hash matches, choose **More info → Run anyway** in the SmartScreen prompt. You can also run `Unblock-File .\HexVoiceAssistant.exe` **after verifying the hash** to remove the Mark of the Web from that one file; do not disable SmartScreen or Defender globally, and do not run a file whose hash does not match.
 - **The real fix is Authenticode code signing**, so Windows shows a verified publisher and stops warning for everyone. The release workflow now supports optional signing via a PFX certificate secret or Azure Artifact Signing (Trusted Signing); see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) for the options, secrets, and verification steps. Until a trusted certificate or signing account is configured, releases remain unsigned, and a self-signed certificate is not a fix.
 - Antivirus may also inspect the self-extracting single-file EXE on first run; the file is SHA-256 verified by the updater before any update runs.
@@ -653,7 +694,7 @@ Starting with **v0.9.0**, Hex Voice Assistant is released under the [Hex Voice A
 - **In the app:** open **License** in the sidebar to read the full license. The same `LICENSE` file is embedded in the executable and included with each release.
 - **First-run agreement:** before installing or starting for the first time, the app shows the full license and requires **Agree and continue**; **Decline and exit** leaves nothing installed. The accepted version, a fingerprint of the license text, and the acceptance time are stored in `app-settings.json`. If the license text changes, the app asks once again. This applies to portable runs and to an app that has just been updated. Acceptance is a condition of use and does not change the license terms.
 
-The license text and terms were not changed for **v0.10.0**, **v0.10.1**, **v0.10.2**, **v0.11.0**, or **v0.12.0**, so existing installs do not need to accept the license again.
+The license text and terms were not changed for **v0.10.0**, **v0.10.1**, **v0.10.2**, **v0.11.0**, **v0.12.0**, or **v0.13.0**, so existing installs do not need to accept the license again.
 
 ### Trademarks and affiliation
 

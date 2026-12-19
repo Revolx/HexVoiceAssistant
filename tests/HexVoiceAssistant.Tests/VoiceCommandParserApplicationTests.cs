@@ -197,4 +197,41 @@ public class VoiceCommandParserApplicationTests
     {
         AssertUnmatched(transcript);
     }
+
+    [Theory]
+    [InlineData("open brave", "brave")]
+    [InlineData("Open Brave Browser.", "brave browser")]
+    [InlineData("open discord canary", "discord canary")]
+    [InlineData("Hey Computer, open Brave please.", "brave")]
+    [InlineData("launch the Brave Browser app for me", "the brave browser app")]
+    [InlineData("brave", "brave")]
+    [InlineData("open the door", "the door")]
+    public void GetFallbackOpenTarget_ExtractsLaunchTarget(string transcript, string expected)
+    {
+        Assert.Equal(expected, VoiceCommandParser.GetFallbackOpenTarget(transcript));
+    }
+
+    [Theory]
+    [InlineData("close brave")]
+    [InlineData("shut down discord canary")]
+    [InlineData("quit spotify")]
+    [InlineData("exit the unknown program")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("...")]
+    public void GetFallbackOpenTarget_ReturnsNullForCloseOrEmpty(string transcript)
+    {
+        Assert.Null(VoiceCommandParser.GetFallbackOpenTarget(transcript));
+    }
+
+    [Theory]
+    [InlineData("open spotify")]
+    [InlineData("launch foobar")]
+    [InlineData("open unknown application")]
+    public void OpenCommands_ForUnknownTargets_AreUnmatchedInParser(string transcript)
+    {
+        // The parser stays deterministic; the executor's Start Menu fallback decides whether an installed
+        // shortcut exists for these. See AppLauncherTests and the UI fallback test.
+        AssertUnmatched(transcript);
+    }
 }
