@@ -31,7 +31,7 @@ $env:HEXVOICE_DATA_ROOT = "$env:TEMP\hex-dev"
 dist\HexVoiceAssistant.exe --portable
 ```
 
-On a first run with no saved acceptance, the app asks you to agree to the license before it starts. The [README](README.md#developer-testing-overrides) lists the other isolated-testing environment variables.
+On a first run with no saved acceptance, the app asks you to agree to the license before it starts. The [development guide](docs/DEVELOPMENT.md#developer-testing-overrides) lists the other isolated-testing environment variables, and [Testing](docs/TESTING.md) covers the quiet UI harness workflow.
 
 ## Code and design guidelines
 

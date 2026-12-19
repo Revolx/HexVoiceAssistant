@@ -1,0 +1,296 @@
+# Development
+
+This guide is for contributors building Hex Voice Assistant from source. The current release is **0.19.0**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
+
+## Prerequisites
+
+- Windows 10 or 11, x64 (CI runs on windows-latest).
+- The [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). The SDK is needed to build and test; the published EXE is self-contained and does not require a separately installed runtime.
+- Git to clone the repository. PowerShell, cmd, or Git Bash works for the dotnet commands.
+- Python 3 on PATH for the UI harnesses and their fake Hex API server (not needed for building or the headless unit tests; see [Testing](TESTING.md)).
+- Hex installed and working to run a built EXE interactively (see [Requirements](USAGE.md#requirements)).
+- The unit test suite is headless: it uses fake loopback Hex local API fixtures, needs no microphone, and does not require a Hex installation, the internet, the real registry, or real user data. UI harnesses are separate; see [Testing](TESTING.md).
+
+## Build, test, and publish
+
+Run these commands from the repository root. No build scripts are required.
+
+**Test**
+
+```text
+dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release
+```
+
+The unit tests are headless. Do not run UI harnesses on your working desktop; use the quiet isolated runner under tests/ui as described in [Testing](TESTING.md).
+
+**UI harnesses (quiet, isolated)**
+
+UI harnesses are separate from the headless tests. From the repository root, run the quiet runner [tests/ui/run.ps1](../tests/ui/run.ps1):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui/run.ps1
+# or, with PowerShell 7 on PATH:
+pwsh -File tests/ui/run.ps1
+```
+
+It builds the app and fake fixtures into tests/ui/.work and runs the default core suite off-screen; `-BuildOnly`, `-SkipBuild`, `-Filter`, `-List`, `-RenderShots`, `-TimeoutSeconds`, `-Suite full`, and the VM-only `-Suite interactive -AllowVisible` are described in [Testing](TESTING.md#run-the-runner). Never use `-AllowVisible` on your working desktop. The runner needs Python 3 for its fake API support. The [tests/ui README](../tests/ui/README.md) covers each harness, isolation, and what is not automated.
+
+**Publish**
+
+```text
+dotnet publish src/HexVoiceAssistant/HexVoiceAssistant.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
+```
+
+The publish output is a single file, dist\HexVoiceAssistant.exe. Debug symbols are embedded and no PDB is produced. It uses all-content extraction: on first run the compressed bundle unpacks its runtime under %TEMP%\.net\HexVoiceAssistant, and later runs load from that cache. This makes warm starts faster and lowers memory use; old build caches are cleaned after a day. CI verifies that dist contains exactly one file, then stages LICENSE and the versioned download copy next to it.
+
+Run the result:
+
+```text
+dist\HexVoiceAssistant.exe             # installs on first run, then restarts installed
+dist\HexVoiceAssistant.exe --portable  # runs in place without installing
+```
+
+The dist folder is ignored by Git; delete it after copying the EXE if you like. See [Releases](RELEASES.md) for how CI turns a matching v* tag into a GitHub Release.
+
+## Repository layout
+
+```text
+HexVoiceAssistant/
+├─ .github/workflows/ci.yml              Build/test/publish and tag-driven GitHub Release
+├─ .github/workflows/pr-policy.yml       DCO sign-off and CLA acceptance checks for pull requests
+├─ .github/pull_request_template.md      Pull request summary, testing, and contribution-terms checklist
+├─ .github/dependabot.yml                Weekly NuGet and GitHub Actions dependency updates
+├─ README.md                             Short project overview and documentation index
+├─ LICENSE                               Hex Voice Assistant Noncommercial License 1.0.0 (v0.9.0+)
+├─ CLA.md / CONTRIBUTING.md              Contribution process, DCO sign-off, CLA, tests, and PR checks
+├─ SECURITY.md                           Security policy and private reporting
+├─ docs/
+│  ├─ USAGE.md / UPDATES.md / PRIVACY.md / TROUBLESHOOTING.md
+│  ├─ DEVELOPMENT.md / TESTING.md / RELEASES.md / CODE_SIGNING.md
+│  └─ images/                            Screenshots and icon used by the docs and EXE
+├─ src/HexVoiceAssistant/
+│  ├─ HexVoiceAssistant.csproj           net8.0-windows WinForms app; version in <Version>
+│  ├─ HexVoiceAssistant.ico              Embedded application, taskbar, and tray icon
+│  ├─ App/                               Entry point, paths, settings, install/update helpers, logging
+│  ├─ Commands/                          Command model, parsing, app lookup/launch, mappings, config store
+│  ├─ Dialogs/                           First-run, license, consent, editor, confirm, install, uninstall
+│  ├─ Services/                          Voice loop, hands-free API, Hex integration, updates, What's new
+│  ├─ Ui/                                MainForm partials, loading view, controls, themes, bubbles, tray
+│  └─ config/                            Embedded default applications.json and whats-new.json
+├─ tests/
+│  ├─ HexVoiceAssistant.Tests/
+│  │  ├─ App/ Commands/ HandsFree/ Microphone/ Ui/ Updates/
+│  │  └─ HexVoiceAssistant.Tests.csproj   xUnit headless unit tests
+│  └─ ui/                                Quiet isolated UI harnesses and runner (see TESTING.md)
+└─ docs/CODE_SIGNING.md                  SmartScreen, code-signing options, CI secrets, verification
+```
+
+### Source map
+
+**App/** — application lifecycle, paths, settings, installation, and test seams:
+
+| File | Responsibility |
+| --- | --- |
+| Program.cs | Entry point, command-line modes, first-run license agreement and install/restart flow. |
+| AppInfo.cs | Name, repository, URL, executable name, and version helpers. |
+| AppPaths.cs | Data/install roots, shortcuts, registry key, log/config paths, environment overrides. |
+| AppSettings.cs | Settings model (including LastRunVersion) and atomic JSON store. |
+| LicenseText.cs | Embedded license text, version, and acceptance fingerprint. |
+| InstallationService.cs | Self-install/custom-folder validation, Installed apps registration, uninstall helpers, shortcuts, running-installed checks. |
+| ShortcutService.cs | .lnk creation/removal for Desktop, Start Menu, and Startup. |
+| SingleInstance.cs | Single instance per data root/session; show existing window; exit for uninstall. |
+| AppLog.cs | Activity log with size-based rotation. |
+| NativeMethods.cs | Key polling, foreground window, lock workstation. |
+| ExtractionCache.cs | Cleans old single-file runtime caches under %TEMP%\.net. |
+| AssemblyInfo.cs | InternalsVisibleTo for tests. |
+| UiTestMode.cs | Test-only switches: quiet windows, skip loading, loading hold, off-screen point. |
+
+**Commands/** — local command matching and the editable command catalog:
+
+| File | Responsibility |
+| --- | --- |
+| AppConfig.cs | Command mapping model and app catalog validation. |
+| VoiceCommandText.cs | Transcript normalization. |
+| VoiceCommandParser.cs | Transcript to built-in action or app. |
+| AppLauncher.cs | Start Menu/target launching, exact Start Menu app fallback, process closing. |
+| InstalledAppSearch.cs | Start Menu app discovery, ranked search for the editor, close-process suggestions. |
+| CommandMappings.cs | Normalized add/update/delete/restore with phrase-conflict checks and atomic saves. |
+| ConfigStore.cs | Embedded defaults, config load/validation, validated atomic save. |
+| ConfigFileChangeTracker.cs | Detects applications.json edits while listening. |
+
+**Dialogs/** — themed WinForms dialogs:
+
+| File | Responsibility |
+| --- | --- |
+| CommandEditorDialog.cs | Add/edit dialog with themed Start Menu app search, target browse, aliases, close processes. |
+| ConfirmActionDialog.cs | Themed confirmation for removing a command or restoring defaults. |
+| ConfirmDialog.cs | Confirmation dialog for closing applications. |
+| HandsFreeConsentDialog.cs | Explicit opt-in consent and How hands-free handles audio explanation. |
+| LicenseConsentDialog.cs / LicenseDialog.cs | First-run license agreement and modeless in-app license viewer. |
+| InstallOptionsDialog.cs / InstallProgressDialog.cs | First-run folder choice and branded install progress window. |
+| UninstallDialog.cs | Warning-styled uninstall confirmation with Remove everything toggle. |
+
+**Services/** — listening, Hex integration, updates, and changelogs:
+
+| File | Responsibility |
+| --- | --- |
+| VoiceAssistantService.cs | Listening lifecycle, push-to-talk polling, Hex CLI orchestration, actions, history/fallback, level events. |
+| VoiceCommandHistory.cs | Session-only history entry record (never persisted). |
+| HandsFreeRunner.cs | Open-mic session loop: wake gating, stop/silence handling, discard rules. |
+| HandsFreePolicy.cs | Pure wake/stop/silence state machine and final-transcript extraction. |
+| HandsFreeSettings.cs | Hands-free defaults, normalization, and consent helpers. |
+| HexLocalApiClient.cs | Loopback Hex local API client (dictations, SSE levels/partials, heartbeat). |
+| HexCli.cs | Locates and runs the Hex CLI. |
+| HexMicrophone.cs | Reads/changes Hex's microphone setting; parses hex devices. |
+| HexShortcuts.cs | Detects colliding Hex shortcuts; temporary rebind/restore with crash backup. |
+| MicrophoneTest.cs | Local winmm record + playback test (in-memory only). |
+| MicrophoneLevelMonitor.cs | In-memory RMS level monitor for the push-to-talk wave (no audio saved). |
+| ShellActions.cs | Show desktop / restore windows. |
+| UpdateService.cs | Release check, byte-progress download, SHA-256/version verification, update helper. |
+| WhatsNew.cs | Embedded release-note summaries, pending-update marker, skipped-version range logic. |
+
+**Ui/** — WinForms presentation:
+
+| File | Responsibility |
+| --- | --- |
+| MainForm.cs | Sidebar UI, pages, theme gallery, responsive layout, tray, startup loading view, shared helpers. |
+| MainForm.Actions.cs | Engine events, update/uninstall flows, startup/shutdown, post-show startup. |
+| MainForm.HandsFree.cs | Hands-free page, consent flow, live caption, mic indicator, bubble toggle, sign-in summary. |
+| MainForm.Commands.cs | Commands page: search, rows, add/edit/remove/restore, inline errors and recovery. |
+| MainForm.Microphone.cs | Microphone preload, source picker, Hex setting apply, hear-yourself test UI/gating. |
+| MainForm.History.cs | Home Recent voice commands card. |
+| MainForm.Updates.cs | Update check/download/progress/ready/error flow, in-card What's new, auto-staging. |
+| LoadingView.cs | Themed Getting things ready view painted before the workspace is built. |
+| ThemePalette.cs | Seven theme palettes and System-theme resolution. |
+| ModernControls.cs | Themed ModernComboBox (microphone source, native accessibility retained) and owner-drawn ModernListBox. |
+| ModernMenu.cs / ModernScrollBar.cs | Themed tray menu renderer; slim custom scrollbars and native-scrollbar hider. |
+| UiControls.cs | Themed cards (AutoFitHeight), buttons, nav items, toggles, theme tiles. |
+| UiDrawing.cs / WindowChrome.cs / BrandAssets.cs | Geometry/colour helpers, title-bar styling, embedded brand image/icon. |
+| HandsFreeBubble.cs / VolumeBubble.cs / OverlayPosition.cs | Full status/caption bubble, compact 126×30 listening wave, six positions. |
+| InlineProgressBar.cs | Slim themed progress bar for in-app update downloads. |
+
+**config/** — tracked files embedded into the EXE:
+
+- applications.json — nine shipped command mappings.
+- whats-new.json — per-version What's new summaries (see below).
+
+**tests/** — unit tests are grouped by area:
+
+| Folder | Covers |
+| --- | --- |
+| App/ | Version/metadata, paths, settings, command-line options, embedded assets, license text, extraction cache. |
+| Commands/ | Catalog validation, mappings, parser, text normalization, app launcher/search, config store/change tracking. |
+| HandsFree/ | Wake/stop/silence policy, hands-free settings, loopback Hex API client fixtures. |
+| Microphone/ | Microphone helpers and volume-level logic. |
+| Ui/ | Theme catalog, overlay/shortcut behavior, floating-bubble position settings. |
+| Updates/ | Checksum verification and What's new/skipped-version behavior. |
+| tests/ui/ | Quiet isolated UI harnesses; see [Testing](TESTING.md). |
+
+## Data paths
+
+The complete user-data and system-footprint inventory, including shortcuts, registry, update staging, and removal steps, is in [Privacy and microphone](PRIVACY.md#data-locations). For development, the key defaults are:
+
+| Purpose | Default |
+| --- | --- |
+| App data root | %LOCALAPPDATA%\HexVoiceAssistant (redirect with HEXVOICE_DATA_ROOT) |
+| Settings | `<data root>\app-settings.json` |
+| Commands | `<data root>\applications.json` (first run copies the embedded default) |
+| Activity log | `<data root>\logs\activity.log` (rotates to activity.log.1 over about 2 MB) |
+| What's new marker | `<data root>\whats-new-pending.json` (written by the update helper, consumed on next launch) |
+| Shortcut backup | `<data root>\hex-shortcut-backup.json` (only while a colliding shortcut is temporarily changed) |
+| Install pointer | `<data root>\install-location.txt` |
+| Default install folder | %LOCALAPPDATA%\Programs\HexVoiceAssistant (redirect with HEXVOICE_INSTALL_ROOT) |
+| Update/uninstall staging | %TEMP%\HexVoiceAssistant-update-*, %TEMP%\HexVoiceAssistant-uninstall-* |
+| Single-file runtime cache | %TEMP%\.net\HexVoiceAssistant |
+
+## Embedded config and the What's new changelog
+
+Both tracked config files are compiled into the EXE as embedded resources declared in HexVoiceAssistant.csproj:
+
+| File | Logical resource name | Consumed by |
+| --- | --- | --- |
+| config\applications.json | HexVoiceAssistant.config.applications.json | ConfigStore.GetEmbeddedJson / LoadEmbeddedCatalog |
+| config\whats-new.json | HexVoiceAssistant.config.whats-new.json | WhatsNew.GetEmbeddedJson / Load |
+
+### applications.json
+
+- **Defaults are embedded and copied once.** On startup (non-portable), ConfigStore.EnsureDefaultConfig writes the embedded JSON to %LOCALAPPDATA%\HexVoiceAssistant\applications.json only if that file does not exist. Later launches keep the user's file.
+- **The app owns the per-user file.** The Commands editor builds a candidate AppConfig, validates the whole file with the same AppCatalog loader the assistant uses, serializes canonical JSON, writes a temp file in the same directory, and replaces applications.json atomically. A failed check leaves the existing file untouched.
+- **Manual edits are tolerated for recovery.** JSON comments and trailing commas are accepted on load. If a manual edit is invalid, the app reports the error and does not silently fall back to defaults; Restore defaults replaces the file with the embedded nine commands. Saves from the app rewrite canonical JSON.
+- **Relevant command rules.** applications must be non-empty; app names and targets must be non-empty; targets ending in .ps1, .bat, or .cmd are rejected; duplicate phrases/aliases are rejected by CommandMappings. The embedded file is also checked by tests.
+
+### whats-new.json
+
+- **Schema:** a top-level versions array; each entry has version, title, and changes (an array of strings). Versions are parsed with VersionUtil.TryParseTag; malformed/empty entries are ignored, and entries are sorted newest-first. The in-app summary shows up to five changes per version.
+- **Release history lives in the repo.** Add or update an entry for each release in the same change as the version bump. It ships inside the EXE, so the post-update summary needs no network. Existing summaries cover 0.15.0 through 0.19.0.
+- **At runtime:** the update helper reads the old installed EXE's file version before replacing it and writes whats-new-pending.json. On the next launch, WhatsNew.ConsumePendingUpdate reads and deletes the marker. `ForUpdate(current, previous)` returns entries with previous < version <= current, including skipped versions. If there is no marker, LastRunVersion in app-settings.json is the fallback; if it is older than the current version, the same range is shown. Fresh installs have no marker and no older LastRunVersion, so they do not auto-show notes.
+- **After deciding:** LastRunVersion is set to AppInfo.VersionText and saved. An unreadable marker is logged (WHATS_NEW_MARKER_UNREADABLE), deleted, and falls back to LastRunVersion. The What's new link shows the current version's entry (or the newest embedded entry at or below the running version) without a recent update.
+- **Tests:** tests/HexVoiceAssistant.Tests/Updates/WhatsNewTests.cs covers ordering, skipped ranges, marker consumption, and fallback behavior. See [Updates and What's new](UPDATES.md#whats-new-and-changelog) for the user-facing rules.
+
+## Architecture notes
+
+- **One process, one EXE.** The GUI and voice engine run in the same WinForms process. HexVoiceAssistant.exe is a single-file, self-contained Windows x64 .NET 8 build containing the runtime, UI, voice engine, default mappings, and update/uninstall helpers. It launches no PowerShell, cmd, service, or background helper of its own. The internal helper modes (--apply-update, --uninstall-worker, --uninstall) are the same EXE.
+- **Push-to-talk path.** VoiceAssistantService polls the keyboard for Ctrl + Left Alt, runs Hex CLI dictation (hex dictation start / stop --print), and matches the transcript locally. HexCli handles lookup and status/start checks. HexShortcuts runs the optional collision guard. AppLauncher/InstalledAppSearch/VoiceCommandParser perform approved launches, exact Start Menu fallback, and close actions. Confirmation for close actions lives in the UI/service layer; spoken text is never passed to a shell.
+- **Hands-free path.** HandsFreeRunner drives an open-microphone session using Hex's local API on 127.0.0.1. HexLocalApiClient reads Hex's discovery file, starts dictations, consumes SSE partials/levels, sends heartbeats, and finishes/cancels. HandsFreePolicy is a pure wake/stop/silence state machine; pre-wake text is discarded before it reaches transcript handling. The app does not call /audio and does not read Hex history. Consent is versioned in AppSettings and checked before the microphone opens.
+- **UI composition.** MainForm declares the shell, navigation, tray, theming, and responsive LayoutPage. Feature behavior is split into partial files (Actions, HandsFree, Commands, Microphone, History, Updates). Custom controls paint in the active palette so native white scrollbars/boxes do not flash through. MainForm's LayoutPage sets each visible page child to the available width, measures AutoFitHeight CardPanels from their inner TableLayoutPanel's preferred height, updates AutoScrollMinSize, and mirrors the scroll offset into ModernScrollBar. The Updates version card opts out of generic auto-fit (AutoFitHeight = false) and has its own content-fit calculation because it hosts What's new and dynamic state rows.
+- **Startup loading view.** MainForm resolves the theme from saved settings, applies the window background and double-buffering, then adds LoadingView (themed Getting things ready screen with icon, animated dots, and indeterminate bar) before the workspace exists. OnShown paints the view and queues BuildInterfaceWithLoadingAsync. That waits at least UiTestMode.LoadingHoldMs (default 320 ms) before InitializeInterfaceCore builds layout, tray, engine events, theme, pages, and microphone preload; the real UI is brought forward and the loading view removed; post-show startup then runs. --minimized or tests with HEXVOICE_E2E_SKIP_LOADING build synchronously in the constructor. Closing before the interface is ready closes cleanly. A failure is logged as STARTUP_UI_FAILED and shown in a startup error dialog.
+- **Microphone dropdown.** After InitializeInterfaceCore (and when Hands-free opens), EnsureMicrophoneLoadedAsync calls HexMicrophone.ReadAsync via hex devices / hex settings get in the background. PopulateMicrophoneCombo builds the full option list (System default, detected devices, and a missing configured device marked not currently detected) and replaces items inside BeginUpdate/EndUpdate. ModernComboBox computes the popup height once in OnDropDown before the native list opens, rather than resizing after opening. It does not use a rounded window Region (the rounded field is painted over the card-coloured background), avoiding region churn and flicker while retaining the native ComboBox control and its accessibility.
+- **Config and change tracking.** ConfigStore loads/validates/saves; ConfigFileChangeTracker watches applications.json edits while listening. CommandMappings owns add/update/delete/restore conflict checks and atomic application of changes. The assistant reloads valid changes before the next command; invalid external changes leave the previous commands active and notify/log.
+- **Updates and helpers.** UpdateService checks GitHub's latest release, downloads with byte progress, verifies SHA-256 (checksum file and optional GitHub digest) and embedded file version, and provides the --apply-update helper. MainForm.Updates holds the single version card state machine and marker-driven What's new. InstallationService/ShortcutService implement first-run self-install, Start Menu/Installed apps repair, and the --uninstall-worker helper. See [Updates and What's new](UPDATES.md) and [Releases](RELEASES.md).
+- **Single instance and storage.** SingleInstance uses a per-data-root lock so an isolated test instance can run alongside a normal one. Settings saves are atomic (temp + move); activity logs rotate at startup. Warm-start single-file runtime caches under %TEMP%\.net are pruned for builds older than a day.
+
+## Developer testing overrides
+
+These environment variables and switches exist for isolated tests and local development. **On a normal launch they are unset and have no effect.** Test-only variables are marked; they should not be relied on for normal operation. See [Testing](TESTING.md) for the quiet UI workflow and harness runner.
+
+| Variable / switch | Effect |
+| --- | --- |
+| HEXVOICE_DATA_ROOT | Use a different folder for settings, command mappings, logs, and other app data. A custom data root also scopes the single-instance lock, so an isolated test instance can run alongside the normal installation. |
+| HEXVOICE_INSTALL_ROOT | Use a different per-user install folder (isolated install tests; forces the folder and bypasses the location dialog and persisted custom location). |
+| HEXVOICE_DESKTOP_DIR | Put the Desktop shortcut in a different folder. |
+| HEXVOICE_STARTUP_DIR | Put the Startup shortcut in a different folder. |
+| HEXVOICE_START_MENU_DIR | Put the Start Menu shortcut in a different folder (the real Start Menu is not touched). |
+| HEXVOICE_UNINSTALL_REGISTRY_KEY | Use a different HKCU subkey for the Installed apps entry (for isolated install/uninstall tests; the real Installed apps list is not touched). Test-only. |
+| HEXVOICE_START_MENU_SEARCH_DIRS | Semicolon-separated folders to search instead of the real Start Menu for app lookup/fallback and the command editor's app search. Test-only; the real Start Menu is never read in those tests. |
+| HEXVOICE_MIC_TEST_FAKE | Set to 1 to simulate the hear-yourself recording/playback without touching audio hardware (used by the isolated microphone UI harness). Test-only. |
+| HEXVOICE_MIC_TEST_DEVICE | Reserved harness cleanup variable; not read by the current app. tests/ui harnesses clear it so an old value cannot leak in. |
+| HEXVOICE_MIC_LEVEL_FAKE | Set to 1 to feed deterministic synthetic levels to the push-to-talk wave monitor without opening audio hardware. Test-only. |
+| HEXVOICE_E2E_SHOW_TRAY_MENU | Set to 1 to open the tray menu at launch so the tray-menu harness can capture and inspect it (use with --portable and a temp data root). Skipped in quiet mode because the native tray popup is on-screen; the tray menu check belongs to the interactive/VM tier. Test-only. |
+| HEXVOICE_E2E_QUIET | Set to 1 for quiet isolated UI mode: test windows start off-screen with ShowInTaskbar=false and no focus stealing; the main window and dialogs use ShowWithoutActivation and dialogs stay off-screen; floating bubbles and the tray icon are off-screen/hidden. Use the tests/ui runner so harnesses are isolated. Test-only. |
+| HEXVOICE_E2E_SKIP_LOADING | Set to 1 to skip the startup loading view for functional UI harnesses; the workspace is built synchronously. Test-only. |
+| HEXVOICE_E2E_LOADING_MS | Test-only override for how long the startup loading view is held before the workspace is built (milliseconds; default 320; 0 disables the hold; larger values are capped at 15000; negative or non-numeric values fall back to 320). Set it high enough to assert the loading view in a harness. |
+| HEXVOICE_E2E_SHOT_DIR | Test-only. With quiet mode, render the window off-screen and save DrawToBitmap PNGs for the loading view, each page, and scrolled pages to this directory. No desktop capture is used. |
+| HEXVOICE_HEX_PATH | Use a specific Hex CLI executable instead of the normal lookup. |
+| HEXVOICE_HEX_API_CONFIG | Use a specific Hex local API discovery file (local-api.json) for hands-free testing. The client still connects only to loopback. |
+| HEXVOICE_UPDATE_FEED_URL | Point the update checker at a local mock release feed. Only absolute loopback URLs are accepted; any other value is ignored. |
+| `--install-dir <folder>` | Internal helper argument for --apply-update and --uninstall-worker; passed automatically so custom install folders are updated/uninstalled correctly. Not needed for normal use. |
+
+The Hex-owned HEX_APPLICATION_SUPPORT_DIR can redirect Hex's own support folder (where the local API discovery file is found); it is not a Hex Voice Assistant override. Other internal helper arguments (--parent-pid, --no-launch, --remove-data) are used only between the app and its update/uninstall helpers.
+
+A typical isolated run uses temporary folders for HEXVOICE_DATA_ROOT, HEXVOICE_INSTALL_ROOT, HEXVOICE_DESKTOP_DIR, HEXVOICE_STARTUP_DIR, and HEXVOICE_START_MENU_DIR, a test-only HEXVOICE_UNINSTALL_REGISTRY_KEY, and --portable so the real per-user install, shortcuts, registry entry, and data are untouched. For custom-folder install tests, omit HEXVOICE_INSTALL_ROOT, override the data root, shortcut folders, and registry key, and choose a temp custom folder in the location dialog; the app then records that custom location inside the temp data root. For quiet UI runs also set HEXVOICE_E2E_QUIET=1 (and use HEXVOICE_E2E_SKIP_LOADING=1 unless the test is exercising the loading view). The unit test suite does not touch the internet, a real Hex installation, the registry, or real user data; local API tests use loopback fake servers and temporary discovery files.
+
+The tests/ui harness support layer (tests/ui/support/common.ps1) also reads these runner-facing HEXVOICE_UI_* variables. They configure the test tools, not the app, and have defaults:
+
+| Variable | Effect |
+| --- | --- |
+| HEXVOICE_UI_WORK | Harness work root; default tests/ui/.work (git-ignored). Build output, fake tools, and screenshots live under it unless overridden. |
+| HEXVOICE_UI_RUN_ROOT | Per-run output root; default `<work>/run`. |
+| HEXVOICE_UI_APP | App EXE used by the harnesses; default `<work>/app/HexVoiceAssistant.exe`. |
+| HEXVOICE_UI_FAKE_HEX | Fake Hex CLI path used for isolated command tests; default `<work>/fake-hex/hex.exe`. |
+| HEXVOICE_UI_MARKER | Marker-target EXE path used by app-launch tests; default `<work>/marker-target/HexE2eMarker.exe`. |
+| HEXVOICE_UI_FAKE_API | Fake loopback Hex API server script; default tests/ui/support/fake-api/server.py. |
+| HEXVOICE_UI_SHOTS | Screenshot output directory; default `<work>/shots`. |
+| HEXVOICE_UI_PYTHON | Python executable for fake API/support scripts; default python. |
+| HEXVOICE_UI_ALLOW_VISIBLE | Set to 1 to opt out of quiet mode (common.ps1 then sets HEXVOICE_E2E_QUIET=0 instead of 1). Use only on a VM, Windows Sandbox, or dedicated test machine; the runner requires -AllowVisible to enable it. |
+
+By default tests/ui/support/common.ps1 sets HEXVOICE_E2E_QUIET=1 and, if not already set, HEXVOICE_E2E_SKIP_LOADING=1. Harnesses also drive the fake Hex tools through their own HEX_E2E_* variables (CLI log, settings state, devices); those belong to test support, not the app. See [Testing](TESTING.md) for the safe workflow.
+
+## Legacy scripts and tests/ui
+
+The earlier PowerShell and batch scripts (Start-VoiceAssistant.ps1, Run-Assistant.bat, Build-DesktopApp.ps1, Build-DesktopApp.bat, installer/startup/update scripts, and the old DesktopApp project) have been removed. Build, test, and publish are plain dotnet commands; installation, updates, and uninstall are built into HexVoiceAssistant.exe. If you have old shortcuts or notes that point at the removed scripts, replace them with the installed HexVoiceAssistant.exe (or a locally built dist\HexVoiceAssistant.exe).
+
+The only PowerShell in the repository belongs to the test tooling under tests/ui; those scripts are not part of the app and are not needed to build, install, run, update, or uninstall it. See [Testing](TESTING.md).
+
+## Contributing
+
+Pull requests are welcome. Sign off commits under the DCO and accept the CLA when you open the pull request; [CONTRIBUTING.md](../CONTRIBUTING.md) explains the process and checks. Report security issues privately using [SECURITY.md](../SECURITY.md), not in a public pull request. Release work is described in [Releases](RELEASES.md), and optional Authenticode signing in [Code signing and SmartScreen](CODE_SIGNING.md).

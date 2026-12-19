@@ -2,27 +2,29 @@
 
 This page explains why Windows may show **“Windows protected your PC”** / **“Unknown publisher”** for Hex Voice Assistant, what to do right now, and how to enable Authenticode signing for future releases.
 
+Related: [Releases](RELEASES.md) · [Troubleshooting](TROUBLESHOOTING.md) · [README](../README.md).
+
 ## Current status
 
-As of **v0.18.0**, release EXEs are **not code-signed**. That is why SmartScreen shows **Publisher: Unknown publisher** for manually downloaded EXEs, including the versioned `HexVoiceAssistant-0.18.0.exe` copy. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+As of **v0.19.0**, release EXEs are **not code-signed**; signing is not currently configured for this release. That is why SmartScreen shows **Publisher: Unknown publisher** for manually downloaded EXEs, including the versioned `HexVoiceAssistant-0.19.0.exe` copy. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 
-The release workflow already supports optional Authenticode signing. Once a trusted code-signing certificate (or Azure Artifact Signing / Trusted Signing account) is configured as repository secrets, the same workflow signs the EXE before generating `SHA256SUMS.txt`. Until then, releases remain unsigned, and SmartScreen may warn.
+The release workflow already supports optional Authenticode signing. Once a trusted code-signing certificate (or Azure Artifact Signing / Trusted Signing account) is configured as repository secrets, the same workflow signs the EXE before generating `SHA256SUMS.txt`. Until then, releases remain unsigned, and SmartScreen may warn. Workflow support does not mean signing is enabled.
 
 ## If you are seeing SmartScreen right now
 
 1. Confirm the file came from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) and check its SHA-256:
 
    ```powershell
-   Get-FileHash .\HexVoiceAssistant-0.18.0.exe -Algorithm SHA256
+   Get-FileHash .\HexVoiceAssistant-0.19.0.exe -Algorithm SHA256
    ```
 
-   Compare it with `SHA256SUMS.txt` on the release and the EXE SHA-256 in that release's notes. `HexVoiceAssistant.exe` and `HexVoiceAssistant-0.18.0.exe` are identical copies, so both names share the same hash. For **v0.12.0** the value was:
+   Compare it with `SHA256SUMS.txt` on the release. `HexVoiceAssistant.exe` and `HexVoiceAssistant-0.19.0.exe` are identical copies, so both names share the same hash. For **v0.12.0** the value was:
 
    ```text
    HexVoiceAssistant.exe  204efba95c155cc85ad4c9505f95e2a2d4be231f442876bb8cda15898bac2f1e
    ```
 
-   The current release hash is in its release notes and `SHA256SUMS.txt`.
+   The v0.19.0 hash is in `SHA256SUMS.txt`; compare it with any hash shown in the release notes.
 
    A browser duplicate such as `HexVoiceAssistant (1).exe` is the same build if its hash matches; the file name does not matter.
 2. If it matches, choose **More info → Run anyway** in SmartScreen. If you downloaded it from somewhere else or the hash does not match, delete it and download again from the official release.
@@ -36,7 +38,7 @@ The release workflow already supports optional Authenticode signing. Once a trus
 
    Only do this for a file whose SHA-256 you have verified. Do not disable SmartScreen or Defender globally.
 
-Run the installer from the EXE (or `--portable`). The installed app and updates are not affected by SmartScreen because they are copies of the file you already ran; newly downloaded updates are SHA-256 verified by the app before they run. The installed copy always keeps the name `HexVoiceAssistant.exe` (so shortcuts, updates, and uninstall keep working); its Windows file properties show ProductName **Hex Voice Assistant** and the current FileVersion (for example 0.18.0.0), matching the release tag.
+Run the installer from the EXE (or `--portable`). The installed app and updates are not affected by SmartScreen because they are copies of the file you already ran; newly downloaded updates are SHA-256 verified by the app before they run. The installed copy always keeps the name `HexVoiceAssistant.exe` (so shortcuts, updates, and uninstall keep working); its Windows file properties show ProductName **Hex Voice Assistant** and the current FileVersion (for example 0.19.0.0), matching the release tag.
 
 ## Why the warning appears
 
@@ -65,7 +67,7 @@ Do **not** use a self-signed certificate: Windows would still show an untrusted/
 
 ## Enabling signing in this repository
 
-The workflow is `.github/workflows/ci.yml` (job **Build, test and publish**). Configure **one** of the two paths below in GitHub → repository **Settings → Secrets and variables → Actions**. Never commit a certificate or password.
+The workflow is [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (job **Build, test and publish**). Configure **one** of the two paths below in GitHub → repository **Settings → Secrets and variables → Actions**. Never commit a certificate or password.
 
 ### Option A — PFX certificate (OV/EV or exportable cert)
 
@@ -123,7 +125,7 @@ Get-AuthenticodeSignature .\HexVoiceAssistant.exe | Format-List Status, StatusMe
 
 `Status` should be `Valid` and the signer subject should show **Revolx** (or the legal publisher name on the certificate). You can also verify the SHA-256 against `SHA256SUMS.txt`. If the release is still unsigned, `Status` will be `NotSigned`.
 
-To verify on a machine without opening PowerShell: right-click the EXE → **Properties → Digital Signatures**, or use `signtool verify /pa /v HexVoiceAssistant.exe`. If the file is unsigned (as v0.18.0 is), **Digital Signatures** will be absent and the hash check is the available integrity check.
+To verify on a machine without opening PowerShell: right-click the EXE → **Properties → Digital Signatures**, or use `signtool verify /pa /v HexVoiceAssistant.exe`. If the file is unsigned (as v0.19.0 is), **Digital Signatures** will be absent and the hash check is the available integrity check.
 
 ## Signing an already-published release asset (manual, only if you have a certificate)
 
@@ -136,7 +138,7 @@ signtool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f cert.pf
 # 3. Verify it is Valid.
 Get-AuthenticodeSignature .\HexVoiceAssistant.exe | Format-List Status, SignerCertificate
 # 4. Regenerate SHA256SUMS.txt from the signed EXE, then replace both release assets:
-gh release upload v0.12.0 HexVoiceAssistant.exe SHA256SUMS.txt --clobber
+gh release upload v0.19.0 HexVoiceAssistant.exe SHA256SUMS.txt --clobber
 ```
 
 Prefer signing through the workflow on the next tagged release so the build is reproducible and checksums are generated automatically after signing.

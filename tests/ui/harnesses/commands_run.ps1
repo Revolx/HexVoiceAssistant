@@ -1,0 +1,242 @@
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -TypeDefinition @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Drawing;
+public static class HexCmdCap {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    public static IntPtr FindWindow(int processId, string title) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
+        return found;
+    }
+    public static Bitmap Capture(IntPtr hwnd) { RECT r; GetWindowRect(hwnd, out r); int w = Math.Max(1, r.Right - r.Left); int h = Math.Max(1, r.Bottom - r.Top); var bmp = new Bitmap(w, h); using (var g = Graphics.FromImage(bmp)) { IntPtr hdc = g.GetHdc(); PrintWindow(hwnd, hdc, 2); g.ReleaseHdc(hdc); } return bmp; }
+}
+"@ -ReferencedAssemblies System.Drawing, System.Windows.Forms
+. (Join-Path (Split-Path -Parent $PSScriptRoot) "support\common.ps1")
+$OutDir = Join-Path $UiShots "commands"
+$Exe = $UiApp
+$FakeHex = $UiFakeHex
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$root = Join-Path $UiRunRoot ("commands-" + $stamp)
+$data = Join-Path $root "data"
+$searchDir = Join-Path $root "startmenu-search"
+New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $searchDir, $OutDir | Out-Null
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+foreach($appName in @("Fake Brave", "Fake Notepad", "Fake Music")){ [System.IO.File]::WriteAllText((Join-Path $searchDir ($appName + ".lnk")), "stub shortcut") }
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="1807c62b333948365940a2b1e444a0655abc0ae9131386c47c73aa06ef1e17d1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
+$settingsPath = Join-Path $data "app-settings.json"
+[System.IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json), $utf8)
+$configPath = Join-Path $data "applications.json"
+$env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_START_MENU_SEARCH_DIRS=$searchDir; $env:HEXVOICE_HEX_PATH=$FakeHex; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_SETTINGS_STATE=(Join-Path $root "hex-state.json"); Remove-Item Env:HEXVOICE_HEX_API_CONFIG -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_MIC_TEST_FAKE -ErrorAction SilentlyContinue
+$proc = $null; $script:win = $null
+$results = New-Object System.Collections.ArrayList
+function Check([string]$n,[bool]$c,$d="") { [void]$results.Add(@{n=$n;ok=$c;d=$d}); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
+function Wait-Window([int]$procId,[string]$title,[int]$seconds=10) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ $h=[HexCmdCap]::FindWindow($procId,$title); if($h -ne [IntPtr]::Zero){ return $h }; Start-Sleep -Milliseconds 150 }; return [IntPtr]::Zero }
+function Find-AllByName($window,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); return $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond) }
+function Find-Button($window,[string]$name) { $all=Find-AllByName $window $name; for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.Button"){ return $all[$i] } }; return $null }
+function Find-Edit($window,[string]$name) { $all=Find-AllByName $window $name; for($i=0;$i -lt $all.Count;$i++){ $c=$all[$i]; if($c.Current.ControlType.ProgrammaticName -eq "ControlType.Edit"){ return $c } }; return $null }
+function Find-ListItem($window,[string]$name) { $all=Find-AllByName $window $name; for($i=0;$i -lt $all.Count;$i++){ $c=$all[$i]; if($c.Current.ControlType.ProgrammaticName -eq "ControlType.ListItem"){ return $c } }; return $null }
+function Find-Text($window,[string]$pattern) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.Name -match $pattern){ return $all[$i] } }; return $null }
+function Post-Click($el) { [HexCmdCap]::PostMessage([IntPtr]$el.Current.NativeWindowHandle,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null }
+function Click-Button($window,[string]$name) { $b=Find-Button $window $name; if(-not $b){ throw ("Button not found: " + $name) }; Post-Click $b; Start-Sleep -Milliseconds 400 }
+function Get-Value($window,[string]$name) { $e=Find-Edit $window $name; if(-not $e){ return $null }; return $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
+function Set-Value($window,[string]$name,[string]$value) { $e=Find-Edit $window $name; if(-not $e){ throw ("Edit not found: " + $name) }; for($attempt=0; $attempt -lt 3; $attempt++){ Set-UiValue $e $value; Start-Sleep -Milliseconds 250; if($e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $value){ break }; Start-Sleep -Milliseconds 200 }; Start-Sleep -Milliseconds 100 }
+function Save-Shot([string]$name,[IntPtr]$h) { Start-Sleep -Milliseconds 300; $bmp=[HexCmdCap]::Capture($h); $p=Join-Path $OutDir ($name + ".png"); $bmp.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); Write-Host ("saved " + $p) }
+function Read-Config { return (Get-Content -Raw $configPath | ConvertFrom-Json) }
+function Wait-Config([scriptblock]$cond,[int]$seconds=8) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ try { $c=Read-Config; if(& $cond $c){ return $true } } catch {}; Start-Sleep -Milliseconds 150 }; return $false }
+function Count-Apps($c) { $n=0; foreach($p in $c.applications.PSObject.Properties){ $n++ }; return $n }
+try {
+    $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
+    $mainH = Wait-Window $proc.Id "Hex Voice Assistant" 20
+    Check "main window appears" ($mainH -ne [IntPtr]::Zero)
+    $script:win = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    [HexCmdCap]::MoveWindow($mainH, -3200, 40, 1080, [Math]::Min(900, $area.Height - 40), $true) | Out-Null
+    Start-Sleep -Milliseconds 500
+    $nav = Find-Button $script:win "Commands"
+    if($nav){ Invoke-UiControl $nav }
+    Start-Sleep -Milliseconds 800
+    Check "Commands page opens in-app" ($null -ne (Find-Text $script:win "Your commands"))
+    $statusText = Find-Text $script:win "9 commands configured"
+    Check "lists the 9 default commands" ($null -ne $statusText)
+    Check "no Notepad/Edit JSON button remains" ($null -eq (Find-Button $script:win "Edit commands"))
+    Check "default rows show Edit and Remove actions" ($null -ne (Find-Button $script:win "Edit command Discord") -and $null -ne (Find-Button $script:win "Remove command Discord"))
+    $add = Find-Button $script:win "Add command"
+    Check "Add command is enabled" ($null -ne $add -and $add.Current.IsEnabled)
+    Save-Shot "commands-page" $mainH
+
+    # Command search filters the list without touching the file.
+    Set-Value $script:win "Search commands" "chrome"
+    Start-Sleep -Milliseconds 600
+    Check "command search filters rows" ($null -ne (Find-Button $script:win "Edit command Chrome") -and $null -eq (Find-Button $script:win "Edit command Discord"))
+    Check "filtered status reports the shown count" ($null -ne (Find-Text $script:win "Showing 1 of 9 commands"))
+    Set-Value $script:win "Search commands" ""
+    Start-Sleep -Milliseconds 600
+    Check "clearing the search restores all rows" ($null -ne (Find-Button $script:win "Edit command Discord"))
+    Set-Value $script:win "Search commands" "zzz-no-match"
+    Start-Sleep -Milliseconds 600
+    Check "no-match search shows a clear empty state" ($null -ne (Find-Text $script:win "No commands match"))
+    Set-Value $script:win "Search commands" ""
+    Start-Sleep -Milliseconds 600
+
+    # Add a command using the installed-app search.
+    Click-Button $script:win "Add command"
+    $dlgH = Wait-Window $proc.Id "Add command - Hex Voice Assistant" 8
+    Check "Add command opens the in-app editor" ($dlgH -ne [IntPtr]::Zero)
+    $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($dlgH)
+    Start-Sleep -Milliseconds 700
+    $appsList = Find-AllByName $dlg "Installed apps"
+    $list = $null; for($i=0;$i -lt $appsList.Count;$i++){ if($appsList[$i].Current.ControlType.ProgrammaticName -eq "ControlType.List"){ $list=$appsList[$i] } }
+    Check "editor shows the installed apps list" ($null -ne $list)
+    $fakeBrave = Find-ListItem $dlg "Fake Brave"
+    Check "Start Menu app search lists installed apps" ($null -ne $fakeBrave)
+    Set-Value $dlg "Search installed apps" "brave"
+    Start-Sleep -Milliseconds 500
+    $fakeBrave = Find-ListItem $dlg "Fake Brave"
+    Check "search filters to the matching app" ($null -ne $fakeBrave -and $null -eq (Find-ListItem $dlg "Fake Music"))
+    if($fakeBrave){ Select-UiListItem $list $fakeBrave; Start-Sleep -Milliseconds 700 }
+    $target = Get-Value $dlg "Open target"
+    Check "picking an app fills what it opens" ($target -and $target.EndsWith("Fake Brave.lnk")) ("target=" + $target)
+    $autoPhrase = Get-Value $dlg "Command phrase"
+    Check "picking an app fills the phrase when empty" ($autoPhrase -eq "Fake Brave") ("phrase=" + $autoPhrase)
+    Save-Shot "command-editor" $dlgH
+    Set-Value $dlg "Command phrase" "open fake brave"
+    Set-Value $dlg "Also accept phrases" "my fake brave, fake browser"
+    Set-Value $dlg "Close process names" "fakebrave"
+    $save = Find-Button $dlg "Save command"
+    if($save){ Post-Click $save }
+    $added = Wait-Config { param($c) $c.applications.PSObject.Properties.Name -contains "fake brave" } 8
+    Check "saving adds the command to applications.json" $added
+    $closed = Wait-Window $proc.Id "Add command - Hex Voice Assistant" 4
+    Check "editor closes after save" ($closed -eq [IntPtr]::Zero)
+    $cfg = Read-Config
+    Check "phrase is normalized (open stripped)" ($cfg.applications.PSObject.Properties.Name -contains "fake brave") (($cfg.applications.PSObject.Properties.Name) -join ", ")
+    Check "target is the chosen Start Menu shortcut" ($cfg.applications."fake brave" -eq (Join-Path $searchDir "Fake Brave.lnk")) ("target=" + $cfg.applications."fake brave")
+    Check "extra phrases are saved" ((@($cfg.aliases."fake brave") -join ",") -eq "my fake brave,fake browser") ((@($cfg.aliases."fake brave")) -join ",")
+    Check "close process is saved" ((@($cfg.processes."fake brave") -join ",") -eq "fakebrave")
+    Check "default commands are preserved" ((Count-Apps $cfg) -eq 10) ("count=" + (Count-Apps $cfg))
+    Start-Sleep -Milliseconds 600
+    $row = Find-Button $script:win "Edit command fake brave"
+    Check "new command appears in the list" ($null -ne $row)
+    $statusOk = Find-Text $script:win "Added .*fake brave"
+    Check "page confirms the save" ($null -ne $statusOk)
+    Save-Shot "commands-page-added" $mainH
+
+    # Duplicate phrase is rejected inline and the dialog stays open.
+    Click-Button $script:win "Add command"
+    $dlgH = Wait-Window $proc.Id "Add command - Hex Voice Assistant" 8
+    $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($dlgH)
+    Start-Sleep -Milliseconds 700
+    Set-Value $dlg "Command phrase" "Chrome"
+    Set-Value $dlg "Open target" "C:\Fake\Chrome.exe"
+    Click-Button $dlg "Save command"
+    Start-Sleep -Milliseconds 600
+    $err = Find-Edit $dlg "Command error"
+    if(-not $err){ $err = Find-Text $dlg "already used by" }
+    $errText = if($err){ $err.Current.Name } else { "" }
+    Check "duplicate phrase is rejected with an inline explanation" ($errText -match "already used by") ("error=" + $errText)
+    Check "editor stays open after a rejected save" ([HexCmdCap]::FindWindow($proc.Id, "Add command - Hex Voice Assistant") -ne [IntPtr]::Zero)
+    if(Test-Path $configPath){ $c2 = Read-Config; Check "rejected save leaves the file unchanged" ((Count-Apps $c2) -eq 10) }
+    Click-Button $dlg "Cancel"
+    Start-Sleep -Milliseconds 600
+    Check "Cancel closes the editor" ([HexCmdCap]::FindWindow($proc.Id, "Add command - Hex Voice Assistant") -eq [IntPtr]::Zero)
+
+    # Edit: rename, keep old phrase as an alias.
+    Click-Button $script:win "Edit command fake brave"
+    $dlgH = Wait-Window $proc.Id "Edit command - Hex Voice Assistant" 8
+    Check "Edit opens prefilled" ($dlgH -ne [IntPtr]::Zero)
+    $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($dlgH)
+    Start-Sleep -Milliseconds 700
+    Check "edit prefills the current phrase" ((Get-Value $dlg "Command phrase") -eq "fake brave") ("phrase=" + (Get-Value $dlg "Command phrase"))
+    Check "edit prefills aliases and close process" ((Get-Value $dlg "Also accept phrases") -eq "my fake brave, fake browser" -and (Get-Value $dlg "Close process names") -eq "fakebrave")
+    Set-Value $dlg "Command phrase" "open my brave"
+    Set-Value $dlg "Also accept phrases" "fake brave, my fake brave, fake browser"
+    Click-Button $dlg "Save command"
+    $edited = Wait-Config { param($c) ($c.applications.PSObject.Properties.Name -contains "my brave") -and -not ($c.applications.PSObject.Properties.Name -contains "fake brave") } 8
+    Check "editing renames the command and removes the old key" $edited
+    $cfg = Read-Config
+    Check "old phrase is kept as an alias" ((@($cfg.aliases."my brave") -join ",") -eq "fake brave,my fake brave,fake browser") ((@($cfg.aliases."my brave")) -join ",")
+    Check "close process survives the rename" ((@($cfg.processes."my brave") -join ",") -eq "fakebrave")
+    Start-Sleep -Milliseconds 600
+    Check "renamed row appears" ($null -ne (Find-Button $script:win "Edit command my brave"))
+
+    # Remove with confirmation.
+    Click-Button $script:win "Remove command my brave"
+    $confirmH = Wait-Window $proc.Id "Remove command? - Hex Voice Assistant" 8
+    Check "Remove asks for confirmation" ($confirmH -ne [IntPtr]::Zero)
+    $confirm = [System.Windows.Automation.AutomationElement]::FromHandle($confirmH)
+    Start-Sleep -Milliseconds 500
+    Check "confirmation names the command" ($null -ne (Find-Text $confirm "my brave"))
+    Save-Shot "commands-remove-confirm" $confirmH
+    Click-Button $confirm "Remove command"
+    $removed = Wait-Config { param($c) -not ($c.applications.PSObject.Properties.Name -contains "my brave") } 8
+    Check "confirming removes the command from the file" $removed
+    Start-Sleep -Milliseconds 600
+    Check "removed row disappears" ($null -eq (Find-Button $script:win "Edit command my brave"))
+
+    # Restore defaults after a deletion.
+    Click-Button $script:win "Remove command Steam"
+    $confirmH = Wait-Window $proc.Id "Remove command? - Hex Voice Assistant" 8
+    $confirm = [System.Windows.Automation.AutomationElement]::FromHandle($confirmH)
+    Start-Sleep -Milliseconds 500
+    Click-Button $confirm "Remove command"
+    $steamRemoved = Wait-Config { param($c) -not ($c.applications.PSObject.Properties.Name -contains "Steam") } 8
+    Check "removing a default command works" $steamRemoved
+    Start-Sleep -Milliseconds 500
+    Click-Button $script:win "Restore defaults"
+    $restoreH = Wait-Window $proc.Id "Restore default commands? - Hex Voice Assistant" 8
+    Check "Restore defaults asks for confirmation" ($restoreH -ne [IntPtr]::Zero)
+    $restore = [System.Windows.Automation.AutomationElement]::FromHandle($restoreH)
+    Start-Sleep -Milliseconds 500
+    Check "restore confirmation explains the replacement" ($null -ne (Find-Text $restore "replaces your 8 current commands"))
+    Click-Button $restore "Restore defaults"
+    $restored = Wait-Config { param($c) ($c.applications.PSObject.Properties.Name -contains "Steam") -and ((Count-Apps $c) -eq 9) } 8
+    Check "Restore defaults brings back the 9 built-in commands" $restored
+    Start-Sleep -Milliseconds 600
+    Check "restored rows show in the list" ($null -ne (Find-Button $script:win "Edit command Steam"))
+
+    # Recovery: an invalid hand-edited file shows an inline error and can be restored without opening JSON.
+    [System.IO.File]::WriteAllText($configPath, "{ broken json ", $utf8)
+    $homeBtn = Find-Button $script:win "Home"
+    if($homeBtn){ Invoke-UiControl $homeBtn }; Start-Sleep -Milliseconds 500
+    $nav = Find-Button $script:win "Commands"
+    if($nav){ Invoke-UiControl $nav }; Start-Sleep -Milliseconds 900
+    $loadErr = Find-Text $script:win "Could not read your commands"
+    Check "invalid file is reported inline" ($null -ne $loadErr)
+    $addDisabled = Find-Button $script:win "Add command"
+    Check "Add is disabled while the file is unreadable" ($null -ne $addDisabled -and -not $addDisabled.Current.IsEnabled)
+    Save-Shot "commands-error" $mainH
+    Click-Button $script:win "Restore defaults"
+    $restoreH = Wait-Window $proc.Id "Restore default commands? - Hex Voice Assistant" 8
+    Check "Restore defaults works from the error state" ($restoreH -ne [IntPtr]::Zero)
+    $restore = [System.Windows.Automation.AutomationElement]::FromHandle($restoreH)
+    Start-Sleep -Milliseconds 500
+    Click-Button $restore "Restore defaults"
+    $recovered = Wait-Config { param($c) ($c.applications.PSObject.Properties.Name -contains "Chrome") -and ((Count-Apps $c) -eq 9) } 8
+    Check "restoring recovers a corrupted command file" $recovered
+    Start-Sleep -Milliseconds 700
+    Check "rows return after recovery" ($null -ne (Find-Button $script:win "Edit command Chrome"))
+}
+catch { Check "commands harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
+finally {
+    try { if ($proc -and -not $proc.HasExited) { $proc.CloseMainWindow() | Out-Null; if (-not $proc.WaitForExit(6000)) { $proc.Kill(); $proc.WaitForExit(2000) | Out-Null } } } catch {}
+    try { Get-Process -Name HexVoiceAssistant -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$UiWork*" } | ForEach-Object { try { $_.Kill() } catch {} } } catch {}
+    $bad=@($results | Where-Object { -not $_.ok }); Write-Host ("RESULT " + ($results.Count-$bad.Count) + "/" + $results.Count + " passed; root=" + $root)
+    foreach($x in $bad){ Write-Host ("FAILED: " + $x.n + " :: " + $x.d) }
+    if($bad.Count -gt 0){ exit 1 }
+}

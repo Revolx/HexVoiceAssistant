@@ -1,0 +1,372 @@
+<#
+.SYNOPSIS
+    Quiet, isolated UI test runner for Hex Voice Assistant.
+
+.DESCRIPTION
+    Builds the app and the fake Hex fixtures into tests/ui/.work, then runs the
+    UI harnesses with isolated data/shortcut roots and quiet test mode
+    (HEXVOICE_E2E_QUIET=1). Test windows start off-screen, never appear in the
+    taskbar and do not steal focus. By default only the reliable core suite
+    runs; the interactive/VM tier is never selected without -AllowVisible.
+
+.PARAMETER Suite
+    core (default): reliable, quiet functional harnesses.
+    full: core plus the extended fake-API/Python harnesses (state, e2e, watchdog).
+    interactive: ONLY on a VM/Windows Sandbox with -AllowVisible. Includes harnesses
+      that inject global Ctrl+Alt keys or need on-screen windows/menus/coordinates.
+    all: core + extended + interactive (requires -AllowVisible).
+
+.PARAMETER Filter
+    Case-insensitive substring (or wildcard) matched against harness names, e.g.
+    -Filter commands. Runs only matching harnesses from the selected suite.
+
+.PARAMETER AllowVisible
+    Opt in to the interactive/VM tier. On-screen windows and global keyboard
+    injection WILL happen; use a disposable VM or Windows Sandbox, never your
+    working desktop.
+
+.PARAMETER RenderShots
+    While running quiet harnesses, set HEXVOICE_E2E_SHOT_DIR to tests/ui/.work/shots/pages
+    so the app renders off-screen page-<name>.png snapshots for every page it shows.
+
+.PARAMETER SkipBuild
+    Reuse the app/fixtures already published under tests/ui/.work.
+
+.PARAMETER BuildOnly
+    Publish the app and fixtures and exit without running harnesses.
+
+.PARAMETER List
+    List harnesses and tiers, then exit.
+
+.PARAMETER TimeoutSeconds
+    Per-harness timeout (default 300). A timed-out harness is killed and fails.
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui/run.ps1
+.EXAMPLE
+    pwsh -File tests/ui/run.ps1 -Suite full
+.EXAMPLE
+    pwsh -File tests/ui/run.ps1 -Filter commands
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet("core", "full", "interactive", "all")]
+    [string]$Suite = "core",
+    [string]$Filter = "",
+    [switch]$AllowVisible,
+    [switch]$SkipBuild,
+    [switch]$BuildOnly,
+    [switch]$List,
+    [switch]$RenderShots,
+    [int]$TimeoutSeconds = 300
+)
+
+$ErrorActionPreference = "Stop"
+$here = $PSScriptRoot
+if (-not $here) { $here = Split-Path -Parent $MyInvocation.MyCommand.Path }
+$repo = Split-Path -Parent (Split-Path -Parent $here)
+$work = Join-Path $here ".work"
+$appDir = Join-Path $work "app"
+$appExe = Join-Path $appDir "HexVoiceAssistant.exe"
+$fakeHexDir = Join-Path $work "fake-hex"
+$fakeHexExe = Join-Path $fakeHexDir "hex.exe"
+$markerDir = Join-Path $work "marker-target"
+$markerExe = Join-Path $markerDir "HexE2eMarker.exe"
+$support = Join-Path $here "support"
+$fakeApi = Join-Path $support "fake-api\server.py"
+$logDir = Join-Path $work "logs"
+$runRoot = Join-Path $work "run"
+$shotDir = Join-Path $work "shots"
+$objRoot = Join-Path $work "obj"
+
+# Harness catalogue. core = reliable and quiet; extended = slower fake-API harnesses;
+# interactive = synthetic global input or on-screen menus/coordinates (VM only).
+$catalog = @(
+    [pscustomobject]@{ Name = "commands_run"; Tier = "core"; Type = "ps1"; File = "commands_run.ps1"; What = "Commands page: search, add/edit/remove, restore defaults, corrupt-file recovery" },
+    [pscustomobject]@{ Name = "microphone_run"; Tier = "core"; Type = "ps1"; File = "microphone_run.ps1"; What = "Hands-free microphone picker, consent, and fake hear-yourself test" },
+    [pscustomobject]@{ Name = "ui_run"; Tier = "core"; Type = "ps1"; File = "ui_run.ps1"; What = "Main window, navigation, consent, start/stop, phrases, settings" },
+    [pscustomobject]@{ Name = "volume_history_run"; Tier = "core"; Type = "ps1"; File = "volume_history_run.ps1"; What = "Hands-free fake-API run: volume history and mapped command execution" },
+    [pscustomobject]@{ Name = "audio_info_run"; Tier = "core"; Type = "ps1"; File = "audio_info_run.ps1"; What = "How hands-free handles audio dialog and consent flow" },
+    [pscustomobject]@{ Name = "hotkey_guard_run"; Tier = "core"; Type = "ps1"; File = "hotkey_guard_run.ps1"; What = "Hex shortcut guard: temporary rebind, restore, crash recovery" },
+    [pscustomobject]@{ Name = "scrollbar_run"; Tier = "core"; Type = "ps1"; File = "scrollbar_run.ps1"; What = "Themed page / command-list / installed-apps scrollbars" },
+    [pscustomobject]@{ Name = "whats_new_run"; Tier = "core"; Type = "ps1"; File = "whats_new_run.ps1"; What = "What's new summaries after updates and for older LastRunVersion" },
+    [pscustomobject]@{ Name = "quiet_polish_run"; Tier = "core"; Type = "ps1"; File = "quiet_polish_run.ps1"; What = "Loading view, quiet window properties, mic preload, Save phrases at 980/1080/1920" },
+    [pscustomobject]@{ Name = "state_run"; Tier = "extended"; Type = "ps1"; File = "state_run.ps1"; What = "Assistant lifecycle against the fake API: stale consent, PTT, unavailable" },
+    [pscustomobject]@{ Name = "e2e_run"; Tier = "extended"; Type = "py"; File = "e2e_run.py"; What = "Hands-free end-to-end wake/command/silence/stop scenarios via the fake API" },
+    [pscustomobject]@{ Name = "watchdog_run"; Tier = "extended"; Type = "py"; File = "watchdog_run.py"; What = "Stalled-model partial watchdog error handling" },
+    [pscustomobject]@{ Name = "ptt_volume_history_run"; Tier = "interactive"; Type = "ps1"; File = "ptt_volume_history_run.ps1"; What = "Push-to-talk Ctrl+Alt hotkey + volume history (injects global keys)" },
+    [pscustomobject]@{ Name = "bubble_position_run"; Tier = "interactive"; Type = "ps1"; File = "bubble_position_run.ps1"; What = "Floating listening bar positions on screen (injects global keys)" },
+    [pscustomobject]@{ Name = "tray_menu_run"; Tier = "interactive"; Type = "ps1"; File = "tray_menu_run.ps1"; What = "Tray menu popup contents and theme (native popup is on-screen)" }
+)
+
+function Get-Tiers([string]$s) {
+    switch ($s) {
+        "core" { return @("core") }
+        "full" { return @("core", "extended") }
+        "interactive" { return @("interactive") }
+        "all" { return @("core", "extended", "interactive") }
+    }
+}
+
+$tiers = Get-Tiers $Suite
+$pattern = if ($Filter -match "[*?]") { $Filter } else { "*" + $Filter + "*" }
+$selected = @($catalog | Where-Object { ($tiers -contains $_.Tier) -and ((-not $Filter) -or ($_.Name -like $pattern) -or ($_.File -like $pattern)) })
+
+if ($List) {
+    Write-Host "Hex Voice Assistant UI harnesses (tests/ui)" -ForegroundColor Cyan
+    Write-Host "  suite default: core    interactive tier requires -AllowVisible (VM / Windows Sandbox only)"
+    foreach ($h in $catalog) {
+        Write-Host ("  {0,-10} {1,-24} {2}" -f $h.Tier, $h.Name, $h.What)
+    }
+    exit 0
+}
+
+if ($Filter -and $selected.Count -eq 0) {
+    Write-Host ("No harness matched -Filter '" + $Filter + "' in suite '" + $Suite + "'.") -ForegroundColor Red
+    $elsewhere = @($catalog | Where-Object { ($_.Name -like $pattern) -or ($_.File -like $pattern) })
+    if ($elsewhere.Count -gt 0) {
+        Write-Host ("Matches in another tier: " + (($elsewhere | ForEach-Object { $_.Name + " (" + $_.Tier + ")" }) -join ", "))
+        Write-Host "Select that tier, e.g. -Suite interactive -AllowVisible (VM only)."
+    }
+    exit 1
+}
+
+$selectedInteractive = @($selected | Where-Object { $_.Tier -eq "interactive" })
+if (($selectedInteractive.Count -gt 0) -and (-not $AllowVisible)) {
+    Write-Host "Refusing to run interactive/VM-only harnesses on this desktop:" -ForegroundColor Yellow
+    foreach ($h in $selectedInteractive) { Write-Host ("  - " + $h.Name + ": " + $h.What) }
+    Write-Host "These show real on-screen windows/menus and/or inject global Ctrl+Alt input. Run them on a VM or Windows Sandbox with -AllowVisible. They are excluded from the default core suite on purpose." -ForegroundColor Yellow
+    exit 2
+}
+
+# Clear any stale HEXVOICE_* test overrides from the caller, except the UI runner knobs below.
+$staleVars = @("HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_DATA_ROOT", "HEXVOICE_INSTALL_ROOT", "HEXVOICE_DESKTOP_DIR", "HEXVOICE_STARTUP_DIR", "HEXVOICE_START_MENU_DIR", "HEXVOICE_UNINSTALL_REGISTRY_KEY", "HEXVOICE_START_MENU_SEARCH_DIRS", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_TEST_DEVICE", "HEXVOICE_MIC_LEVEL_FAKE", "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEX_E2E_CLI_LOG", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE")
+foreach ($name in $staleVars) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
+
+New-Item -ItemType Directory -Force -Path $work, $logDir, $runRoot, $shotDir, $objRoot | Out-Null
+
+function Quote-Arg([string]$a) {
+    if ($a -match '[\s"]') { return '"' + ($a -replace '"', '\"') + '"' }
+    return $a
+}
+
+function Invoke-DotnetPublish {
+    param([string]$Label, [string[]]$DotnetArgs)
+    Write-Host ("== " + $Label) -ForegroundColor Cyan
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { $out = & dotnet @DotnetArgs 2>&1; $code = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $previous }
+    foreach ($line in @($out)) { Write-Host ("   " + [string]$line) }
+    if ($code -ne 0) { throw ($Label + " failed (dotnet exit code " + $code + ").") }
+}
+
+function Stop-TestProcesses {
+    $prefix = $work.TrimEnd("\") + "\"
+    try {
+        $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+            ($_.ProcessId -ne $PID) -and (
+                ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) -or
+                ($_.CommandLine -and $_.CommandLine.IndexOf($prefix, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+            )
+        })
+        foreach ($p in $procs) {
+            $label = $p.Name
+            try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; Write-Host ("   [cleanup] stopped leftover " + $label + " (pid " + $p.ProcessId + ")") -ForegroundColor DarkYellow } catch {}
+        }
+    } catch {}
+}
+
+function Clear-TestRegistry {
+    $testRoot = "HKCU:\Software\Revolx\HexVoiceAssistantTests"
+    try { if (Test-Path $testRoot) { Remove-Item -Path $testRoot -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "   [cleanup] removed leftover HKCU test key Software\Revolx\HexVoiceAssistantTests" -ForegroundColor DarkYellow } } catch {}
+    $parent = "HKCU:\Software\Revolx"
+    try { if ((Test-Path $parent) -and -not (Get-ChildItem $parent -ErrorAction SilentlyContinue)) { Remove-Item $parent -Force -ErrorAction SilentlyContinue } } catch {}
+}
+
+if (-not $SkipBuild) {
+    if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+        Write-Host "ERROR: dotnet (.NET 8 SDK or newer) was not found on PATH. Install the .NET 8 SDK to build the app and fixtures." -ForegroundColor Red
+        exit 1
+    }
+    try {
+        if (Test-Path $appDir) { Remove-Item -Recurse -Force $appDir }
+        if (Test-Path $fakeHexDir) { Remove-Item -Recurse -Force $fakeHexDir }
+        if (Test-Path $markerDir) { Remove-Item -Recurse -Force $markerDir }
+        # Older ad-hoc builds may have left bin/obj under support/; the redirected obj/bin below must not collide with them.
+        foreach ($legacy in @((Join-Path $support "fake-hex\bin"), (Join-Path $support "fake-hex\obj"), (Join-Path $support "marker-target\bin"), (Join-Path $support "marker-target\obj"))) {
+            if (Test-Path $legacy) { Remove-Item -Recurse -Force $legacy }
+        }
+        $appProject = Join-Path $repo "src\HexVoiceAssistant\HexVoiceAssistant.csproj"
+        Invoke-DotnetPublish "Publish HexVoiceAssistant" @(
+            "publish", $appProject, "-c", "Release", "-r", "win-x64", "--self-contained", "true",
+            "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
+            "-p:IncludeAllContentForSelfExtract=true", "-p:EnableCompressionInSingleFile=true",
+            "-o", $appDir, "--nologo", "-v:minimal"
+        )
+        $fixtureObj = Join-Path $objRoot "fake-hex"
+        Invoke-DotnetPublish "Build fake Hex CLI fixture" @(
+            "publish", (Join-Path $support "fake-hex\FakeHex.csproj"), "-c", "Release", "-o", $fakeHexDir, "--nologo", "-v:minimal",
+            ("-p:BaseIntermediateOutputPath=" + $fixtureObj + "\"), ("-p:BaseOutputPath=" + (Join-Path $fixtureObj "bin") + "\")
+        )
+        $fixtureObj = Join-Path $objRoot "marker-target"
+        Invoke-DotnetPublish "Build marker-target fixture" @(
+            "publish", (Join-Path $support "marker-target\MarkerTarget.csproj"), "-c", "Release", "-o", $markerDir, "--nologo", "-v:minimal",
+            ("-p:BaseIntermediateOutputPath=" + $fixtureObj + "\"), ("-p:BaseOutputPath=" + (Join-Path $fixtureObj "bin") + "\")
+        )
+    }
+    catch {
+        Write-Host ("BUILD FAILED: " + $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    }
+    if (-not (Test-Path $appExe)) { Write-Host ("ERROR: publish did not produce " + $appExe) -ForegroundColor Red; exit 1 }
+    if (-not (Test-Path $fakeHexExe)) { Write-Host ("ERROR: fake Hex build did not produce " + $fakeHexExe) -ForegroundColor Red; exit 1 }
+    if (-not (Test-Path $markerExe)) { Write-Host ("ERROR: marker-target build did not produce " + $markerExe) -ForegroundColor Red; exit 1 }
+    Write-Host ("== Build complete: " + $appExe) -ForegroundColor Green
+}
+
+if ($BuildOnly) { exit 0 }
+
+foreach ($required in @($appExe, $fakeHexExe, $markerExe, $fakeApi)) {
+    if (-not (Test-Path $required)) { Write-Host ("ERROR: missing test artifact: " + $required + ". Run without -SkipBuild first.") -ForegroundColor Red; exit 1 }
+}
+$pythonCmd = Get-Command python -ErrorAction SilentlyContinue
+if (-not $pythonCmd) {
+    Write-Host "ERROR: Python 3 ('python') was not found on PATH. The fake API server and Python harnesses need it." -ForegroundColor Red
+    exit 1
+}
+$pythonExe = $pythonCmd.Source
+if (-not $pythonExe) { $pythonExe = $pythonCmd.Path }
+
+$hostExe = Join-Path $PSHOME "powershell.exe"
+if ($PSVersionTable.PSEdition -eq "Core") { $hostExe = Join-Path $PSHOME "pwsh.exe" }
+if (-not (Test-Path $hostExe)) { $hostExe = (Get-Process -Id $PID).Path }
+
+$env:HEXVOICE_UI_WORK = $work
+$env:HEXVOICE_UI_RUN_ROOT = $runRoot
+$env:HEXVOICE_UI_APP = $appExe
+$env:HEXVOICE_UI_FAKE_HEX = $fakeHexExe
+$env:HEXVOICE_UI_MARKER = $markerExe
+$env:HEXVOICE_UI_FAKE_API = $fakeApi
+$env:HEXVOICE_UI_SHOTS = $shotDir
+$env:HEXVOICE_UI_PYTHON = $pythonExe
+
+if ($selectedInteractive.Count -gt 0) {
+    Write-Host ""
+    Write-Host "INTERACTIVE / VM TIER: these harnesses show real on-screen windows, menus or coordinates and inject global Ctrl+Alt keys." -ForegroundColor Yellow
+    Write-Host "They are running because -AllowVisible was passed. Do not use your working desktop for this." -ForegroundColor Yellow
+}
+
+Clear-TestRegistry
+$runResults = New-Object System.Collections.ArrayList
+$checkPassed = 0
+$checkTotal = 0
+$index = 0
+$totalHarnesses = $selected.Count
+
+try {
+    foreach ($h in $selected) {
+        $index++
+        Write-Host ""
+        Write-Host ("---- [" + $index + "/" + $totalHarnesses + "] " + $h.Name + " (" + $h.Tier + ") ----") -ForegroundColor Cyan
+        Write-Host ("     " + $h.What)
+        $scriptPath = Join-Path $here ("harnesses\" + $h.File)
+        if (-not (Test-Path $scriptPath)) {
+            [void]$runResults.Add([pscustomobject]@{ Name = $h.Name; Tier = $h.Tier; Ok = $false; Passed = 0; Total = 0; Seconds = 0.0; ExitCode = $null; TimedOut = $false; Note = "missing script: " + $scriptPath })
+            continue
+        }
+
+        if ($h.Tier -eq "interactive") {
+            $env:HEXVOICE_UI_ALLOW_VISIBLE = "1"
+            $env:HEXVOICE_E2E_QUIET = "0"
+        } else {
+            Remove-Item Env:HEXVOICE_UI_ALLOW_VISIBLE -ErrorAction SilentlyContinue
+            $env:HEXVOICE_E2E_QUIET = "1"
+        }
+        $env:HEXVOICE_E2E_SKIP_LOADING = "1"
+        foreach ($name in @("HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU")) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
+        if ($RenderShots -and $h.Tier -ne "interactive") { $env:HEXVOICE_E2E_SHOT_DIR = Join-Path $shotDir "pages" }
+
+        $outFile = Join-Path $logDir ($h.Name + ".out.log")
+        $errFile = Join-Path $logDir ($h.Name + ".err.log")
+        Remove-Item $outFile, $errFile -ErrorAction SilentlyContinue
+        $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $p = $null
+        $timedOut = $false
+        try {
+            if ($h.Type -eq "py") {
+                $argString = "-u " + (Quote-Arg $scriptPath)
+                $p = Start-Process -FilePath $pythonExe -ArgumentList $argString -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+            } else {
+                $argString = "-NoProfile -ExecutionPolicy Bypass -File " + (Quote-Arg $scriptPath)
+                $p = Start-Process -FilePath $hostExe -ArgumentList $argString -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+            }
+            # Cache the process handle before waiting: without this, Windows PowerShell 5.1 loses ExitCode when output is redirected.
+            $null = $p.Handle
+            $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+            while (-not $p.HasExited) {
+                if ((Get-Date) -ge $deadline) { $timedOut = $true; break }
+                Start-Sleep -Milliseconds 200
+            }
+            if ($timedOut) {
+                try { & taskkill /PID $p.Id /T /F 2>&1 | Out-Null } catch {}
+                try { [void]$p.WaitForExit(5000) } catch {}
+            } else {
+                try { $p.WaitForExit() } catch {}
+            }
+        }
+        catch {
+            if ($p -and -not $p.HasExited) { try { & taskkill /PID $p.Id /T /F 2>&1 | Out-Null } catch {} }
+            Write-Host ("   harness launch failed: " + $_.Exception.Message) -ForegroundColor Red
+        }
+        $stopwatch.Stop()
+        $exitCode = $null
+        if ($p) { try { $exitCode = $p.ExitCode } catch {} }
+
+        $stdoutText = ""
+        if (Test-Path $outFile) { $stdoutText = (@(Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue) -join "") }
+        $stderrText = ""
+        if (Test-Path $errFile) { $stderrText = (@(Get-Content -LiteralPath $errFile -Raw -ErrorAction SilentlyContinue) -join "") }
+        if ($stdoutText -and $stdoutText.Trim()) { Write-Host $stdoutText.TrimEnd() }
+        if ($stderrText -and $stderrText.Trim()) { Write-Host $stderrText.TrimEnd() -ForegroundColor DarkYellow }
+
+        $checksPassed = -1
+        $checksTotal = -1
+        $m = [regex]::Match($stdoutText, "(?m)^RESULT\s+(\d+)/(\d+)\s+passed")
+        if ($m.Success) { $checksPassed = [int]$m.Groups[1].Value; $checksTotal = [int]$m.Groups[2].Value }
+        $ok = (-not $timedOut) -and ($exitCode -eq 0) -and (($checksTotal -lt 0) -or ($checksPassed -eq $checksTotal))
+        $note = ""
+        if ($timedOut) { $note = "timeout after " + $TimeoutSeconds + "s" }
+        elseif ($exitCode -ne 0) { $note = "exit code " + $exitCode }
+        elseif ($checksTotal -ge 0 -and $checksPassed -ne $checksTotal) { $note = "checks failed" }
+        if ($checksTotal -ge 0) { $checkPassed += $checksPassed; $checkTotal += $checksTotal }
+        $seconds = [Math]::Round($stopwatch.Elapsed.TotalSeconds, 1)
+        [void]$runResults.Add([pscustomobject]@{ Name = $h.Name; Tier = $h.Tier; Ok = $ok; Passed = $checksPassed; Total = $checksTotal; Seconds = $seconds; ExitCode = $exitCode; TimedOut = $timedOut; Note = $note })
+
+        Stop-TestProcesses
+        Start-Sleep -Milliseconds 300
+    }
+}
+finally {
+    Stop-TestProcesses
+    Clear-TestRegistry
+}
+
+$failed = @($runResults | Where-Object { -not $_.Ok })
+$passed = @($runResults | Where-Object { $_.Ok })
+Write-Host ""
+Write-Host "============================ UI test summary ============================" -ForegroundColor Cyan
+foreach ($r in $runResults) {
+    $label = if ($r.Ok) { "PASS" } else { "FAIL" }
+    $color = if ($r.Ok) { "Green" } else { "Red" }
+    $counts = "-"
+    if ($r.Total -ge 0) { $counts = ("{0}/{1} checks" -f $r.Passed, $r.Total) }
+    Write-Host (" {0,-4} {1,-24} {2,-11} {3,-14} {4,7:n1}s  {5}" -f $label, $r.Name, $r.Tier, $counts, $r.Seconds, $r.Note) -ForegroundColor $color
+}
+$checksSummary = ""
+if ($checkTotal -gt 0) { $checksSummary = " ; checks: " + $checkPassed + "/" + $checkTotal + " passed" }
+Write-Host ("Harnesses: " + $passed.Count + " passed, " + $failed.Count + " failed, " + $runResults.Count + " run" + $checksSummary) -ForegroundColor $(if ($failed.Count -gt 0) { "Red" } else { "Green" })
+Write-Host ("Logs:  " + $logDir)
+Write-Host ("Work:  " + $work + "  (run data under run/, screenshots under shots/; all git-ignored)")
+if ($failed.Count -gt 0) { exit 1 }
+exit 0

@@ -1,0 +1,153 @@
+# Hex Voice Assistant UI tests (`tests/ui`)
+
+Quiet, isolated end-to-end UI harnesses for the real WinForms app. The default suite drives every window **off-screen** (at `-3200, 40`), removes taskbar buttons and does not take focus — running `pwsh -File tests/ui/run.ps1` should not pop anything over your desktop.
+
+These are UI harnesses, not unit tests. Headless logic tests live in `tests/HexVoiceAssistant.Tests`; see `docs/TESTING.md`.
+
+## Requirements
+
+- Windows 10/11 x64
+- .NET 8 SDK or newer (`dotnet` on `PATH`) — builds the app and the fake fixtures
+- Windows PowerShell 5.1 or PowerShell 7+ (`pwsh`)
+- Python 3 on `PATH` (`python`) — loopback fake Hex local API server used by the hands-free harnesses
+
+No Hex installation, real microphone, network access or real app data is needed.
+
+## Run
+
+From the repository root (the runner also works from `tests/ui`):
+
+```powershell
+pwsh -File tests/ui/run.ps1
+# Windows PowerShell (no pwsh needed):
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui/run.ps1
+```
+
+The first run publishes `src/HexVoiceAssistant` and the fixtures into `tests/ui/.work`; later runs are incremental. By default it runs the **core** suite in quiet mode and exits non-zero if any harness fails. A summary lists each harness, its check counts and timing.
+
+```powershell
+pwsh -File tests/ui/run.ps1 -Suite full          # core + extended (state / e2e / watchdog)
+pwsh -File tests/ui/run.ps1 -Filter commands    # only commands_run
+pwsh -File tests/ui/run.ps1 -BuildOnly          # publish app + fixtures only
+pwsh -File tests/ui/run.ps1 -RenderShots        # also render off-screen page PNGs
+pwsh -File tests/ui/run.ps1 -List               # list harnesses and tiers
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-Suite core` (default) | reliable, quiet functional harnesses |
+| `-Suite full` | core + `state_run`, `e2e_run.py`, `watchdog_run.py` |
+| `-Suite interactive` | VM / Windows Sandbox only: needs `-AllowVisible` (see below) |
+| `-Suite all` | core + full + interactive (needs `-AllowVisible`) |
+| `-Filter <text>` | substring (or `*` wildcard) on harness name, e.g. `-Filter commands`, `-Filter quiet_polish` |
+| `-AllowVisible` | opt in to the interactive / VM tier; on-screen windows and global keys will happen |
+| `-SkipBuild` / `-BuildOnly` | reuse existing `.work` artifacts / build and exit |
+| `-RenderShots` | set `HEXVOICE_E2E_SHOT_DIR` for quiet harnesses so pages render off-screen |
+| `-List` | list harnesses, tiers and descriptions |
+| `-TimeoutSeconds <n>` | per-harness timeout (default 300); a timed-out harness is killed and fails |
+
+Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/run/<name>-<stamp>/`. Diagnostic screenshots: `.work/shots/<name>/`. Everything under `.work` is git-ignored and safe to delete.
+
+## Suites
+
+### Core (default, quiet) — 9 harnesses
+
+| Harness | Covers |
+| --- | --- |
+| `commands_run` | Commands page: search, in-app editor, add/edit/remove, restore defaults, corrupt-file recovery |
+| `microphone_run` | Hands-free microphone picker, consent, fake hear-yourself recording/playback, controls disabled while active |
+| `ui_run` | Main window, navigation, consent, start/stop, phrases/grace, settings hints, hands-free and PTT states |
+| `volume_history_run` | Hands-free fake-API run: wake/command/silence, volume bubble, Start Menu fallback, Home history |
+| `audio_info_run` | "How hands-free handles audio" dialog and consent flow in off/busy/already-on states |
+| `hotkey_guard_run` | Hex shortcut guard: temporary rebind, restore, crash-recovery backup, default shortcuts untouched |
+| `scrollbar_run` | Themed page, command-list and installed-apps scrollbars (track clicks) |
+| `whats_new_run` | What's new summaries after updates, skipped versions, manual reopening, older `LastRunVersion` |
+| `quiet_polish_run` | Loading view + hold, quiet window properties (off-screen, no taskbar button, no focus steal), mic preload, Save phrases visible at 980/1080/1920 |
+
+### Extended (quiet; `-Suite full`)
+
+| Harness | Covers |
+| --- | --- |
+| `state_run` (PS) | Assistant lifecycle against the fake API: stale consent, PTT default, unavailable local API |
+| `e2e_run.py` | Hands-free end-to-end wake/command/silence/stop scenarios, marker execution, log privacy checks |
+| `watchdog_run.py` | Stalled-model partial watchdog error, single error and cancel |
+
+### Interactive / VM only — never in the default core suite
+
+These call `keybd_event` or need a real on-screen window, menu or coordinate, so the runner refuses to select them without `-AllowVisible`:
+
+| Harness | Why it is not quiet |
+| --- | --- |
+| `ptt_volume_history_run` | Holds the real Ctrl+Alt chord with `keybd_event` to trigger the low-level PTT hook (global keyboard input) |
+| `bubble_position_run` | Same global key injection and asserts where the floating listening bar actually appears on the primary screen |
+| `tray_menu_run` | Opens the native tray menu (`HEXVOICE_E2E_SHOW_TRAY_MENU=1`) and samples it with `CopyFromScreen`; native popups can clamp on-screen |
+
+## Quiet mode and isolation (why the desktop is not disturbed)
+
+The runner clears inherited `HEXVOICE_*` / `HEX_E2E_*` overrides, then enables the app's opt-in quiet switches. `support/common.ps1` defaults to quiet too, so a harness run directly is also off-screen.
+
+- `HEXVOICE_E2E_QUIET=1` — the main window, dialogs and both floating bubbles start at `-3200, 40` with `ShowInTaskbar=false` / manual placement, and `ShowWithoutActivation` means opening the window does not steal focus. In this mode `Process.MainWindowHandle` is 0, so harnesses wait for windows with `EnumWindows` by title.
+- `HEXVOICE_E2E_SKIP_LOADING=1` — functional harnesses build the workspace synchronously so there is no loading view to race. `quiet_polish_run` removes it only for its loading-view section and sets `HEXVOICE_E2E_LOADING_MS=1500` to hold the loading view long enough to assert it.
+- Harnesses drive controls with UI Automation patterns and posted window messages (`BM_CLICK` / `WM_CLOSE`); no core harness moves a window back on-screen, calls `SetForegroundWindow`, injects keys or captures the screen. Diagnostic screenshots use `PrintWindow` on the off-screen window.
+- Each harness gets fresh `.work/run/<name>-<stamp>` roots via `HEXVOICE_DATA_ROOT`, `HEXVOICE_INSTALL_ROOT`, `HEXVOICE_DESKTOP_DIR`, `HEXVOICE_STARTUP_DIR`, `HEXVOICE_START_MENU_DIR` (and `HEXVOICE_START_MENU_SEARCH_DIRS` where app lookup is tested), plus `--portable`, a fake Hex CLI, fake loopback API/device state and, where needed, a test-only `HEXVOICE_UNINSTALL_REGISTRY_KEY`. Real settings, command mappings, logs, Desktop/Startup/Start Menu shortcuts, the real uninstall key, the real Hex CLI and the user's microphone/speakers are never used.
+- The runner cleans up: it kills only processes whose executable or command line is under `tests/ui/.work`, removes the test-only `HKCU:\Software\Revolx\HexVoiceAssistantTests` key at start and end, and leaves the original ad-hoc harnesses in `%TEMP%\hex-e2e-handsfree` untouched.
+- `quiet_polish_run` asserts the quiet properties directly: the main window is at `-3200,40`, has no taskbar button, does not take foreground on launch, shows the loading view and then replaces it, and stays off-screen after resizes.
+
+Quiet mode avoids visible window popups and focus stealing. It is not a security sandbox: a VM / Windows Sandbox is still the right place for visual, DPI, audio, installer or synthetic-input checks.
+
+## Off-screen screenshots
+
+The app supports `HEXVOICE_E2E_SHOT_DIR` (quiet mode only): it renders PNGs with `DrawToBitmap` — `loading.png` before the workspace builds, and `page-<name>.png` (`page-home.png`, `page-hands-free.png`, `page-appearance.png`, `page-commands.png`, `page-updates.png`, `page-settings.png`) whenever a page is shown. No desktop capture is involved.
+
+- `quiet_polish_run` sets it to `.work/shots/quiet-polish` and also copies snapshots for Hands-free at 980/1080/1920, Commands and Updates.
+- Any quiet run can render every page it visits: `pwsh -File tests/ui/run.ps1 -RenderShots` → `.work/shots/pages/`.
+- These snapshots are diagnostics; they are not a substitute for checking real rendering and DPI on a screen (see below).
+- The one exception is `tray_menu_run` (interactive tier), which uses `CopyFromScreen` on the visible desktop.
+
+## Visual / full-fidelity runs (use a VM or Windows Sandbox)
+
+Do not run this tier on your working desktop. It exists for visual / full-fidelity checks only:
+
+```powershell
+# inside a Windows VM or Windows Sandbox only
+pwsh -File tests/ui/run.ps1 -Suite interactive -AllowVisible
+# or everything, including the visible harnesses:
+pwsh -File tests/ui/run.ps1 -Suite all -AllowVisible
+```
+
+- `ptt_volume_history_run` — holds the real Ctrl+Alt PTT chord with `keybd_event` to trigger the app's low-level hook (global keyboard input) and checks the volume bubble and history. Excluded from core for that reason.
+- `bubble_position_run` — same global Ctrl+Alt injection, and asserts where the floating bubble actually appears on the primary screen; needs a real visible desktop.
+- `tray_menu_run` — opens the native tray menu and samples it with `CopyFromScreen`; a native popup menu can clamp on-screen even in quiet mode, so it is VM / visual only.
+
+Also check by eye on the VM: DPI / scaling and real GPU / DWM rendering, animations (loading view, microphone dropdown), the on-screen tray menu and listening-bar positions. Off-screen `PrintWindow` / `DrawToBitmap` images are useful diagnostics, not pixel-truth.
+
+## Not covered / not ported
+
+- Physical mouse and keyboard, and global hotkeys. The default suite injects no input; the interactive tier does (on a VM).
+- Real audio hardware: real microphone capture / levels, the real 5-second hear-yourself recording and playback through speakers (only the `HEXVOICE_MIC_TEST_FAKE=1` / `HEXVOICE_MIC_LEVEL_FAKE=1` fake paths are exercised), real Hex CLI and real Hex local API.
+- SmartScreen, code signing, installer UX, real install / uninstall / Start Menu / Desktop shortcuts, real update downloads and network access. The old installer, custom-install, Start Menu and in-app update harnesses were **not** ported: they need old-version / mock EXEs that are not in the repo and multi-minute install flows. `support/slow_update_feed.py` is kept as a fixture for a future in-app update harness.
+- True GPU / DWM visuals, DPI / scaling, on-screen animations and actual bubble screen coordinates (see the VM tier).
+- Coexistence with a real running Hex Voice Assistant. Harnesses use isolated data roots and `--portable`; close your real app before a full-fidelity run.
+
+## Layout
+
+```
+tests/ui/
+  run.ps1                  quiet runner: build, isolated env, tiers, cleanup, summary
+  README.md
+  harnesses/               *.ps1 and *.py UI harnesses
+  support/                 common.ps1 (quiet paths/env defaults) and fixtures
+    fake-hex/              fake Hex CLI (source; published to .work/fake-hex)
+    fake-api/server.py     loopback fake Hex local API server
+    marker-target/         harmless mapped-app target (source; published to .work/marker-target)
+    slow_update_feed.py    throttled loopback update feed (fixture for update tests)
+  .work/                   generated, git-ignored: app/, fake-hex/, marker-target/, obj/, run/, shots/, logs/
+```
+
+## Adding or changing a harness
+
+- Put scripts in `harnesses/` and fixtures in `support/`; add an entry to `$catalog` in `run.ps1` with its tier.
+- Dot-source `support/common.ps1` (PS) or read the `HEXVOICE_UI_*` environment variables (see `e2e_run.py`) so paths work from the repo root or `tests/ui` and every artifact stays under `.work`.
+- Wait for windows with `EnumWindows` by title, not `Process.MainWindowHandle` (it is 0 in quiet mode). Keep windows at `-3200, 40` when sizing/moving; drive UI with Automation `Invoke`/`Toggle`/`Value` patterns or posted `BM_CLICK`; never call `keybd_event`/`SendInput`/`SetForegroundWindow`/`CopyFromScreen` in a core harness.
+- Keep assertions strong. Version-sensitive expectations (e.g. `whats_new_run` checks the current version's notes) must be updated when the app version changes.
+- `support/common.ps1` throws a clear message when `.work` has no build; run `-BuildOnly` first.

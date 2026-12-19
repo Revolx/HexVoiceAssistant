@@ -1,0 +1,131 @@
+# Privacy and microphone
+
+Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
+
+Current version: **0.19.0**.
+
+## How speech is handled at a glance
+
+| | Push-to-talk (default) | Hands-free (optional, off by default) |
+| --- | --- | --- |
+| Microphone | Used only while you hold Ctrl + Left Alt. Hex handles capture through its CLI. | Hex keeps the microphone open while waiting for the wake phrase and during each capture. |
+| Pre-wake speech | Not applicable; there is no wake phrase. | Hex processes nearby speech locally, including speech before the wake phrase. This app discards pre-wake text and does not display, run, or log it. |
+| What the app receives | The dictation transcript from Hex's CLI. | Live partial/final text from Hex's local API. Captions and processing use only post-wake speech. |
+| Activity log | Can record what was heard, unmatched speech, executed actions, and errors. | Records metadata, executed actions, and sanitized errors — not pre-wake, ambient, wake-only, unmatched, or final command transcripts. |
+| Recent commands (Home) | Session-only transcript and result in memory. | Session-only post-wake command text and result in memory — never pre-wake or wake-only speech. |
+| Required consent | Hex's own setup and terms. | Separate in-app consent before hands-free can open the microphone. |
+
+## Push-to-talk (the default)
+
+- The microphone is used only while you hold **Ctrl + Left Alt**. Hex handles dictation through its CLI under Hex's own setup and terms.
+- The activity log can record what was heard, unmatched speech, executed actions, and errors. An unmatched-command notification can include the heard text. Review the log before sharing it.
+- Push-to-talk has no wake phrase and no always-on microphone. A leading "Hey Computer" is ignored if spoken; it never starts capture.
+
+## Hands-free (optional, off by default)
+
+- **The microphone stays open while hands-free is listening.** Hex keeps the microphone open while waiting for the wake phrase and during each capture, and processes nearby speech locally on this PC, including speech before the wake phrase. When a capture ends, Hex finishes transcribing and the app processes the command; the microphone indicator shows off during those steps and returns when listening re-arms. The app cannot make Hex stop processing speech while hands-free is listening; choose a private setting and stop the assistant when you are done.
+- **Pre-wake speech is discarded by this app.** The app does not display pre-wake speech, run it, or write it to the activity log, status, or notifications. Live captions appear only after the wake phrase, and only post-wake speech is captioned.
+- **In hands-free mode, the app does not write what you say to its activity log.** No pre-wake, ambient, wake-only, or unmatched speech and no final command transcript are written to the log. The log records hands-free metadata instead: start/finish/discard events and reasons, executed actions and app names, and sanitized errors. Post-wake speech is shown in the live caption while you speak and may appear briefly in the status while the command is processed, including post-wake speech that later turns out not to match an approved command. That caption is not written to the log, and unmatched-command notifications are generic. In push-to-talk mode the log can still contain transcripts; the two modes are not the same.
+- **Commands run only from the final post-wake transcript.** The wake phrase must be at the very start of the utterance; the app removes the wake phrase and anything from the stop phrase onward, then matches locally. A bare wake phrase runs nothing, and unmatched speech executes nothing.
+- **Hex's own processing, logs, and settings apply.** Hex handles microphone capture and transcription locally. This app checks the live transcript for the wake phrase; Hex's own history, logs, retention, and settings are controlled by Hex, not by this app. This app does not read /audio, read Hex history, or control what Hex stores. Do not assume that Hex keeps no logs or that no audio reaches Hex: while hands-free is open, Hex is receiving and processing microphone audio.
+- **Changes this app makes to Hex settings are narrow and visible.** Choosing a microphone writes Hex's microphone setting through hex settings apply. On push-to-talk start, the shortcut guard temporarily changes only a Hex dictation shortcut that exactly collides with Ctrl + Left Alt and restores it on stop (see [Hex shortcut guard](#hex-shortcut-guard-and-floating-indicators)).
+- **Opt-in and control.** Hands-free is off by default and requires the explicit consent dialog before the microphone opens in hands-free mode. Consent is stored in app-settings.json with its version and time, and the app asks again if the consent version changes. **Stop assistant** cancels a capture, closes the microphone, and runs no command. The stop phrase ends only the current capture. Push-to-talk remains the default.
+- **Updates and prior installs.** Updating from v0.9.4 keeps push-to-talk; hands-free remains opt-in.
+
+### Visible microphone state
+
+While hands-free is waiting for the wake phrase or capturing a command, the microphone-on state is shown in several places:
+
+- the app header shows **Microphone on** on every page;
+- the **Hands-free** page shows a microphone-on status line and live caption area;
+- the **Home** page shows the listening state;
+- the tray tooltip shows **Hex Voice Assistant - microphone on**;
+- a floating bubble is visible: the full status bubble (teal while waiting, violet while capturing) by default, or the compact volume pill (teal while listening, violet while capturing; no text) when **Compact volume bubble** is on;
+- Windows also shows its own microphone-in-use indicator.
+
+Hex ends the capture before transcription and command processing, so the microphone indicator is off, the full bubble shows only transcribing/processing status, and the compact pill hides during those steps; they return when listening re-arms. The full bubble shows only post-wake text, never pre-wake speech; the compact pill has no text. Stop the assistant to close the microphone and return the indicator, tooltip, and bubble to their normal state.
+
+## Recent voice commands on Home
+
+The **Recent voice commands** card keeps up to **20 entries** for the current app session and shows the latest **5**. Each entry shows the time, mode, what was heard, and the result (for example **Opened Brave (Start Menu)** or **No matching command** with a hint). It is in memory only:
+
+- It is not written to app-settings.json, a history file, or the activity log.
+- It is cleared with **Clear** and disappears when the app exits.
+- Hands-free entries contain only the post-wake command text passed to the command executor — never pre-wake, ambient, or wake-only speech. Unmatched post-wake commands can appear there, just as they can in the live caption.
+- In push-to-talk mode, the same transcript can also be recorded in the activity log (HEARD:).
+
+## Microphone source and hear-yourself test
+
+- **Changing the source** writes Hex's own microphone setting (hex settings apply). Hex still performs all dictation capture for push-to-talk and hands-free; Hex's own microphone handling, logs, and audio behavior apply. The list comes from hex devices and Hex's current setting.
+- **Hear yourself back (5s)** opens the selected input through Windows Multimedia only for the test, holds up to 5 seconds of audio in memory, and plays it to the default output. The recording is discarded when playback finishes. The audio is not written to disk, not written to the activity log, not passed to Hex, and not sent over the network. The test is unavailable while the assistant is active. Use headphones to avoid feedback.
+- If the selected source is not exposed as a Windows recording endpoint, choose **System default** or reconnect the device. Device names are not sensitive; the card does not log audio.
+
+## Push-to-talk level monitoring
+
+When **Compact volume bubble** is on and push-to-talk is recording, the app opens the selected input (matching Hex's microphone setting, falling back to the system default) through Windows Multimedia, computes only the RMS level of each ~40 ms buffer in memory, and discards the samples immediately.
+
+- It does not write audio to disk, log it, pass it to Hex, or send it over the network.
+- It is separate from Hex's dictation capture and runs only while the compact wave is enabled and push-to-talk is recording. It stops as soon as recording ends and does not run when the compact wave is off.
+- If the device cannot be opened, the pill uses a synthetic animation and recording continues.
+- Hands-free levels come from Hex's local API instead; the app does not open the microphone itself for hands-free.
+
+## Hex shortcut guard and floating indicators
+
+**Shortcut guard.** On push-to-talk start, the app reads Hex's dictation, raw dictation, second dictation, terminal dictation, and Paste Last shortcuts through hex settings get. Only when one is exactly Ctrl + Alt does it temporarily apply F18 (or off for optional extras) through hex settings apply. It writes hex-shortcut-backup.json in the data folder (key names and original/temporary shortcut text only) and restores the originals when the assistant stops. Hex's defaults are left untouched, and no keystrokes are logged.
+
+**Floating indicators.** The listening-bar position is saved in app-settings.json. The full status/live-caption bubble and the compact volume wave are click-through, topmost, and never take focus. The full bubble contains only post-wake text; the compact pill contains no text. Both use their own teal/violet palette and are visually separate from Hex's HUD. The compact wave plus push-to-talk level monitoring is described above. See [Using Hex Voice Assistant](USAGE.md#floating-bubble-and-listening-wave) for the six positions and bubble modes.
+
+## Network and telemetry
+
+- **No telemetry and no cloud service.** The app does not collect analytics or send speech or usage data to this project or any third party.
+- **GitHub is contacted only for updates.** The app requests the latest release from GitHub for update checks (on launch when enabled, and on manual checks) and downloads an approved update from the release assets. Update checks identify the app with its user agent (`HexVoiceAssistant/<version>`).
+- **Hands-free uses Hex's local API only.** The app connects to Hex on 127.0.0.1 (loopback) using a token read from Hex's local API discovery file (read-only). It starts and cancels dictations, reads partial transcripts and audio levels, and sends heartbeats. It does not read /audio, send audio anywhere else, or expose the token; the token is sent only to loopback and is never logged.
+- **Hex handles speech-to-text.** Speech transcription is handled by Hex under Hex's setup and terms, not by a service operated by this project.
+- **No speech processing backend of its own.** The app matches transcripts locally against built-in actions, configured commands, and exact Start Menu app names. There is no AI/LLM interpretation of arbitrary commands.
+
+## Data locations
+
+| What | Location |
+| --- | --- |
+| Installed app | `<chosen folder>\HexVoiceAssistant.exe`; default %LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe |
+| Install location pointer | %LOCALAPPDATA%\HexVoiceAssistant\install-location.txt — records the chosen install folder; created on install, refreshed on update, removed on uninstall. The Installed apps InstallLocation value is a fallback. |
+| App data root | %LOCALAPPDATA%\HexVoiceAssistant — always used for settings, mappings, and logs, even with a custom install folder. Also holds the What's new marker and shortcut backup described below. |
+| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme, startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), listening mode, wake/stop phrases, silence grace, floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
+| What's new pending-update marker | %LOCALAPPDATA%\HexVoiceAssistant\whats-new-pending.json — written by the update helper with the version it replaced (fromVersion); consumed and removed by the new version on first launch. |
+| What's new release-note summaries | Embedded in the EXE from src\HexVoiceAssistant\config\whats-new.json. No network is needed. |
+| Hex shortcut recovery backup | %LOCALAPPDATA%\HexVoiceAssistant\hex-shortcut-backup.json — only while a colliding Hex shortcut is temporarily adjusted; removed on restore. Contains shortcut key names and original/temporary values, not keystrokes. |
+| Command mappings | %LOCALAPPDATA%\HexVoiceAssistant\applications.json — managed in the app; JSON for reference/advanced recovery. |
+| Default command mappings | src\HexVoiceAssistant\config\applications.json — tracked in Git and embedded in the EXE, not user data. |
+| Activity log | %LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log — rotated to activity.log.1 on startup when it exceeds about 2 MB (2,000,000 bytes). Push-to-talk can record heard/unmatched transcripts; hands-free records metadata, executed actions, and sanitized errors, not the transcript. The live caption is not written to the log. |
+| Recent voice commands | In memory only — never written to app-settings.json, a history file, or the activity log. Cleared with Clear or when the app exits. |
+| Desktop shortcut | Hex Voice Assistant.lnk on your Desktop (wherever Windows places it, including OneDrive-redirected Desktops) |
+| Start Menu shortcut (Windows Search) | %APPDATA%\Microsoft\Windows\Start Menu\Programs\Hex Voice Assistant.lnk — created on install/update, repaired on installed launch if missing, removed on uninstall. |
+| Startup shortcut (Start with Windows) | %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Hex Voice Assistant.lnk |
+| Installed apps registration | HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant — DisplayName, Publisher, version, icon, InstallLocation (chosen folder), UninstallString → `"<chosen folder>\HexVoiceAssistant.exe" --uninstall`, estimated size, install date. Created/refreshed on install/update/launch; removed on uninstall. |
+| Update staging | %TEMP%\HexVoiceAssistant-update-* — the verified download and the update helper run from here; leftovers older than a day are cleaned up on later launches. |
+| Uninstall helper | %TEMP%\HexVoiceAssistant-uninstall-* — the helper runs from here; leftovers older than a day are cleaned up on later launches. |
+| Single-file runtime cache | %TEMP%\.net\HexVoiceAssistant — extracted .NET runtime; caches for old builds older than a day are cleaned up on later launches. |
+| Hex CLI (managed by Hex) | %APPDATA%\hex\bin\hex.com, or hex.com / hex.exe on PATH. |
+| Hex local API discovery file (managed by Hex; read-only to this app) | %APPDATA%\hex\local-api.json (or under HEX_APPLICATION_SUPPORT_DIR when Hex uses that folder). Holds the loopback port and bearer token; the app never modifies the file or logs the token. |
+
+Nothing in the per-user data folder belongs in the repository. Hex's own settings, history, logs, and models are managed by Hex and are not modified by this app except for the microphone selection described above and the temporary shortcut-guard adjustment. Review the activity log before sharing it, especially if you use push-to-talk.
+
+## Removing your data
+
+**Recommended: uninstall.** Use **Windows Settings → Apps → Installed apps → Hex Voice Assistant → Uninstall**, or **Settings → Advanced → Uninstall Hex Voice Assistant...** in the app. The uninstall dialog has a **Remove everything, including my settings, command mappings, and logs** toggle:
+
+- **Off (default):** removes only the app, its shortcuts, registry entry, and install-location pointer. The data folder %LOCALAPPDATA%\HexVoiceAssistant stays, so a later reinstall reuses settings, mappings, logs, consent, and What's new state.
+- **On:** also deletes %LOCALAPPDATA%\HexVoiceAssistant, including settings, command mappings, activity logs, the shortcut backup, and any pending What's new marker. The dialog warns that this cannot be undone.
+
+If uninstall fails, or if you ran only in portable mode, remove what applies to you after closing the app:
+
+1. Delete the install folder shown in the uninstall dialog and Installed apps entry (default: %LOCALAPPDATA%\Programs\HexVoiceAssistant).
+2. Delete %LOCALAPPDATA%\HexVoiceAssistant to remove settings, command mappings, logs, consent, shortcut backup, and the pending What's new marker.
+3. Remove the three shortcuts: the Desktop Hex Voice Assistant.lnk, %APPDATA%\Microsoft\Windows\Start Menu\Programs\Hex Voice Assistant.lnk, and %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Hex Voice Assistant.lnk, if present.
+4. Remove the per-user registry key HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant.
+5. Optionally delete leftover %TEMP%\HexVoiceAssistant-update-*, %TEMP%\HexVoiceAssistant-uninstall-*, and %TEMP%\.net\HexVoiceAssistant folders after the app is closed. They are also cleaned up automatically when older than a day.
+6. If you use push-to-talk and want the app to stop logging transcripts, delete the activity log (or clear the data folder) — otherwise it remains on disk. Recent voice commands need no cleanup beyond exiting the app.
+
+**Portable mode:** nothing was installed. Delete HexVoiceAssistant.exe (and any versioned copy) and, if you want your settings and logs gone, delete %LOCALAPPDATA%\HexVoiceAssistant.
+
+Uninstalling does not uninstall Hex or change Hex's own history, logs, or settings. A microphone selection written to Hex's `microphone` setting remains part of Hex's settings. To report a security issue privately, use the process in [SECURITY.md](../SECURITY.md).

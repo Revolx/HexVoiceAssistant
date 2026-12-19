@@ -1,0 +1,102 @@
+using HexVoiceAssistant;
+using Xunit;
+
+namespace HexVoiceAssistant.Tests;
+
+[Collection(SettingsStoreCollection.Name)]
+public class WhatsNewTests
+{
+    [Fact]
+    public void EmbeddedChangelog_CoversRecentReleasesNewestFirst()
+    {
+        var entries = WhatsNew.Load();
+        var versions = entries.Select(entry => entry.VersionText).ToArray();
+        Assert.Contains("0.19.0", versions);
+        Assert.Contains("0.18.0", versions);
+        Assert.Contains("0.17.0", versions);
+        Assert.Contains("0.16.0", versions);
+        Assert.Contains("0.15.0", versions);
+        Assert.Equal(versions.OrderByDescending(text => Version.Parse(text)), versions);
+        Assert.All(entries, entry => Assert.True(entry.Changes.Count >= 2));
+    }
+
+    [Fact]
+    public void ForUpdate_ShowsCurrentAndSkippedVersionsButNotTheOneYouCameFrom()
+    {
+        var current = new Version(0, 18, 0, 0);
+        var from015 = WhatsNew.ForUpdate(current, new Version(0, 15, 0, 0));
+        Assert.Equal(new[] { "0.18.0", "0.17.0", "0.16.0" }, from015.Select(entry => entry.VersionText));
+        var from017 = WhatsNew.ForUpdate(current, new Version(0, 17, 0, 0));
+        Assert.Equal(new[] { "0.18.0" }, from017.Select(entry => entry.VersionText));
+        Assert.Empty(WhatsNew.ForUpdate(current, current));
+        Assert.Equal(new[] { "0.18.0", "0.17.0", "0.16.0", "0.15.0" }, WhatsNew.ForUpdate(current, null).Select(entry => entry.VersionText));
+        // A pre-release mock version newer than the changelog still has nothing new to show beyond the previous release.
+        Assert.Empty(WhatsNew.ForUpdate(new Version(0, 18, 1, 0), new Version(0, 18, 0, 0)));
+    }
+
+    [Fact]
+    public void ForCurrent_ReturnsTheCurrentVersionOrNewestKnownBelowIt()
+    {
+        Assert.Equal(new[] { "0.18.0" }, WhatsNew.ForCurrent(new Version(0, 18, 0, 0)).Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.17.0" }, WhatsNew.ForCurrent(new Version(0, 17, 1, 0)).Select(entry => entry.VersionText));
+        Assert.Empty(WhatsNew.ForCurrent(new Version(0, 1, 0, 0)));
+    }
+
+    [Fact]
+    public void Parse_IgnoresInvalidOrEmptyEntries()
+    {
+        const string json = "{\"versions\":[{\"version\":\"0.18.0\",\"title\":\"t\",\"changes\":[\"one\",\"  \",\"two\"]},{\"version\":\"bad\",\"changes\":[\"x\"]},{\"version\":\"0.17.0\",\"changes\":[]}]}";
+        var entries = WhatsNew.Parse(json);
+        var entry = Assert.Single(entries);
+        Assert.Equal("0.18.0", entry.VersionText);
+        Assert.Equal(new[] { "one", "two" }, entry.Changes);
+    }
+
+    [Fact]
+    public void PendingUpdateMarker_RoundTripsAndIsConsumedOnce()
+    {
+        var previous = Environment.GetEnvironmentVariable("HEXVOICE_DATA_ROOT");
+        var root = Path.Combine(Path.GetTempPath(), "hexvoice-whatsnew-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", root);
+            Assert.False(WhatsNew.ConsumePendingUpdate().Pending);
+            WhatsNew.WritePendingUpdate(new Version(0, 15, 0, 0));
+            var pending = WhatsNew.ConsumePendingUpdate();
+            Assert.True(pending.Pending);
+            Assert.Equal(new Version(0, 15, 0, 0), pending.FromVersion);
+            Assert.False(File.Exists(WhatsNew.PendingPath));
+            Assert.False(WhatsNew.ConsumePendingUpdate().Pending);
+
+            WhatsNew.WritePendingUpdate(null);
+            var unknown = WhatsNew.ConsumePendingUpdate();
+            Assert.True(unknown.Pending);
+            Assert.Null(unknown.FromVersion);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", previous);
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void PendingUpdateMarker_CorruptFileIsDiscarded()
+    {
+        var previous = Environment.GetEnvironmentVariable("HEXVOICE_DATA_ROOT");
+        var root = Path.Combine(Path.GetTempPath(), "hexvoice-whatsnew-corrupt-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", root);
+            Directory.CreateDirectory(root);
+            File.WriteAllText(WhatsNew.PendingPath, "{ broken");
+            Assert.False(WhatsNew.ConsumePendingUpdate().Pending);
+            Assert.False(File.Exists(WhatsNew.PendingPath));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", previous);
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+}

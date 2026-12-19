@@ -17,6 +17,9 @@ BenchmarkDotNet.Artifacts/
 *.nupkg
 *.snupkg
 
+# UI test work artifacts (published app, fake Hex, run data, screenshots)
+tests/ui/.work/
+
 # Compiled binaries that land outside the build folders
 *.exe
 *.dll
