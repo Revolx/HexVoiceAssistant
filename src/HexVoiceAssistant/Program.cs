@@ -12,7 +12,7 @@ internal enum AppMode
     UninstallWorker,
 }
 
-internal sealed record CommandLineOptions(AppMode Mode, bool StartMinimized, int ParentPid, bool RemoveData, bool NoLaunch)
+internal sealed record CommandLineOptions(AppMode Mode, bool StartMinimized, int ParentPid, bool RemoveData, bool NoLaunch, string? InstallDirectory = null)
 {
     public static CommandLineOptions Parse(string[] args)
     {
@@ -21,6 +21,7 @@ internal sealed record CommandLineOptions(AppMode Mode, bool StartMinimized, int
         var parentPid = 0;
         var removeData = false;
         var noLaunch = false;
+        string? installDirectory = null;
 
         for (var index = 0; index < args.Length; index++)
         {
@@ -49,6 +50,13 @@ internal sealed record CommandLineOptions(AppMode Mode, bool StartMinimized, int
                         index++;
                     }
                     break;
+                case "--install-dir":
+                    if (index + 1 < args.Length && !args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                    {
+                        installDirectory = args[index + 1];
+                        index++;
+                    }
+                    break;
                 case "--remove-data":
                     removeData = true;
                     break;
@@ -58,7 +66,7 @@ internal sealed record CommandLineOptions(AppMode Mode, bool StartMinimized, int
             }
         }
 
-        return new CommandLineOptions(mode, startMinimized, parentPid, removeData, noLaunch);
+        return new CommandLineOptions(mode, startMinimized, parentPid, removeData, noLaunch, installDirectory);
     }
 }
 
@@ -101,13 +109,13 @@ internal static class Program
         if (options.Mode == AppMode.ApplyUpdate)
         {
             if (options.ParentPid <= 0) return 1;
-            return UpdateService.RunApplyUpdate(options.ParentPid, launch: !options.NoLaunch);
+            return UpdateService.RunApplyUpdate(options.ParentPid, launch: !options.NoLaunch, options.InstallDirectory);
         }
 
         if (options.Mode == AppMode.UninstallWorker)
         {
             if (options.ParentPid <= 0) return 1;
-            return InstallationService.RunUninstallWorker(options.ParentPid, options.RemoveData);
+            return InstallationService.RunUninstallWorker(options.ParentPid, options.RemoveData, options.InstallDirectory);
         }
 
         if (options.Mode == AppMode.Uninstall)
@@ -140,8 +148,16 @@ internal static class Program
             {
                 var installSettings = SettingsStore.Load();
                 var installPalette = ThemeCatalog.Resolve(installSettings.Theme, ThemeCatalog.SystemPrefersDark());
-                using var installDialog = new InstallProgressDialog(installPalette, AppPaths.InstallDirectory);
-                var warning = installDialog.Run(progress => InstallationService.InstallSelf(progress));
+                using var optionsDialog = new InstallOptionsDialog(installPalette, AppPaths.DefaultInstallDirectory, AppPaths.DataRoot);
+                if (optionsDialog.ShowDialog() != DialogResult.OK)
+                {
+                    AppLog.Info("INSTALL_CANCELLED: location dialog closed");
+                    instance.Dispose();
+                    return 0;
+                }
+                var installDirectory = optionsDialog.InstallDirectory;
+                using var installDialog = new InstallProgressDialog(installPalette, installDirectory);
+                var warning = installDialog.Run(progress => InstallationService.InstallSelf(installDirectory, progress));
                 if (!installDialog.Succeeded)
                 {
                     var message = installDialog.ErrorMessage ?? "The installation did not complete.";
@@ -194,7 +210,10 @@ internal static class Program
     /// <summary>Windows Settings → Installed apps launches the installed EXE with --uninstall.</summary>
     private static int RunInteractiveUninstall()
     {
-        if (!AppPaths.IsCurrentProcessInstalled || !File.Exists(AppPaths.InstalledExePath))
+        // The installed EXE knows its own folder; use that for the dialog and worker so custom installs work
+        // even if the recorded location file is missing.
+        var installDirectory = Path.GetDirectoryName(AppPaths.CurrentExecutablePath) ?? AppPaths.InstallDirectory;
+        if (!AppPaths.IsCurrentProcessInstalled || !File.Exists(Path.Combine(installDirectory, AppInfo.ExecutableName)))
         {
             MessageBox.Show(
                 "Hex Voice Assistant is not installed for this Windows account.",
@@ -206,13 +225,13 @@ internal static class Program
 
         var settings = SettingsStore.Load();
         var palette = ThemeCatalog.Resolve(settings.Theme, ThemeCatalog.SystemPrefersDark());
-        using var dialog = new UninstallDialog(palette, AppPaths.InstallDirectory, AppPaths.DataRoot);
+        using var dialog = new UninstallDialog(palette, installDirectory, AppPaths.DataRoot);
         if (dialog.ShowDialog() != DialogResult.OK) return 0;
 
         var removeData = dialog.RemoveEverything;
-        AppLog.Info("UNINSTALL_REQUESTED removeData=" + removeData + " source=installed-apps");
+        AppLog.Info("UNINSTALL_REQUESTED removeData=" + removeData + " source=installed-apps; dir=" + installDirectory);
         SingleInstance.SignalExitForUninstall();
-        if (!InstallationService.WaitForInstalledProcessesToExit(TimeSpan.FromSeconds(15)))
+        if (!InstallationService.WaitForInstalledProcessesToExit(TimeSpan.FromSeconds(15), installDirectory))
         {
             MessageBox.Show(
                 "Hex Voice Assistant is still running or finishing a task. Exit it from the tray, then try uninstalling again.",
@@ -224,7 +243,7 @@ internal static class Program
 
         try
         {
-            InstallationService.LaunchUninstallWorker(removeData);
+            InstallationService.LaunchUninstallWorker(removeData, installDirectory);
             return 0;
         }
         catch (Exception ex)

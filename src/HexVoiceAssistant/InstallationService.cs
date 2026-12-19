@@ -12,26 +12,32 @@ public static class InstallationService
 
     public static bool IsRunningInstalled() => AppPaths.IsCurrentProcessInstalled;
 
-    public static string? InstallSelf(Action<int, string>? progress = null)
+    public static string? InstallSelf(string? installDirectory = null, Action<int, string>? progress = null)
     {
+        var directory = string.IsNullOrWhiteSpace(installDirectory) ? AppPaths.DefaultInstallDirectory : Path.GetFullPath(installDirectory);
         var source = AppPaths.CurrentExecutablePath;
-        var target = AppPaths.InstalledExePath;
+        var target = Path.Combine(directory, AppInfo.ExecutableName);
+        var isDefaultFolder = AppPaths.PathEquals(directory, AppPaths.DefaultInstallDirectory);
+        AppLog.Info("INSTALL_STARTED: target=" + target + "; custom=" + !isDefaultFolder);
+
         progress?.Invoke(8, "Preparing install folder...");
-        Directory.CreateDirectory(AppPaths.InstallDirectory);
+        Directory.CreateDirectory(directory);
 
         if (!AppPaths.PathEquals(source, target))
         {
             progress?.Invoke(18, "Copying " + AppInfo.ExecutableName + "...");
             CopyExecutable(source, target, TimeSpan.FromSeconds(15));
         }
-        progress?.Invoke(52, "Cleaning install folder...");
-        CleanInstallDirectoryExcept(target);
+        progress?.Invoke(52, isDefaultFolder ? "Cleaning install folder..." : "Finishing app files...");
+        // Default folder is dedicated to the app; a user-chosen folder is kept as-is so unrelated files
+        // (if any were added later) are not deleted during install/update. Uninstall removes the app folder.
+        CleanInstallDirectoryExcept(target, removeStrayFiles: isDefaultFolder);
 
         var warnings = new List<string>();
         progress?.Invoke(62, "Creating Desktop shortcut...");
         try
         {
-            ShortcutService.Create(AppPaths.DesktopShortcutPath, target, null, AppPaths.InstallDirectory, AppInfo.Name);
+            ShortcutService.Create(AppPaths.DesktopShortcutPath, target, null, directory, AppInfo.Name);
         }
         catch (Exception ex)
         {
@@ -43,7 +49,7 @@ public static class InstallationService
         try
         {
             // The Start Menu shortcut is what makes the app appear in Windows Search for "Hex" / "Voice Assistant".
-            ShortcutService.Create(AppPaths.StartMenuShortcutPath, target, null, AppPaths.InstallDirectory, StartMenuDescription);
+            ShortcutService.Create(AppPaths.StartMenuShortcutPath, target, null, directory, StartMenuDescription);
             AppLog.Info("START_MENU_SHORTCUT_CREATED: " + AppPaths.StartMenuShortcutPath);
         }
         catch (Exception ex)
@@ -52,6 +58,9 @@ public static class InstallationService
             AppLog.Error("START_MENU_SHORTCUT_FAILED: " + ex.Message);
         }
 
+        // Persist the chosen folder before registering/launching so every component resolves the same location.
+        AppPaths.SetInstallLocation(directory);
+
         progress?.Invoke(86, "Registering with Windows...");
         var registrationError = RegisterInstalledApp();
         if (!string.IsNullOrEmpty(registrationError)) warnings.Add(registrationError);
@@ -59,6 +68,121 @@ public static class InstallationService
         progress?.Invoke(96, "Finishing up...");
         AppLog.Info("INSTALL_COMPLETED: " + target);
         return warnings.Count == 0 ? null : string.Join(Environment.NewLine + Environment.NewLine, warnings);
+    }
+
+    /// <summary>
+    /// Validates a user-chosen install folder. The app must live in its own folder (empty, new, or containing only
+    /// our executable) so uninstall can remove that folder without touching unrelated files. Rejects drive roots,
+    /// protected Windows/Program Files folders, and the app's data folder.
+    /// </summary>
+    public static bool ValidateInstallDirectory(string? candidate, out string normalized, out string error)
+    {
+        normalized = string.Empty;
+        error = string.Empty;
+        var text = (candidate ?? string.Empty).Trim().Trim('"');
+        if (text.Length == 0)
+        {
+            error = "Enter an install folder, or choose the default folder.";
+            return false;
+        }
+        if (!Path.IsPathFullyQualified(text))
+        {
+            error = "Enter a full folder path (for example D:\\Apps\\HexVoiceAssistant).";
+            return false;
+        }
+
+        try
+        {
+            normalized = Path.GetFullPath(text);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+        {
+            error = "That folder path is not valid.";
+            return false;
+        }
+
+        var trimmed = normalized.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var root = Path.GetPathRoot(normalized)?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (trimmed.Length == 0 || string.Equals(trimmed, root, StringComparison.OrdinalIgnoreCase))
+        {
+            error = "Choose a folder for the app, not a drive root.";
+            return false;
+        }
+
+        if (File.Exists(normalized))
+        {
+            error = "That path is a file. Choose a folder.";
+            return false;
+        }
+
+        static bool IsSameOrUnder(string path, string parent)
+        {
+            var p = parent.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(path, p, StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(p + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(p + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Protected subtrees: Windows, System, Program Files. These are not writable without elevation.
+        foreach (var special in new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.System, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+        {
+            string rootPath;
+            try { rootPath = Environment.GetFolderPath(special); }
+            catch { continue; }
+            if (string.IsNullOrWhiteSpace(rootPath)) continue;
+            if (IsSameOrUnder(trimmed, rootPath))
+            {
+                error = "Choose a folder you can write to, such as a new folder under your user profile or another drive. Administrator rights are not used.";
+                return false;
+            }
+        }
+
+        // Special folders may be used for a dedicated subfolder (for example Documents\HexVoiceAssistant), but not the
+        // special folder itself (LocalAppData, AppData, User profile, Desktop, Documents).
+        foreach (var special in new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.MyDocuments })
+        {
+            string rootPath;
+            try { rootPath = Environment.GetFolderPath(special); }
+            catch { continue; }
+            if (string.IsNullOrWhiteSpace(rootPath)) continue;
+            var p = rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(trimmed, p, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Choose a folder for the app, not a user profile, Desktop, Documents, or AppData root.";
+                return false;
+            }
+        }
+
+        var dataRoot = AppPaths.DataRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(trimmed, dataRoot, StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith(dataRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith(dataRoot + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            error = "Choose a folder separate from the app data folder (" + AppPaths.DataRoot + ").";
+            return false;
+        }
+
+        if (Directory.Exists(normalized))
+        {
+            try
+            {
+                foreach (var entry in Directory.EnumerateFileSystemEntries(normalized))
+                {
+                    var name = Path.GetFileName(entry);
+                    if (string.Equals(name, AppInfo.ExecutableName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, AppInfo.ExecutableName + ".new", StringComparison.OrdinalIgnoreCase)) continue;
+                    error = "Choose an empty folder (or a folder that contains only " + AppInfo.ExecutableName + "). Hex Voice Assistant installs into its own folder so uninstalling can remove it safely.";
+                    return false;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                error = "That folder cannot be read. Choose another folder.";
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -241,10 +365,25 @@ public static class InstallationService
             lastError);
     }
 
-    public static void CleanInstallDirectoryExcept(string executablePath)
+    public static void CleanInstallDirectoryExcept(string executablePath, bool removeStrayFiles = true)
     {
         var directory = Path.GetDirectoryName(executablePath);
         if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return;
+
+        if (!removeStrayFiles)
+        {
+            // User-chosen folder: only remove our own temporary copy; never delete unrelated files.
+            try
+            {
+                var temp = executablePath + ".new";
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn("INSTALL_TEMP_CLEANUP_FAILED: " + ex.Message);
+            }
+            return;
+        }
 
         foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
         {
@@ -261,7 +400,7 @@ public static class InstallationService
         }
     }
 
-    public static void LaunchUninstallWorker(bool removeData)
+    public static void LaunchUninstallWorker(bool removeData, string? installDirectory = null)
     {
         var source = AppPaths.CurrentExecutablePath;
         var workerDirectory = Path.Combine(Path.GetTempPath(), "HexVoiceAssistant-uninstall-" + Guid.NewGuid().ToString("N"));
@@ -280,25 +419,28 @@ public static class InstallationService
         startInfo.ArgumentList.Add("--parent-pid");
         startInfo.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
         if (removeData) startInfo.ArgumentList.Add("--remove-data");
+        startInfo.ArgumentList.Add("--install-dir");
+        startInfo.ArgumentList.Add(installDirectory ?? AppPaths.InstallDirectory);
         Process.Start(startInfo);
     }
 
-    public static int RunUninstallWorker(int parentPid, bool removeData)
+    public static int RunUninstallWorker(int parentPid, bool removeData, string? installDirectory = null)
     {
         try
         {
             WaitForProcessExit(parentPid, TimeSpan.FromSeconds(60));
 
-            var installDirectory = AppPaths.InstallDirectory;
+            var directory = string.IsNullOrWhiteSpace(installDirectory) ? AppPaths.InstallDirectory : Path.GetFullPath(installDirectory);
             var currentDirectory = Path.GetDirectoryName(AppPaths.CurrentExecutablePath);
-            if (currentDirectory is not null && AppPaths.PathEquals(currentDirectory, installDirectory))
+            if (currentDirectory is not null && AppPaths.PathEquals(currentDirectory, directory))
                 throw new InvalidOperationException("The uninstall helper must run from a temporary location.");
 
+            AppPaths.ClearInstallLocation();
             UnregisterInstalledApp();
             TryDeleteFile(AppPaths.DesktopShortcutPath);
             TryDeleteFile(AppPaths.StartMenuShortcutPath);
             TryDeleteFile(AppPaths.StartupShortcutPath);
-            DeleteDirectoryWithRetry(installDirectory, "installation");
+            DeleteDirectoryWithRetry(directory, "installation");
             if (removeData) DeleteDirectoryWithRetry(AppPaths.DataRoot, "user data");
             return 0;
         }
@@ -318,18 +460,19 @@ public static class InstallationService
     /// Waits for all running copies of the installed EXE (other than this process) to exit. Used by the
     /// interactive --uninstall mode (Windows Installed apps) after asking the main window to close.
     /// </summary>
-    public static bool WaitForInstalledProcessesToExit(TimeSpan timeout)
+    public static bool WaitForInstalledProcessesToExit(TimeSpan timeout, string? installDirectory = null)
     {
+        var targetExe = Path.Combine(string.IsNullOrWhiteSpace(installDirectory) ? AppPaths.InstallDirectory : installDirectory, AppInfo.ExecutableName);
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
-            if (!AnyInstalledProcessRunning()) return true;
+            if (!AnyInstalledProcessRunning(targetExe)) return true;
             Thread.Sleep(150);
         }
-        return !AnyInstalledProcessRunning();
+        return !AnyInstalledProcessRunning(targetExe);
     }
 
-    private static bool AnyInstalledProcessRunning()
+    private static bool AnyInstalledProcessRunning(string targetExe)
     {
         Process[] processes;
         try { processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(AppInfo.ExecutableName)); }
@@ -340,7 +483,7 @@ public static class InstallationService
             {
                 try
                 {
-                    if (process.Id != Environment.ProcessId && AppPaths.PathEquals(process.MainModule?.FileName, AppPaths.InstalledExePath)) return true;
+                    if (process.Id != Environment.ProcessId && AppPaths.PathEquals(process.MainModule?.FileName, targetExe)) return true;
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
                 {
@@ -371,13 +514,25 @@ public static class InstallationService
 
     private static void TryDeleteFile(string path)
     {
-        try
+        // Explorer, Start Menu indexing, or security software can briefly hold a shortcut open right after creation.
+        // Retry before giving up so uninstall does not leave a stale shortcut pointing at a removed EXE.
+        for (var attempt = 0; attempt < 15; attempt++)
         {
-            if (File.Exists(path)) File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            AppLog.Warn("UNINSTALL_FILE_DELETE_FAILED: " + path + ": " + ex.Message);
+            try
+            {
+                if (!File.Exists(path)) return;
+                File.Delete(path);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 14)
+                {
+                    AppLog.Warn("UNINSTALL_FILE_DELETE_FAILED: " + path + ": " + ex.Message);
+                    return;
+                }
+                Thread.Sleep(150);
+            }
         }
     }
 
