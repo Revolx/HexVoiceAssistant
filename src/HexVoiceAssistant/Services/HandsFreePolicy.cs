@@ -76,7 +76,10 @@ public sealed record HandsFreeAction(
     string? Caption = null);
 
 /// <summary>Result of extracting the command from a final transcript.</summary>
-/// <param name="HasWake">Whether the transcript starts with the configured wake phrase.</param>
+/// <param name="HasWake">
+/// Whether the transcript starts with the configured wake phrase, or the caller confirmed the
+/// session was already awake from live partials (see <see cref="HandsFreePolicy.ExtractFinal(string?, string?)"/>).
+/// </param>
 /// <param name="Command">Normalized command after removing the wake phrase and any stop phrase; empty when none.</param>
 /// <param name="Reason"><c>no-wake</c>, <c>empty</c>, or <c>ok</c>.</param>
 public sealed record HandsFreeCommandResult(bool HasWake, string Command, string Reason);
@@ -93,10 +96,13 @@ public sealed record HandsFreeCommandResult(bool HasWake, string Command, string
 /// <para>
 /// <b>Wake matching.</b> Text is normalized with <see cref="VoiceCommandText.Normalize"/>. While
 /// passive, the wake phrase must appear at the absolute start of the combined text as a whole-word
-/// prefix. A prefix of the wake phrase (for example <c>hey</c> for <c>hey computer</c>) waits; any
-/// other text marks a mismatch. Once a mismatch is seen, further text does not wake until
-/// <see cref="Reset"/> is called; <see cref="CancelAndRestart"/> is returned after
-/// <see cref="HandsFreeOptions.ResetGrace"/> of silence from the last voice frame or partial
+/// prefix. The comparison ignores spaces inside the matched prefix, so <c>hey pc</c> also matches
+/// <c>Hey, P.C.</c>, <c>hey p c</c>, and <c>heypc</c>, but the match must end at a word boundary
+/// (end of text or a following space), so <c>heypcopen</c> does not wake. A shorter prefix of the
+/// (space-free) wake phrase (for example <c>hey</c> for <c>hey computer</c>, or <c>hey p</c> for
+/// <c>hey pc</c>) waits; any other text marks a mismatch. Once a mismatch is seen, further text
+/// does not wake until <see cref="Reset"/> is called; <see cref="CancelAndRestart"/> is returned
+/// after <see cref="HandsFreeOptions.ResetGrace"/> of silence from the last voice frame or partial
 /// change. Ambient speech before the wake phrase therefore never wakes and never appears in
 /// <see cref="Caption"/>, actions, or results. With no voice or text at all, passive listening
 /// stays <see cref="HandsFreeActionKind.None"/> indefinitely.
@@ -107,6 +113,14 @@ public sealed record HandsFreeCommandResult(bool HasWake, string Command, string
 /// <c>normalize(stable + " " + tentative)</c>. While awake, the wake prefix is stripped when it is
 /// still present; otherwise the snapshot is treated as post-wake text, so callers may pass either
 /// the full utterance or only the continuation after the wake was committed.
+/// </para>
+/// <para>
+/// <b>Final transcript salvage.</b> <see cref="ExtractFinal(string?)"/> requires the final
+/// transcript to start with the wake phrase. <see cref="ExtractFinal(string?, string?)"/> is for a
+/// session that already woke from live partials: when the final transcript does not repeat the
+/// wake (or is empty), the command is taken from the post-wake final transcript, or from the last
+/// awake caption when the transcript yields nothing. A session that never woke is cancelled, never
+/// finished, so ambient pre-wake speech cannot become a command.
 /// </para>
 /// <para>
 /// <b>Voice activity.</b> A level frame is voice when <c>rmsDb &gt;= VoiceRmsDb</c> or
@@ -155,8 +169,7 @@ public sealed class HandsFreePolicy
         Finished,
     }
 
-    private readonly string _wake;
-    private readonly string _wakeWithSpace;
+    private readonly string _wakeCompact;
     private readonly string? _stop;
     private readonly TimeSpan _silenceGrace;
     private readonly TimeSpan _resetGrace;
@@ -205,8 +218,7 @@ public sealed class HandsFreePolicy
 
         var stop = VoiceCommandText.Normalize(options.StopPhrase);
 
-        _wake = wake;
-        _wakeWithSpace = wake + " ";
+        _wakeCompact = wake.Replace(" ", string.Empty);
         _stop = stop.Length == 0 ? null : stop;
         _silenceGrace = options.SilenceGrace;
         _resetGrace = options.ResetGrace;
@@ -251,7 +263,8 @@ public sealed class HandsFreePolicy
             if (combined.Length == 0 || _mismatch)
                 return EvaluatePassiveTimeout(nowUtc);
 
-            if (HasWakePrefix(combined))
+            var wake = MatchWakeAt(combined, 0, out _);
+            if (wake == WakeMatch.Full)
             {
                 _state = PolicyState.Awake;
                 _awakeStartedAt = nowUtc;
@@ -260,7 +273,7 @@ public sealed class HandsFreePolicy
                 return UpdateAwakeText(combined, nowUtc);
             }
 
-            if (IsWakePrefix(combined))
+            if (wake == WakeMatch.Prefix)
                 return EvaluatePassiveTimeout(nowUtc);
 
             // Speech that is neither the wake phrase nor a prefix of it: this attempt cannot wake.
@@ -311,10 +324,11 @@ public sealed class HandsFreePolicy
 
     /// <summary>
     /// Extracts the command from a final transcript without reading or changing live state.
-    /// The transcript must start with the wake phrase (whole-word, absolute start); the leading
-    /// wake is removed and, when configured, everything from the first whole-word stop phrase
-    /// onward is cut. The remaining normalized text is returned as-is; polite lead-ins are left
-    /// for <see cref="VoiceCommandParser.Parse"/> to handle.
+    /// The transcript must start with the wake phrase at a word boundary; the comparison ignores
+    /// spaces inside the wake, so <c>hey pc</c> also matches <c>Hey, P.C.</c>, <c>hey p c</c>, and
+    /// <c>heypc</c>. The leading wake is removed and, when configured, everything from the first
+    /// whole-word stop phrase onward is cut. The remaining normalized text is returned as-is;
+    /// polite lead-ins are left for <see cref="VoiceCommandParser.Parse"/> to handle.
     /// </summary>
     /// <param name="transcript">Final transcript, or <c>null</c>.</param>
     /// <returns>
@@ -325,19 +339,62 @@ public sealed class HandsFreePolicy
     public HandsFreeCommandResult ExtractFinal(string? transcript)
     {
         var text = VoiceCommandText.Normalize(transcript);
-        if (!HasWakePrefix(text))
+        if (MatchWakeAt(text, 0, out var afterWake) != WakeMatch.Full)
             return new HandsFreeCommandResult(false, string.Empty, NoWakeReason);
 
-        var remainder = AfterWake(text);
-        var stopIndex = FindStopIndex(remainder);
-        if (stopIndex >= 0)
-            remainder = remainder.Substring(0, stopIndex);
-        remainder = remainder.Trim();
-
-        return remainder.Length == 0
-            ? new HandsFreeCommandResult(true, string.Empty, EmptyReason)
-            : new HandsFreeCommandResult(true, remainder, OkReason);
+        return BuildFinalResult(CutToCommand(text.Substring(afterWake)));
     }
+
+    /// <summary>
+    /// Extracts the command from the final transcript of a session that was already awake from
+    /// live partials, without reading or changing live state. A final transcript that does not
+    /// start with the wake phrase (or is empty) is not discarded: the post-wake text is taken from
+    /// the final transcript, dropping anything before an embedded wake phrase so ambient pre-wake
+    /// speech cannot become command text, and the last awake caption is used when the transcript
+    /// yields no command. The stop phrase is still cut. Pass <c>null</c> for
+    /// <paramref name="awakeCaption"/> when the session was never awake to keep the strict
+    /// <see cref="ExtractFinal(string?)"/> behavior.
+    /// </summary>
+    /// <param name="transcript">Final transcript, or <c>null</c>.</param>
+    /// <param name="awakeCaption">
+    /// Caption snapshot carried by the <see cref="HandsFreeActionKind.Finish"/> action: the last
+    /// normalized post-wake caption of the live session. Non-null confirms the session woke from
+    /// live partials; it may be empty when the wake phrase was heard without a command.
+    /// </param>
+    /// <returns>
+    /// <c>HasWake=true</c> whenever <paramref name="awakeCaption"/> is non-null, even when the
+    /// final transcript lacked the wake phrase. <c>Reason</c> is <c>"ok"</c> when a command is
+    /// returned and <c>"empty"</c> when neither the transcript nor the caption has command text.
+    /// </returns>
+    public HandsFreeCommandResult ExtractFinal(string? transcript, string? awakeCaption)
+    {
+        if (awakeCaption is null) return ExtractFinal(transcript);
+
+        var text = VoiceCommandText.Normalize(transcript);
+        string command;
+        if (MatchWakeAt(text, 0, out var afterWake) == WakeMatch.Full)
+        {
+            command = CutToCommand(text.Substring(afterWake));
+        }
+        else
+        {
+            // The live partials woke this session, but Hex's final transcript did not repeat the
+            // wake phrase. If the full-clip transcript contains a later wake phrase, drop everything
+            // through it so ambient pre-wake speech never becomes command text.
+            var embeddedWakeEnd = FindEmbeddedWakeEnd(text);
+            command = CutToCommand(embeddedWakeEnd >= 0 ? text.Substring(embeddedWakeEnd) : text);
+        }
+
+        if (command.Length == 0)
+            command = CutToCommand(VoiceCommandText.Normalize(awakeCaption));
+
+        return BuildFinalResult(command);
+    }
+
+    private static HandsFreeCommandResult BuildFinalResult(string command) =>
+        command.Length == 0
+            ? new HandsFreeCommandResult(true, string.Empty, EmptyReason)
+            : new HandsFreeCommandResult(true, command, OkReason);
 
     /// <summary>
     /// Returns the policy to fresh passive listening: clears awake/finished state, the mismatch
@@ -360,18 +417,72 @@ public sealed class HandsFreePolicy
     private static string Combine(string? stable, string? tentative) =>
         VoiceCommandText.Normalize((stable ?? string.Empty) + " " + (tentative ?? string.Empty));
 
-    private bool HasWakePrefix(string normalized) =>
-        string.Equals(normalized, _wake, StringComparison.Ordinal)
-        || normalized.StartsWith(_wakeWithSpace, StringComparison.Ordinal);
-
-    private bool IsWakePrefix(string normalized) =>
-        normalized.Length < _wake.Length && _wake.StartsWith(normalized, StringComparison.Ordinal);
-
-    private string AfterWake(string normalized)
+    private enum WakeMatch
     {
-        // HasWakePrefix guarantees either an exact match or a separating space after the wake.
-        if (normalized.Length <= _wake.Length) return string.Empty;
-        return normalized.Substring(_wake.Length + 1);
+        None,
+        Prefix,
+        Full,
+    }
+
+    /// <summary>
+    /// Matches the configured wake phrase against <paramref name="normalized"/> from
+    /// <paramref name="start"/> (which must be a word boundary), ignoring spaces so
+    /// <c>hey pc</c> matches <c>hey p c</c> and <c>heypc</c>. A full match must end at a word
+    /// boundary; <paramref name="afterWake"/> is the index just past the matched wake and its
+    /// separating space.
+    /// </summary>
+    private WakeMatch MatchWakeAt(string normalized, int start, out int afterWake)
+    {
+        afterWake = -1;
+        var matched = 0;
+        for (var i = start; i < normalized.Length; i++)
+        {
+            var c = normalized[i];
+            if (c == ' ') continue;
+            if (c != _wakeCompact[matched]) return WakeMatch.None;
+            matched++;
+            if (matched < _wakeCompact.Length) continue;
+
+            // Require a word boundary so "heypcopen" is not treated as the wake "hey pc".
+            if (i + 1 == normalized.Length)
+            {
+                afterWake = normalized.Length;
+                return WakeMatch.Full;
+            }
+
+            if (normalized[i + 1] == ' ')
+            {
+                afterWake = i + 2;
+                return WakeMatch.Full;
+            }
+
+            return WakeMatch.None;
+        }
+
+        return matched > 0 ? WakeMatch.Prefix : WakeMatch.None;
+    }
+
+    /// <summary>
+    /// Finds a whole-word wake phrase after the start of <paramref name="normalized"/> and returns
+    /// the index just past it, or -1. Used to drop ambient pre-wake text from a final transcript.
+    /// </summary>
+    private int FindEmbeddedWakeEnd(string normalized)
+    {
+        for (var start = 1; start < normalized.Length; start++)
+        {
+            if (normalized[start - 1] != ' ' || normalized[start] == ' ') continue;
+            if (MatchWakeAt(normalized, start, out var afterWake) == WakeMatch.Full)
+                return afterWake;
+        }
+
+        return -1;
+    }
+
+    private string CutToCommand(string normalizedPostWake)
+    {
+        var stopIndex = FindStopIndex(normalizedPostWake);
+        if (stopIndex >= 0) normalizedPostWake = normalizedPostWake.Substring(0, stopIndex);
+        return normalizedPostWake.Trim();
     }
 
     private int FindStopIndex(string normalizedPostWake)
@@ -434,7 +545,9 @@ public sealed class HandsFreePolicy
 
     private HandsFreeAction UpdateAwakeText(string combined, DateTimeOffset nowUtc)
     {
-        var postWake = HasWakePrefix(combined) ? AfterWake(combined) : combined;
+        var postWake = MatchWakeAt(combined, 0, out var afterWake) == WakeMatch.Full
+            ? combined.Substring(afterWake)
+            : combined;
         var stopIndex = FindStopIndex(postWake);
         if (stopIndex >= 0)
         {

@@ -76,7 +76,7 @@ internal sealed class CommandEditorDialog : Form
 
         AddRow(root, MakeFieldLabel("Find an installed app", palette));
         _searchBox.AccessibleName = "Search installed apps";
-        _searchBox.PlaceholderText = "Search Start Menu apps (e.g., brave, spotify, browser)";
+        _searchBox.PlaceholderText = "Search installed apps (e.g., brave, spotify, browser)";
         _searchBox.Font = new Font("Segoe UI", 9.75F, FontStyle.Regular, GraphicsUnit.Point);
         _searchBox.Height = 46;
         _searchBox.Dock = DockStyle.Fill;
@@ -171,7 +171,8 @@ internal sealed class CommandEditorDialog : Form
         _updatingAppList = true;
         try
         {
-            var results = InstalledAppSearch.Search(_installedApps, _searchBox.Text, 60);
+            // An empty query returns every installed app; the list's themed scrollbar handles the full set.
+            var results = InstalledAppSearch.Search(_installedApps, _searchBox.Text);
             _appList.BeginUpdate();
             _appList.Items.Clear();
             foreach (var choice in results) _appList.Items.Add(choice);

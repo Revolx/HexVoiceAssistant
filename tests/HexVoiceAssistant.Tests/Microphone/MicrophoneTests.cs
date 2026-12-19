@@ -97,4 +97,213 @@ public class MicrophoneTests
         Assert.Equal(pcm.Length, BitConverter.ToInt32(wav, 40));
         Assert.Equal(pcm, wav[44..]);
     }
+
+    [Fact]
+    public void ComputePlaybackLevel_UsesTheWindowAroundThePlayhead()
+    {
+        var silence = new byte[MicrophoneTest.AvgBytesPerSec / 2];
+        var loud = TestPcm(6000, MicrophoneTest.SampleRate / 2);
+        var pcm = new byte[silence.Length + loud.Length];
+        Buffer.BlockCopy(silence, 0, pcm, 0, silence.Length);
+        Buffer.BlockCopy(loud, 0, pcm, silence.Length, loud.Length);
+
+        Assert.Equal(0d, MicrophoneTest.ComputePlaybackLevel(pcm, 0.1));
+        Assert.InRange(MicrophoneTest.ComputePlaybackLevel(pcm, 0.75), 0.90, 0.93);
+        Assert.InRange(MicrophoneTest.ComputePlaybackLevel(pcm, 100.0), 0.90, 0.93); // clamped to the final window
+        Assert.Equal(0d, MicrophoneTest.ComputePlaybackLevel(Array.Empty<byte>(), 0));
+    }
+
+    [Fact]
+    public void BuildFakePcm_MatchesRequestedDurationAndCarriesTheFakeEnvelope()
+    {
+        var pcm = MicrophoneTest.BuildFakePcm(0.5);
+        Assert.Equal(MicrophoneTest.SampleRate / 2 * MicrophoneTest.BlockAlign, pcm.Length);
+        Assert.InRange(MicrophoneTest.ComputePlaybackLevel(pcm, 0.25), 0.10, 0.95);
+        Assert.Empty(MicrophoneTest.BuildFakePcm(0));
+        Assert.InRange(MicrophoneTest.FakeInputLevel(0.3), 0.06, 0.94);
+        Assert.NotEqual(MicrophoneTest.FakeInputLevel(0.1), MicrophoneTest.FakeInputLevel(0.3));
+    }
+
+    [Fact]
+    public async Task Session_FakeRun_ReportsLiveInputThenPlaybackLevels()
+    {
+        var log = new ProgressLog();
+        using var session = new MicrophoneTestSession(null, 5, log.Add, fake: true, fakeRecordingSeconds: 0.45);
+        var outcome = await session.RunAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(MicrophoneTestOutcome.Finished, outcome);
+        var seen = log.Snapshot();
+        Assert.Contains(seen, p => p.Stage == MicrophoneTestStage.Recording && p.InputLevel > 0.05 && p.PlaybackLevel == 0d);
+        Assert.Contains(seen, p => p.Stage == MicrophoneTestStage.Playing && p.PlaybackLevel > 0.05 && p.InputLevel == 0d);
+        Assert.Equal(MicrophoneTestStage.Finished, seen[^1].Stage);
+        Assert.DoesNotContain(seen, p => p.Stage == MicrophoneTestStage.Stopped);
+        Assert.InRange(seen.Where(p => p.Stage == MicrophoneTestStage.Recording).Max(p => p.ElapsedSeconds), 0.35, 5.0);
+    }
+
+    [Fact]
+    public async Task Session_PauseDuringRecording_FreezesProgressThenResumeContinues()
+    {
+        var log = new ProgressLog();
+        using var session = new MicrophoneTestSession(null, 5, log.Add, fake: true, fakeRecordingSeconds: 0.8, fakePlaybackSeconds: 0.6);
+        var run = session.RunAsync();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.Recording));
+        session.Pause();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.RecordingPaused));
+        var paused = log.Last(p => p.Stage == MicrophoneTestStage.RecordingPaused)!.Value;
+        Assert.True(session.IsPaused);
+
+        await Task.Delay(900);
+        var seen = log.Snapshot();
+        Assert.DoesNotContain(seen, p => p.Stage is MicrophoneTestStage.Playing or MicrophoneTestStage.Finished or MicrophoneTestStage.Stopped);
+        var frozen = log.Last(p => p.Stage == MicrophoneTestStage.RecordingPaused)!.Value;
+        Assert.Equal(paused.ElapsedSeconds, frozen.ElapsedSeconds, 3);
+        Assert.Equal(0d, frozen.InputLevel);
+        Assert.False(run.IsCompleted);
+
+        session.Resume();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.Playing), 8000);
+        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(MicrophoneTestOutcome.Finished, outcome);
+        Assert.Contains(log.Snapshot(), p => p.Stage == MicrophoneTestStage.Finished);
+    }
+
+    [Fact]
+    public async Task Session_PauseDuringPlayback_FreezesProgressThenResumeFinishes()
+    {
+        var log = new ProgressLog();
+        using var session = new MicrophoneTestSession(null, 5, log.Add, fake: true, fakeRecordingSeconds: 0.3, fakePlaybackSeconds: 1.2);
+        var run = session.RunAsync();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.Playing), 8000);
+        session.Pause();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.PlaybackPaused));
+        var paused = log.Last(p => p.Stage == MicrophoneTestStage.PlaybackPaused)!.Value;
+
+        await Task.Delay(500);
+        var seen = log.Snapshot();
+        Assert.DoesNotContain(seen, p => p.Stage is MicrophoneTestStage.Finished or MicrophoneTestStage.Stopped);
+        var frozen = log.Last(p => p.Stage == MicrophoneTestStage.PlaybackPaused)!.Value;
+        Assert.Equal(paused.ElapsedSeconds, frozen.ElapsedSeconds, 3);
+        Assert.Equal(0d, frozen.PlaybackLevel);
+        Assert.False(run.IsCompleted);
+
+        session.Resume();
+        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(MicrophoneTestOutcome.Finished, outcome);
+        Assert.Contains(log.Snapshot(), p => p.Stage == MicrophoneTestStage.Finished);
+    }
+
+    [Fact]
+    public async Task Session_StopDuringRecording_ReturnsStoppedWithoutPlayback()
+    {
+        var log = new ProgressLog();
+        using var session = new MicrophoneTestSession(null, 5, log.Add, fake: true, fakeRecordingSeconds: 2.0);
+        var run = session.RunAsync();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.Recording));
+        session.Stop();
+        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(MicrophoneTestOutcome.Stopped, outcome);
+        var seen = log.Snapshot();
+        Assert.DoesNotContain(seen, p => p.Stage is MicrophoneTestStage.Playing or MicrophoneTestStage.Finished);
+        Assert.Equal(MicrophoneTestStage.Stopped, seen[^1].Stage);
+        Assert.False(session.IsActive);
+    }
+
+    [Fact]
+    public async Task Session_StopDuringPlayback_ReturnsStoppedWithoutFinish()
+    {
+        var log = new ProgressLog();
+        using var session = new MicrophoneTestSession(null, 5, log.Add, fake: true, fakeRecordingSeconds: 0.3, fakePlaybackSeconds: 2.0);
+        var run = session.RunAsync();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.Playing), 8000);
+        session.Stop();
+        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(MicrophoneTestOutcome.Stopped, outcome);
+        var seen = log.Snapshot();
+        Assert.DoesNotContain(seen, p => p.Stage == MicrophoneTestStage.Finished);
+        Assert.Equal(MicrophoneTestStage.Stopped, seen[^1].Stage);
+    }
+
+    [Fact]
+    public async Task Session_FinishRecording_PlaysTheCapturedPartAndFinishes()
+    {
+        var log = new ProgressLog();
+        using var session = new MicrophoneTestSession(null, 5, log.Add, fake: true, fakeRecordingSeconds: 2.0);
+        var run = session.RunAsync();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.Recording));
+        await Task.Delay(120);
+        session.FinishRecording();
+        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(MicrophoneTestOutcome.Finished, outcome);
+        var seen = log.Snapshot();
+        var playing = seen.First(p => p.Stage == MicrophoneTestStage.Playing);
+        Assert.InRange(playing.DurationSeconds, 0.05, 1.0); // ended early, not the full 2 s
+        Assert.Contains(seen, p => p.Stage == MicrophoneTestStage.Finished);
+        Assert.DoesNotContain(seen, p => p.Stage == MicrophoneTestStage.Stopped);
+    }
+
+    [Fact]
+    public async Task Session_FinishRecordingWhilePaused_PlaysWithoutWaitingForResume()
+    {
+        var log = new ProgressLog();
+        using var session = new MicrophoneTestSession(null, 5, log.Add, fake: true, fakeRecordingSeconds: 2.0);
+        var run = session.RunAsync();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.Recording));
+        await Task.Delay(120);
+        session.Pause();
+        await WaitUntilAsync(() => log.Any(p => p.Stage == MicrophoneTestStage.RecordingPaused));
+        var paused = log.Last(p => p.Stage == MicrophoneTestStage.RecordingPaused)!.Value;
+        await Task.Delay(200);
+        session.FinishRecording();
+        var outcome = await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(MicrophoneTestOutcome.Finished, outcome);
+        var seen = log.Snapshot();
+        var playing = seen.First(p => p.Stage == MicrophoneTestStage.Playing);
+        Assert.InRange(playing.DurationSeconds, Math.Max(0.05, paused.ElapsedSeconds - 0.02), paused.ElapsedSeconds + 0.25);
+        Assert.DoesNotContain(seen, p => p.Stage == MicrophoneTestStage.PlaybackPaused);
+        Assert.Contains(seen, p => p.Stage == MicrophoneTestStage.Finished);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMilliseconds = 5000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMilliseconds;
+        while (!condition())
+        {
+            if (Environment.TickCount64 >= deadline) throw new TimeoutException("Timed out waiting for a microphone test stage.");
+            await Task.Delay(15).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class ProgressLog
+    {
+        private readonly List<MicrophoneTestProgress> _items = new();
+
+        public void Add(MicrophoneTestProgress progress)
+        {
+            lock (_items) _items.Add(progress);
+        }
+
+        public MicrophoneTestProgress[] Snapshot()
+        {
+            lock (_items) return _items.ToArray();
+        }
+
+        public bool Any(Func<MicrophoneTestProgress, bool> predicate)
+        {
+            lock (_items) return _items.Any(predicate);
+        }
+
+        public MicrophoneTestProgress? Last(Func<MicrophoneTestProgress, bool> predicate)
+        {
+            lock (_items)
+            {
+                for (var i = _items.Count - 1; i >= 0; i--)
+                    if (predicate(_items[i])) return _items[i];
+                return null;
+            }
+        }
+    }
 }

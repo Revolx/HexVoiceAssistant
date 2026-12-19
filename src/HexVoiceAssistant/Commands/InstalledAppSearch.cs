@@ -3,12 +3,13 @@ using System.Runtime.InteropServices;
 
 namespace HexVoiceAssistant;
 
-/// <summary>An installed app choice for the command editor, discovered from the Start Menu.</summary>
+/// <summary>An installed app choice for the command editor, discovered from the Start Menu and the shell AppsFolder.</summary>
 public sealed record InstalledAppChoice(string Name, string Target, string Source, IReadOnlyList<string> Aliases, string? ShortcutPath);
 
 /// <summary>
-/// Searches installed applications (Start Menu shortcuts) for the in-app command editor. The list is only a
-/// picker: the chosen target is stored as the shortcut path, and no fuzzy matching happens when a command runs.
+/// Searches installed applications (Start Menu shortcuts and Store/MSIX apps registered in the shell AppsFolder)
+/// for the in-app command editor. The list is only a picker: a Start Menu choice stores its shortcut path, a Store
+/// app stores its <c>shell:AppsFolder\...</c> AUMID target, and no fuzzy matching happens when a command runs.
 /// </summary>
 public static class InstalledAppSearch
 {
@@ -23,33 +24,38 @@ public static class InstalledAppSearch
         }
 
         var choices = new List<InstalledAppChoice>();
+        var seenNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var shortcut in AppLauncher.ListStartMenuApplications())
         {
-            var aliases = new List<string>();
-            if (defaultByPhrase.TryGetValue(VoiceCommandText.Normalize(shortcut.Name), out var matchedDefault))
-            {
-                if (!string.Equals(matchedDefault.Name, shortcut.Name, StringComparison.OrdinalIgnoreCase)) aliases.Add(matchedDefault.Name);
-                foreach (var alias in matchedDefault.Aliases) aliases.Add(alias);
-            }
-            var distinctAliases = aliases
-                .Where(alias => !string.IsNullOrWhiteSpace(alias))
-                .Select(alias => alias.Trim())
-                .Where(alias => !string.Equals(alias, shortcut.Name, StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            choices.Add(new InstalledAppChoice(shortcut.Name, shortcut.ShortcutPath, "Start Menu", distinctAliases, shortcut.ShortcutPath));
+            var normalizedName = VoiceCommandText.Normalize(shortcut.Name);
+            if (normalizedName.Length == 0 || !seenNames.Add(normalizedName)) continue;
+            choices.Add(new InstalledAppChoice(shortcut.Name, shortcut.ShortcutPath, "Start Menu", AliasesFor(shortcut.Name, defaultByPhrase), shortcut.ShortcutPath));
+        }
+
+        foreach (var storeApp in AppLauncher.ListStoreApplications())
+        {
+            // Start Menu shortcuts were added first, so a Store app with the same normalized name is skipped and
+            // the shortcut stays the launch target. Store apps have no shortcut to launch: Target is the AUMID
+            // shell:AppsFolder\... target that AppLauncher.TryOpen passes to ShellExecute.
+            var normalizedName = VoiceCommandText.Normalize(storeApp.Name);
+            if (normalizedName.Length == 0 || !seenNames.Add(normalizedName)) continue;
+            choices.Add(new InstalledAppChoice(storeApp.Name, storeApp.Target, "Store app", AliasesFor(storeApp.Name, defaultByPhrase), null));
         }
         return choices.OrderBy(choice => choice.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public static IReadOnlyList<InstalledAppChoice> Search(string? query, int limit = 60) => Search(Discover(), query, limit);
 
-    /// <summary>Filters a pre-discovered list, so typing in the editor does not re-scan the Start Menu.</summary>
+    /// <summary>
+    /// Filters a pre-discovered list, so typing in the editor does not re-scan installed apps. An empty query returns
+    /// every app (the picker list scrolls) regardless of <paramref name="limit"/>; a non-empty query returns at most
+    /// <paramref name="limit"/> ranked matches.
+    /// </summary>
     public static IReadOnlyList<InstalledAppChoice> Search(IReadOnlyList<InstalledAppChoice> all, string? query, int limit = 60)
     {
-        limit = Math.Clamp(limit, 1, 200);
         var normalized = VoiceCommandText.Normalize(query);
-        if (normalized.Length == 0) return all.Take(limit).ToArray();
+        if (normalized.Length == 0) return all.ToArray();
+        limit = Math.Clamp(limit, 1, 200);
         var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
         var ranked = new List<(InstalledAppChoice Choice, int Rank)>();
@@ -122,6 +128,22 @@ public static class InstalledAppSearch
             }
         }
         return bestAlias == int.MaxValue ? null : bestAlias;
+    }
+
+    private static string[] AliasesFor(string name, Dictionary<string, AppEntry> defaultByPhrase)
+    {
+        var aliases = new List<string>();
+        if (defaultByPhrase.TryGetValue(VoiceCommandText.Normalize(name), out var matchedDefault))
+        {
+            if (!string.Equals(matchedDefault.Name, name, StringComparison.OrdinalIgnoreCase)) aliases.Add(matchedDefault.Name);
+            foreach (var alias in matchedDefault.Aliases) aliases.Add(alias);
+        }
+        return aliases
+            .Where(alias => !string.IsNullOrWhiteSpace(alias))
+            .Select(alias => alias.Trim())
+            .Where(alias => !string.Equals(alias, name, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private static void AddDefaultPhrase(Dictionary<string, AppEntry> map, string phrase, AppEntry entry)

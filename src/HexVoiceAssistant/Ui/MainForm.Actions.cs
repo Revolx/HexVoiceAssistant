@@ -155,7 +155,30 @@ internal sealed partial class MainForm
 
     private void OnServiceNotification(string message)
     {
-        PostToUi(() => ShowBalloon(message));
+        PostToUi(() =>
+        {
+            // While hands-free is active with the on-screen bubble, the bubble is the single status surface.
+            // Don't also pop a tray balloon at the notification corner for start/success updates; failures
+            // still surface as a balloon (and the bubble hides on Error). Hex's own HUD is hidden separately
+            // by HexIndicatorGuard so there is no second popup with the Hex logo in the middle of the screen.
+            var bubbleMode = HandsFreeSettings.IsOpenMic(_settings) && !_settings.CompactVolumeBubble;
+            if (bubbleMode && _service.IsActive && !IsHandsFreeFailureNotice(message)) return;
+            ShowBalloon(message);
+        });
+    }
+
+    private static bool IsHandsFreeFailureNotice(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return false;
+        foreach (var term in new[]
+                 {
+                     "couldn't", "could not", "failed", "didn't catch", "I heard:", "No matching", "No close-process",
+                     "doesn't appear", "not running", "not available", "unavailable", "busy", "needs ", "Something went wrong",
+                 })
+        {
+            if (message.Contains(term, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
     }
 
     private void OnServiceCommandRecorded(VoiceCommandHistoryEntry entry)

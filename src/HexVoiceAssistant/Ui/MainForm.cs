@@ -101,6 +101,7 @@ internal sealed partial class MainForm : Form
 
         try { AppPaths.EnsureDataDirectories(); }
         catch (Exception ex) { AppLog.Warn("DATA_DIRECTORY_FAILED: " + ex.Message); }
+        if (!UiTestMode.Quiet) _ = HexIndicatorGuard.RestoreLeftoverAsync();
 
         if (!_portable)
         {

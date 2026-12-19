@@ -1,0 +1,385 @@
+using System.Threading.Channels;
+using HexVoiceAssistant;
+using Xunit;
+
+namespace HexVoiceAssistant.Tests;
+
+/// <summary>
+/// In-process HandsFreeRunner tests with fake Hex dictation sessions. They cover the production
+/// wake/final mismatch: live partial snapshots wake the policy, then Hex's FinishAsync transcript
+/// does not repeat the wake phrase (or is empty). AppLog is isolated with HEXVOICE_DATA_ROOT in the
+/// non-parallel settings collection, like the other tests that touch data-root paths.
+/// </summary>
+[Collection(SettingsStoreCollection.Name)]
+public class HandsFreeRunnerTests
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+
+    private static HandsFreeOptions Options(double silenceSeconds = 0.25, double resetSeconds = 0.25, double maxSeconds = 30) =>
+        new(
+            "hey pc",
+            "stop listening",
+            TimeSpan.FromSeconds(silenceSeconds),
+            TimeSpan.FromSeconds(resetSeconds),
+            MaxUtterance: TimeSpan.FromSeconds(maxSeconds));
+
+    // ------------------------------------------------------------------ fakes and helpers
+
+    private sealed class DataRoot : IDisposable
+    {
+        private readonly string? _previous;
+
+        public DataRoot()
+        {
+            Root = Path.Combine(Path.GetTempPath(), "hexvoice-handsfree-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Root);
+            _previous = Environment.GetEnvironmentVariable("HEXVOICE_DATA_ROOT");
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", Root);
+        }
+
+        public string Root { get; }
+
+        public string LogText
+        {
+            get
+            {
+                var path = Path.Combine(Root, "logs", "activity.log");
+                return File.Exists(path) ? File.ReadAllText(path) : string.Empty;
+            }
+        }
+
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", _previous);
+            try { Directory.Delete(Root, recursive: true); } catch { }
+        }
+    }
+
+    private sealed class Recorder
+    {
+        private readonly object _gate = new();
+        private readonly List<string> _commands = new();
+        private readonly TaskCompletionSource<string> _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<string> First => _first.Task;
+
+        public string[] Commands
+        {
+            get { lock (_gate) return _commands.ToArray(); }
+        }
+
+        public void Add(string command)
+        {
+            lock (_gate) _commands.Add(command);
+            _first.TrySetResult(command);
+        }
+    }
+
+    private sealed class FakeDictationSession : IHexDictationSession
+    {
+        private readonly Channel<HexDictationEvent> _events = Channel.CreateUnbounded<HexDictationEvent>();
+        private readonly TaskCompletionSource _cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public FakeDictationSession(long id, string finishTranscript)
+        {
+            Id = id;
+            FinishTranscript = finishTranscript;
+        }
+
+        public long Id { get; }
+
+        public string FinishTranscript { get; set; }
+
+        public ChannelReader<HexDictationEvent> Events => _events.Reader;
+
+        public int FinishCount;
+        public int CancelCount;
+
+        public Task Cancelled => _cancelled.Task;
+
+        public Task Finished => _finished.Task;
+
+        public void EmitPartial(string stable, string tentative = "") =>
+            _events.Writer.TryWrite(new HexPartialEvent(stable, tentative));
+
+        public Task<string> FinishAsync(CancellationToken ct)
+        {
+            Interlocked.Increment(ref FinishCount);
+            _finished.TrySetResult();
+            _events.Writer.TryComplete();
+            return Task.FromResult(FinishTranscript);
+        }
+
+        public Task CancelAsync(CancellationToken ct)
+        {
+            Interlocked.Increment(ref CancelCount);
+            _cancelled.TrySetResult();
+            _events.Writer.TryComplete();
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            _events.Writer.TryComplete();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class FakeDictationClient : IHexDictationClient
+    {
+        private readonly Queue<FakeDictationSession> _sessions = new();
+
+        public List<FakeDictationSession> Created { get; } = new();
+
+        public FakeDictationSession Enqueue(string finishTranscript)
+        {
+            var session = new FakeDictationSession(Created.Count + 1, finishTranscript);
+            _sessions.Enqueue(session);
+            Created.Add(session);
+            return session;
+        }
+
+        public Task<HexApiCapabilities> GetCapabilitiesAsync(CancellationToken ct) =>
+            Task.FromResult(new HexApiCapabilities(ServiceCapture: true, DictationPartials: true, Streams: false, Control: false));
+
+        public async Task<IHexDictationSession> StartDictationAsync(string source, CancellationToken ct)
+        {
+            if (_sessions.Count > 0) return _sessions.Dequeue();
+
+            // No more scripted sessions: idle until the test cancels the run, like a user stopping the assistant.
+            var idle = new TaskCompletionSource<IHexDictationSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = ct.Register(() => idle.TrySetCanceled(ct));
+            return await idle.Task.ConfigureAwait(false);
+        }
+    }
+
+    private sealed class RunnerScope : IAsyncDisposable
+    {
+        private readonly List<(AssistantState State, string Message)> _reports = new();
+        private CancellationTokenSource? _cts;
+        private Task _runTask = Task.CompletedTask;
+
+        public DataRoot Root { get; } = new();
+
+        public FakeDictationClient Client { get; } = new();
+
+        public Recorder Recorder { get; } = new();
+
+        public string Log => Root.LogText;
+
+        public (AssistantState State, string Message)[] Reports
+        {
+            get { lock (_reports) return _reports.ToArray(); }
+        }
+
+        public void Start(HandsFreeOptions options)
+        {
+            _cts = new CancellationTokenSource();
+            var runner = new HandsFreeRunner(
+                options,
+                Client,
+                (state, message) => { lock (_reports) _reports.Add((state, message)); },
+                (command, _) => { Recorder.Add(command); return Task.CompletedTask; },
+                _ => { });
+            _runTask = runner.RunAsync(_cts.Token);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
+            try { await _runTask.WaitAsync(Wait).ConfigureAwait(false); } catch (TimeoutException) { }
+            _cts?.Dispose();
+            Root.Dispose();
+        }
+    }
+
+    private static async Task WaitForLogAsync(RunnerScope scope, string expected)
+    {
+        var deadline = DateTime.UtcNow + Wait;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (scope.Log.Contains(expected, StringComparison.Ordinal)) return;
+            await Task.Delay(25);
+        }
+
+        Assert.Fail("Timed out waiting for activity log text: " + expected + "\n--- activity.log ---\n" + scope.Log);
+    }
+
+    // ------------------------------------------------------------------ wake/final salvage
+
+    [Fact]
+    public async Task RunAsync_AwakeFromPartials_WakeLessFinal_ExecutesFinalTranscript()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        session.EmitPartial("hey pc open example app");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Equal(1, session.FinishCount);
+        Assert.Equal(0, session.CancelCount);
+        var log = scope.Log;
+        Assert.Contains("HANDSFREE_STARTED", log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", log);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", log);
+        // Privacy: neither the wake phrase nor the command/transcript text reaches activity.log.
+        Assert.DoesNotContain("hey pc", log);
+        Assert.DoesNotContain("example app", log);
+        Assert.DoesNotContain("open example", log);
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Processing && r.Message == "Command: open example app");
+    }
+
+    [Fact]
+    public async Task RunAsync_TolerantPcWakeSpelling_ThenWakeLessFinal_ExecutesCommand()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        session.EmitPartial("hey p");
+        session.EmitPartial("Hey, P.C. open example app");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Equal(1, session.FinishCount);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("example app", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_EmptyFinal_FallsBackToLastAwakeCaption()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("   ");
+        session.EmitPartial("hey pc open example app");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("example app", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_WakeOnlyPartials_CommandOnlyInFinal_ExecutesFinalCommand()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        session.EmitPartial("hey pc");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_AmbientWithoutWake_IsCancelledAndNeverExecutesFinalTranscript()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("hey pc open example app");
+        session.EmitPartial("hello there open example app");
+        session.EmitPartial("hey pc open example app");
+        scope.Start(Options());
+
+        await session.Cancelled.WaitAsync(Wait);
+        await Task.Delay(150);
+
+        Assert.Equal(0, session.FinishCount);
+        Assert.Equal(1, session.CancelCount);
+        Assert.Empty(scope.Recorder.Commands);
+        var log = scope.Log;
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake", log);
+        Assert.DoesNotContain("HANDSFREE_FINISHED", log);
+        Assert.DoesNotContain("example app", log);
+        Assert.DoesNotContain("hello there", log);
+    }
+
+    [Fact]
+    public async Task RunAsync_StopPhrasePartial_WakeLessFinal_RespectsStopAndExecutesPreStopCommand()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app stop listening");
+        session.EmitPartial("Hey, P.C. open example app stop listening");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("HANDSFREE_FINISHED: reason=stop-phrase; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("stop listening", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_MaxDuration_EmptyFinal_FallsBackToCaption()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("");
+        session.EmitPartial("hey pc open example app");
+        scope.Start(Options(silenceSeconds: 5, maxSeconds: 0.3));
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("HANDSFREE_FINISHED: reason=max-duration; wake=yes; result=ok", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_WakeOnlySessionAndFinal_LogsEmptyAndDoesNotExecute()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("hey pc");
+        session.EmitPartial("hey pc");
+        scope.Start(Options());
+
+        await WaitForLogAsync(scope, "HANDSFREE_FINISHED: reason=silence; wake=yes; result=empty");
+        await Task.Delay(150);
+
+        Assert.Equal(1, session.FinishCount);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_FinalWithWake_IsPreferredOverLiveCaption()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("Hey, P.C. open example app now");
+        session.EmitPartial("hey pc open example app");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app now", command);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_AfterExecutedCommand_NextAmbientSessionIsStillDiscarded()
+    {
+        await using var scope = new RunnerScope();
+        var first = scope.Client.Enqueue("open example app");
+        first.EmitPartial("hey pc open example app");
+        var second = scope.Client.Enqueue("hey pc open example app");
+        second.EmitPartial("hello there");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+        Assert.Equal("open example app", command);
+
+        await second.Cancelled.WaitAsync(Wait);
+        await Task.Delay(150);
+
+        Assert.Equal(1, first.FinishCount);
+        Assert.Equal(0, second.FinishCount);
+        Assert.Equal(1, second.CancelCount);
+        Assert.Single(scope.Recorder.Commands);
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake", scope.Log);
+        Assert.DoesNotContain("hello there", scope.Log);
+    }
+}

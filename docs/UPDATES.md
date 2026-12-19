@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.21.2** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.22.0** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.21.2 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.21.2.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.21.2.0** and ProductVersion **0.21.2**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.22.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.22.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.22.0.0** and ProductVersion **0.22.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.21.1",
-  "title": "No more flashes when clicking buttons",
+  "version": "0.22.0",
+  "title": "Hear yourself back monitor, every app in Add command, and hands-free that hears you",
   "changes": [
-    "Stopped the full page re-layout that ran on every state refresh..."
+    "Hear yourself back now has a live visual monitor: the microphone input level while recording and the playback level during playback..."
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.21.2 release notes](#0212-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.22.0 release notes](#0220-release-notes).
 
 ### How the app decides what to show
 
@@ -145,9 +145,19 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.22.0 release notes
+
+**0.22.0 — current release**
+
+- **Hear yourself back:** live **Input** level monitor while recording and **Playback** level monitor during playback, with elapsed time and percent readouts. **Pause / Resume** and **Stop** buttons control both recording and playback; Stop ends immediately and resets. Nothing is saved.
+- **Add command / voice fallback:** merges Start Menu shortcuts with Microsoft Store apps from the shell AppsFolder (Spotify etc.), removes the 60-app cap, and filters the full list. Picking Spotify fills `shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify`; **Open Spotify** works by voice without a mapping. Real-machine discovery: 335 apps, 49 Store; commands harness 62/62.
+- **Hands-free hears you:** compact wake matching accepts "Hey, P.C." / "hey p c" / "heypc" for "hey pc" at a boundary; after live partials woke the session, a final fallback transcript without the wake is accepted as the command, or the last live caption if the final is empty. Passive/ambient speech is still rejected; stop phrase and limits unchanged. E2E 27/27 with 4 new wake/final scenarios.
+- **Cleaner popups:** Hex's own HUD (the Hex symbol) is hidden while hands-free listens via its `indicator_position` setting and restored on stop/next launch; start/success tray balloons are suppressed while the single app bubble is visible (errors still notify).
+- **Unchanged:** visual design, settings/commands format, mic/shortcut behavior, update mechanics, SmartScreen (unsigned).
+
 ## 0.21.2 release notes
 
-**0.21.2 — current release**
+**0.21.2 — previous release**
 
 - **Microphone source menu + wheel:** with the custom dropdown open, a mouse wheel now closes the menu and is swallowed — it no longer scrolls the page underneath or moves the menu; wheel over the popup closes it too.
 - **Grace pill / hands-free toggle:** Home and Hands-free layout signatures are separate and only include AutoSize labels whose text can change geometry. Saving grace with hands-free on now produces **zero** page layout calls (measured refresh 1.6ms); hands-free toggle does one measure-only pass, content unchanged, refresh ~12.6ms including ~6ms settings save.
@@ -214,8 +224,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.21.2 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.21.3 is offered to a 0.21.2 app; v0.21.2 is not.
+- Confirm the running version on **Updates**. v0.22.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.22.1 is offered to a 0.22.0 app; v0.22.0 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.
