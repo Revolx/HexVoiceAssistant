@@ -18,7 +18,6 @@ internal sealed partial class MainForm : Form
     private readonly ModernButton _startButton = new() { Text = "Start assistant", Kind = ButtonKind.Primary, Size = new Size(164, 44), Margin = new Padding(0, 0, 0, 10), Font = new Font("Segoe UI", 10F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _stopButton = new() { Text = "Stop assistant", Kind = ButtonKind.Secondary, Size = new Size(164, 44), Margin = new Padding(0), Font = new Font("Segoe UI", 10F, FontStyle.Bold, GraphicsUnit.Point), Enabled = false };
     private readonly ModernButton _checkUpdatesButton = new() { Text = "Check for updates", Kind = ButtonKind.Primary, Size = new Size(172, 38), Margin = new Padding(0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
-    private readonly ModernButton _editCommandsButton = new() { Text = "Edit commands", Kind = ButtonKind.Primary, Size = new Size(160, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _openLogsButton = new() { Text = "Open logs", Kind = ButtonKind.Secondary, Size = new Size(122, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _uninstallButton = new() { Text = "Uninstall Hex Voice Assistant...", Kind = ButtonKind.DangerSubtle, Size = new Size(236, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
 
@@ -514,51 +513,6 @@ internal sealed partial class MainForm : Form
         page.Controls.Add(note);
     }
 
-    private void BuildCommandsPage()
-    {
-        var page = CreatePage("Commands");
-
-        var mappings = new CardPanel { Height = 200, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
-        var mappingsLayout = NewCardLayout(mappings);
-        AddCardTitle(mappingsLayout, "Application mappings", "Your per-user command file. Changes are reloaded before the next spoken command.");
-        var pathLabel = MakeLabel(AppPaths.ConfigPath, 9F, FontStyle.Regular, "accent");
-        pathLabel.Margin = new Padding(0, 0, 0, 8);
-        pathLabel.UseMnemonic = false;
-        AddAutoRow(mappingsLayout, pathLabel);
-        _editCommandsButton.Click += (_, _) => EditCommands();
-        AddAutoRow(mappingsLayout, MakeButtonRow(_editCommandsButton));
-        page.Controls.Add(mappings);
-
-        var builtins = new CardPanel { Height = 274, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
-        var builtinsLayout = NewCardLayout(builtins);
-        AddCardTitle(builtinsLayout, "Built-in commands", "These phrases work without configuration.");
-        var grid = new TableLayoutPanel { ColumnCount = 2, RowCount = 5, Height = 152, Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0) };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        for (var row = 0; row < 5; row++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 20));
-        var phrases = new[]
-        {
-            "•  Show desktop",
-            "•  Minimize all windows",
-            "•  Restore all windows",
-            "•  Minimize this window",
-            "•  Lock my computer",
-            "•  Open Downloads",
-            "•  Open File Explorer",
-            "•  Open Task Manager",
-            "•  Open Settings",
-            "•  Close an app (asks first)",
-        };
-        for (var i = 0; i < phrases.Length; i++)
-        {
-            var item = MakeLabel(phrases[i], 9.25F, FontStyle.Regular);
-            item.Margin = new Padding(0);
-            grid.Controls.Add(item, i % 2, i / 2);
-        }
-        AddAutoRow(builtinsLayout, grid);
-        page.Controls.Add(builtins);
-    }
-
     private void BuildUpdatesPage()
     {
         var page = CreatePage("Updates");
@@ -659,7 +613,8 @@ internal sealed partial class MainForm : Form
                 break;
             case "Commands":
                 _pageTitle.Text = "Commands";
-                _pageSubtitle.Text = "Review built-ins and edit the apps your assistant can launch.";
+                _pageSubtitle.Text = "Manage phrases and what they open, right inside the app.";
+                RefreshCommandsList();
                 break;
             case "Updates":
                 _pageTitle.Text = "Updates";

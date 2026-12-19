@@ -15,6 +15,7 @@ internal sealed partial class MainForm
     private readonly ModernButton _privacyInfoButton = new() { Text = "How hands-free handles audio", Kind = ButtonKind.Link, Size = new Size(210, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _startupSettingsButton = new() { Text = "Startup settings", Kind = ButtonKind.Link, Size = new Size(112, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly List<ModernButton> _graceButtons = new();
+    private readonly List<ModernButton> _overlayPositionButtons = new();
     private readonly Label _micChip = new() { AutoSize = true, Text = "Microphone off", Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), UseMnemonic = false, Tag = "muted" };
 
     private TextBox _wakePhraseBox = null!;
@@ -104,12 +105,51 @@ internal sealed partial class MainForm
         page.Controls.Add(modeCard);
 
         // ----- floating bubble card -----
-        var bubbleCard = new CardPanel { Height = 208, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var bubbleCard = new CardPanel { Height = 352, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var bubbleLayout = NewCardLayout(bubbleCard);
         AddCardTitle(bubbleLayout, "Floating bubble", "What appears on screen while voice detection is active.");
         _volumeBubbleToggle.AccessibleName = "Show compact volume bubble while listening";
         _volumeBubbleToggle.CheckedChanged += OnVolumeBubbleToggleChanged;
         AddAutoRow(bubbleLayout, MakeSettingRow("Compact volume bubble (less intrusive)", "Show only a small volume indicator while listening, instead of the larger text bubble. Also appears while recording push-to-talk.", _volumeBubbleToggle));
+
+        var positionLabel = MakeLabel("Listening bar position", 9.25F, FontStyle.Bold);
+        positionLabel.Margin = new Padding(0, 6, 0, 2);
+        AddAutoRow(bubbleLayout, positionLabel);
+        var positionHelp = MakeLabel("Where the compact volume wave bar appears on the primary display. When compact mode is off, the larger hands-free bubble uses the same position.", 8.75F, FontStyle.Regular, "muted");
+        positionHelp.AutoSize = false;
+        positionHelp.Dock = DockStyle.Fill;
+        positionHelp.Height = 34;
+        positionHelp.Margin = new Padding(0, 0, 0, 4);
+        AddAutoRow(bubbleLayout, positionHelp);
+        var positionGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, RowCount = 2, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0) };
+        for (var column = 0; column < 3; column++) positionGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
+        for (var row = 0; row < 2; row++) positionGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (var index = 0; index < OverlayPosition.All.Length; index++)
+        {
+            var position = OverlayPosition.All[index];
+            var label = OverlayPosition.DisplayName(position);
+            var button = new ModernButton
+            {
+                Text = label,
+                Kind = ButtonKind.Secondary,
+                Size = new Size(150, 34),
+                Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+                Tag = position,
+                AccessibleName = label + " position",
+                Margin = new Padding(0, 0, 8, 6),
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            };
+            button.Click += (_, _) => OnOverlayPositionClicked(position);
+            _overlayPositionButtons.Add(button);
+            positionGrid.Controls.Add(button, index % 3, index / 3);
+        }
+        AddAutoRow(bubbleLayout, positionGrid);
+        var positionNote = MakeLabel("Hex also shows its own recording HUD while it captures; that HUD is controlled by Hex's indicator position setting. Use headphones if the wave bar and Hex's HUD overlap.", 8.25F, FontStyle.Regular, "muted");
+        positionNote.AutoSize = false;
+        positionNote.Dock = DockStyle.Fill;
+        positionNote.Height = 28;
+        positionNote.Margin = new Padding(0, 0, 0, 0);
+        AddAutoRow(bubbleLayout, positionNote);
         page.Controls.Add(bubbleCard);
 
         BuildMicrophoneCard(page);
@@ -226,6 +266,22 @@ internal sealed partial class MainForm
         RefreshHandsFreeUi();
     }
 
+    private void OnOverlayPositionClicked(string position)
+    {
+        if (_handsFreeUiSyncing || _maintenanceBusy || _shutdownStarted) return;
+        _settings.FloatingBubblePosition = OverlayPosition.Normalize(position);
+        SaveSettings();
+        ApplyBubblePositions();
+        AppLog.Info("FLOATING_BUBBLE_POSITION: " + _settings.FloatingBubblePosition);
+        RefreshHandsFreeUi();
+    }
+
+    private void ApplyBubblePositions()
+    {
+        try { _volumeBubble?.SetPosition(_settings.FloatingBubblePosition); } catch (ObjectDisposedException) { _volumeBubble = null; }
+        try { _bubble?.SetPosition(_settings.FloatingBubblePosition); } catch (ObjectDisposedException) { _bubble = null; }
+    }
+
     private void OnSavePhrasesClicked(object? sender, EventArgs e)
     {
         var wakeText = _wakePhraseBox.Text;
@@ -303,7 +359,25 @@ internal sealed partial class MainForm
 
     private void ShowHandsFreeInfo()
     {
-        ShowHandsFreeDialog(informational: true);
+        var modeSelected = HandsFreeSettings.IsOpenMic(_settings);
+        var state = _currentState;
+        var active = state is AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping;
+        var canTurnOn = !active && !_maintenanceBusy && !_shutdownStarted;
+        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational: true, handsFreeOn: modeSelected, canTurnOn: canTurnOn);
+        if (!Visible || WindowState == FormWindowState.Minimized) dialog.StartPosition = FormStartPosition.CenterScreen;
+        if (dialog.ShowDialog(this) != DialogResult.OK || modeSelected || !canTurnOn) return;
+
+        // "Turn on hands-free" in the audio explanation leads through the same consent dialog as the mode switch.
+        if (!HandsFreeSettings.IsConsentCurrent(_settings))
+        {
+            if (ShowHandsFreeDialog(informational: false) != DialogResult.OK) return;
+            HandsFreeSettings.AcceptConsent(_settings);
+            AppLog.Info("HANDSFREE_CONSENT_ACCEPTED: version=" + HandsFreeSettings.ConsentVersion);
+        }
+        _settings.ActivationMode = HandsFreeSettings.OpenMic;
+        SaveSettings();
+        AppLog.Info("HANDSFREE_ENABLED_FROM_INFO");
+        RefreshHandsFreeUi();
     }
 
     private bool EnsureHandsFreeConsentForStart()
@@ -349,6 +423,13 @@ internal sealed partial class MainForm
             {
                 button.Enabled = canEdit;
                 var selected = button.Tag is int value && value == HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceSeconds);
+                button.Kind = selected ? ButtonKind.Primary : ButtonKind.Secondary;
+                button.ApplyTheme(_palette, _palette.CardBackground);
+            }
+            foreach (var button in _overlayPositionButtons)
+            {
+                button.Enabled = !_maintenanceBusy && !_shutdownStarted;
+                var selected = button.Tag is string value && value == OverlayPosition.Normalize(_settings.FloatingBubblePosition);
                 button.Kind = selected ? ButtonKind.Primary : ButtonKind.Secondary;
                 button.ApplyTheme(_palette, _palette.CardBackground);
             }
@@ -494,6 +575,7 @@ internal sealed partial class MainForm
             try
             {
                 _volumeBubble ??= new VolumeBubble();
+                _volumeBubble.SetPosition(_settings.FloatingBubblePosition);
                 var compactAccent = compactListening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
                 _volumeBubble.ShowLevel(_currentInputLevel, compactAccent, synthetic: pttRecording);
             }
@@ -566,6 +648,7 @@ internal sealed partial class MainForm
         try
         {
             _bubble ??= new HandsFreeBubble();
+            _bubble.SetPosition(_settings.FloatingBubblePosition);
             _bubble.ShowState(title, detail, caption, accent);
         }
         catch (ObjectDisposedException)

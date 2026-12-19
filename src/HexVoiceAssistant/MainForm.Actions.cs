@@ -242,7 +242,8 @@ internal sealed partial class MainForm
         _stopButton.Enabled = canStop;
         _checkUpdatesButton.Enabled = canMaintain;
         _uninstallButton.Enabled = canMaintain;
-        _editCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+        _addCommandButton.Enabled = !_commandsLoadFailed && !_maintenanceBusy && !_shutdownStarted;
+        _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _openLogsButton.Enabled = !_shutdownStarted;
         _trayStartItem.Enabled = canStart;
         _trayStopItem.Enabled = canStop;
@@ -332,22 +333,6 @@ internal sealed partial class MainForm
         {
             AppLog.Error("OPEN_LOGS_FAILED: " + ex.Message);
             ShowErrorMessage("Could not open logs", ex.Message);
-        }
-    }
-
-    private void EditCommands()
-    {
-        try
-        {
-            ConfigStore.EnsureDefaultConfig();
-            var startInfo = new ProcessStartInfo("notepad.exe") { UseShellExecute = false };
-            startInfo.ArgumentList.Add(AppPaths.ConfigPath);
-            Process.Start(startInfo);
-        }
-        catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
-        {
-            AppLog.Error("EDIT_COMMANDS_FAILED: " + ex.Message);
-            ShowErrorMessage("Could not open command mappings", ex.Message);
         }
     }
 
@@ -491,7 +476,8 @@ internal sealed partial class MainForm
         _checkUpdatesButton.Enabled = false;
         _uninstallButton.Enabled = false;
         _openLogsButton.Enabled = false;
-        _editCommandsButton.Enabled = false;
+        _addCommandButton.Enabled = false;
+        _restoreCommandsButton.Enabled = false;
         _handsFreeStartButton.Enabled = false;
         _handsFreeStopButton.Enabled = false;
         _handsFreeToggle.Enabled = false;

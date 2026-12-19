@@ -10,13 +10,17 @@ internal sealed class HandsFreeConsentDialog : Form
     private readonly ModernButton _acceptButton;
     private readonly ModernButton _cancelButton;
     private readonly bool _informational;
+    private readonly bool _handsFreeOn;
+    private readonly bool _canTurnOn;
 
     public bool Accepted { get; private set; }
 
-    public HandsFreeConsentDialog(ThemePalette palette, string wakePhrase, string stopPhrase, bool informational = false)
+    public HandsFreeConsentDialog(ThemePalette palette, string wakePhrase, string stopPhrase, bool informational = false, bool handsFreeOn = false, bool canTurnOn = true)
     {
         _palette = palette;
         _informational = informational;
+        _handsFreeOn = handsFreeOn;
+        _canTurnOn = canTurnOn;
         Text = (informational ? "How hands-free handles audio" : "Turn on hands-free?") + " - " + AppInfo.Name;
         Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
         AutoScaleMode = AutoScaleMode.Font;
@@ -64,13 +68,19 @@ internal sealed class HandsFreeConsentDialog : Form
         AddSection(body, palette, "While hands-free is capturing", "Hex ignores its own dictation shortcut and CLI start/stop commands for that capture, and shows its recording HUD. Hex audio settings such as while-dictating behavior still apply.");
         root.Controls.Add(body, 0, 1);
 
-        var footer = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = informational ? 1 : 2, Dock = DockStyle.Fill, Margin = new Padding(0, 14, 0, 0), Padding = new Padding(0), BackColor = palette.CardBackground };
+        // Informational mode is a plain explanation: when hands-free is already on (for example while it is
+        // listening), there is no "Turn on hands-free" button at all. When it is off, the button is active and
+        // leads into the normal consent flow; it is only disabled while the assistant is running (with a note).
+        var showTurnOnInInfo = informational && !handsFreeOn;
+        var showStopNote = informational && !handsFreeOn && !canTurnOn;
+        var footerRowCount = !informational || showStopNote ? 2 : 1;
+        var footer = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = footerRowCount, Dock = DockStyle.Fill, Margin = new Padding(0, 14, 0, 0), Padding = new Padding(0), BackColor = palette.CardBackground };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var i = 0; i < footer.RowCount; i++) footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _consentToggle = new ToggleSwitch { AccessibleName = "I understand and want to turn on hands-free" };
         _consentToggle.ApplyTheme(palette, palette.CardBackground);
-        _acceptButton = new ModernButton { Text = "Turn on hands-free", Kind = ButtonKind.Primary, Size = new Size(190, 38), Enabled = false, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+        _acceptButton = new ModernButton { Text = "Turn on hands-free", Kind = ButtonKind.Primary, Size = new Size(190, 38), Enabled = informational ? canTurnOn : false, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
         _cancelButton = new ModernButton { Text = informational ? "Close" : "Cancel", Kind = ButtonKind.Secondary, Size = new Size(100, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
         _acceptButton.ApplyTheme(palette, palette.CardBackground);
         _cancelButton.ApplyTheme(palette, palette.CardBackground);
@@ -79,7 +89,7 @@ internal sealed class HandsFreeConsentDialog : Form
         CancelButton = _cancelButton;
 
         var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0), BackColor = palette.CardBackground };
-        row.Controls.Add(_acceptButton);
+        if (!informational || showTurnOnInInfo) row.Controls.Add(_acceptButton);
         row.Controls.Add(_cancelButton);
         if (!informational)
         {
@@ -94,7 +104,14 @@ internal sealed class HandsFreeConsentDialog : Form
         }
         else
         {
-            footer.Controls.Add(row, 0, 0);
+            if (showStopNote)
+            {
+                var stopNote = MakeLabel("Stop the assistant first to turn on hands-free.", 8.75F, FontStyle.Regular, palette);
+                stopNote.ForeColor = palette.TextSecondary;
+                stopNote.Margin = new Padding(0, 0, 0, 6);
+                footer.Controls.Add(stopNote, 0, 0);
+            }
+            footer.Controls.Add(row, 0, footerRowCount - 1);
         }
         root.Controls.Add(footer, 0, 2);
         Controls.Add(root);
@@ -110,6 +127,7 @@ internal sealed class HandsFreeConsentDialog : Form
     {
         base.OnShown(e);
         if (!_informational) _consentToggle.Focus();
+        else if (_handsFreeOn == false && _canTurnOn) _acceptButton.Focus();
         else _cancelButton.Focus();
     }
 

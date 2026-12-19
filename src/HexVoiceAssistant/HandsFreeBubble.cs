@@ -24,6 +24,7 @@ internal sealed class HandsFreeBubble : Form
     private string _detail = string.Empty;
     private string? _caption;
     private Color _accent = ListeningAccent;
+    private string _position = OverlayPosition.Default;
 
     public HandsFreeBubble()
     {
@@ -70,7 +71,7 @@ internal sealed class HandsFreeBubble : Form
             ClientSize = new Size(width, height);
             ApplyRegion();
         }
-        PositionBottomRight(s);
+        PositionOnScreen(s);
         AccessibleDescription = title + ". " + detail + (string.IsNullOrWhiteSpace(caption) ? string.Empty : ". " + caption);
         if (!Visible) Show();
         else
@@ -89,16 +90,21 @@ internal sealed class HandsFreeBubble : Form
     {
         base.OnShown(e);
         ApplyRegion();
-        PositionBottomRight(PixelScale);
+        PositionOnScreen(PixelScale);
         Invalidate();
     }
 
-    private void PositionBottomRight(float s)
+    /// <summary>Updates the preferred screen position (safe while hidden or visible).</summary>
+    public void SetPosition(string? position)
+    {
+        _position = OverlayPosition.Normalize(position);
+        if (IsHandleCreated) PositionOnScreen(PixelScale);
+    }
+
+    private void PositionOnScreen(float s)
     {
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-        Location = new Point(
-            area.Right - Width - (int)Math.Round(24 * s),
-            area.Bottom - Height - (int)Math.Round(24 * s));
+        Location = OverlayPosition.Compute(area, Size, s, _position);
     }
 
     private void ApplyRegion()

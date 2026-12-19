@@ -24,6 +24,7 @@ internal sealed class VolumeBubble : Form
     private double _targetLevel;
     private double _shownLevel;
     private Color _accent = HandsFreeBubble.ListeningAccent;
+    private string _position = OverlayPosition.Default;
     private bool _synthetic;
 
     public VolumeBubble()
@@ -74,7 +75,7 @@ internal sealed class VolumeBubble : Form
             ClientSize = new Size(width, height);
             ApplyRegion();
         }
-        PositionBottomRight(s);
+        PositionOnScreen(s);
         AccessibleDescription = synthetic ? "Push-to-talk microphone activity" : "Microphone level while listening";
         if (!Visible)
         {
@@ -106,7 +107,7 @@ internal sealed class VolumeBubble : Form
     {
         base.OnShown(e);
         ApplyRegion();
-        PositionBottomRight(PixelScale);
+        PositionOnScreen(PixelScale);
         Invalidate();
     }
 
@@ -122,12 +123,17 @@ internal sealed class VolumeBubble : Form
         Invalidate();
     }
 
-    private void PositionBottomRight(float s)
+    /// <summary>Updates the preferred screen position (safe while hidden or visible).</summary>
+    public void SetPosition(string? position)
+    {
+        _position = OverlayPosition.Normalize(position);
+        if (IsHandleCreated) PositionOnScreen(PixelScale);
+    }
+
+    private void PositionOnScreen(float s)
     {
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-        Location = new Point(
-            area.Right - Width - (int)Math.Round(24 * s),
-            area.Bottom - Height - (int)Math.Round(24 * s));
+        Location = OverlayPosition.Compute(area, Size, s, _position);
     }
 
     private void ApplyRegion()
