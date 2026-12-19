@@ -137,6 +137,60 @@ public static class AppLauncher
         return null;
     }
 
+    private static readonly HashSet<string> StartMenuFillerWords = new(StringComparer.Ordinal)
+    {
+        "the", "a", "an", "app", "application", "program", "please", "browser", "client", "launcher",
+    };
+
+    /// <summary>A Start Menu shortcut discovered for an "open ..." request that was not in applications.json.</summary>
+    public sealed record StartMenuApplication(string Name, string ShortcutPath);
+
+    /// <summary>
+    /// Finds an installed app by an exact Start Menu shortcut name. Filler words such as "browser" or "app" are
+    /// ignored, so "Brave Browser" resolves the "Brave" shortcut and "Discord Canary" resolves its own shortcut.
+    /// This is deliberately not a fuzzy search: unmatched requests must not launch an arbitrary installed app.
+    /// </summary>
+    public static StartMenuApplication? FindStartMenuApplication(string? requested)
+    {
+        var wanted = VoiceCommandText.Normalize(requested);
+        var wantedCore = StartMenuCoreWords(wanted);
+        if (wanted.Length == 0 || wantedCore.Count == 0) return null;
+
+        StartMenuApplication? coreMatch = null;
+        foreach (var shortcut in EnumerateStartMenuShortcuts())
+        {
+            var shortcutName = Path.GetFileNameWithoutExtension(shortcut);
+            var normalized = VoiceCommandText.Normalize(shortcutName);
+            if (normalized.Length == 0) continue;
+            if (normalized == wanted) return new StartMenuApplication(shortcutName, shortcut);
+
+            var shortcutCore = StartMenuCoreWords(normalized);
+            if (coreMatch is null && shortcutCore.Count > 0 && shortcutCore.SequenceEqual(wantedCore))
+                coreMatch = new StartMenuApplication(shortcutName, shortcut);
+        }
+        return coreMatch;
+    }
+
+    /// <summary>Opens an installed app by exact Start Menu name. Returns false with no error when nothing matched.</summary>
+    public static bool TryOpenStartMenuApp(string? requested, out string matchedName, out string? error)
+    {
+        error = null;
+        matchedName = string.Empty;
+        var match = FindStartMenuApplication(requested);
+        if (match is null) return false;
+        matchedName = match.Name;
+        try
+        {
+            StartWithShell(match.ShortcutPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
     private static string? FindStartMenuShortcut(IEnumerable<string> names)
     {
         var wanted = names
@@ -145,35 +199,68 @@ public static class AppLauncher
             .ToHashSet(StringComparer.Ordinal);
         if (wanted.Count == 0) return null;
 
-        foreach (var folder in new[] { Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu })
+        foreach (var file in EnumerateStartMenuShortcuts())
         {
-            var root = Environment.GetFolderPath(folder);
-            if (string.IsNullOrEmpty(root)) continue;
-            var programs = Path.Combine(root, "Programs");
-            if (!Directory.Exists(programs)) continue;
+            var shortcutName = VoiceCommandText.Normalize(Path.GetFileNameWithoutExtension(file));
+            if (wanted.Contains(shortcutName)) return file;
+        }
+        return null;
+    }
 
+    private static List<string> StartMenuCoreWords(string normalized) =>
+        normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => !StartMenuFillerWords.Contains(word)).ToList();
+
+    private static IEnumerable<string> EnumerateStartMenuShortcuts()
+    {
+        foreach (var programs in StartMenuProgramsDirectories())
+        {
+            if (!Directory.Exists(programs)) continue;
             var options = new EnumerationOptions
             {
                 RecurseSubdirectories = true,
                 IgnoreInaccessible = true,
                 MatchCasing = MatchCasing.CaseInsensitive,
             };
+            List<string> files;
             try
             {
-                foreach (var file in Directory.EnumerateFiles(programs, "*", options))
-                {
-                    var extension = Path.GetExtension(file);
-                    if (!extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) &&
-                        !extension.Equals(".url", StringComparison.OrdinalIgnoreCase)) continue;
-                    var shortcutName = VoiceCommandText.Normalize(Path.GetFileNameWithoutExtension(file));
-                    if (wanted.Contains(shortcutName)) return file;
-                }
+                files = Directory.EnumerateFiles(programs, "*", options)
+                    .Where(file =>
+                    {
+                        var extension = Path.GetExtension(file);
+                        return extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ||
+                               extension.Equals(".url", StringComparison.OrdinalIgnoreCase);
+                    })
+                    .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Keep searching the other Start Menu location.
+                continue;
             }
+            foreach (var file in files) yield return file;
         }
-        return null;
+    }
+
+    internal static IReadOnlyList<string> StartMenuProgramsDirectories()
+    {
+        // Test-only override: semicolon-separated Programs-like folders to search instead of the real Start Menu.
+        var overridden = Environment.GetEnvironmentVariable("HEXVOICE_START_MENU_SEARCH_DIRS");
+        if (!string.IsNullOrWhiteSpace(overridden))
+        {
+            return overridden.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(directory => Path.GetFullPath(directory))
+                .ToArray();
+        }
+
+        var folders = new List<string>();
+        foreach (var special in new[] { Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu })
+        {
+            var root = Environment.GetFolderPath(special);
+            if (string.IsNullOrEmpty(root)) continue;
+            folders.Add(Path.Combine(root, "Programs"));
+        }
+        return folders;
     }
 }

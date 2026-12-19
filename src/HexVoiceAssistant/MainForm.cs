@@ -484,6 +484,8 @@ internal sealed partial class MainForm : Form
         bottom.Controls.Add(howCard, 0, 0);
         bottom.Controls.Add(examplesCard, 1, 0);
         page.Controls.Add(bottom);
+
+        BuildHistoryCard(page);
     }
 
     private void BuildAppearancePage()

@@ -4,7 +4,7 @@ This page explains why Windows may show **“Windows protected your PC”** / **
 
 ## Current status
 
-As of **v0.12.0**, release EXEs are **not code-signed**. That is why SmartScreen shows **Publisher: Unknown publisher**. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+As of **v0.13.0**, release EXEs are **not code-signed**. That is why SmartScreen shows **Publisher: Unknown publisher**. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 
 The release workflow already supports optional Authenticode signing. Once a trusted code-signing certificate (or Azure Artifact Signing / Trusted Signing account) is configured as repository secrets, the same workflow signs the EXE before generating `SHA256SUMS.txt`. Until then, releases remain unsigned, and SmartScreen may warn.
 
@@ -16,11 +16,13 @@ The release workflow already supports optional Authenticode signing. Once a trus
    Get-FileHash .\HexVoiceAssistant.exe -Algorithm SHA256
    ```
 
-   Compare it with `SHA256SUMS.txt` on the release. For **v0.12.0** the value is:
+   Compare it with `SHA256SUMS.txt` on the release and the EXE SHA-256 in that release's notes. For **v0.12.0** the value was:
 
    ```text
    HexVoiceAssistant.exe  204efba95c155cc85ad4c9505f95e2a2d4be231f442876bb8cda15898bac2f1e
    ```
+
+   The v0.13.0 hash is in its release notes and `SHA256SUMS.txt`.
 
    A browser duplicate such as `HexVoiceAssistant (1).exe` is the same build if its hash matches; the file name does not matter.
 2. If it matches, choose **More info → Run anyway** in SmartScreen. If you downloaded it from somewhere else or the hash does not match, delete it and download again from the official release.
@@ -118,7 +120,7 @@ Get-AuthenticodeSignature .\HexVoiceAssistant.exe | Format-List Status, StatusMe
 
 `Status` should be `Valid` and the signer subject should show **Revolx** (or the legal publisher name on the certificate). You can also verify the SHA-256 against `SHA256SUMS.txt`. If the release is still unsigned, `Status` will be `NotSigned`.
 
-To verify on a machine without opening PowerShell: right-click the EXE → **Properties → Digital Signatures**, or use `signtool verify /pa /v HexVoiceAssistant.exe`.
+To verify on a machine without opening PowerShell: right-click the EXE → **Properties → Digital Signatures**, or use `signtool verify /pa /v HexVoiceAssistant.exe`. If the file is unsigned (as v0.13.0 is), **Digital Signatures** will be absent and the hash check is the available integrity check.
 
 ## Signing an already-published release asset (manual, only if you have a certificate)
 

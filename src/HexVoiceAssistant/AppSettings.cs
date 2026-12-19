@@ -18,6 +18,7 @@ public sealed class AppSettings
     public int SilenceGraceSeconds { get; set; } = 5;
     public string? HandsFreeConsentVersion { get; set; }
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
+    public bool CompactVolumeBubble { get; set; } = false;
 }
 
 public static class SettingsStore

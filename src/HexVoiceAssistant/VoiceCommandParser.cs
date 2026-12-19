@@ -37,6 +37,22 @@ public static class VoiceCommandParser
     private static readonly Regex CloseRegex = new(@"^(?:close|quit|exit|shut down)\s+(.+)$", RegexOptions.Compiled);
     private static readonly Regex LaunchRegex = new(@"^(?:open(?:\s+up)?|launch|start|run|bring up|fire up|load)\s+(.+)$", RegexOptions.Compiled);
 
+    /// <summary>
+    /// Returns the app name from an "open ..." (or bare app-name) request, for the Start Menu fallback used when
+    /// the configured catalog did not match. Returns null for close requests and empty text so a close or a
+    /// non-launch utterance can never fall through to launching an app.
+    /// </summary>
+    public static string? GetFallbackOpenTarget(string? transcript)
+    {
+        var text = VoiceCommandText.PrepareCommandText(transcript);
+        if (text.Length == 0 || CloseRegex.IsMatch(text)) return null;
+        var match = LaunchRegex.Match(text);
+        var requested = match.Success
+            ? VoiceCommandText.CleanRequestedTarget(match.Groups[1].Value)
+            : VoiceCommandText.CleanRequestedTarget(text);
+        return requested.Length == 0 ? null : requested;
+    }
+
     public static VoiceAction Parse(string? transcript, AppCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
