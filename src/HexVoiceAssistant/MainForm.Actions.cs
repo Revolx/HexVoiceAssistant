@@ -182,7 +182,7 @@ internal sealed partial class MainForm
 
     private async Task StartAssistantAsync(bool autoStart = false)
     {
-        if (_maintenanceBusy || _shutdownStarted) return;
+        if (_maintenanceBusy || _shutdownStarted || _micTestRecording || _micTestPlaying) return;
         if (!autoStart && !EnsureHandsFreeConsentForStart()) return;
         try
         {
@@ -231,7 +231,7 @@ internal sealed partial class MainForm
         var active = state is AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or
             AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping;
         var installed = !_portable && InstallationService.IsRunningInstalled();
-        var canStart = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted;
+        var canStart = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted && !_micTestRecording && !_micTestPlaying;
         var canStop = active && state != AssistantState.Stopping && !_shutdownStarted;
         var canMaintain = !active && !_maintenanceBusy && !_updateFlowRunning && installed && !_shutdownStarted;
         var canChangeSettings = !_maintenanceBusy && !_shutdownStarted;
@@ -477,6 +477,7 @@ internal sealed partial class MainForm
         if (_shutdownStarted) return;
 
         _shutdownStarted = true;
+        try { _micTestCts?.Cancel(); } catch (ObjectDisposedException) { }
         try { _bubble?.HideBubble(); } catch (ObjectDisposedException) { }
         try { _volumeBubble?.HideBubble(); } catch (ObjectDisposedException) { }
         if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
