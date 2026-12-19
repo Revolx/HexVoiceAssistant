@@ -13,6 +13,9 @@ internal sealed partial class MainForm
     private readonly ModernComboBox _micSourceCombo = new();
     private readonly ModernButton _micRefreshButton = new() { Text = "Refresh", Kind = ButtonKind.Secondary, Size = new Size(104, 42), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _micTestButton = new() { Text = "Hear yourself back (5s)", Kind = ButtonKind.Secondary, Size = new Size(190, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _micPauseButton = new() { Text = "Pause", Kind = ButtonKind.Secondary, Size = new Size(92, 38), Enabled = false, Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _micStopButton = new() { Text = "Stop", Kind = ButtonKind.DangerSubtle, Size = new Size(84, 38), Enabled = false, Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly MicrophoneTestMonitor _micTestMonitor = new();
     private Label? _micSourceStatus;
     private Label? _micTestStatus;
     private bool _micUiSyncing;
@@ -21,6 +24,9 @@ internal sealed partial class MainForm
     private bool _micApplying;
     private bool _micTestRecording;
     private bool _micTestPlaying;
+    private MicrophoneTestStage? _micTestStage;
+    private MicrophoneTestSession? _micTestSession;
+    private int _micTestGeneration;
     private string? _currentHexMic;
     private List<string> _micDevices = new();
     private CancellationTokenSource? _micTestCts;
@@ -56,16 +62,27 @@ internal sealed partial class MainForm
         _micSourceStatus.Margin = new Padding(0, 0, 0, 6);
         AddAutoRow(layout, _micSourceStatus);
 
+        _micTestMonitor.Dock = DockStyle.Fill;
+        AddAutoRow(layout, _micTestMonitor);
+
         var testRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0) };
-        _micTestButton.Margin = new Padding(0, 0, 10, 0);
+        _micTestButton.Margin = new Padding(0, 0, 8, 0);
         _micTestButton.Click += async (_, _) => await ToggleMicrophoneTestAsync();
+        _micPauseButton.Margin = new Padding(0, 0, 8, 0);
+        _micPauseButton.AccessibleDescription = "Pause or resume the microphone test";
+        _micPauseButton.Click += OnMicPauseClicked;
+        _micStopButton.Margin = new Padding(0, 0, 8, 0);
+        _micStopButton.AccessibleDescription = "Stop the microphone test";
+        _micStopButton.Click += OnMicStopClicked;
         testRow.Controls.Add(_micTestButton);
+        testRow.Controls.Add(_micPauseButton);
+        testRow.Controls.Add(_micStopButton);
         AddAutoRow(layout, testRow);
 
-        _micTestStatus = MakeLabel("Records up to 5 seconds from the selected source, then plays it back through your default speakers. Nothing is saved or sent. Use headphones to avoid feedback; stop the assistant first.", 8.5F, FontStyle.Regular, "muted");
+        _micTestStatus = MakeLabel("Records up to 5 seconds from the selected source, then plays it back through your default speakers. Pause holds the test; Stop ends it. Nothing is saved or sent. Use headphones; stop the assistant first.", 8.5F, FontStyle.Regular, "muted");
         _micTestStatus.AutoSize = false;
         _micTestStatus.Dock = DockStyle.Fill;
-        _micTestStatus.Height = 40;
+        _micTestStatus.Height = 46;
         _micTestStatus.Margin = new Padding(0, 0, 0, 0);
         AddAutoRow(layout, _micTestStatus);
 
@@ -219,70 +236,158 @@ internal sealed partial class MainForm
 
     private async Task ToggleMicrophoneTestAsync()
     {
-        if (_micTestPlaying || IsDisposed) return;
+        if (IsDisposed) return;
         if (_micTestRecording)
         {
-            try { _micTestCts?.Cancel(); }
-            catch (ObjectDisposedException) { }
+            // Legacy "Stop and play back": finish recording early and play what was captured.
+            _micTestSession?.FinishRecording();
             return;
         }
-        if (_service.IsActive || _maintenanceBusy || _shutdownStarted || _micLoading || _micApplying) return;
+        if (_micTestPlaying || _service.IsActive || _maintenanceBusy || _shutdownStarted || _micLoading || _micApplying) return;
         var option = _micSourceCombo.SelectedItem as MicrophoneOption ?? new MicrophoneOption(null, HexMicrophone.DefaultLabel);
         var stopCts = new CancellationTokenSource();
         _micTestCts = stopCts;
+        var generation = ++_micTestGeneration;
         _micTestRecording = true;
+        _micTestPlaying = false;
+        _micTestStage = MicrophoneTestStage.Starting;
         _micTestButton.Text = "Stop and play back";
+        _micPauseButton.Text = "Pause";
+        _micPauseButton.Enabled = true;
+        _micStopButton.Enabled = true;
+        _micTestMonitor.SetState(MicrophoneMonitorState.Idle);
         SetMicTestStatus("Starting the microphone test...", "muted");
         RefreshHandsFreeUi();
+        var session = new MicrophoneTestSession(option.Value, 5,
+            progress => PostToUi(() => { if (_micTestGeneration == generation) OnMicrophoneTestProgress(progress); }));
+        _micTestSession = session;
         try
         {
-            await MicrophoneTest.RunAsync(option.Value, 5, message => PostToUi(() => OnMicrophoneTestStatus(message)), stopCts.Token);
-            if (!IsDisposed) SetMicTestStatus("Playback finished. If you heard yourself, this microphone works; if not, check the source, volume, or headphones.", "success");
+            var outcome = await session.RunAsync(stopCts.Token);
+            if (!IsDisposed && _micTestGeneration == generation)
+            {
+                if (outcome == MicrophoneTestOutcome.Finished)
+                {
+                    SetMicTestStatus("Playback finished. If you heard yourself, this microphone works; if not, check the source, volume, or headphones.", "success");
+                    _micTestMonitor.SetState(MicrophoneMonitorState.Finished);
+                }
+                else
+                {
+                    SetMicTestStatus("Microphone test stopped.", "muted");
+                    _micTestMonitor.SetState(MicrophoneMonitorState.Stopped);
+                }
+            }
         }
         catch (OperationCanceledException)
         {
-            if (!IsDisposed) SetMicTestStatus("Microphone test stopped.", "muted");
+            if (!IsDisposed)
+            {
+                SetMicTestStatus("Microphone test stopped.", "muted");
+                _micTestMonitor.SetState(MicrophoneMonitorState.Stopped);
+            }
         }
         catch (Exception ex)
         {
-            if (!IsDisposed) SetMicTestStatus("Microphone test failed: " + ShortenHistory(ex.Message, 210), "danger");
+            if (!IsDisposed)
+            {
+                SetMicTestStatus("Microphone test failed: " + ShortenHistory(ex.Message, 210), "danger");
+                _micTestMonitor.SetState(MicrophoneMonitorState.Idle);
+            }
         }
         finally
         {
+            // Invalidate queued progress from this run before resetting the controls.
+            _micTestGeneration++;
             _micTestRecording = false;
             _micTestPlaying = false;
+            _micTestStage = null;
+            _micTestSession = null;
             try { _micTestCts?.Dispose(); } catch { }
             _micTestCts = null;
             if (!IsDisposed)
             {
                 _micTestButton.Text = "Hear yourself back (5s)";
+                _micPauseButton.Text = "Pause";
+                _micPauseButton.Enabled = false;
+                _micStopButton.Enabled = false;
                 RefreshHandsFreeUi();
             }
         }
     }
 
-    private void OnMicrophoneTestStatus(string message)
+    private void OnMicPauseClicked(object? sender, EventArgs e)
     {
-        if (IsDisposed || _micTestStatus is null) return;
-        if (message.StartsWith("Playing back", StringComparison.OrdinalIgnoreCase))
+        var session = _micTestSession;
+        if (session is null || IsDisposed) return;
+        if (_micTestStage is MicrophoneTestStage.RecordingPaused or MicrophoneTestStage.PlaybackPaused)
+            session.Resume();
+        else if (_micTestStage is MicrophoneTestStage.Recording or MicrophoneTestStage.Playing)
+            session.Pause();
+    }
+
+    private void OnMicStopClicked(object? sender, EventArgs e)
+    {
+        if (IsDisposed) return;
+        _micTestSession?.Stop();
+    }
+
+    /// <summary>Applies one progress snapshot on the UI thread: monitor first, then stage-driven controls and copy.</summary>
+    private void OnMicrophoneTestProgress(MicrophoneTestProgress progress)
+    {
+        if (IsDisposed) return;
+        _micTestMonitor.SetProgress(progress.Stage, progress.InputLevel, progress.PlaybackLevel, progress.ElapsedSeconds, progress.DurationSeconds);
+        if (_micTestStage == progress.Stage) return;
+        _micTestStage = progress.Stage;
+        switch (progress.Stage)
         {
-            _micTestRecording = false;
-            _micTestPlaying = true;
-            _micTestButton.Text = "Playing back...";
-            SetMicTestStatus("Playing your recording through the default speakers...", "accent");
-            RefreshHandsFreeUi();
-            return;
+            case MicrophoneTestStage.Starting:
+                SetMicTestStatus("Starting the microphone test...", "muted");
+                break;
+            case MicrophoneTestStage.Recording:
+                _micTestRecording = true;
+                _micTestPlaying = false;
+                _micTestButton.Text = "Stop and play back";
+                _micPauseButton.Text = "Pause";
+                SetMicTestStatus("Recording... speak now (up to 5 s). Use Pause to hold the recording, Stop and play back to finish early, or Stop to end the test.", "accent");
+                break;
+            case MicrophoneTestStage.RecordingPaused:
+                _micTestRecording = true;
+                _micTestPlaying = false;
+                _micPauseButton.Text = "Resume";
+                SetMicTestStatus("Recording paused. Click Resume to continue, Stop and play back to hear what you have, or Stop to end the test.", "warning");
+                break;
+            case MicrophoneTestStage.Playing:
+                _micTestRecording = false;
+                _micTestPlaying = true;
+                _micPauseButton.Text = "Pause";
+                SetMicTestStatus("Playing your recording through the default speakers... Use Pause to hold playback or Stop to end the test.", "accent");
+                break;
+            case MicrophoneTestStage.PlaybackPaused:
+                _micTestRecording = false;
+                _micTestPlaying = true;
+                _micPauseButton.Text = "Resume";
+                SetMicTestStatus("Playback paused. Click Resume to continue or Stop to end the test.", "warning");
+                break;
+            case MicrophoneTestStage.Finished:
+                _micTestRecording = false;
+                _micTestPlaying = false;
+                SetMicTestStatus("Playback finished. If you heard yourself, this microphone works; if not, check the source, volume, or headphones.", "success");
+                break;
+            case MicrophoneTestStage.Stopped:
+                _micTestRecording = false;
+                _micTestPlaying = false;
+                SetMicTestStatus("Microphone test stopped.", "muted");
+                break;
         }
-        if (message.StartsWith("Recording", StringComparison.OrdinalIgnoreCase))
-        {
-            _micTestRecording = true;
-            _micTestPlaying = false;
-            _micTestButton.Text = "Stop and play back";
-            SetMicTestStatus(message + " Click Stop and play back when finished.", "accent");
-            RefreshHandsFreeUi();
-            return;
-        }
-        SetMicTestStatus(message, "muted");
+        SyncMicTestButtons();
+        RefreshHandsFreeUi();
+    }
+
+    private void SyncMicTestButtons()
+    {
+        var active = _micTestStage is MicrophoneTestStage.Recording or MicrophoneTestStage.RecordingPaused or MicrophoneTestStage.Playing or MicrophoneTestStage.PlaybackPaused;
+        _micPauseButton.Enabled = active;
+        _micStopButton.Enabled = active;
     }
 
     private void SetMicSourceStatus(string text, string tag)

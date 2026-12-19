@@ -38,11 +38,16 @@ $searchDir = Join-Path $root "startmenu-search"
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $searchDir, $OutDir | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 foreach($appName in @("Fake Brave", "Fake Notepad", "Fake Music")){ [System.IO.File]::WriteAllText((Join-Path $searchDir ($appName + ".lnk")), "stub shortcut") }
+# More than 60 Start Menu shortcuts so the picker's "show every app" behavior is covered. They sort after the fake
+# apps used by the other checks so those stay at the top of the unscrolled list.
+for($i=1; $i -le 70; $i++){ $bulkName = "Zzz Fake App " + $i.ToString("00"); [System.IO.File]::WriteAllText((Join-Path $searchDir ($bulkName + ".lnk")), "stub shortcut") }
+# Fake shell AppsFolder (Store) entries: a store-only app (Spotify) and a duplicate of a Start Menu app (Fake Music).
+$fakeAppsFolder = "Spotify=SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify;Fake Music=FakeMusic.FakeMusic_zpdnekdrzrea0!Music"
 $settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="1807c62b333948365940a2b1e444a0655abc0ae9131386c47c73aa06ef1e17d1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
 $settingsPath = Join-Path $data "app-settings.json"
 [System.IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json), $utf8)
 $configPath = Join-Path $data "applications.json"
-$env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_START_MENU_SEARCH_DIRS=$searchDir; $env:HEXVOICE_HEX_PATH=$FakeHex; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_SETTINGS_STATE=(Join-Path $root "hex-state.json"); Remove-Item Env:HEXVOICE_HEX_API_CONFIG -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_MIC_TEST_FAKE -ErrorAction SilentlyContinue
+$env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_START_MENU_SEARCH_DIRS=$searchDir; $env:HEXVOICE_APPS_FOLDER_ENTRIES=$fakeAppsFolder; $env:HEXVOICE_HEX_PATH=$FakeHex; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_SETTINGS_STATE=(Join-Path $root "hex-state.json"); Remove-Item Env:HEXVOICE_HEX_API_CONFIG -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_MIC_TEST_FAKE -ErrorAction SilentlyContinue
 $proc = $null; $script:win = $null
 $results = New-Object System.Collections.ArrayList
 function Check([string]$n,[bool]$c,$d="") { [void]$results.Add(@{n=$n;ok=$c;d=$d}); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
@@ -116,6 +121,27 @@ try {
     Check "editor shows the installed apps list" ($null -ne $list)
     $fakeBrave = Find-ListItem $dlg "Fake Brave"
     Check "Start Menu app search lists installed apps" ($null -ne $fakeBrave)
+    # Every installed app must be listed when the search is empty: 73 fake Start Menu shortcuts + Spotify from the
+    # fake shell AppsFolder = 74. (The duplicate Store "Fake Music" is deduped in favour of the shortcut.)
+    $childCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
+    $childCount = $list.FindAll([System.Windows.Automation.TreeScope]::Children,$childCond).Count
+    Check "editor lists all 74 installed apps (not capped at 60)" ($childCount -eq 74) ("items=" + $childCount)
+
+    # Typing "spotify" must find the Store app even though it has no Start Menu shortcut.
+    Set-Value $dlg "Search installed apps" "spotify"
+    Start-Sleep -Milliseconds 500
+    $spotifyItem = Find-ListItem $dlg "Spotify"
+    Check "typing spotify filters to the Store app" ($null -ne $spotifyItem -and $null -eq (Find-ListItem $dlg "Fake Brave") -and $null -eq (Find-ListItem $dlg "Fake Music")) ("spotify=" + ($null -ne $spotifyItem))
+    if($spotifyItem){ Select-UiListItem $list $spotifyItem; Start-Sleep -Milliseconds 700 }
+    $storeTarget = Get-Value $dlg "Open target"
+    Check "picking Spotify fills its shell:AppsFolder launch target" ($storeTarget -eq "shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") ("target=" + $storeTarget)
+    $storePhrase = Get-Value $dlg "Command phrase"
+    Check "picking a Store app fills the phrase when empty" ($storePhrase -eq "Spotify") ("phrase=" + $storePhrase)
+    Check "picking a Store app does not guess a close process name" ((Get-Value $dlg "Close process names") -eq "") ("processes=" + (Get-Value $dlg "Close process names"))
+    Save-Shot "command-editor-store-spotify" $dlgH
+    Set-Value $dlg "Command phrase" ""
+    Start-Sleep -Milliseconds 150
+
     Set-Value $dlg "Search installed apps" "brave"
     Start-Sleep -Milliseconds 500
     $fakeBrave = Find-ListItem $dlg "Fake Brave"
@@ -123,7 +149,8 @@ try {
     $dlgClear = Find-Button $dlg "Clear search"
     Check "editor search clear button appears while text is present" ($null -ne $dlgClear)
     if($dlgClear){ Click-Button $dlg "Clear search"; Start-Sleep -Milliseconds 600 }
-    Check "editor search clear empties text and restores the full app list" ((Get-Value $dlg "Search installed apps") -eq "" -and ($null -ne (Find-ListItem $dlg "Fake Music")))
+    $restoredCount = $list.FindAll([System.Windows.Automation.TreeScope]::Children,$childCond).Count
+    Check "editor search clear empties text and restores all 74 apps" ((Get-Value $dlg "Search installed apps") -eq "" -and ($null -ne (Find-ListItem $dlg "Fake Music")) -and ($restoredCount -eq 74)) ("items=" + $restoredCount)
     Check "editor search clear button hides again when empty" ($null -eq (Find-Button $dlg "Clear search"))
     Set-Value $dlg "Search installed apps" "brave"
     Start-Sleep -Milliseconds 500

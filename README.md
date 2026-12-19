@@ -5,11 +5,11 @@
 [![CI](https://github.com/Revolx/HexVoiceAssistant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Revolx/HexVoiceAssistant/actions/workflows/ci.yml)
 
 Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Left Alt** to dictate through [Hex](https://anoma.ly/hex),
-and the app turns what you said into an approved action — a built-in command, an app you configured, or an installed Start Menu app.
+and the app turns what you said into an approved action — a built-in command, an app you configured, or an installed Start Menu or Microsoft Store app.
 Optional **Hands-free** mode listens for a wake phrase instead. Push-to-talk is the default; hands-free is strictly opt-in.
 It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package.
 
-**Current version:** **0.21.2** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.22.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![Hex Voice Assistant main window in the Dark theme](docs/images/main-window.png)
 
@@ -18,15 +18,22 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 - **Push-to-talk, the default.** Hold **Ctrl + Left Alt**, speak, then release. There is no wake phrase and capture starts only while the chord is held.
   Hex's CLI handles dictation, and a shortcut guard moves a colliding Hex Ctrl+Alt binding out of the way while the assistant runs and restores it on stop.
 - **Hands-free, opt-in.** Turn it on under **Hands-free** and accept the consent. Say your wake phrase (default "hey computer") at the very start of an utterance,
-  finish with the stop phrase or silence grace, and the final post-wake transcript is matched locally. Requires Hex 3.9.0+ on Windows with a GGUF streaming model.
-- **Commands without JSON.** Search, add, edit, remove, or restore commands on **Commands**. The editor picks installed Start Menu apps, fills targets and close processes,
+  finish with the stop phrase or silence grace, and the final post-wake transcript is matched locally. Short wake phrases tolerate letter spacing ("Hey, P.C." for "hey pc"), and a final fallback transcript that drops the wake still runs the command. While listening, Hex's own HUD is hidden and the app's single bubble is the status surface. Requires Hex 3.9.0+ on Windows with a GGUF streaming model.
+- **Commands without JSON.** Search, add, edit, remove, or restore commands on **Commands**. The editor lists every installed app - Start Menu shortcuts and Microsoft Store apps (Spotify and friends) - fills targets, and suggests close processes where safe;
   validates changes, and saves atomically. Exact Start Menu names such as "Open Brave" work without a mapping; close requests always ask first.
-- **Microphone choice and listening feedback.** Choose **System default** or a microphone Hex lists, and **Hear yourself back (5s)** without saving audio.
+- **Microphone choice and listening feedback.** Choose **System default** or a microphone Hex lists, and **Hear yourself back (5s)** with a live input/playback level monitor, Pause/Resume and Stop, without saving audio.
   The optional compact listening wave is a 126×30 dotted pill in any of six screen positions; the alternative is a full live-caption bubble.
 - **Updates that stay out of the way.** One version card holds progress, errors, **Restart to update**, and **What's new** (including skipped versions).
   Verified updates stage in the background and install when you fully exit; there are no update popups. Each release includes a versioned download copy and checksums.
 - **A desktop app that fits in.** Seven themes, a themed tray menu, session-only recent commands on Home, minimize-to-tray, Start with Windows,
   and a per-user install with optional custom folder and uninstall. No administrator rights are needed; **--portable** runs in place.
+
+### New in 0.22.0
+
+- **Hear yourself back, visibly:** the microphone test now shows a live **input level monitor while recording** and a **playback level monitor** while it plays back, with elapsed time and percent readouts. **Pause / Resume** and **Stop** buttons control both recording and playback. Nothing is saved or sent.
+- **Add command finds every app:** the picker now merges Start Menu shortcuts with **Microsoft Store apps** (for example Spotify) and no longer stops at 60 apps. Typing filters the full list; picking a Store app fills its `shell:AppsFolder\...` launch target. Saying **"open Spotify"** also works without adding a command, and Store apps can be closed by process name if you supply one.
+- **Hands-free hears you reliably:** **"hey pc"** now matches **"Hey, P.C."**, **"hey p c"** and **"heypc"** (boundary-checked), and when Hex's final fallback transcript drops the wake phrase after live partials woke the session, the command is still used — or the last live caption if the final came back empty. Ambient pre-wake speech is still rejected, and the stop phrase, silence grace and 30-second limit are unchanged.
+- **One clean hands-free popup:** Hex's own recording HUD — the floating **Hex symbol** — is hidden while hands-free listens and restored on stop (or on the next launch after a crash). Start/success tray-notification duplicates are suppressed while the app's bubble is on screen; errors still notify, and the bubble stays at your chosen position.
 
 ### New in 0.21.2
 
@@ -84,7 +91,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.21.2.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
+1. Download **HexVoiceAssistant-0.22.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
    each release also includes SHA256SUMS.txt and LICENSE. Or [build it yourself](docs/DEVELOPMENT.md#build-test-and-publish).
 2. Run the EXE and accept the license. On first run, keep the default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) or choose a dedicated custom folder.
    The app installs per-user, creates Desktop and Start Menu shortcuts plus an Installed apps entry, then opens the installed copy.
@@ -93,7 +100,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 4. Keep the app current from **Updates → Check for updates**. You can also enable **Check for updates when this app opens** so verified updates download in the background
    and install when you fully exit, or use **Restart to update** to apply one immediately.
 
-> **SmartScreen:** v0.21.2 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
+> **SmartScreen:** v0.22.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
 > Verify the file's SHA-256 against SHA256SUMS.txt, then choose **More info → Run anyway**. In-app updates avoid the browser prompt; the real fix is trusted code signing.
 > See [Code signing and SmartScreen](docs/CODE_SIGNING.md) and [Troubleshooting](docs/TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 
@@ -155,4 +162,4 @@ it is **not** an OSI-approved open-source license. Personal and noncommercial us
 Releases up to and including **v0.8.0** remain available under the MIT License. See [LICENSE](LICENSE) for the full terms; this summary is not legal advice.
 
 The first run shows the full license and requires **Agree and continue**; **Decline and exit** leaves nothing installed. The same license is embedded in the app under **License**
-and shipped with every release. The license text was not changed for v0.21.2, so existing installs do not need to accept it again.
+and shipped with every release. The license text was not changed for v0.22.0, so existing installs do not need to accept it again.

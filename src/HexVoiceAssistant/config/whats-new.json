@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.22.0",
+      "title": "Hear yourself back monitor, every app in Add command, and hands-free that hears you",
+      "changes": [
+        "Hear yourself back now has a live visual monitor: the microphone input level while recording and the playback level during playback, plus elapsed time and percent. Pause/Resume and Stop buttons control both recording and playback; nothing is saved or sent.",
+        "Add command now lists every installed app: Start Menu shortcuts plus Microsoft Store apps such as Spotify, with no 60-app cap. Typing filters the full list; picking a Store app fills its shell:AppsFolder launch target, and saying \"open Spotify\" works without adding a command.",
+        "Hands-free now hears commands reliably: \"hey pc\" also matches \"Hey, P.C.\" and \"hey p c\", and when Hex's final fallback transcript drops the wake phrase after live partials woke the session, the command is still used (or the last live caption when the final is empty). Stop phrase, ambient rejection and the 30-second limit are unchanged.",
+        "Cleaner hands-free popups: Hex's own floating recording HUD (the Hex symbol) is hidden while hands-free listens and restored on stop or next launch; start and success tray-notification duplicates are suppressed while the single on-screen bubble is showing. Errors still notify you, and the bubble stays at your chosen position.",
+        "No settings, commands-file, microphone or shortcut format changes; SmartScreen is still unsigned."
+      ]
+    },
+    {
       "version": "0.21.2",
       "title": "Dismiss the microphone menu on scroll; quieter grace and toggle",
       "changes": [

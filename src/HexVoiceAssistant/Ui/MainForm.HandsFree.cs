@@ -147,7 +147,7 @@ internal sealed partial class MainForm
             positionGrid.Controls.Add(button, index % 3, index / 3);
         }
         AddAutoRow(bubbleLayout, positionGrid);
-        var positionNote = MakeLabel("Hex also shows its own recording HUD while it captures; that HUD is controlled by Hex's indicator position setting. Use headphones if the wave bar and Hex's HUD overlap.", 8.25F, FontStyle.Regular, "muted");
+        var positionNote = MakeLabel("While hands-free listens, Hex's own recording HUD is hidden and restored when you stop. Push-to-talk keeps Hex's HUD. Use headphones if the wave bar and Hex's HUD overlap.", 8.25F, FontStyle.Regular, "muted");
         positionNote.AutoSize = false;
         positionNote.Dock = DockStyle.Fill;
         positionNote.Height = 28;

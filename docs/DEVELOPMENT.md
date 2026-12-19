@@ -1,6 +1,6 @@
 # Development
 
-This guide is for contributors building Hex Voice Assistant from source. The current release is **0.21.2**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
+This guide is for contributors building Hex Voice Assistant from source. The current release is **0.22.0**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
 
 ## Prerequisites
 
@@ -253,7 +253,8 @@ These environment variables and switches exist for isolated tests and local deve
 | HEXVOICE_START_MENU_DIR | Put the Start Menu shortcut in a different folder (the real Start Menu is not touched). |
 | HEXVOICE_UNINSTALL_REGISTRY_KEY | Use a different HKCU subkey for the Installed apps entry (for isolated install/uninstall tests; the real Installed apps list is not touched). Test-only. |
 | HEXVOICE_START_MENU_SEARCH_DIRS | Semicolon-separated folders to search instead of the real Start Menu for app lookup/fallback and the command editor's app search. Test-only; the real Start Menu is never read in those tests. |
-| HEXVOICE_MIC_TEST_FAKE | Set to 1 to simulate the hear-yourself recording/playback without touching audio hardware (used by the isolated microphone UI harness). Test-only. |
+| HEXVOICE_APPS_FOLDER_ENTRIES | Test-only seam for the shell AppsFolder (Store) apps in the command picker and `open ...` fallback: `Name=AUMID;...` pairs, or `-` for none. When set the real AppsFolder is never read, so tests are machine-independent. |
+| HEXVOICE_MIC_TEST_FAKE | Set to 1 to simulate the hear-yourself recording/playback, including varied input and playback monitor levels, without touching audio hardware (used by the isolated microphone UI harness). Test-only. |
 | HEXVOICE_MIC_TEST_DEVICE | Reserved harness cleanup variable; not read by the current app. tests/ui harnesses clear it so an old value cannot leak in. |
 | HEXVOICE_MIC_LEVEL_FAKE | Set to 1 to feed deterministic synthetic levels to the push-to-talk wave monitor without opening audio hardware. Test-only. |
 | HEXVOICE_E2E_SHOW_TRAY_MENU | Set to 1 to open the tray menu at launch so the tray-menu harness can capture and inspect it (use with --portable and a temp data root). Skipped in quiet mode because the native tray popup is on-screen; the tray menu check belongs to the interactive/VM tier. Test-only. |

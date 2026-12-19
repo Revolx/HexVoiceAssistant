@@ -223,7 +223,11 @@ internal sealed class HandsFreeRunner
                     }
 
                     if (token.IsCancellationRequested) return true;
-                    var final = policy.ExtractFinal(transcript);
+                    // Finish is only emitted while the policy is awake, so the action's caption is the last
+                    // awake caption from live partials. Pass it so a final transcript that drops the wake
+                    // phrase is accepted as the command (or the caption is used when the final is empty),
+                    // while ambient pre-wake speech can never reach this path.
+                    var final = policy.ExtractFinal(transcript, action.Caption ?? action.Command ?? string.Empty);
                     AppLog.Info("HANDSFREE_FINISHED: reason=" + action.Reason + "; wake=" + (final.HasWake ? "yes" : "no") + "; result=" + final.Reason);
                     if (!final.HasWake || final.Command.Length == 0)
                     {

@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.21.2**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.22.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -11,6 +11,9 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.21.2**. 
 5. **Restart the assistant or the app** after changing Hex, microphones, or commands if the old state still appears.
 
 ## A voice command did not open anything, or opened the wrong app
+
+- **Hands-free commands were ignored after the wake phrase (fixed in 0.22.0):** Hex sometimes transcribes the wake phrase differently ("Hey, P.C." for "hey pc"), and its final full-clip fallback transcript can drop the wake phrase after live partials already woke the session. Before 0.22.0 that made `HANDSFREE_FINISHED ... wake=no; result=no-wake` and nothing ran. 0.22.0 ignores spaces inside the wake while still requiring a word boundary, and accepts a final transcript without the wake when the session already woke (falling back to the last live caption if the final is empty). Check the activity log: a working run now shows `HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok` followed by an `OPEN ...` / `ACTION ...` entry and a command-history row on Home. If the log instead shows `HANDSFREE_DISCARDED: reason=no-wake`, the wake phrase was not at the start of the utterance or the speech model did not stream the configured phrase; check the wake phrase on Hands-free, then stop and start the assistant.
+- **Open Spotify / another Store app did nothing (fixed in 0.22.0):** the open fallback only looked at Start Menu shortcuts before 0.22.0; Spotify is a Microsoft Store app listed in the shell AppsFolder. 0.22.0 includes Store apps in Add command and in the voice `Open ...` fallback and launches them through `shell:AppsFolder\<AUMID>`. Try saying "open Spotify" or add it via Commands; if an obscure Win32 app is not in the list, use Browse for its EXE or shortcut.
 
 - **Check Home → Recent voice commands first.** It shows the exact transcript from Hex (or the post-wake command in hands-free), the time and mode, and the result. If your spoken words are not what you expected, Hex misheard or the microphone/Hex setup needs attention. In push-to-talk mode the same transcript is also in the activity log (HEARD:).
 - **"No matching command":** built-in actions, mapped apps, and exact Start Menu app names are supported. Say a Start Menu app name (for example **Open Brave**, **Open Brave Browser**, or **Open Discord Canary**) — filler words such as "the", "app", "browser", and "client" are ignored when matching the shortcut name. There is no fuzzy Start Menu search, so a partial name like "visual studio" needs a mapping or alias (VS Code is already mapped with aliases). Add the phrase or a full .exe target in **Commands** for portable apps with no Start Menu shortcut. **Close** requests never use the Start Menu fallback; they need a processes mapping.
@@ -28,7 +31,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.21.2**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.21.2 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.22.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -81,6 +84,8 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Microphone source or hear-yourself test problems
 
+- **The monitor bars:** the test shows an **Input** row while recording and a **Playback** row while playing back. No Input movement means the chosen source is silent, muted, or not picking up your voice (try System default / check Windows privacy). No Playback movement means the playback could not reach the default output device. Pause holds the current point; Resume continues; Stop ends immediately and resets the buttons. If Stop leaves the button disabled for a moment, the audio device is still releasing; it re-enables as the test task ends.
+
 - **The device I want is not in the list:** click **Refresh**; the list comes from hex devices. In 0.19.0 the list preloads in the background at startup; if that load failed, the card shows an error and Refresh retries. If Hex is not running or the CLI is missing, the card shows an error instead. Make sure the device is connected and enabled in Windows Sound settings; **System default** follows Windows' default input.
 - **Changing the source fails:** the card shows Hex's error inline and restores the previous selection. Hex 3.9.0+ is required; the change uses hex settings apply on a temporary JSON file, so it works whether Hex is running or stopped. Stop the assistant before changing it, then start the assistant again if a capture still uses the old source.
 - **Hear yourself back fails or is silent:** stop the assistant first (the controls are disabled while active). The test lists Windows Multimedia devices and matches the selected Hex name, including 31-character truncated names; if Windows does not expose that endpoint, choose **System default** or reconnect the device. Check that the microphone is not muted, output volume is up, and headphones/speakers are connected; use headphones to avoid feedback. A no-audio error means Windows returned no samples — check Windows microphone privacy settings and whether another app is holding the device exclusively.
@@ -98,12 +103,12 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Windows SmartScreen says "Windows protected your PC"
 
-- This is expected for **v0.21.2** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- This is expected for **v0.22.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 - **Avoid the prompt for routine updates:** use **Updates → Check for updates** inside the installed app. The app downloads and SHA-256-verifies the release itself and applies it through the update helper, so there is no browser download and no SmartScreen prompt for the update. This is the recommended path and updates the installed version and file metadata (FileVersion 0.19.0.0, ProductName **Hex Voice Assistant**).
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.21.2.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.22.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.
@@ -125,6 +130,8 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - Uninstall never removes Hex or edits Hex's own data. A microphone selection written to Hex's microphone setting remains part of Hex's settings.
 
 ## Startup, loading screen, or layout issues
+
+- **Two hands-free popups / a Hex symbol in the middle of the screen (fixed in 0.22.0):** with the full bubble, Hex's own recording HUD (the floating Hex symbol) is hidden while hands-free listens by temporarily setting Hex `indicator_position` to `hidden`, and restored when you stop or on the next launch if the app was killed. Start and success tray balloons are suppressed while the bubble is showing; errors and unmatched-command notices still appear. If the Hex HUD is still visible, check your Hex setting with `hex settings get indicator_position`; if the app was killed before restoring, restarting Hex Voice Assistant restores the saved original position.
 
 - **Scrolling the microphone source list moved the menu/page instead of closing it (fixed in 0.21.2):** when the **Microphone source** dropdown was open, the wheel was routed to the page underneath (or scrolled the popup list), so the menu stayed open while the page moved. 0.21.2 now closes the menu on any wheel over it and swallows that wheel so neither the menu nor the page moves. Tap/click the field again or press Esc to dismiss it.
 - **Silence grace or the hands-free toggle still felt laggy (improved in 0.21.2):** Home and Hands-free layout tracking is now separate and limited to AutoSize labels whose text changes geometry. Saving grace with hands-free on causes no page layout; toggling hands-free only does one measure-only pass, no full layout when heights are unchanged. Measured refresh 1.6ms (grace) / 12.6ms (toggle incl. save).

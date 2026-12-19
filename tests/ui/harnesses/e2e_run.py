@@ -60,10 +60,15 @@ scenario = {
     "name": "hands-free-e2e",
     "sessions": [
         {"name": "ambient-no-wake", "levels": [{"at": 0.2, "rmsDb": -22, "peakDb": -8}, {"at": 0.5, "rmsDb": -24, "peakDb": -10}], "partials": [{"at": 0.3, "stable": "", "tentative": "hello there"}]},
-        {"name": "wake-command-silence", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -22, "peakDb": -8}, {"at": 0.9, "rmsDb": -21, "peakDb": -7}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey"}, {"at": 0.5, "stable": "hey computer", "tentative": "open"}, {"at": 0.9, "stable": "hey computer open", "tentative": "example app"}], "finishTranscript": "hey computer open example app", "durationMs": 1500},
-        {"name": "wake-command-stop-phrase", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -22, "peakDb": -8}, {"at": 0.8, "rmsDb": -24, "peakDb": -10}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey computer"}, {"at": 0.6, "stable": "hey computer open example app", "tentative": ""}, {"at": 0.9, "stable": "hey computer open example app stop listening", "tentative": ""}], "finishTranscript": "hey computer open example app stop listening", "durationMs": 900},
-        {"name": "wake-only", "levels": [{"at": 0.2, "rmsDb": -22, "peakDb": -8}, {"at": 0.5, "rmsDb": -25, "peakDb": -11}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey computer"}], "finishTranscript": "hey computer", "durationMs": 500},
-        {"name": "wake-unmatched", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -23, "peakDb": -9}, {"at": 0.8, "rmsDb": -24, "peakDb": -10}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey"}, {"at": 0.5, "stable": "hey computer", "tentative": ""}, {"at": 0.8, "stable": "hey computer", "tentative": "make me a sandwich"}], "finishTranscript": "hey computer make me a sandwich", "durationMs": 800},
+        {"name": "wake-command-silence", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -22, "peakDb": -8}, {"at": 0.9, "rmsDb": -21, "peakDb": -7}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey"}, {"at": 0.5, "stable": "hey pc", "tentative": "open"}, {"at": 0.9, "stable": "hey pc open", "tentative": "example app"}], "finishTranscript": "hey pc open example app", "durationMs": 1500},
+        {"name": "wake-command-stop-phrase", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -22, "peakDb": -8}, {"at": 0.8, "rmsDb": -24, "peakDb": -10}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey pc"}, {"at": 0.6, "stable": "hey pc open example app", "tentative": ""}, {"at": 0.9, "stable": "hey pc open example app stop listening", "tentative": ""}], "finishTranscript": "hey pc open example app stop listening", "durationMs": 900},
+        {"name": "wake-only", "levels": [{"at": 0.2, "rmsDb": -22, "peakDb": -8}, {"at": 0.5, "rmsDb": -25, "peakDb": -11}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey pc"}], "finishTranscript": "hey pc", "durationMs": 500},
+        {"name": "wake-unmatched", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -23, "peakDb": -9}, {"at": 0.8, "rmsDb": -24, "peakDb": -10}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey"}, {"at": 0.5, "stable": "hey pc", "tentative": ""}, {"at": 0.8, "stable": "hey pc", "tentative": "make me a sandwich"}], "finishTranscript": "hey pc make me a sandwich", "durationMs": 800},
+        {"name": "wake-pc-letterspaced-wakeless-final", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -23, "peakDb": -9}], "partials": [{"at": 0.3, "stable": "", "tentative": "Hey, P.C."}, {"at": 0.5, "stable": "Hey, P.C. open example app", "tentative": ""}], "finishTranscript": "open example app", "durationMs": 1200},
+        {"name": "wake-pc-empty-final", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -23, "peakDb": -9}], "partials": [{"at": 0.3, "stable": "hey p c open example app", "tentative": ""}], "finishTranscript": "", "durationMs": 1000},
+        {"name": "wake-pc-wake-only-partials-final-command", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -23, "peakDb": -9}], "partials": [{"at": 0.3, "stable": "", "tentative": "hey pc"}], "finishTranscript": "open example app", "durationMs": 700},
+        {"name": "wake-pc-tolerated-stop-phrase-wakeless-final", "levels": [{"at": 0.2, "rmsDb": -20, "peakDb": -6}, {"at": 0.5, "rmsDb": -23, "peakDb": -9}], "partials": [{"at": 0.3, "stable": "Hey, P.C. open example app", "tentative": ""}, {"at": 0.6, "stable": "Hey, P.C. open example app stop listening", "tentative": ""}], "finishTranscript": "open example app stop listening", "durationMs": 800},
+        {"name": "ambient-then-wake-later", "levels": [{"at": 0.2, "rmsDb": -22, "peakDb": -8}, {"at": 0.5, "rmsDb": -24, "peakDb": -10}], "partials": [{"at": 0.3, "stable": "", "tentative": "hello there"}, {"at": 0.5, "stable": "hello there hey pc open example app", "tentative": ""}], "finishTranscript": "hello there hey pc open example app", "durationMs": 1000},
     ],
     "defaultSession": {"levels": [], "partials": [], "finishTranscript": ""}
 }
@@ -74,7 +79,7 @@ settings = {
     "AcceptedLicenseVersion": "1.0.0",
     "AcceptedLicenseFingerprint": "1807c62b333948365940a2b1e444a0655abc0ae9131386c47c73aa06ef1e17d1",
     "LicenseAcceptedAtUtc": "2026-12-18T00:00:00+00:00",
-    "ActivationMode": "OpenMic", "WakePhrase": "hey computer", "StopPhrase": "stop listening", "SilenceGraceSeconds": 3,
+    "ActivationMode": "OpenMic", "WakePhrase": "hey pc", "StopPhrase": "stop listening", "SilenceGraceSeconds": 2,
     "HandsFreeConsentVersion": "1", "HandsFreeConsentAcceptedAtUtc": "2026-12-18T00:00:00+00:00"
 }
 with open(os.path.join(DATA, "app-settings.json"), "w", encoding="utf-8") as f: json.dump(settings, f, indent=2)
@@ -123,14 +128,17 @@ try:
     check("fake discovery written", os.path.exists(DISCOVERY))
     proc = subprocess.Popen([APP, "--portable"], cwd=RUN, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print("app pid", proc.pid, flush=True)
-    deadline = time.time() + 40
+    deadline = time.time() + 90
     marker = []
     while time.time() < deadline:
         marker = read_jsonl(MARKER)
         events = read_jsonl(EVENTS)
         logtext = read_text(LOG)
-        finishes = [e for e in events if e.get("kind") == "finish" and e.get("index") in (1, 2, 3, 4)]
-        if len(marker) >= 2 and len(finishes) >= 4 and "UNMATCHED_HANDSFREE" in logtext:
+        finished_indexes = set(e.get("index") for e in events if e.get("kind") == "finish")
+        cancelled_indexes = set(e.get("index") for e in events if e.get("kind") == "cancel")
+        # Six commands must run (sessions 1, 2, 5, 6, 7, 8); sessions 0 and 9 are ambient no-wake
+        # sessions that must be cancelled; session 4 is the unmatched command; session 3 is wake-only.
+        if len(marker) >= 6 and set(range(1, 9)).issubset(finished_indexes) and {0, 9}.issubset(cancelled_indexes) and "UNMATCHED_HANDSFREE" in logtext:
             break
         if proc.poll() is not None:
             break
@@ -141,19 +149,25 @@ try:
     calls = read_jsonl(CALLS)
     logtext = read_text(LOG)
     check("app stayed running during scenario", proc.poll() is None, "exit=" + str(proc.poll()))
-    check("marker target executed twice (wake+silence and wake+stop)", len(marker) == 2, {"count": len(marker), "marker": marker})
-    check("ambient session was cancelled not finished", any(e.get("kind") == "cancel" and e.get("index") == 0 for e in events), [e for e in events if e.get("kind") in ("cancel", "finish")])
+    check("marker target executed for all six valid commands", len(marker) == 6, {"count": len(marker), "marker": marker})
+    cancels = [e for e in events if e.get("kind") == "cancel"]
+    check("both ambient sessions were cancelled, not finished", {0, 9}.issubset(set(e.get("index") for e in cancels)), [e for e in events if e.get("kind") in ("cancel", "finish")])
     finishes = [e for e in events if e.get("kind") == "finish"]
-    check("finish indexed sessions 1,2,3,4", sorted(set(e.get("index") for e in finishes)) [:4] == [1,2,3,4], [(e.get("index"), e.get("transcript")) for e in finishes])
-    check("wake+stop transcript finished session 2", any(e.get("index") == 2 and e.get("transcript") == "hey computer open example app stop listening" for e in finishes), [e for e in finishes if e.get("index") == 2])
-    check("wake-only and unmatched produced no marker", len(marker) == 2)
-    check("OPEN Example App logged twice", logtext.count("OPEN Example App") == 2, logtext[-2000:])
+    check("finish indexed sessions 1-8", sorted(set(e.get("index") for e in finishes)) == [1,2,3,4,5,6,7,8], [(e.get("index"), e.get("transcript")) for e in finishes])
+    check("wake+stop transcript finished session 2", any(e.get("index") == 2 and e.get("transcript") == "hey pc open example app stop listening" for e in finishes), [e for e in finishes if e.get("index") == 2])
+    check("wake-less final transcripts reached FinishAsync", all(any(e.get("index") == i and e.get("transcript") == t for e in finishes) for i, t in ((5, "open example app"), (6, ""), (7, "open example app"), (8, "open example app stop listening"))), [(e.get("index"), e.get("transcript")) for e in finishes])
+    check("wake-only and unmatched produced no extra marker", len(marker) == 6)
+    check("OPEN Example App logged six times", logtext.count("OPEN Example App") == 6, logtext[-3000:])
     check("UNMATCHED_HANDSFREE logged", "UNMATCHED_HANDSFREE" in logtext)
     check("ambient text never logged", "hello there" not in logtext, "hello there" in logtext)
     check("unmatched transcript never logged", "sandwich" not in logtext, "sandwich" in logtext)
-    check("wake phrase itself never logged as transcript", "hey computer" not in logtext, "hey computer" in logtext)
+    check("wake-less command text never logged", "open example app" not in logtext, "open example app" in logtext)
+    check("wake phrase spelling never logged as transcript", all(x not in logtext for x in ("hey pc", "hey p c", "heypc")), [l for l in logtext.splitlines() if "hey p" in l.lower()])
     check("no HEARD log in hands-free", "HEARD:" not in logtext, [l for l in logtext.splitlines() if "HEARD" in l])
-    check("hands-free metadata logs present", all(x in logtext for x in ("HANDSFREE_STARTED", "HANDSFREE_DISCARDED: reason=no-wake", "HANDSFREE_FINISHED: reason=silence", "HANDSFREE_FINISHED: reason=stop-phrase", "HANDSFREE_FINISHED: reason=silence; wake=yes; result=empty", "HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok")), logtext[-4000:])
+    metadata = ("HANDSFREE_STARTED", "HANDSFREE_DISCARDED: reason=no-wake", "HANDSFREE_FINISHED: reason=silence; wake=yes; result=empty", "HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", "HANDSFREE_FINISHED: reason=stop-phrase; wake=yes; result=ok")
+    check("hands-free metadata logs present", all(x in logtext for x in metadata), logtext[-6000:])
+    check("every finished wake session logged wake=yes", "wake=no" not in logtext, [l for l in logtext.splitlines() if "HANDSFREE_FINISHED" in l])
+    check("two ambient no-wake sessions discarded", logtext.count("HANDSFREE_DISCARDED: reason=no-wake") == 2, [l for l in logtext.splitlines() if "HANDSFREE_DISCARDED" in l])
     forbidden = [c for c in calls if c.get("path", "") not in ("/capabilities",) and not c.get("path", "").startswith("/dictations")]
     check("no forbidden endpoints called", len(forbidden) == 0, forbidden[:5])
     paths = sorted(set(c.get("path") for c in calls if not c.get("path", "").startswith("/dictations/") or c.get("path", "").endswith("/levels") or c.get("path", "").endswith("/partials") or c.get("path", "").endswith("/heartbeat") or c.get("path", "").endswith("/finish") or c.get("path", "").endswith("/cancel")))

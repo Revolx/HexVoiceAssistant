@@ -39,6 +39,7 @@ public sealed class VoiceAssistantService : IDisposable
     private AppCatalog? _catalog;
     private ConfigFileChangeTracker? _configTracker;
     private HexShortcutGuard? _shortcutGuard;
+    private readonly HexIndicatorGuard _hudGuard = new();
     private MicrophoneLevelMonitor? _levelMonitor;
     private string? _pttMicrophoneDevice;
     private volatile bool _recording;
@@ -73,6 +74,7 @@ public sealed class VoiceAssistantService : IDisposable
             if (State is not AssistantState.Stopped and not AssistantState.Error) return;
 
             await CleanStaleRunAsync().ConfigureAwait(false);
+            await HexIndicatorGuard.RestoreLeftoverAsync().ConfigureAwait(false);
 
             var cts = new CancellationTokenSource();
             _runCts = cts;
@@ -117,6 +119,11 @@ public sealed class VoiceAssistantService : IDisposable
                     {
                         throw new AssistantStartException("The wake phrase and stop phrase must be different. Update them on the Hands-free page.");
                     }
+                    // Hide Hex's own dictation HUD while we listen hands-free: the on-screen bubble is the single
+                    // status surface, and Hex's HUD would otherwise appear as a second popup (with the Hex logo).
+                    var hexCliForHud = _hex;
+                    if (hexCliForHud is not null) await _hudGuard.HideAsync(hexCliForHud, token).ConfigureAwait(false);
+
                     var runner = new HandsFreeRunner(
                         options,
                         client,
@@ -127,6 +134,7 @@ public sealed class VoiceAssistantService : IDisposable
                     _handsFreeRun = true;
                     SetState(AssistantState.Starting, "Starting hands-free...");
                     _runTask = Task.Run(() => runner.RunAsync(token), CancellationToken.None);
+                    _ = RestoreHudWhenRunEndsAsync(_runTask);
                     AppLog.Info("Hands-free mode starting. Wake phrase configured in settings.");
                 }
                 else
@@ -143,6 +151,7 @@ public sealed class VoiceAssistantService : IDisposable
                 _runTask = null;
                 _runCts = null;
                 _handsFreeRun = false;
+                await _hudGuard.RestoreAsync().ConfigureAwait(false);
                 await RestoreShortcutsAsync().ConfigureAwait(false);
                 cts.Dispose();
                 SetState(AssistantState.Stopped, "Assistant stopped.");
@@ -152,6 +161,7 @@ public sealed class VoiceAssistantService : IDisposable
                 _runTask = null;
                 _runCts = null;
                 _handsFreeRun = false;
+                await _hudGuard.RestoreAsync().ConfigureAwait(false);
                 await RestoreShortcutsAsync().ConfigureAwait(false);
                 cts.Dispose();
                 var message = ex switch
@@ -204,6 +214,7 @@ public sealed class VoiceAssistantService : IDisposable
             _recording = false;
             if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
             _handsFreeRun = false;
+            await _hudGuard.RestoreAsync().ConfigureAwait(false);
             await RestoreShortcutsAsync().ConfigureAwait(false);
             _runCts?.Dispose();
             _runCts = null;
@@ -225,6 +236,7 @@ public sealed class VoiceAssistantService : IDisposable
         _runCts?.Dispose();
         _runCts = null;
         StopPushToTalkLevelMonitor();
+        try { _hudGuard.RestoreAsync().GetAwaiter().GetResult(); } catch (Exception) { }
         _lifecycle.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -248,7 +260,15 @@ public sealed class VoiceAssistantService : IDisposable
         _recording = false;
         if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
         _handsFreeRun = false;
+        await _hudGuard.RestoreAsync().ConfigureAwait(false);
         await RestoreShortcutsAsync().ConfigureAwait(false);
+    }
+
+    private async Task RestoreHudWhenRunEndsAsync(Task runTask)
+    {
+        try { await runTask.ConfigureAwait(false); }
+        catch (Exception) { }
+        await _hudGuard.RestoreAsync().ConfigureAwait(false);
     }
 
     private async Task PreparePushToTalkShortcutsAsync(CancellationToken token)
@@ -564,12 +584,13 @@ public sealed class VoiceAssistantService : IDisposable
             var fallbackTarget = VoiceCommandParser.GetFallbackOpenTarget(transcript);
             if (!string.IsNullOrEmpty(fallbackTarget))
             {
-                var opened = AppLauncher.TryOpenStartMenuApp(fallbackTarget, out var matchedName, out var fallbackError);
+                var opened = AppLauncher.TryOpenStartMenuApp(fallbackTarget, out var matchedName, out var isStoreApp, out var fallbackError);
                 if (opened && !string.IsNullOrEmpty(matchedName))
                 {
-                    AppLog.Info("OPEN " + matchedName + " (Start Menu)");
+                    var sourceLabel = isStoreApp ? "Store app" : "Start Menu";
+                    AppLog.Info("OPEN " + matchedName + " (" + sourceLabel + ")");
                     Notify("Opening " + matchedName);
-                    Record("Opened " + matchedName + " (Start Menu)", true);
+                    Record("Opened " + matchedName + " (" + sourceLabel + ")", true);
                     return;
                 }
                 if (!string.IsNullOrEmpty(matchedName) && !string.IsNullOrEmpty(fallbackError))
