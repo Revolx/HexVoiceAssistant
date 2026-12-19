@@ -174,23 +174,27 @@ public static class UpdateService
         startInfo.ArgumentList.Add("--apply-update");
         startInfo.ArgumentList.Add("--parent-pid");
         startInfo.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add("--install-dir");
+        startInfo.ArgumentList.Add(AppPaths.InstallDirectory);
         if (!launch) startInfo.ArgumentList.Add("--no-launch");
         Process.Start(startInfo);
     }
 
-    public static int RunApplyUpdate(int parentPid, bool launch)
+    public static int RunApplyUpdate(int parentPid, bool launch, string? installDirectory = null)
     {
         try
         {
             InstallationService.WaitForProcessExit(parentPid, TimeSpan.FromSeconds(60));
+            var directory = string.IsNullOrWhiteSpace(installDirectory) ? AppPaths.InstallDirectory : Path.GetFullPath(installDirectory);
             var source = AppPaths.CurrentExecutablePath;
-            var target = AppPaths.InstalledExePath;
+            var target = Path.Combine(directory, AppInfo.ExecutableName);
             if (AppPaths.PathEquals(source, target))
                 throw new InvalidOperationException("The update helper must run from its temporary download location.");
             if (!File.Exists(source)) throw new FileNotFoundException("The update helper executable was not found.", source);
 
             InstallationService.CopyExecutable(source, target, TimeSpan.FromSeconds(60));
-            InstallationService.CleanInstallDirectoryExcept(target);
+            InstallationService.CleanInstallDirectoryExcept(target, removeStrayFiles: AppPaths.PathEquals(directory, AppPaths.DefaultInstallDirectory));
+            AppPaths.SetInstallLocation(directory);
             InstallationService.EnsureStartMenuShortcut(force: true);
             InstallationService.RegisterInstalledApp();
             AppLog.Info("UPDATE_APPLIED: " + target);

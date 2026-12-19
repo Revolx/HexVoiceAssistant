@@ -558,7 +558,8 @@ internal sealed partial class MainForm
         if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
         if (!InstallationService.IsRunningInstalled()) return;
 
-        using var dialog = new UninstallDialog(_palette, AppPaths.InstallDirectory, AppPaths.DataRoot);
+        var installDirectory = Path.GetDirectoryName(AppPaths.CurrentExecutablePath) ?? AppPaths.InstallDirectory;
+        using var dialog = new UninstallDialog(_palette, installDirectory, AppPaths.DataRoot);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         var removeData = dialog.RemoveEverything;
 
@@ -570,8 +571,8 @@ internal sealed partial class MainForm
         {
             await _service.StopAsync();
             if (IsDisposed) return;
-            InstallationService.LaunchUninstallWorker(removeData: removeData);
-            AppLog.Info("UNINSTALL_STARTED removeData=" + removeData + " source=settings");
+            InstallationService.LaunchUninstallWorker(removeData: removeData, installDirectory);
+            AppLog.Info("UNINSTALL_STARTED removeData=" + removeData + " source=settings; dir=" + installDirectory);
             _exitRequested = true;
             Close();
         }

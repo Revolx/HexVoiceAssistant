@@ -90,6 +90,25 @@ public class CommandLineOptionsTests
     }
 
     [Fact]
+    public void Parse_InstallDir_IsCapturedForUpdateAndUninstallHelpers()
+    {
+        var apply = CommandLineOptions.Parse(new[] { "--apply-update", "--parent-pid", "123", "--install-dir", @"D:\Apps\HexVoiceAssistant" });
+        Assert.Equal(AppMode.ApplyUpdate, apply.Mode);
+        Assert.Equal(@"D:\Apps\HexVoiceAssistant", apply.InstallDirectory);
+
+        var worker = CommandLineOptions.Parse(new[] { "--uninstall-worker", "--parent-pid", "456", "--install-dir", @"D:\Apps\HexVoiceAssistant", "--remove-data" });
+        Assert.Equal(AppMode.UninstallWorker, worker.Mode);
+        Assert.Equal(@"D:\Apps\HexVoiceAssistant", worker.InstallDirectory);
+        Assert.True(worker.RemoveData);
+
+        var missing = CommandLineOptions.Parse(new[] { "--uninstall-worker", "--parent-pid", "1", "--install-dir" });
+        Assert.Null(missing.InstallDirectory);
+        var flagNext = CommandLineOptions.Parse(new[] { "--uninstall", "--install-dir", "--minimized" });
+        Assert.Null(flagNext.InstallDirectory);
+        Assert.True(flagNext.StartMinimized);
+    }
+
+    [Fact]
     public void Parse_Uninstall_IsInteractiveUninstallMode()
     {
         var options = CommandLineOptions.Parse(new[] { "--uninstall" });

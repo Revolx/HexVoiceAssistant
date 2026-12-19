@@ -1,3 +1,6 @@
+using System.Text;
+using Microsoft.Win32;
+
 namespace HexVoiceAssistant;
 
 public static class AppPaths
@@ -6,9 +9,78 @@ public static class AppPaths
         Override("HEXVOICE_DATA_ROOT") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HexVoiceAssistant");
 
-    public static string InstallDirectory =>
+    /// <summary>The recommended/default install folder. Used as the default choice on first install.</summary>
+    public static string DefaultInstallDirectory =>
         Override("HEXVOICE_INSTALL_ROOT") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "HexVoiceAssistant");
+
+    /// <summary>
+    /// The active install folder: a test/override folder, the folder chosen at install time, the
+    /// Installed apps registration, or the default folder. The chosen location is persisted so the
+    /// installed app, updates, shortcuts, Installed apps entry, and uninstall all agree.
+    /// </summary>
+    public static string InstallDirectory
+    {
+        get
+        {
+            var overridden = Override("HEXVOICE_INSTALL_ROOT");
+            if (overridden is not null) return overridden;
+            return TryReadStoredInstallLocation() ?? TryReadRegisteredInstallLocation() ?? DefaultInstallDirectory;
+        }
+    }
+
+    /// <summary>Records the chosen install folder for subsequent launches, updates, and uninstall.</summary>
+    public static string InstallLocationFilePath => Path.Combine(DataRoot, "install-location.txt");
+
+    public static void SetInstallLocation(string directory)
+    {
+        var full = Path.GetFullPath(directory);
+        Directory.CreateDirectory(DataRoot);
+        File.WriteAllText(InstallLocationFilePath, full, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    /// <summary>Removes the install-location pointer. Settings, mappings, and logs are handled separately.</summary>
+    public static void ClearInstallLocation()
+    {
+        try
+        {
+            if (File.Exists(InstallLocationFilePath)) File.Delete(InstallLocationFilePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort; the uninstall worker logs failures at a higher level.
+        }
+    }
+
+    private static string? TryReadStoredInstallLocation()
+    {
+        try
+        {
+            if (!File.Exists(InstallLocationFilePath)) return null;
+            var text = File.ReadAllText(InstallLocationFilePath, Encoding.UTF8).Trim();
+            if (text.Length == 0 || !Path.IsPathFullyQualified(text)) return null;
+            return Path.GetFullPath(text);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
+    private static string? TryReadRegisteredInstallLocation()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(UninstallRegistryKeyPath);
+            var text = (key?.GetValue("InstallLocation") as string)?.Trim();
+            if (string.IsNullOrEmpty(text) || !Path.IsPathFullyQualified(text)) return null;
+            return Path.GetFullPath(text);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 
     public static string InstalledExePath => Path.Combine(InstallDirectory, AppInfo.ExecutableName);
 
