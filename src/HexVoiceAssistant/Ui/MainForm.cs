@@ -452,46 +452,89 @@ internal sealed partial class MainForm : Form
             }
             else
             {
-                page.SuspendLayout();
-                try
+                // Measure first. A state/status refresh usually changes text only, not the height of any card;
+                // in that case resizing/re-laying out the whole page (and repainting every child) is wasted work
+                // and shows up as the page "flashing/loading again". Only do the full layout when geometry
+                // really changed. This is what makes button clicks and Refresh stop flashing the page.
+                var sameGeometry = false;
+                if (cache.Width == fullWidth && cache.ContentHeight > 0)
                 {
+                    sameGeometry = true;
+                    var measuredHeight = page.Padding.Vertical;
                     foreach (Control child in page.Controls)
                     {
-                        if (child.Visible) child.Width = width;
+                        if (!child.Visible) continue;
+                        var targetHeight = child.Height;
+                        if (child is CardPanel { AutoFitHeight: true } card)
+                        {
+                            var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
+                            if (layout is not null)
+                            {
+                                layout.PerformLayout();
+                                var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
+                                var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
+                                targetHeight = Math.Max(64, preferred + card.Padding.Vertical + 2);
+                            }
+                        }
+                        if (targetHeight != child.Height)
+                        {
+                            sameGeometry = false;
+                            break;
+                        }
+                        measuredHeight += targetHeight + child.Margin.Vertical;
                     }
-                    page.PerformLayout();
+                    if (sameGeometry && measuredHeight != cache.ContentHeight) sameGeometry = false;
+                }
 
-                    // Cards fit their own content instead of using fixed heights: help text that wraps at narrow
-                    // widths, larger fonts, and full-screen widths can no longer clip buttons such as Save phrases.
-                    foreach (Control child in page.Controls)
-                    {
-                        if (!child.Visible || child is not CardPanel { AutoFitHeight: true } card) continue;
-                        var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
-                        if (layout is null) continue;
-                        layout.PerformLayout();
-                        card.PerformLayout();
-                        var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
-                        var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
-                        var cardHeight = Math.Max(64, preferred + card.Padding.Vertical + 2);
-                        if (card.Height != cardHeight) card.Height = cardHeight;
-                    }
-                    page.PerformLayout();
-
-                    contentHeight = page.Padding.Vertical;
-                    foreach (Control child in page.Controls)
-                    {
-                        if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
-                    }
+                if (sameGeometry)
+                {
+                    contentHeight = cache.ContentHeight;
                     page.ContentHeight = contentHeight;
+                    cache.UpdateCardHeight = updateCardHeight;
                 }
-                finally
+                else
                 {
-                    page.ResumeLayout(true);
-                }
+                    page.SuspendLayout();
+                    try
+                    {
+                        foreach (Control child in page.Controls)
+                        {
+                            if (child.Visible) child.Width = width;
+                        }
+                        page.PerformLayout();
 
-                cache.Width = fullWidth;
-                cache.ContentHeight = contentHeight;
-                cache.UpdateCardHeight = updateCardHeight;
+                        // Cards fit their own content instead of using fixed heights: help text that wraps at narrow
+                        // widths, larger fonts, and full-screen widths can no longer clip buttons such as Save phrases.
+                        foreach (Control child in page.Controls)
+                        {
+                            if (!child.Visible || child is not CardPanel { AutoFitHeight: true } card) continue;
+                            var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
+                            if (layout is null) continue;
+                            layout.PerformLayout();
+                            card.PerformLayout();
+                            var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
+                            var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
+                            var cardHeight = Math.Max(64, preferred + card.Padding.Vertical + 2);
+                            if (card.Height != cardHeight) card.Height = cardHeight;
+                        }
+                        page.PerformLayout();
+
+                        contentHeight = page.Padding.Vertical;
+                        foreach (Control child in page.Controls)
+                        {
+                            if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
+                        }
+                        page.ContentHeight = contentHeight;
+                    }
+                    finally
+                    {
+                        page.ResumeLayout(true);
+                    }
+
+                    cache.Width = fullWidth;
+                    cache.ContentHeight = contentHeight;
+                    cache.UpdateCardHeight = updateCardHeight;
+                }
             }
 
             var maxScroll = Math.Max(0, contentHeight - viewportHeight);
@@ -524,9 +567,19 @@ internal sealed partial class MainForm : Form
     private void RelayoutCurrentPage()
     {
         if (IsDisposed || _layoutInProgress || _pageSwitchInProgress) return;
-        // State text can change on hidden pages too (Home/Hands-free), so drop every cached measurement.
-        _pageLayoutCache.Clear();
-        if (_pages.TryGetValue(_currentPageName, out var page) && page.Visible) LayoutPageCore(page, force: true);
+        if (_pages.TryGetValue(_currentPageName, out var page) && page.Visible)
+        {
+            // Drop cached measurements for every other page (their content may have changed while hidden),
+            // but keep the current page's cache so LayoutPageCore can compare measured heights and skip the
+            // full layout when nothing actually moved.
+            foreach (var cachedPage in new List<ModernScrollPage>(_pageLayoutCache.Keys))
+                if (!ReferenceEquals(cachedPage, page)) _pageLayoutCache.Remove(cachedPage);
+            LayoutPageCore(page, force: true);
+        }
+        else
+        {
+            _pageLayoutCache.Clear();
+        }
     }
 
     /// <summary>Warms hidden pages after startup and after a resize, one page per idle tick, so the first click is instant.</summary>

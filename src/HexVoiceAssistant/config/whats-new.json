@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.21.1",
+      "title": "No more flashes when clicking buttons",
+      "changes": [
+        "Stopped the full page re-layout that ran on every state refresh: clicking Refresh, the overlay/grace buttons, Save phrases, Check for updates and other actions now updates only what actually changed — the page no longer flashes or looks like it is loading again.",
+        "State refreshes now compare a layout signature first, and a forced relayout measures card heights before touching anything: if nothing moved, the page is not resized or repainted. Buttons are only re-themed when their selected/kind state changes.",
+        "The Updates card now re-lays out the page only when its height actually changes; What's new and download progress still expand as needed.",
+        "No settings, commands, microphone, shortcut or update behavior changes; SmartScreen is still unsigned."
+      ]
+    },
+    {
       "version": "0.21.0",
       "title": "Commands list and search fields, done properly",
       "changes": [
