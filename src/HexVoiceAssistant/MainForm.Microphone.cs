@@ -10,7 +10,7 @@ internal sealed partial class MainForm
         public override string ToString() => Label;
     }
 
-    private readonly ComboBox _micSourceCombo = new() { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9.25F, FontStyle.Regular, GraphicsUnit.Point), IntegralHeight = false, MaxDropDownItems = 10 };
+    private readonly ModernComboBox _micSourceCombo = new();
     private readonly ModernButton _micRefreshButton = new() { Text = "Refresh", Kind = ButtonKind.Secondary, Size = new Size(104, 36), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _micTestButton = new() { Text = "Hear yourself back (5s)", Kind = ButtonKind.Secondary, Size = new Size(190, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private Label? _micSourceStatus;

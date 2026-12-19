@@ -163,6 +163,7 @@ internal sealed partial class MainForm
         PostToUi(() =>
         {
             _currentInputLevel = level;
+            if (_currentState == AssistantState.Recording && !HandsFreeSettings.IsOpenMic(_settings)) _pttLevelsLive = true;
             UpdateVolumeBubbleLevel();
         });
     }

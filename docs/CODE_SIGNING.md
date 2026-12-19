@@ -4,7 +4,7 @@ This page explains why Windows may show **“Windows protected your PC”** / **
 
 ## Current status
 
-As of **v0.16.0**, release EXEs are **not code-signed**. That is why SmartScreen shows **Publisher: Unknown publisher**. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+As of **v0.17.0**, release EXEs are **not code-signed**. That is why SmartScreen shows **Publisher: Unknown publisher**. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 
 The release workflow already supports optional Authenticode signing. Once a trusted code-signing certificate (or Azure Artifact Signing / Trusted Signing account) is configured as repository secrets, the same workflow signs the EXE before generating `SHA256SUMS.txt`. Until then, releases remain unsigned, and SmartScreen may warn.
 

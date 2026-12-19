@@ -39,6 +39,8 @@ public sealed class VoiceAssistantService : IDisposable
     private AppCatalog? _catalog;
     private ConfigFileChangeTracker? _configTracker;
     private HexShortcutGuard? _shortcutGuard;
+    private MicrophoneLevelMonitor? _levelMonitor;
+    private string? _pttMicrophoneDevice;
     private volatile bool _recording;
     private bool _handsFreeRun;
     private AssistantState _state = AssistantState.Stopped;
@@ -222,6 +224,7 @@ public sealed class VoiceAssistantService : IDisposable
         catch (ObjectDisposedException) { }
         _runCts?.Dispose();
         _runCts = null;
+        StopPushToTalkLevelMonitor();
         _lifecycle.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -251,6 +254,21 @@ public sealed class VoiceAssistantService : IDisposable
     private async Task PreparePushToTalkShortcutsAsync(CancellationToken token)
     {
         var hex = _hex ?? throw new AssistantStartException("Hex CLI was not found.");
+        try
+        {
+            var microphone = await HexMicrophone.ReadAsync(token).ConfigureAwait(false);
+            _pttMicrophoneDevice = microphone.ConfiguredDevice;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Level visualization falls back to the system default input (or synthetic motion) if Hex cannot report its mic.
+            AppLog.Warn("PTT_MIC_READ_FAILED: " + ex.Message);
+            _pttMicrophoneDevice = null;
+        }
         var guard = new HexShortcutGuard(hex);
         try
         {
@@ -277,6 +295,36 @@ public sealed class VoiceAssistantService : IDisposable
             AppLog.Info("HEX_SHORTCUTS_ADJUSTED: " + detail);
             Notify("Hex's shortcut overlapped Ctrl + Left Alt, so it was adjusted while the assistant runs; it will be restored when you stop.");
         }
+    }
+
+    private void StartPushToTalkLevelMonitor()
+    {
+        StopPushToTalkLevelMonitor();
+        if (!SettingsStore.Load().CompactVolumeBubble) return;
+        try
+        {
+            var monitor = new MicrophoneLevelMonitor(_pttMicrophoneDevice, level =>
+            {
+                if (_recording) ReportInputLevel(level);
+            });
+            monitor.Start();
+            _levelMonitor = monitor;
+            AppLog.Info("PTT_LEVELS_LIVE" + (monitor.IsFake ? " (fake)" : string.Empty));
+        }
+        catch (Exception ex)
+        {
+            // The wave falls back to gentle synthetic motion; recording itself is unaffected.
+            AppLog.Warn("PTT_LEVELS_UNAVAILABLE: " + ex.Message);
+        }
+    }
+
+    private void StopPushToTalkLevelMonitor()
+    {
+        var monitor = _levelMonitor;
+        _levelMonitor = null;
+        if (monitor is null) return;
+        try { monitor.Dispose(); }
+        catch (Exception ex) { AppLog.Warn("PTT_LEVEL_MONITOR_STOP_FAILED: " + ex.Message); }
     }
 
     private async Task RestoreShortcutsAsync()
@@ -369,6 +417,7 @@ public sealed class VoiceAssistantService : IDisposable
             if (!result.TimedOut && result.ExitCode == 0)
             {
                 _recording = true;
+                StartPushToTalkLevelMonitor();
                 SetState(AssistantState.Recording, "Recording - release either key to transcribe.");
                 AppLog.Info("DICTATION_START");
                 PlayTone();
@@ -396,6 +445,7 @@ public sealed class VoiceAssistantService : IDisposable
     private async Task StopRecordingAndProcessAsync(CancellationToken token)
     {
         _recording = false;
+        StopPushToTalkLevelMonitor();
         SetState(AssistantState.Transcribing, "Transcribing...");
 
         HexRunResult result;
@@ -722,6 +772,7 @@ public sealed class VoiceAssistantService : IDisposable
 
     private async Task CancelDictationAsync()
     {
+        StopPushToTalkLevelMonitor();
         if (_hex is null) return;
         try
         {
