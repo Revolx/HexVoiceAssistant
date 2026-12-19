@@ -1,0 +1,173 @@
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -TypeDefinition @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Drawing;
+public static class HexMicCap {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    public static IntPtr FindWindow(int processId, string title) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
+        return found;
+    }
+    public static Bitmap Capture(IntPtr hwnd) { RECT r; GetWindowRect(hwnd, out r); int w = Math.Max(1, r.Right - r.Left); int h = Math.Max(1, r.Bottom - r.Top); var bmp = new Bitmap(w, h); using (var g = Graphics.FromImage(bmp)) { IntPtr hdc = g.GetHdc(); PrintWindow(hwnd, hdc, 2); g.ReleaseHdc(hdc); } return bmp; }
+}
+"@ -ReferencedAssemblies System.Drawing, System.Windows.Forms
+. (Join-Path (Split-Path -Parent $PSScriptRoot) "support\common.ps1")
+$OutDir = Join-Path $UiShots "microphone"
+$Exe = $UiApp
+$FakeHex = $UiFakeHex
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$root = Join-Path $UiRunRoot ("microphone-" + $stamp)
+$data = Join-Path $root "data"
+New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $OutDir | Out-Null
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="1807c62b333948365940a2b1e444a0655abc0ae9131386c47c73aa06ef1e17d1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
+[System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
+$statePath = Join-Path $root "mic-state.json"
+[System.IO.File]::WriteAllText($statePath, '{"microphone":"Fake USB Microphone"}', $utf8)
+$env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_HEX_PATH=$FakeHex; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_SETTINGS_STATE=$statePath; $env:HEX_E2E_DEVICES="Fake USB Microphone;Fake Headset Microphone;Fake Studio Mic"; $env:HEXVOICE_MIC_TEST_FAKE="1"
+Remove-Item Env:HEXVOICE_HEX_API_CONFIG -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_MIC_TEST_DEVICE -ErrorAction SilentlyContinue
+$proc = $null; $script:mainUi = $null
+$results = New-Object System.Collections.ArrayList
+function Check([string]$n,[bool]$c,$d="") { [void]$results.Add(@{n=$n;ok=$c;d=$d}); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
+function Wait-Window([int]$procId,[string]$title,[int]$seconds=15) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ $h=[HexMicCap]::FindWindow($procId,$title); if($h -ne [IntPtr]::Zero){ return $h }; Start-Sleep -Milliseconds 150 }; return [IntPtr]::Zero }
+function All-Texts($ui) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $els=$ui.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); $out=@(); for($i=0;$i -lt $els.Count;$i++){ $out += $els[$i].Current.Name }; return $out }
+function Find-AnyByName($ui,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $els=$ui.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); if($els.Count -gt 0){ return $els.Item(0) }; return $null }
+function Find-ControlByTypeAndName($ui,[string]$controlType,[string]$name) { $c1=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $c2=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::$controlType); $both=New-Object System.Windows.Automation.AndCondition($c1,$c2); $els=$ui.FindAll([System.Windows.Automation.TreeScope]::Descendants,$both); if($els.Count -gt 0){ return $els.Item(0) }; return $null }
+function Find-ComboBox($ui,[string]$name) { return Find-ControlByTypeAndName $ui "ComboBox" $name }
+function Find-Button($ui,[string]$name) {
+    $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name)
+    $els=$ui.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond)
+    for($i=0;$i -lt $els.Count;$i++){ if($els.Item($i).Current.ControlType.ProgrammaticName -eq "ControlType.Button"){ return $els.Item($i) } }
+    return $null
+}
+function Click-Button($ui,[string]$name) { $b=Find-Button $ui $name; if(-not $b){ throw ("Button not found: " + $name) }; [HexMicCap]::PostMessage([IntPtr]$b.Current.NativeWindowHandle,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds 350 }
+function Invoke-Nav($ui,[string]$name) { $el=Find-AnyByName $ui $name; if(-not $el){ throw ("Nav not found: " + $name) }; Invoke-UiControl $el; Start-Sleep -Milliseconds 600 }
+function Wait-UiText($pattern,[int]$seconds=15) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ try { $texts=All-Texts $script:mainUi } catch { $texts=@() }; foreach($t in $texts){ if($t -match $pattern){ return $t } }; Start-Sleep -Milliseconds 150 }; return $null }
+function Save-Shot([string]$name,[IntPtr]$h) { Start-Sleep -Milliseconds 250; $bmp=[HexMicCap]::Capture($h); $p=Join-Path $OutDir ($name + ".png"); $bmp.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); Write-Host ("saved " + $p) }
+function Read-State { try { return (Get-Content -Raw $statePath | ConvertFrom-Json).microphone } catch { return $null } }
+function Selected-Mic($ui) { $combo=Find-ComboBox $ui "Microphone source"; if(-not $combo){ return $null }; try { $sel=$combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection(); if($sel -and $sel.Length -gt 0 -and $sel[0].Current.Name){ return $sel[0].Current.Name } } catch {}; try { $v=$combo.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if($v){ return $v } } catch {}; return $null }
+function Select-Mic($ui,[string]$label) {
+    $combo=Find-ComboBox $ui "Microphone source"; if(-not $combo){ throw "Microphone combo not found" }
+    # Message-based selection (CB_SETCURSEL + CBN_SELCHANGE): no focus change, unlike UIA Expand/Select.
+    $comboHwnd=[IntPtr]$combo.Current.NativeWindowHandle
+    if($comboHwnd -ne [IntPtr]::Zero){ $idx=[UiTestNative]::ComboSelect($comboHwnd, $label); if($idx -lt 0){ throw ("List item not found: " + $label) }; Start-Sleep -Milliseconds 500; return }
+    try { $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { throw ("Could not expand combo: " + $_.Exception.Message) }
+    Start-Sleep -Milliseconds 500
+    $item=$null
+    $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$label)
+    $scope=[System.Windows.Automation.TreeScope]::Descendants
+    $els=$combo.FindAll($scope,$cond)
+    for($i=0;$i -lt $els.Count;$i++){ if($els.Item($i).Current.ControlType.ProgrammaticName -eq "ControlType.ListItem"){ $item=$els.Item($i); break } }
+    if(-not $item){ $all=$script:mainUi.FindAll($scope,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all.Item($i).Current.ControlType.ProgrammaticName -eq "ControlType.ListItem"){ $item=$all.Item($i); break } } }
+    if(-not $item){ try { $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() } catch {}; throw ("List item not found: " + $label) }
+    $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Start-Sleep -Milliseconds 250
+    try { $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() } catch {}
+    Start-Sleep -Milliseconds 500
+}
+try {
+    $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
+    $mainH = Wait-Window $proc.Id "Hex Voice Assistant" 20
+    Check "main window appears" ($mainH -ne [IntPtr]::Zero)
+    $script:mainUi = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $h = [Math]::Min(1120, [Math]::Max(760, $area.Height - 40))
+    [HexMicCap]::MoveWindow($mainH, -3200, 40, 1100, $h, $true) | Out-Null
+    Start-Sleep -Milliseconds 500
+    Invoke-Nav $script:mainUi "Hands-free"
+    $loaded = Wait-UiText "Hex is using Fake USB Microphone" 12
+    Check "microphone list loads from Hex and selects current source" ($null -ne $loaded) ((All-Texts $script:mainUi) -join " | ")
+    $combo = Find-ComboBox $script:mainUi "Microphone source"
+    Check "Microphone source combo exists" ($null -ne $combo)
+    $selected = Selected-Mic $script:mainUi
+    Check "current Hex microphone is preselected" ($selected -eq "Fake USB Microphone") ("selected=" + $selected)
+    Check "microphone card explains Hex setting and hear-yourself test" ($null -ne (Find-AnyByName $script:mainUi "Hear yourself back (5s)"))
+
+    # Change source to the second device; fake Hex persists the setting.
+    Select-Mic $script:mainUi "Fake Headset Microphone"
+    $d=(Get-Date).AddSeconds(8); $changed=$false; while((Get-Date) -lt $d){ if((Read-State) -eq "Fake Headset Microphone"){ $changed=$true; break }; Start-Sleep -Milliseconds 150 }
+    Check "selecting a device writes Hex microphone setting" $changed ("state=" + (Read-State))
+    $applied = Wait-UiText "Microphone set to Fake Headset Microphone" 8
+    Check "UI confirms applied microphone" ($null -ne $applied) ((All-Texts $script:mainUi) -join " | ")
+    $selected2 = Selected-Mic $script:mainUi
+    Check "combo shows new microphone" ($selected2 -eq "Fake Headset Microphone") ("selected=" + $selected2)
+    $cli = @(Get-Content (Join-Path $root "cli.jsonl") -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch {} })
+    $applyCalls = @($cli | Where-Object { ($_.args -join " ") -match "settings apply" })
+    Check "Hex settings apply called with microphone value" ($applyCalls.Count -ge 1) (($applyCalls | ForEach-Object { $_.args -join " " }) -join "; ")
+
+    # Refresh re-reads devices/settings.
+    $before = @($cli | Where-Object { ($_.args -join " ") -match "^devices" }).Count
+    Click-Button $script:mainUi "Refresh"
+    Start-Sleep -Milliseconds 900
+    $cli2 = @(Get-Content (Join-Path $root "cli.jsonl") -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch {} })
+    $after = @($cli2 | Where-Object { ($_.args -join " ") -match "^devices" }).Count
+    Check "Refresh re-reads Hex microphones" ($after -gt $before) ("before=" + $before + " after=" + $after)
+    $selected3 = Selected-Mic $script:mainUi
+    Check "Refresh preserves selected microphone" ($selected3 -eq "Fake Headset Microphone") ("selected=" + $selected3)
+    Save-Shot "microphone-card" $mainH
+
+    # Hear yourself back: recording -> playing back -> finished, button resets.
+    Click-Button $script:mainUi "Hear yourself back (5s)"
+    $rec = Wait-UiText "speak now" 4
+    Check "hear-yourself test enters recording state" ($null -ne $rec) ((All-Texts $script:mainUi) -join " | ")
+    $stopBtn = $null; $d=(Get-Date).AddSeconds(3); while((Get-Date) -lt $d -and -not $stopBtn){ $stopBtn = Find-Button $script:mainUi "Stop and play back"; if(-not $stopBtn){ Start-Sleep -Milliseconds 120 } }
+    Check "test button changes to Stop and play back while recording" ($null -ne $stopBtn) ("texts=" + ((All-Texts $script:mainUi) -join " | "))
+    Save-Shot "microphone-recording" $mainH
+    $play = Wait-UiText "Playing your recording|Playing back" 6
+    Check "hear-yourself test proceeds to playback" ($null -ne $play) ((All-Texts $script:mainUi) -join " | ")
+    $done = Wait-UiText "Playback finished" 8
+    Check "hear-yourself test finishes and reports playback" ($null -ne $done) ((All-Texts $script:mainUi) -join " | ")
+    Start-Sleep -Milliseconds 500
+    $reset = Find-Button $script:mainUi "Hear yourself back (5s)"
+    Check "test button resets after playback" ($null -ne $reset)
+
+    # Early stop: Stop and play back still plays what was recorded.
+    Click-Button $script:mainUi "Hear yourself back (5s)"
+    $rec2 = Wait-UiText "speak now" 4
+    Check "second test enters recording state" ($null -ne $rec2)
+    Click-Button $script:mainUi "Stop and play back"
+    $done2 = Wait-UiText "Playback finished" 8
+    Check "Stop and play back still plays back the captured audio" ($null -ne $done2) ((All-Texts $script:mainUi) -join " | ")
+    Start-Sleep -Milliseconds 500
+
+    # Assistant active: microphone controls are disabled until stopped.
+    Invoke-Nav $script:mainUi "Home"
+    Click-Button $script:mainUi "Start assistant"
+    $listening = Wait-UiText "Assistant listening" 10
+    Check "assistant starts for gating check" ($null -ne $listening)
+    Invoke-Nav $script:mainUi "Hands-free"
+    Start-Sleep -Milliseconds 700
+    $comboActive = Find-ComboBox $script:mainUi "Microphone source"
+    Check "microphone combo disabled while assistant is active" ($null -ne $comboActive -and -not $comboActive.Current.IsEnabled)
+    $testActive = Find-Button $script:mainUi "Hear yourself back (5s)"
+    Check "hear-yourself button disabled while assistant is active" ($null -ne $testActive -and -not $testActive.Current.IsEnabled)
+    $stopAssistant = Find-Button $script:mainUi "Stop assistant"
+    if($stopAssistant){ [HexMicCap]::PostMessage([IntPtr]$stopAssistant.Current.NativeWindowHandle,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null }
+    Start-Sleep -Milliseconds 1500
+    $comboStopped = Find-ComboBox $script:mainUi "Microphone source"
+    Check "microphone combo re-enabled after stopping" ($null -ne $comboStopped -and $comboStopped.Current.IsEnabled)
+}
+catch { Check "microphone harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
+finally {
+    try { if ($proc -and -not $proc.HasExited) { $proc.CloseMainWindow() | Out-Null; if (-not $proc.WaitForExit(6000)) { $proc.Kill(); $proc.WaitForExit(2000) | Out-Null } } } catch {}
+    try { Get-Process -Name HexVoiceAssistant -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$UiWork*" } | ForEach-Object { try { $_.Kill() } catch {} } } catch {}
+    $bad=@($results | Where-Object { -not $_.ok }); Write-Host ("RESULT " + ($results.Count-$bad.Count) + "/" + $results.Count + " passed; root=" + $root)
+    foreach($x in $bad){ Write-Host ("FAILED: " + $x.n + " :: " + $x.d) }
+    if($bad.Count -gt 0){ exit 1 }
+}

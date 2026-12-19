@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.19.0",
+      "title": "Loading screen, smoother microphone dropdown, responsive layout, quieter testing",
+      "changes": [
+        "A brief themed loading view appears when the app opens while the workspace is built, so the first frame no longer shows unthemed text boxes or scrollbars.",
+        "The microphone list preloads in the background and the microphone dropdown opens smoothly and immediately.",
+        "Card heights now fit their content, so Save phrases and other buttons no longer clip at full-screen or other window sizes.",
+        "Automated UI tests can run in a quiet off-screen mode with no taskbar button or focus stealing, so testing no longer takes over the desktop; harnesses and docs are organised under tests/ui and docs/.",
+        "README is now a short overview, with detailed guides moved under docs/; source and tests are organised into feature folders."
+      ]
+    },
+    {
       "version": "0.18.0",
       "title": "Updates stay in the version box, with release notes",
       "changes": [

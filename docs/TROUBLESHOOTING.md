@@ -1,0 +1,130 @@
+# Troubleshooting Hex Voice Assistant
+
+This page collects fixes for common problems in **Hex Voice Assistant 0.19.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+
+## Quick checks
+
+1. **Open Home → Recent voice commands.** It shows the exact transcript, time, mode, and result — **Opened …**, **Opened … (Start Menu)**, **No matching command**, or a failure with the app's error. It is session-only and disappears when the app exits.
+2. **Read the activity log:** %LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log. It records startup, Hex status, executed actions, errors, and hands-free metadata (start/finish/discard reasons and action names). Push-to-talk can also record heard or unmatched transcripts; hands-free does not log the transcript. Review it before sharing.
+3. **Check the mode and state.** Is the assistant **Listening** or is the status an error? Is **Push-to-talk** selected, or is **Hands-free** selected? Open **Home** to start or stop the assistant.
+4. **Try an installed copy.** In-app updates, Start with Windows, and some recovery paths require the installed EXE, not --portable. See [Using Hex Voice Assistant](USAGE.md).
+5. **Restart the assistant or the app** after changing Hex, microphones, or commands if the old state still appears.
+
+## A voice command did not open anything, or opened the wrong app
+
+- **Check Home → Recent voice commands first.** It shows the exact transcript from Hex (or the post-wake command in hands-free), the time and mode, and the result. If your spoken words are not what you expected, Hex misheard or the microphone/Hex setup needs attention. In push-to-talk mode the same transcript is also in the activity log (HEARD:).
+- **"No matching command":** built-in actions, mapped apps, and exact Start Menu app names are supported. Say a Start Menu app name (for example **Open Brave**, **Open Brave Browser**, or **Open Discord Canary**) — filler words such as "the", "app", "browser", and "client" are ignored when matching the shortcut name. There is no fuzzy Start Menu search, so a partial name like "visual studio" needs a mapping or alias (VS Code is already mapped with aliases). Add the phrase or a full .exe target in **Commands** for portable apps with no Start Menu shortcut. **Close** requests never use the Start Menu fallback; they need a processes mapping.
+- **"Open Discord" opened base Discord, not Canary:** the Discord command is mapped to the discord target, so the command wins over the fallback. Say **Open Discord Canary** (exact shortcut name), or edit the Discord command's target or alias on **Commands**.
+- **Result says "Opened …" but no window appeared:** the app did launch it. Windows may have focused an existing or minimized window, the app may still be starting, or it may be running in the background. Check the taskbar, Alt+Tab, and the notification area. Steam and Discord can take a few seconds or focus an existing session. If the wrong shortcut was chosen, use a more exact Start Menu name or add a mapping.
+- **Result says "Couldn't open …":** the target failed to start (for example a missing path or broken Start Menu shortcut). Add the app's full .exe path in **Commands**, or repair the shortcut. **Open Spotify**-style requests only work when an installed Start Menu shortcut with that name exists, or when the app is mapped.
+
+## Hex not found or Hex not ready
+
+- The app reports Hex CLI was not found... or Hex is not ready... and does not listen.
+- Confirm Hex is installed, signed in, and has microphone access. Its CLI must be at %APPDATA%\hex\bin\hex.com or available as hex.com / hex.exe on PATH.
+- Run hex status in a terminal to check Hex. When you start listening, the app runs hex status; if Hex is not running, it tries hex start and checks again. If Hex still fails, the error output is shown and logged.
+- For a non-default Hex install, add the folder containing hex.com to PATH, then stop and start the assistant.
+- For hands-free, confirm Hex 3.9.0 or later on Windows, its local API available, and a GGUF streaming model selected. Hands-free does not silently fall back to push-to-talk; stop the assistant and turn the mode off to use push-to-talk.
+
+## No update is offered
+
+- Updates are published by CI from v* tags. v0.19.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
+- If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
+- The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
+- If the check fails with a network or GitHub rate-limit error (HTTP 403), try again later.
+
+See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the complete update flow.
+
+## Update is disabled or will not apply
+
+- In-app update actions are disabled while the assistant is running. Stop the assistant first; the Updates note changes from "Stop the assistant to check for updates" back to normal and the button enables. Then check for and apply updates.
+- Update installation works only for the installed copy. If you run with --portable, install normally or download the new release manually.
+- There are no update popups. Download progress and errors are shown in the version card on **Updates**; handle errors with **Try again** or **Dismiss**. If the card says it could not start the updater, the staged file is kept; choose **Restart to update** (or **Check for updates**) to retry. Details are in the activity log.
+- The update helper waits for the app to exit, replaces the installed EXE, and restarts it after **Restart to update**. Install-on-exit runs the same helper without relaunching. If the update cannot be applied at exit, it is logged (no popup) and offered again on the next launch when launch checks are enabled, or via **Check for updates**.
+- **Install on exit** applies only when you fully exit. With minimize-to-tray enabled, closing the window just hides it to the tray with an "Update ready" balloon — no prompt. Use **Exit** or **Restart to update** from the tray menu. If the exit-time launch fails, nothing is changed and the next launch check offers the update again.
+- If the staged download is gone (for example, the temporary folder was cleaned), **Check for updates** detects that and downloads it again. If you cancelled a download, check again to start over.
+- If the app did not reopen after **Restart to update**, start the installed HexVoiceAssistant.exe manually and check the activity log for UPDATE_APPLY_FAILED or UPDATE_LAUNCH_FAILED.
+- Upgrading from 0.8.x, 0.9.0, or 0.9.1: the older version controls that first update and may close and reopen once. That is expected; install-on-exit begins with updates from 0.9.2 onward.
+
+## Update fails verification
+
+- If the downloaded EXE's SHA-256 does not match SHA256SUMS.txt or GitHub's release asset digest, or the downloaded EXE's embedded version does not match the release tag, the update is aborted and nothing from the download is run. Retry; if it keeps failing, the release assets may be inconsistent. Report it on the repository.
+- For a manual download, verify the SHA-256 with the command in the [SmartScreen section](#windows-smartscreen-says-windows-protected-your-pc). A browser duplicate such as HexVoiceAssistant (1).exe is the same build only if its hash matches.
+
+## A command is missing, wrong, or will not save
+
+- Open **Commands** and check the row: the phrase, what it opens, **Also accept**, and close processes are shown. If you just added it, it is active before the next spoken command (restart the assistant if you are unsure).
+- "No matching command" for a phrase: add the phrase (or an alias) in **Commands**, or use the Start Menu app name after open. Close requests need **Close process names** on that command.
+- A phrase is rejected as already used: another command or alias owns it; edit that command instead. Edit the target with **Browse...** if an app has no Start Menu shortcut, or paste a URL, folder, or shell target.
+- A command cannot be removed: keep at least one command; add another first, or use **Restore defaults**.
+- Installed apps search only lists Start Menu shortcuts. For a portable app or a raw executable, use **Browse...** or type its full path.
+- A save is rejected: the editor stays open with the reason and nothing is written. Check for a duplicate phrase, an empty target, a script target (.ps1, .bat, .cmd), or another validation error. The existing file is untouched.
+- If a dropdown or command list looks stale, reopen the page or restart the assistant. Search only filters the view and never changes the file; press **Esc** to clear it.
+
+## Malformed or invalid command mappings
+
+- The app reports an error such as Could not load command mappings... and does not start listening; it does not silently fall back to default mappings. The activity log has the details.
+- Open **Commands**. The page shows the error inline and disables **Add command**. Choose **Restore defaults** and confirm to replace the file with the nine shipped commands; your settings, history, and logs are unaffected. This works even if the file was corrupted by hand.
+- If a save from the editor is rejected (for example, a duplicate phrase, an empty target, or a script target), the editor stays open with the reason; nothing is written. If an external edit is invalid while listening, the previous mappings remain active and a notification and log entry describe the failure; restore defaults or fix the file and save again.
+- If you prefer to repair JSON manually, the file is %LOCALAPPDATA%\HexVoiceAssistant\applications.json; the app may rewrite it in canonical form on the next save. Do not delete it while the app is running; use **Restore defaults** instead. Comments and trailing commas are tolerated on load, but saves are canonical JSON.
+- A target ending in .ps1, .bat, or .cmd is rejected. Use an app, shortcut, folder, URL, or shell target instead.
+
+## Duplicate dictation or double captures
+
+- Hex 3.9.0's default Left Alt hold is cancelled when Ctrl joins, which is why the assistant's Ctrl + Left Alt recording normally survives without a native paste. The app checks Hex's dictation, raw, second, terminal, and Paste Last shortcuts on every push-to-talk start and temporarily moves any exact **Ctrl + Alt** collision out of the way (F18, or off for optional extras), restoring it on stop.
+- If you still see duplicate captures, check the activity log for HEX_HOTKEY_TEMP_REBIND, HEX_HOTKEY_RESTORED, or HEX_HOTKEY_RESTORE_FAILED. Make sure the assistant was stopped cleanly (stopping restores the shortcut; the backup can recover after an unexpected exit), and rebind Hex's own shortcut away from Ctrl + Alt — for example, hex settings set dictation_hotkey f18. none is not valid for the required dictation shortcut.
+- Pressing Hex's shortcut directly runs Hex's own dictation and paste, not this app. Use Ctrl + Left Alt for Hex Voice Assistant.
+- If a single phrase triggers two actions, check **Commands** for duplicate phrases or aliases; the editor normally rejects them.
+
+## Microphone source or hear-yourself test problems
+
+- **The device I want is not in the list:** click **Refresh**; the list comes from hex devices. In 0.19.0 the list preloads in the background at startup; if that load failed, the card shows an error and Refresh retries. If Hex is not running or the CLI is missing, the card shows an error instead. Make sure the device is connected and enabled in Windows Sound settings; **System default** follows Windows' default input.
+- **Changing the source fails:** the card shows Hex's error inline and restores the previous selection. Hex 3.9.0+ is required; the change uses hex settings apply on a temporary JSON file, so it works whether Hex is running or stopped. Stop the assistant before changing it, then start the assistant again if a capture still uses the old source.
+- **Hear yourself back fails or is silent:** stop the assistant first (the controls are disabled while active). The test lists Windows Multimedia devices and matches the selected Hex name, including 31-character truncated names; if Windows does not expose that endpoint, choose **System default** or reconnect the device. Check that the microphone is not muted, output volume is up, and headphones/speakers are connected; use headphones to avoid feedback. A no-audio error means Windows returned no samples — check Windows microphone privacy settings and whether another app is holding the device exclusively.
+- **Which microphone does dictation use?** Hex's. This card changes Hex's microphone setting; the test is only for checking the source and is separate from Hex's capture.
+- **The dropdown opened slowly or flickered before:** 0.19.0 preloads the microphone list in the background and sizes the dropdown before it opens. If you see a stale list, choose **Refresh**.
+
+## Nothing happens when you press the keys
+
+- Hold both keys down until the status shows **Recording**; releasing either key ends recording. If Hex returns no speech, the app reports No speech detected.
+- Check that the assistant status is **Listening** (not Error), that Hex is running (hex status), that the microphone works in Hex, and check the activity log and **Home → Recent voice commands**.
+- Confirm **Push-to-talk** is the selected mode. While **Hands-free** is selected, Ctrl + Left Alt is not polled and does not start a capture. Stop the assistant and turn **Hands-free mode** off to return to push-to-talk.
+- With **Compact volume bubble** enabled, the small volume pill appears while you hold the chord; if it never appears, the app did not enter Recording (check the status and Hex).
+- If Hex is hearing the wrong source, use **Hands-free → Microphone** to pick the right one and **Hear yourself back** to verify it.
+- If the status is fine but the chord is not reaching the app, try releasing both keys and pressing them again, and make sure another tool is not intercepting the keyboard chord.
+
+## Windows SmartScreen says "Windows protected your PC"
+
+- This is expected for **v0.19.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- **Avoid the prompt for routine updates:** use **Updates → Check for updates** inside the installed app. The app downloads and SHA-256-verifies the release itself and applies it through the update helper, so there is no browser download and no SmartScreen prompt for the update. This is the recommended path and updates the installed version and file metadata (FileVersion 0.19.0.0, ProductName **Hex Voice Assistant**).
+- **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
+
+  ```powershell
+  Get-FileHash .\HexVoiceAssistant-0.19.0.exe -Algorithm SHA256
+  ```
+
+  Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.
+- If the hash matches, choose **More info → Run anyway** in the SmartScreen prompt. You can also run `Unblock-File .\HexVoiceAssistant.exe` **after verifying the hash** to remove the Mark of the Web from that one file; do not disable SmartScreen or Defender globally, and do not run a file whose hash does not match.
+- **The real fix is Authenticode code signing**, so Windows shows a verified publisher and stops warning for everyone. The release workflow supports optional signing via a PFX certificate secret or Azure Artifact Signing (Trusted Signing); see [Code signing and SmartScreen](CODE_SIGNING.md) for the options, secrets, and verification steps. **Signing is not currently configured for v0.19.0**, releases remain unsigned, and a self-signed certificate is not a fix.
+- A versioned download copy still shows the warning; it has identical bytes to the canonical EXE and the same SHA-256, but no signature. Signing the canonical build is what removes the warning.
+- Antivirus may inspect the self-extracting single-file EXE on first run; the file is SHA-256 verified by the updater before any update runs.
+
+## Install or shortcut fails
+
+- If the EXE cannot be copied to %LOCALAPPDATA%\Programs\HexVoiceAssistant, the install window closes and the app shows an error; check free space, permissions, and security software. Custom folders must be new, empty, or contain only HexVoiceAssistant.exe; protected locations and folders with unrelated files are rejected. Choose a dedicated writable folder.
+- If the copy succeeds but a Desktop or Start Menu shortcut or the Installed apps entry cannot be created, the app shows a warning. Launch the installed EXE directly, create the shortcut yourself, or re-run the installed app — it repairs a missing Start Menu shortcut and stale Installed apps entry on launch, and updates recreate both.
+- If Windows Search does not find the app, check that %APPDATA%\Microsoft\Windows\Start Menu\Programs\Hex Voice Assistant.lnk exists. Launch the installed EXE once to repair it, then search for Hex, Voice Assistant, Hex Voice, or assistant; indexing can take a moment.
+
+## Uninstall or data cleanup problems
+
+- Stop the assistant before uninstalling. If uninstall started from Windows Installed apps while the app is open, the app is asked to close first; if it is still finishing a task, wait and try again.
+- If uninstall fails, follow the manual cleanup list in [Privacy and microphone](PRIVACY.md#removing-your-data). Do not delete the data folder unless you want to lose settings, command mappings, logs, and consent.
+- Uninstall never removes Hex or edits Hex's own data. A microphone selection written to Hex's microphone setting remains part of Hex's settings.
+
+## Startup, loading screen, or layout issues
+
+- On a normal launch a brief **"Getting things ready"** loading view is shown while the workspace is built, then the real UI replaces it. A --minimized autostart skips the loading view and starts in the tray — look for the tray icon or launch the app again to show the window.
+- If the startup error dialog appears ("Hex Voice Assistant could not finish starting"), check %LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log for STARTUP_UI_FAILED and include it in a report. Restart the app; if it persists, try the portable EXE from the release.
+- In 0.19.0, cards auto-fit their content and the page scrollbar handles tall pages, so buttons such as **Save phrases** should not clip at full-screen or resized windows. If something still clips, try resizing or maximizing the window, then report the window size, theme, and a screenshot along with the activity log.
+- If the microphone list is still loading or shows an error when **Hands-free** opens, wait a moment or click **Refresh**. Preloading happens in the background at startup; a failure is shown inline and does not affect Hex's capture.

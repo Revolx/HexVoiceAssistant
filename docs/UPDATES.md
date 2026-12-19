@@ -1,0 +1,190 @@
+# Updates and What's new
+
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.19.0** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+
+See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
+
+## At a glance
+
+- **Updates live inside the app.** Version, progress, errors, the ready state, and release notes all appear in the single **version card** at the top of **Updates**. There are no update popups, choice dialogs, separate update cards, or close prompts.
+- **Installed copies only.** In-app update installation is not available in **--portable** mode.
+- **Launch checks are on by default** for installed copies. When a newer release exists, the app downloads and verifies it in the background, stages it, and installs it when you fully exit — or immediately through **Restart to update**.
+- **Manual checks** use **Updates → Check for updates**. They download through the same verified path.
+- **Nothing restarts by itself.** The staged update installs when you exit, or when you choose **Restart to update** (in Updates, the main Updates button, or the tray menu).
+- **A staged update survives minimize-to-tray.** Closing the window with minimize-to-tray on hides the app and keeps the update ready; use tray → **Exit** or **Restart to update** to install it.
+
+## How in-app updates work
+
+### Eligibility and update checks
+
+Update checks query the latest GitHub Release for the public repository [Revolx/HexVoiceAssistant](https://github.com/Revolx/HexVoiceAssistant).
+
+- Drafts and pre-releases are ignored.
+- Only a strictly newer version is offered. The release tag (for example v0.19.1) is parsed as a version and compared with the running version (for example 0.19.0). An equal or older tag offers no update.
+- A release must publish **HexVoiceAssistant.exe** and **SHA256SUMS.txt**. Releases also publish the versioned copy **`HexVoiceAssistant-<version>.exe`** and **LICENSE**.
+- The latest eligible release must actually be the latest published (non-draft, non-prerelease) GitHub Release. Pushing to main without a matching v* tag does not create a release.
+
+### Automatic launch check
+
+**Check for updates when this app opens** is on by default for installed copies. When enabled:
+
+1. The app checks on launch.
+2. If a newer release exists, it downloads and verifies it in the background and stages it in a temporary folder.
+3. Progress appears inside the **version card**, with an accent dot on the sidebar **Updates** item. If the window is hidden or minimized, a tray balloon says the update is ready.
+4. Nothing restarts automatically. The verified update installs when you fully exit, or you can click **Restart to update**.
+
+Turn the setting off for manual checks only. Portable runs never use the launch check. A failed background check or download is logged; if the window is hidden, a tray balloon says the update could not be checked or downloaded, and details are available on **Updates** by trying again.
+
+### Manual check and download
+
+Choose **Updates → Check for updates** (or **Check for updates** in the tray menu). If a newer release is found, the app downloads it immediately in the same version card.
+
+- The card shows the target version and status, a slim visual progress bar, a percentage and stage text: checking the release checksum → downloading → verifying.
+- **Cancel download** appears inline while the download is running. **Downloading...** is shown on the main button while it runs.
+- Cancelling returns to a normal state with "Update download cancelled. Click Check for updates to try again." No partial file is kept as a staged update.
+- No dialog or second card opens.
+
+### Ready to install
+
+Once verified, the version card turns green and says **Update vX.Y.Z is ready**. Its main button — as well as the main Updates button and the tray menu item — becomes **Restart to update**.
+
+- **Restart to update** closes the app, installs the update, and reopens the new version immediately.
+- Otherwise, the update installs quietly when you next fully exit. The new version opens the next time you launch the app; exiting does not automatically reopen it.
+
+![Updates page while downloading an update in-app: the version card holds the progress bar, percentage, and Cancel download](images/updates-downloading.png)
+
+![Updates page when the update is ready: the version card's button becomes Restart to update](images/updates-ready.png)
+
+### Installing on exit, closing to tray, and the assistant
+
+Windows locks a running executable, so the app cannot replace its own EXE in place. The update helper waits for the app to exit, then replaces it.
+
+- **Minimize to system tray when closed is on (the default):** closing the window hides the app to the tray and shows a balloon that the update is ready. There is no prompt. Use **Exit** from the tray to fully exit and install the update, or **Restart to update**. Closing the window does not install it.
+- **Minimize to system tray when closed is off:** closing the window fully exits, stopping the assistant and launching the install-on-exit helper.
+- **Manual update actions are disabled while the assistant is running.** Stop the assistant (Home or tray) before checking for or applying an update. The note changes to "Stop the assistant to check for updates." An automatic launch download may still run while the assistant is active and does not interrupt listening; applying the update by exiting stops the assistant first.
+- **If the update cannot be applied at exit,** the failure is logged (there is no popup) and the update is offered again on the next launch when launch checks are enabled, or via **Check for updates**.
+- **If the updated app carries a changed license,** it shows the license agreement once before continuing. If the license text is unchanged, no new consent is required.
+
+### Applying the update
+
+For **Restart to update**, the staged EXE is launched from its temporary folder in update-helper mode (--apply-update). The helper:
+
+1. Waits for the app process to exit.
+2. Reads the installed EXE's file version (the version being replaced) and records it for What's new.
+3. Copies the staged EXE over the installed HexVoiceAssistant.exe in the recorded install folder — the default or a custom folder, passed as --install-dir.
+4. Cleans stray files only in the default install folder (a custom folder is left alone apart from the app EXE), updates install-location.txt, refreshes the Start Menu shortcut, and re-registers the app in Installed apps.
+5. Writes the pending-update marker, then relaunches the installed app.
+
+For **install on exit**, the same helper is started with --no-launch only when the app fully exits, so the update is installed without reopening the app. Either way the helper runs from the temporary download. Stale %TEMP%\HexVoiceAssistant-update-* folders older than a day are cleaned up on later launches.
+
+**Custom install folder.** The chosen folder is remembered in %LOCALAPPDATA%\HexVoiceAssistant\install-location.txt and in the Installed apps entry. The update helper receives that exact folder through --install-dir, so custom-folder installs update in place and shortcuts continue to point there. The installed file keeps the canonical name HexVoiceAssistant.exe so shortcuts, updates, and uninstall keep working.
+
+**Older upgrade behavior.** If you are upgrading from 0.8.x, 0.9.0, or 0.9.1, the older version controls that first update and may close and reopen once to install a later version. Install-on-exit behavior applies from 0.9.2 onward. Upgrading from v0.9.4 or later keeps settings, command mappings, consent, phrases, microphone selection, bubble position, and the chosen install folder.
+
+![What's new summary inside the version card after an update, including skipped versions](images/updates-whats-new.png)
+
+## Release assets and verification
+
+Each release ships four assets:
+
+| Asset | Purpose |
+| --- | --- |
+| HexVoiceAssistant.exe | The canonical name the updater downloads and older versions expect. Installed copies keep this name. |
+| `HexVoiceAssistant-<version>.exe` | An identical versioned download copy, so manual downloads are easy to identify. It has the same bytes and hash as the canonical EXE. |
+| SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
+| LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
+
+For v0.19.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.19.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.19.0.0** and ProductVersion **0.19.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+
+**What the updater verifies:**
+
+- It downloads the canonical HexVoiceAssistant.exe and reads SHA256SUMS.txt for the expected hash. If the checksum file is unavailable but GitHub publishes an asset digest, the updater can use that; a valid SHA-256 is always required.
+- It downloads to `%TEMP%\HexVoiceAssistant-update-<guid>`, computes SHA-256 over the completed file, and requires a match with the release checksum.
+- If GitHub's release asset digest (sha256:...) is present, the hash must match it too.
+- It reads the downloaded EXE's embedded file version and requires it to match the release tag. A mismatch stops the update before the downloaded EXE is run.
+- Any failure deletes the staging folder and aborts the update. Nothing from an unverified download is run.
+
+The downloaded EXE is only started in helper mode after verification passes. The helper then replaces the installed EXE. For manual downloads, compare the file's SHA-256 with SHA256SUMS.txt; both EXE names share the hash. You can use the [SmartScreen steps](CODE_SIGNING.md#if-you-are-seeing-smartscreen-right-now) or the [troubleshooting checklist](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc) if Windows warns.
+
+## What's new and changelog
+
+**What's new** is a short release-note summary embedded in the app. It needs no network connection.
+
+### Where the notes come from
+
+The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVoiceAssistant/config/whats-new.json). It is compiled into the EXE as an embedded resource. Each entry has a version, optional title, and a list of changes, for example:
+
+```json
+{
+  "version": "0.19.0",
+  "title": "Loading screen, smoother microphone dropdown, responsive layout, quieter testing",
+  "changes": [
+    "A brief themed loading view appears when the app opens while the workspace is built..."
+  ]
+}
+```
+
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.19.0 release notes](#0190-release-notes).
+
+### How the app decides what to show
+
+1. When the update helper replaces the installed EXE, it reads the replaced EXE's file version and writes **whats-new-pending.json** in %LOCALAPPDATA%\HexVoiceAssistant. The file contains the previous version (fromVersion).
+2. On the next launch, the app reads and consumes that marker. The marker is deleted after reading, whether it was usable or damaged.
+3. If there is no pending marker — for example, the EXE was replaced manually outside the helper — the app checks **LastRunVersion** in app-settings.json. If that older version is lower than the running version, it treats the launch as an upgrade.
+4. The app shows every embedded summary whose version is **greater than the previous version and at or below the running version**, newest first. This includes versions you skipped entirely: updating from 0.15.0 to 0.19.0 shows 0.19.0, 0.18.0, 0.17.0, and 0.16.0.
+5. If the previous version is unknown (for example, a pending marker with no readable fromVersion), all embedded entries up to the current version are eligible.
+6. The app records the running version as LastRunVersion and saves app-settings.json. A fresh install has neither a marker nor an older LastRunVersion, so it does **not** auto-show old release notes; What's new is still available on demand.
+
+The marker contains only version information. It is not a transcript or any other speech data. The full data-location table is in [Privacy and microphone](PRIVACY.md#data-locations).
+
+### Using the summary
+
+- After an update, the summary opens automatically inside the version card. With multiple versions it is headed **What's new** and groups bullets under each version; with one version it reads **What's new in `<version>`**.
+- **Hide** (or the **Hide what's new** link) collapses it.
+- **What's new** beside the version reopens it at any time. Without a recent update it shows the current version's notes (or the newest embedded entry at or below the running version).
+- Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
+- Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
+
+## 0.19.0 release notes
+
+**0.19.0 — current release**
+
+- A brief themed **"Getting things ready"** loading view appears when the app opens while the workspace is built, so the first frame no longer shows unthemed text boxes or scrollbars. The theme is applied before the UI appears and the main form is double-buffered. A --minimized autostart skips the loading view.
+- The microphone list preloads in the background at startup, and the themed microphone dropdown opens smoothly and immediately (it is sized once before opening). Native ComboBox accessibility is retained.
+- Card heights auto-fit their content and cards use the available width, so **Save phrases** and other buttons no longer clip at full-screen or any window size. The page scrollbar handles tall content.
+- Automated UI tests can run in a quiet, isolated off-screen mode with no taskbar button or focus stealing, so testing no longer needs to pop windows over the desktop. Test harnesses live under tests/ui and docs are organised under docs.
+- The repository was cleaned up: source and tests are grouped into feature folders, and the README is now a short overview with detailed guides in docs.
+
+**Retained from 0.18.0**
+
+- **One version card:** download progress, ready state, errors, Cancel download, Try again, Dismiss, and Restart to update live inside the version card; the old separate update box is gone.
+- **What's new after an update:** embedded summaries for the new version and skipped versions, with Hide and reopen.
+- **Custom themed scrollbars:** page scrolling, the Commands list, and the installed-apps list use a slim rounded accent scrollbar instead of the native white scrollbar; wheel, drag, track clicks, and keyboard scrolling still work.
+- **App picker summary:** selecting an installed app shows **Selected: App name**, while the **Opens** field keeps the full target.
+- **Versioned downloads and metadata:** `HexVoiceAssistant-<version>.exe` alongside HexVoiceAssistant.exe with the same hash, and ProductName/FileDescription **Hex Voice Assistant** with FileVersion **0.19.0.0**.
+
+Earlier release milestones are summarised in [Releases](RELEASES.md#release-history).
+
+## Troubleshooting update issues
+
+**No update is offered**
+
+- Confirm the running version on **Updates**. v0.19.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.19.1 is offered to a 0.19.0 app; v0.19.0 is not.
+- If the launch check is disabled, use **Updates → Check for updates** manually.
+- The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
+- A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.
+
+**Update actions are disabled or an update will not apply**
+
+- Manual update actions are disabled while the assistant is running. Stop the assistant, then check for or apply updates. Automatic launch downloads may continue while listening.
+- In-app update installation works only for the installed copy, not --portable. In portable mode, download a newer release manually.
+- Handle errors with **Try again** or **Dismiss** in the version card. If the card says the updater could not start, the staged file is kept; choose **Restart to update** or **Check for updates** to retry. Details are in the activity log (%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log).
+- If **Check for updates** finds that the staged update is no longer in %TEMP%, it says so and downloads it again. Cancelled downloads also require a fresh check.
+- With minimize-to-tray on, closing the window only hides it. Use tray → **Exit** or **Restart to update** to apply the update.
+- If the update cannot be applied at exit, the failure is logged (no popup) and it is offered again on the next launch when launch checks are enabled, or via **Check for updates**. If the app does not reopen after an update, start the installed HexVoiceAssistant.exe and check the activity log.
+
+**The update fails verification**
+
+- If the downloaded EXE's SHA-256 does not match SHA256SUMS.txt or GitHub's release asset digest, or the downloaded EXE's embedded version does not match the release tag, the update is aborted and the download is not run. Retry. If it keeps failing, the release assets may be inconsistent; report it on the repository.
+- For SmartScreen warnings on a manual download, verify the SHA-256 and follow [Code signing and SmartScreen](CODE_SIGNING.md). The in-app update path avoids the browser download prompt. Signed releases still show a valid publisher; the current v0.19.0 release is unsigned.
