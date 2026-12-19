@@ -8,7 +8,7 @@ Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Left Alt**
 
 The desktop UI uses a modern sidebar with **Home**, **Hands-free**, **Appearance**, **Commands**, **Updates**, and **Settings** pages. Choose from seven themes — **System**, **Light**, **Dark**, **Midnight**, **Ocean**, **Forest**, and **Blossom** — and pick one from the theme gallery in **Appearance**. Uninstall is deliberately tucked into **Settings → Advanced**, not the main screen.
 
-Current version: **0.13.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj). Hands-free mode requires Hex 3.9.0 or later on Windows with a GGUF streaming model; push-to-talk continues to work through the Hex CLI.
+Current version: **0.14.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj). Hands-free mode requires Hex 3.9.0 or later on Windows with a GGUF streaming model; push-to-talk continues to work through the Hex CLI.
 
 ## Not affiliated with Hex
 
@@ -25,6 +25,7 @@ Current version: **0.13.0**, controlled by `<Version>` in [`src/HexVoiceAssistan
 - **Hands-free mode is optional and off by default.** Opt in on the **Hands-free** page, accept the consent dialog, then say your wake phrase at the very start of an utterance (default "hey computer"). Finish with the stop phrase (default "stop listening") or after the silence grace (default 5 seconds, configurable 3–10). Commands run only from the final transcript after a wake phrase. Requires Hex 3.9.0+ on Windows with a GGUF streaming model. See [Hands-free mode](#using-hands-free-mode).
 - Close commands always ask for confirmation, and spoken text is never executed as a shell command.
 - **Open installed apps by Start Menu name.** `Open Brave`, `Open Brave Browser`, or `Open Discord Canary` work even when the app is not in `applications.json`, as long as an installed Start Menu shortcut has that exact name (filler words such as "browser" and "app" are ignored). Close commands still require a mapping, and there is no fuzzy guessing.
+- **Updates happen inside the app, with no popups.** Checking, downloading (with a visual progress bar), and preparing updates all happen on the **Updates** page. With **Check for updates when this app opens** on, a newer release is downloaded and verified in the background and installs when you exit; **Restart to update** applies it immediately. Closing to the tray does not prompt; a pending update installs on a full exit.
 - **Compact volume bubble (optional).** Turn on **Compact volume bubble (less intrusive)** on **Hands-free → Floating bubble** to replace the larger text bubble with a small 88×40 pill with animated volume bars during hands-free listening/capture and while recording push-to-talk. Off by default.
 - The first normal launch offers the default per-user folder (`%LOCALAPPDATA%\Programs\HexVoiceAssistant`) or a custom dedicated folder, creates **Desktop and Start Menu shortcuts** pointing at the chosen folder, and restarts from there. The Start Menu shortcut is what makes it appear in Windows Search for **Hex**, **Voice Assistant**, and **Hex Voice Assistant**. No administrator rights are needed.
 - Settings, command mappings, and logs live in `%LOCALAPPDATA%\HexVoiceAssistant`.
@@ -86,7 +87,7 @@ The main window, theme gallery, and sidebar icon are shown below; the optional *
 
 ## Install and first run
 
-1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.13.0` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
+1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.14.0` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
 2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show “Windows protected your PC” with Publisher: Unknown publisher** because releases are not yet code-signed. Verify the file against `SHA256SUMS.txt`, then choose **More info → Run anyway** (or `Unblock-File` after verifying); see [Code signing and SmartScreen](docs/CODE_SIGNING.md). Never disable SmartScreen globally.
 3. The **license agreement** appears first, with the full license (or use `--portable`; portable runs ask too). Read it and choose **Agree and continue**, or choose **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user, and you will only be asked again if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (`%LOCALAPPDATA%\Programs\HexVoiceAssistant`) is preselected; use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back. Then choose **Install**.
@@ -319,14 +320,14 @@ Launching an app first looks for a Start Menu shortcut whose name matches the ap
 
 Settings are saved for the current Windows user in `%LOCALAPPDATA%\HexVoiceAssistant\app-settings.json`. They survive updates and reinstalls unless you remove user data during uninstall.
 
-The main window has six pages: **Home** (status, Start/Stop, and **Recent voice commands**), **Hands-free** (listening mode, wake/stop phrases, silence grace, live caption, floating-bubble option, and consent), **Appearance** (theme gallery), **Commands** (mapping file and built-in phrases), **Updates**, and **Settings** (startup behavior, logs, and the uninstall action). The theme picker is on **Appearance**; uninstall is only on **Settings → Advanced**.
+The main window has six pages: **Home** (status, Start/Stop, and **Recent voice commands**), **Hands-free** (listening mode, wake/stop phrases, silence grace, live caption, floating-bubble option, and consent), **Appearance** (theme gallery), **Commands** (mapping file and built-in phrases), **Updates** (version, in-app download progress, Restart to update, automatic-check toggle), and **Settings** (startup behavior, logs, and the uninstall action). The theme picker is on **Appearance**; uninstall is only on **Settings → Advanced**.
 
 | Setting | Effect |
 | --- | --- |
 | Theme | `System` (follows the Windows app theme), `Light`, `Dark`, `Midnight`, `Ocean`, `Forest`, or `Blossom`. Choose it visually in **Appearance**; it applies and saves immediately. |
-| Minimize to system tray when closed | When on, closing the window hides it to the notification area instead of exiting; the tray icon brings it back. If an update is pending, closing the window instead prompts you to **Exit and update** or **Stay in tray**. When off, closing the window exits the app. |
+| Minimize to system tray when closed | When on, closing the window hides it to the notification area instead of exiting; the tray icon brings it back. If an update is pending, closing just hides to the tray with a balloon saying the update is ready — no prompt; use tray → **Exit** or **Restart to update** to install. When off, closing the window exits the app and installs any staged update. |
 | Start listening when this app opens | When on, listening starts automatically when the app opens: hands-free listening if **Hands-free** mode is selected and your consent is current, otherwise push-to-talk. When off, start the assistant from the app. Called **Start assistant when this app opens** in v0.9.x. |
-| Check for updates when this app opens | On by default for installed copies. Performs a read-only GitHub release check on launch and reports availability; it does not download or install without confirmation. Disabled in portable mode. |
+| Check for updates when this app opens | On by default for installed copies. Checks GitHub on launch and, when a newer release exists, downloads and verifies it in the background (progress on **Updates**); it installs when you exit or via **Restart to update**, never restarting by itself. Turn off for manual checks only. Disabled in portable mode. |
 | Start with Windows (runs minimized to the tray) | Installed copy only. Adds or removes a **Hex Voice Assistant** shortcut in your Startup folder that launches the installed EXE with `--minimized`; no registry entry or administrator rights are needed. This opens the app at sign-in; combine it with **Start listening when this app opens** to start listening automatically. With Hands-free selected and consent current, that means hands-free listening starts at sign-in. |
 
 Hands-free options live on the **Hands-free** page: the **Hands-free mode (wake phrase required)** switch, wake phrase, stop phrase, silence grace, live caption, the **Compact volume bubble** floating-bubble toggle, and the consent dialog. They are saved in the same `app-settings.json`; there is no separate hands-free startup flag, scheduled task, or registry entry. **Recent voice commands** on Home is not a setting: it is a session-only, in-memory list described under [Privacy and microphone](#privacy-and-microphone). The sign-in summary row on that page summarizes how **Start with Windows** and **Start listening when this app opens** combine with your listening mode and links to **Settings**; it is a summary, not another setting.
@@ -335,37 +336,38 @@ The tray menu includes **Settings...**, **Start assistant**, **Stop assistant**,
 
 ## Updates
 
-Update checks are built into the app and use GitHub Releases for the public repository [`Revolx/HexVoiceAssistant`](https://github.com/Revolx/HexVoiceAssistant).
+Update checks are built into the app and use GitHub Releases for the public repository [`Revolx/HexVoiceAssistant`](https://github.com/Revolx/HexVoiceAssistant). **Updates are handled entirely inside the app — there are no update popups, choice dialogs, or close prompts.** Progress, errors, and the ready state appear on the **Updates** page.
 
-- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.13.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
-- **Launch check.** When enabled (the default for installed copies), the app performs a read-only update check when it opens and reports availability in **Updates**, with an accent dot on the **Updates** item in the sidebar, plus a tray notification if the window is hidden. It never downloads or installs without the normal confirmation. You can turn this off with **Check for updates when this app opens**. A failed background check is logged and shown only in the status label, never as a popup.
+- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.14.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
+- **Launch check (downloads and stages automatically).** When **Check for updates when this app opens** is on (the default for installed copies), the app checks on launch. If a newer release is found, it downloads and verifies it in the background, shows the **Updates** card and an accent dot on the sidebar **Updates** item, and shows a tray balloon when the window is hidden or minimized. Nothing restarts automatically: the verified update is staged and installs when you fully exit, or you can click **Restart to update**. Turn the setting off if you prefer manual checks only. A failed background check/download is logged and shown inline (never as a popup).
+- **Manual check.** **Updates → Check for updates** checks GitHub and, if a newer release is found, immediately downloads it in the app. The **Updates** page shows a download card with a **visual progress bar**, percentage and stage text (checksum → downloading → verifying), plus **Cancel download**. No dialog opens.
 - **Assets.** A release must publish `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (standard `sha256sum` format: `<sha256>  HexVoiceAssistant.exe`). Releases also include `LICENSE` so the binary and license travel together; the updater only needs the EXE and checksum. The app downloads the checksum, downloads the EXE into a temporary folder under `%TEMP%\HexVoiceAssistant-update-*`, verifies its SHA-256, cross-checks GitHub's release asset digest when present, and confirms the downloaded EXE's embedded file version matches the release tag. Any mismatch stops the update before the downloaded EXE is run.
-- **Choose when to install.** When a newer release is found, the app offers three choices:
-  - **Install on exit** (default) downloads and verifies the update now, but leaves the app open. It is applied quietly when you next fully exit Hex Voice Assistant, and the new version starts the next time you open it. No new instance is opened automatically.
-  - **Restart now** downloads and verifies the update, closes the app, installs it, and reopens the new version immediately.
-  - **Later** cancels without downloading.
-- **Applying the update.** For **Restart now**, the downloaded EXE is launched in update-helper mode (`--apply-update`); it waits for the app to exit, replaces the installed EXE in the recorded install folder (default or custom, passed as `--install-dir`), cleans stray files only in the default folder, refreshes the Start Menu shortcut and the Installed apps registration, and starts the installed app again. For **Install on exit**, the same helper is started only when you exit, with `--no-launch`, so the app is updated without reopening. Either way the helper runs from the temporary download, and stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
-- **Pending update.** After **Install on exit**, the Updates page reports that the update is ready (with a `tray → Exit` hint when minimize-to-tray is on), and the **Check for updates** button (and tray menu item) becomes **Restart to update**. Click it to apply the staged update immediately. Otherwise, exit from the tray to install it; if minimize-to-tray is on, closing the window shows a prompt where you can choose **Exit and update**, **Stay in tray**, or **Cancel**. If a pending update cannot be applied at exit, it is offered again on the next launch when launch checks are enabled, or you can click **Check for updates**. If the updated app carries a changed license, it shows the license agreement once before continuing.
-- **Stop the assistant first.** The in-app update actions are disabled while the assistant is running, and so is **Uninstall**. When that happens, the note on the **Updates** and **Settings → Advanced** pages changes to say **Stop the assistant to check for updates** / **Stop the assistant to uninstall it**. Stop the assistant (Home or tray), then the buttons enable. If an update is pending, exiting stops the assistant before the update helper runs.
-- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.13.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
+- **Ready to install.** Once verified, the Updates card says the update is ready. **Restart to update** (also shown on the main Updates button and tray menu) closes the app, installs the update, and reopens the new version immediately. Otherwise the update installs quietly when you next fully exit; the new version starts the next time you open it. No new instance is opened automatically on exit.
+- **Applying the update.** For **Restart to update**, the downloaded EXE is launched in update-helper mode (`--apply-update`); it waits for the app to exit, replaces the installed EXE in the recorded install folder (default or custom, passed as `--install-dir`), cleans stray files only in the default folder, refreshes the Start Menu shortcut and the Installed apps registration, and starts the installed app again. For install-on-exit, the same helper is started only when you exit, with `--no-launch`, so the app is updated without reopening. Either way the helper runs from the temporary download, and stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
+- **Pending update and closing.** With minimize-to-tray on, closing the window while an update is ready **just hides to the tray** (a balloon says the update is ready); there is no prompt. Use **Exit** from the tray (or **Restart to update**) to install it; closing the window with minimize-to-tray off exits and installs it. If a pending update cannot be applied at exit, the failure is logged and the update is offered again on the next launch when launch checks are enabled (or via **Check for updates**). If the updated app carries a changed license, it shows the license agreement once before continuing.
+- **Errors are inline.** Download/check failures appear in the Updates card with **Try again** / **Dismiss**; update-start failures also appear inline. There is no update error MessageBox; a failure while actually exiting is logged (no popup) and handled on the next launch.
+- **Stop the assistant first.** Manual update actions are disabled while the assistant is running, and so is **Uninstall**. When that happens, the note on the **Updates** and **Settings → Advanced** pages changes to say **Stop the assistant to check for updates** / **Stop the assistant to uninstall it**. Stop the assistant (Home or tray), then the actions enable. An automatic launch download may run while the assistant is active; it does not interrupt listening, and applying the update (Restart or exit) stops the assistant first.
+- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.14.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
 
-Windows locks a running executable, so the app cannot replace its own EXE in place. **Install on exit** is the workaround: it avoids closing and reopening during the update, and the new version appears the next time you open the app. **Restart now** remains available for anyone who wants the new version immediately.
+![Updates page while downloading an update in-app, with progress bar, percentage, and Cancel download](docs/images/updates-downloading.png)
+
+![Updates page when the update is ready, with Restart to update available in-app](docs/images/updates-ready.png)
+
+Windows locks a running executable, so the app cannot replace its own EXE in place. **Install on exit** avoids closing and reopening during the update; the new version appears the next time you open the app. **Restart to update** is available in the Updates page, the main Updates button, and the tray menu for anyone who wants the new version immediately.
 
 **Upgrading from 0.8.x, 0.9.0, or 0.9.1:** the older version you are running still controls that first update, so it will close and reopen once to install 0.9.2 or later. The install-on-exit behavior applies to updates from 0.9.2 onward.
 
-**Upgrading to 0.13.0:** update behavior is unchanged; existing v0.9.4–v0.12.0 installs keep settings, command mappings, consent, phrases, and their current install folder (default or custom). **v0.13.0** adds:
+**Upgrading to 0.14.0:** existing v0.9.4–v0.13.0 installs keep settings, command mappings, consent, phrases, and their current install folder (default or custom). **The update from an older version to 0.14.0 is still controlled by the older version you are running** — for example, v0.13.0 shows its own update dialog once for this update. Once you are on v0.14.0, all future updates are fully in-app with no popups. **v0.14.0** adds:
 
-- **Start Menu app fallback** for `Open` requests: installed apps can be opened by their exact Start Menu name even when not in `applications.json` (filler words such as "browser" and "app" are ignored; no fuzzy guessing; close still needs a mapping). This fixes common misses such as **Open Brave**, **Open Brave Browser**, and **Open Discord Canary**.
-- **Recent voice commands on Home:** the current session's last few transcripts and results (opened, fallback, unmatched, or error) so you can see what Hex picked up and why a command did or did not run. Session-only, in memory; hands-free entries show only the post-wake command.
-- **Compact volume bubble:** a **Floating bubble** toggle on **Hands-free** that replaces the larger text bubble with a small 88×40 pill with animated volume bars while hands-free listens/captures and while push-to-talk records. Off by default; the existing full bubble behavior is unchanged when off.
+- **In-app update flow with no popups:** the Update available / Update ready / close prompts are gone; download progress and Restart to update live on **Updates**.
+- **Visual download progress bar:** real byte-level progress, percentage, and stage text while downloading and verifying; **Cancel download** is available in the card.
+- **Automatic background staging on launch:** with **Check for updates when this app opens** on, a newer release is downloaded and verified in the background and installs when you exit, or via **Restart to update**.
+- **No close prompt:** with minimize-to-tray on, closing while an update is ready silently hides to the tray with a balloon; use tray → Exit or Restart to update. With minimize-to-tray off, closing installs the staged update.
+- **Inline update errors** (Try again / Dismiss) instead of update error message boxes.
 
-The license text is unchanged, so no re-consent is required. Hands-free remains opt-in and off by default. **Install on exit** and custom-folder updates/uninstall continue to work the same way.
+The license text is unchanged, so no re-consent is required. Hands-free remains opt-in and off by default. Custom-folder updates/uninstall continue to work the same way.
 
-Earlier releases: v0.12.0 added the first-run install location dialog and custom dedicated folders; v0.11.0 added the branded install window, Windows Installed apps entry, and custom uninstall confirmation; v0.10.2 added the Start Menu shortcut and “Stop the assistant…” hints; v0.10.1 added the floating hands-free bubble; v0.10.0 added hands-free mode.
-
-<img src="docs/images/update-choice.png" width="620" alt="Update available dialog with Install on exit, Restart now, and Later buttons">
-
-<img src="docs/images/update-close-prompt.png" width="580" alt="Update ready prompt when closing with minimize-to-tray: Cancel, Stay in tray, and Exit and update">
+Earlier releases: v0.13.0 added the Start Menu app fallback, Home recent commands, and compact volume bubble; v0.12.0 added the first-run install location dialog and custom dedicated folders; v0.11.0 added the branded install window, Windows Installed apps entry, and custom uninstall confirmation; v0.10.2 added the Start Menu shortcut and “Stop the assistant…” hints; v0.10.1 added the floating hands-free bubble; v0.10.0 added hands-free mode.
 
 You can verify a release download yourself by comparing the SHA-256 of `HexVoiceAssistant.exe` with the value in `SHA256SUMS.txt`. The release also ships the `LICENSE` file that is embedded in the app; open **License** in the sidebar to read it.
 
@@ -426,7 +428,7 @@ Nothing in the per-user data folder belongs in the repository. Hex's own setting
 - **Closing requires confirmation.** `Close <app>` always asks first and only terminates processes mapped under `processes` for that app. Save your work before confirming.
 - **Restricted mappings.** Targets ending in `.ps1`, `.bat`, or `.cmd` are rejected when mappings load. Everything else is launched through the Windows shell as configured; the app is not a sandbox, so only add apps and targets you trust.
 - **No elevation, and a folder you choose.** The app runs with your normal user rights and installs into `%LOCALAPPDATA%\Programs\HexVoiceAssistant` by default or a dedicated custom folder you choose. It uses Desktop, Start Menu, and Startup-folder shortcuts rather than system services or registry startup entries. The only registry footprint is a per-user `HKCU` Installed apps entry for display/uninstall; no administrator rights are requested. Custom paths are limited to writable, dedicated folders: drive roots, Windows, Program Files, user-profile/AppData/Desktop/Documents roots, the app data folder, and folders containing unrelated files are rejected; the chosen folder is recorded in `install-location.txt` and the Installed apps entry so updates and uninstall follow it.
-- **Release signing (optional, not yet configured).** As of v0.13.0 releases are unsigned, so SmartScreen may show Unknown publisher; verify SHA-256 and see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md). The release workflow supports optional Authenticode signing (PFX secret or Azure Artifact Signing) and verifies the signature before publishing; checksums are generated after signing. Self-signed certificates are not used.
+- **Release signing (optional, not yet configured).** As of v0.14.0 releases are unsigned, so SmartScreen may show Unknown publisher; verify SHA-256 and see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md). The release workflow supports optional Authenticode signing (PFX secret or Azure Artifact Signing) and verifies the signature before publishing; checksums are generated after signing. Self-signed certificates are not used.
 - **Verified updates.** Updates come only from GitHub Releases for `Revolx/HexVoiceAssistant`, must be newer than the running version, and are SHA-256 verified against the release checksum and GitHub's asset digest when present. The downloaded EXE's embedded version must also match the release tag. Any mismatch aborts the update before the downloaded EXE is run in helper mode.
 - **Hands-free is opt-in and visible.** Hands-free mode is off by default, requires the explicit consent dialog before the microphone opens, and keeps push-to-talk as the default. While it is on, the microphone-on state is shown in the app and tray; **Stop assistant** cancels a capture, closes the microphone, and runs no command. Pre-wake speech is never displayed, executed, or written to the activity log by this app. Commands run only from the final transcript after a wake phrase and stop/silence. See [Privacy and microphone](#privacy-and-microphone).
 - **Local loopback integration with Hex.** Hands-free uses only Hex's local API on `127.0.0.1`, with a token read from Hex's local API discovery file (read-only). The token is sent only to loopback and is never logged. The app does not read `/audio`, change Hex settings, or send audio to any other service. Hex ignores its own dictation shortcut and CLI requests while a hands-free capture is active.
@@ -450,7 +452,7 @@ HexVoiceAssistant/
 ├─ CONTRIBUTING.md                Contribution process, DCO sign-off, CLA, tests, and PR checks
 ├─ SECURITY.md                    Security policy and private reporting
 ├─ docs/                          Screenshots, usage, build, release, troubleshooting
-├─ docs/images/                   README icon, Home/history/theme-gallery/Hands-free/bubble/volume-bubble/consent/install-location/install-window/uninstall/license-agreement/update-dialog screenshots, social-preview source
+├─ docs/images/                   README icon, Home/history/theme-gallery/Hands-free/bubble/volume-bubble/consent/install-location/install-window/uninstall/license-agreement/updates screenshots, social-preview source
 ├─ docs/CODE_SIGNING.md           SmartScreen explanation, code-signing options, CI secrets, verification steps
 ├─ src/
 │  └─ HexVoiceAssistant/
@@ -461,6 +463,7 @@ HexVoiceAssistant/
 │     ├─ MainForm.Actions.cs       Engine events, update/uninstall flows, startup and shutdown logic
 │     ├─ MainForm.HandsFree.cs     Hands-free page, consent flow, live caption, mic indicator, volume bubble toggle, sign-in summary
 │     ├─ MainForm.History.cs       Home Recent voice commands card (session-only in-memory history)
+│     ├─ MainForm.Updates.cs       In-app update check/download/progress/ready/error flow and auto-staging
 │     ├─ HandsFreeConsentDialog.cs Explicit opt-in consent and read-only audio information dialog
 │     ├─ HandsFreeBubble.cs        Always-on-top click-through full status/live-caption bubble
 │     ├─ VolumeBubble.cs           Compact click-through 88×40 volume pill (five animated bars)
@@ -485,13 +488,12 @@ HexVoiceAssistant/
 │     ├─ AppLauncher.cs            Start Menu/target launching, exact Start Menu app fallback, process closing
 │     ├─ ShellActions.cs           Show desktop / restore windows
 │     ├─ NativeMethods.cs          Key polling, foreground window, lock workstation
-│     ├─ UpdateService.cs          Release check, download, SHA-256 verify, deferred/immediate update helper (custom install folder via --install-dir)
-│     ├─ UpdateChoiceDialog.cs     Install on exit / Restart now / Later choice dialog
+│     ├─ UpdateService.cs          Release check, byte-progress download, SHA-256/version verify, update helper (custom install folder via --install-dir)
+│     ├─ InlineProgressBar.cs      Slim themed progress bar for in-app update downloads
 │     ├─ InstallOptionsDialog.cs   First-run choice of default or custom install folder
 │     ├─ InstallProgressDialog.cs  Branded first-run install window (progress bar, spinner, status)
 │     ├─ UninstallDialog.cs        Warning-styled uninstall confirmation with Remove everything toggle
 │     ├─ BrandAssets.cs            Embedded brand image / app icon helper for dialogs
-│     ├─ PendingUpdateCloseDialog.cs  Exit and update / Stay in tray / Cancel prompt when closing with a pending update
 │     ├─ InstallationService.cs    Self-install/custom-folder validation, Installed apps registration, uninstall helpers, shortcuts
 │     ├─ ShortcutService.cs        .lnk creation and removal (Desktop, Start Menu, Startup)
 │     ├─ SingleInstance.cs         Single instance per session; show existing window; close for uninstall
@@ -554,7 +556,7 @@ The workflow is [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and runs 
 **`release` job** (only for tags matching `v*`; needs `build`; `contents: write`):
 
 1. Check out the tagged commit and download the `release-assets` artifact.
-2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.13.0` must match `<Version>0.13.0</Version>`). A mismatch fails the job; no release is created or updated.
+2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.14.0` must match `<Version>0.14.0</Version>`). A mismatch fails the job; no release is created or updated.
 3. Verify the downloaded `LICENSE` matches the tracked file, re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE, confirm all three assets are present, and re-check the Authenticode state (fail if signing secrets are configured but the EXE is not `Valid`; otherwise report unsigned/signed).
 4. Using the preinstalled `gh` CLI with `GH_TOKEN: ${{ github.token }}`, create a GitHub Release for the tag with `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` (title `Hex Voice Assistant vX.Y.Z`, generated notes, marked latest). If a release for the tag already exists, upload all three assets with `gh release upload --clobber` instead, so reruns are idempotent and replace the assets without duplicating the release.
 
@@ -562,17 +564,17 @@ The workflow uses no `.ps1`/`.bat` helper files. The release job uses no third-p
 
 The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
 
-1. Bump `<Version>` in the project file (for example to `0.13.1`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
+1. Bump `<Version>` in the project file (for example to `0.14.1`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
 2. Tag that merged commit with the matching tag and push the tag:
 
    ```text
-   git tag v0.13.1
-   git push origin v0.13.1
+   git tag v0.14.1
+   git push origin v0.14.1
    ```
 
 3. The tag push runs CI. When the `build` and `release` jobs pass, the release is available and installed copies can update to it.
 
-Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.13.0` is the current release and `v0.6.0` was the initial release.
+Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.14.0` is the current release and `v0.6.0` was the initial release.
 
 ## Developer testing overrides
 
@@ -615,8 +617,8 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **No update is offered**
 
-- Updates are published by CI from `v*` tags; `v0.13.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
-- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.13.1`, and whose version is strictly newer than the app's current version (for example, `v0.13.1` is offered to a `0.13.0` app, while `v0.13.0` is not). If you are already on the latest version, no update is offered.
+- Updates are published by CI from `v*` tags; `v0.14.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
+- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.14.1`, and whose version is strictly newer than the app's current version (for example, `v0.14.1` is offered to a `0.14.0` app, while `v0.14.0` is not). If you are already on the latest version, no update is offered.
 - If the launch check is disabled, use **Check for updates** manually; the manual check behaves identically.
 - The release must contain `HexVoiceAssistant.exe` and `SHA256SUMS.txt`; if the EXE or a valid checksum is missing, the app reports an update error. Releases also include `LICENSE`, which the updater does not download.
 - If the update check fails with a network or GitHub rate-limit error, try again later.
@@ -632,8 +634,9 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 - The in-app update actions are disabled while the assistant is running. Stop the assistant first; the Updates page note then changes from “Stop the assistant to check for updates” back to normal, and the button enables. Then check for and apply updates.
 - Update installation works only for the installed copy. If you are running with `--portable`, install normally or download the new release instead.
-- The update helper waits for the app to exit, replaces the installed EXE, and restarts it when you chose **Restart now** or **Restart to update**. **Install on exit** runs the same helper without relaunching. If the replacement fails (for example, the EXE is locked or permissions are blocked), the helper shows an error and tries to restart the previous installed copy when it was asked to relaunch.
-- **Install on exit** applies when you fully exit. With minimize-to-tray enabled, closing the window shows an **Update ready** prompt where you can choose **Exit and update** or **Stay in tray**; if you stay in the tray, use **Exit** or **Restart to update** from the tray menu. If an exit-time update cannot be applied, it is offered again when the next launch check runs (or via **Check for updates**).
+- There are no update popups. Download progress and errors are shown in the Updates card; handle errors with **Try again** or **Dismiss**. If the update card says it could not start the updater, the staged file is kept; click **Restart to update** (or **Check for updates**) to retry.
+- The update helper waits for the app to exit, replaces the installed EXE, and restarts it after **Restart to update**. Install-on-exit runs the same helper without relaunching. If the update cannot be applied at exit, it is logged (no popup) and offered again on the next launch when launch checks are enabled (or via **Check for updates**).
+- **Install on exit** applies when you fully exit. With minimize-to-tray enabled, closing the window just hides to the tray with an “Update ready” balloon — no prompt; use **Exit** or **Restart to update** from the tray menu. If the exit-time launch fails, nothing is changed and the next launch check offers the update again.
 
 **Duplicate dictation or double captures**
 
@@ -651,7 +654,7 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **Windows SmartScreen says “Windows protected your PC” / Publisher: Unknown publisher**
 
-- This is expected for **v0.13.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- This is expected for **v0.14.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 - **Check the SHA-256** (a browser duplicate such as `HexVoiceAssistant (1).exe` is fine if the hash matches):
 
   ```powershell
@@ -694,7 +697,7 @@ Starting with **v0.9.0**, Hex Voice Assistant is released under the [Hex Voice A
 - **In the app:** open **License** in the sidebar to read the full license. The same `LICENSE` file is embedded in the executable and included with each release.
 - **First-run agreement:** before installing or starting for the first time, the app shows the full license and requires **Agree and continue**; **Decline and exit** leaves nothing installed. The accepted version, a fingerprint of the license text, and the acceptance time are stored in `app-settings.json`. If the license text changes, the app asks once again. This applies to portable runs and to an app that has just been updated. Acceptance is a condition of use and does not change the license terms.
 
-The license text and terms were not changed for **v0.10.0**, **v0.10.1**, **v0.10.2**, **v0.11.0**, **v0.12.0**, or **v0.13.0**, so existing installs do not need to accept the license again.
+The license text and terms were not changed for **v0.10.0**, **v0.10.1**, **v0.10.2**, **v0.11.0**, **v0.12.0**, **v0.13.0**, or **v0.14.0**, so existing installs do not need to accept the license again.
 
 ### Trademarks and affiliation
 
