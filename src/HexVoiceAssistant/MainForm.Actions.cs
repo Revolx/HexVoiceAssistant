@@ -233,7 +233,7 @@ internal sealed partial class MainForm
         var installed = !_portable && InstallationService.IsRunningInstalled();
         var canStart = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted;
         var canStop = active && state != AssistantState.Stopping && !_shutdownStarted;
-        var canMaintain = !active && !_maintenanceBusy && installed && !_shutdownStarted;
+        var canMaintain = !active && !_maintenanceBusy && !_updateFlowRunning && installed && !_shutdownStarted;
         var canChangeSettings = !_maintenanceBusy && !_shutdownStarted;
 
         _checkUpdatesButton.Text = _pendingUpdatePath is null ? "Check for updates" : "Restart to update";
@@ -351,224 +351,6 @@ internal sealed partial class MainForm
         }
     }
 
-    private async Task CheckForUpdatesAsync()
-    {
-        if (_maintenanceBusy || _shutdownStarted) return;
-        if (_pendingUpdatePath is not null)
-        {
-            if (File.Exists(_pendingUpdatePath))
-            {
-                ApplyPendingUpdate();
-                return;
-            }
-            _pendingUpdatePath = null;
-            _pendingUpdateTag = null;
-            SetUpdateStatus("The staged update is no longer available. Checking GitHub for the latest release...");
-            UpdateControlStates(_currentState);
-        }
-        if (_service.IsActive) return;
-        if (!InstallationService.IsRunningInstalled())
-        {
-            SetUpdateStatus("Updates are available only for the installed app.");
-            return;
-        }
-
-        _maintenanceBusy = true;
-        CancelAutoUpdateCheck();
-        UpdateControlStates(_currentState);
-        try
-        {
-            var token = _lifetimeCts.Token;
-            SetUpdateStatus("Checking GitHub for the latest release...");
-            var latest = await UpdateService.GetLatestAvailableAsync(AppInfo.Version, token);
-            if (IsDisposed || _shutdownStarted) return;
-            if (latest is null)
-            {
-                SetUpdateBadge(false);
-                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").");
-                return;
-            }
-
-            SetUpdateBadge(true);
-            AppLog.Info("UPDATE_AVAILABLE: " + latest.TagName);
-
-            UpdateInstallChoice choice;
-            using (var choiceDialog = new UpdateChoiceDialog(latest.TagName, AppInfo.VersionText, _palette))
-            {
-                var dialogResult = Visible && WindowState != FormWindowState.Minimized
-                    ? choiceDialog.ShowDialog(this)
-                    : choiceDialog.ShowDialog();
-                choice = dialogResult == DialogResult.OK ? choiceDialog.Choice : UpdateInstallChoice.Cancel;
-            }
-            if (choice == UpdateInstallChoice.Cancel)
-            {
-                SetUpdateStatus($"Update {latest.TagName} is available.");
-                return;
-            }
-
-            var progress = new Progress<string>(SetUpdateStatus);
-            var downloadedPath = await UpdateService.DownloadAndVerifyAsync(latest, progress, token);
-            if (IsDisposed || _shutdownStarted) return;
-            if (choice == UpdateInstallChoice.InstallOnExit)
-            {
-                _pendingUpdatePath = downloadedPath;
-                _pendingUpdateTag = latest.TagName;
-                AppLog.Info("UPDATE_STAGED: " + latest.TagName);
-                SetUpdateBadge(true);
-                var exitHint = _settings.MinimizeToTray ? " (tray → Exit)" : "";
-                SetUpdateStatus($"Version {latest.TagName} is ready. It will install when you exit{exitHint}, or click Restart to update to apply it now.");
-                return;
-            }
-
-            SetUpdateStatus("Starting the updater...");
-            UpdateService.LaunchUpdater(downloadedPath);
-            AppLog.Info("UPDATE_LAUNCHED: " + latest.TagName);
-            _exitRequested = true;
-            Close();
-        }
-        catch (OperationCanceledException) when (_shutdownStarted)
-        {
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("UPDATE_FAILED: " + ex);
-            if (!IsDisposed && !_shutdownStarted)
-            {
-                SetUpdateStatus("Update failed: " + ex.Message);
-                ShowErrorMessage("Update failed", ex.Message);
-            }
-        }
-        finally
-        {
-            _maintenanceBusy = false;
-            if (!IsDisposed && !_exitRequested && !_shutdownStarted) UpdateControlStates(_currentState);
-        }
-    }
-
-    private void ApplyPendingUpdate()
-    {
-        if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
-        var path = _pendingUpdatePath;
-        if (string.IsNullOrEmpty(path) || !File.Exists(path))
-        {
-            _pendingUpdatePath = null;
-            _pendingUpdateTag = null;
-            SetUpdateStatus("The staged update is no longer available. Click Check for updates to download it again.");
-            UpdateControlStates(_currentState);
-            return;
-        }
-
-        _maintenanceBusy = true;
-        UpdateControlStates(_currentState);
-        try
-        {
-            UpdateService.LaunchUpdater(path);
-            AppLog.Info("UPDATE_LAUNCHED: " + (_pendingUpdateTag ?? "staged"));
-            _pendingUpdatePath = null;
-            _pendingUpdateTag = null;
-            _exitRequested = true;
-            Close();
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("UPDATE_LAUNCH_FAILED: " + ex);
-            _maintenanceBusy = false;
-            SetUpdateStatus("Could not start the update: " + ex.Message);
-            UpdateControlStates(_currentState);
-            ShowErrorMessage("Update failed", ex.Message);
-        }
-    }
-
-    private PendingUpdateCloseChoice AskPendingUpdateClose()
-    {
-        using var dialog = new PendingUpdateCloseDialog(_pendingUpdateTag ?? "the latest version", _palette);
-        var result = Visible && WindowState != FormWindowState.Minimized
-            ? dialog.ShowDialog(this)
-            : dialog.ShowDialog();
-        return result == DialogResult.OK ? dialog.Choice : PendingUpdateCloseChoice.Cancel;
-    }
-
-    private void LaunchPendingUpdateOnExit()
-    {
-        var path = _pendingUpdatePath;
-        var tag = _pendingUpdateTag;
-        _pendingUpdatePath = null;
-        _pendingUpdateTag = null;
-        if (string.IsNullOrEmpty(path)) return;
-        if (!File.Exists(path))
-        {
-            AppLog.Warn("UPDATE_ON_EXIT_MISSING: " + path);
-            return;
-        }
-
-        try
-        {
-            UpdateService.LaunchUpdater(path, launch: false);
-            AppLog.Info("UPDATE_ON_EXIT_LAUNCHED: " + (tag ?? "staged"));
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("UPDATE_ON_EXIT_FAILED: " + ex);
-            try
-            {
-                ShowErrorMessage("Update on exit failed", "The pending update could not be started. It will be offered again the next time you open Hex Voice Assistant." + Environment.NewLine + Environment.NewLine + ex.Message);
-            }
-            catch
-            {
-            }
-        }
-    }
-
-    private async Task CheckForUpdatesOnLaunchAsync()
-    {
-        if (!_settings.CheckForUpdatesOnLaunch || _portable || !InstallationService.IsRunningInstalled()) return;
-        if (_maintenanceBusy || _shutdownStarted || _autoUpdateCheckRunning) return;
-
-        _autoUpdateCheckRunning = true;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
-        _autoUpdateCheckCts = cts;
-        try
-        {
-            var latest = await UpdateService.GetLatestAvailableAsync(AppInfo.Version, cts.Token);
-            if (IsDisposed || _shutdownStarted || cts.IsCancellationRequested || _maintenanceBusy) return;
-
-            if (latest is null)
-            {
-                SetUpdateBadge(false);
-                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").");
-                return;
-            }
-
-            SetUpdateBadge(true);
-            AppLog.Info("UPDATE_AVAILABLE_ON_LAUNCH: " + latest.TagName);
-            var action = _service.IsActive
-                ? "Stop the assistant, then click Check for updates."
-                : "Click Check for updates to download it.";
-            SetUpdateStatus($"Version {latest.TagName} is available. {action}");
-            if (!Visible) ShowBalloon($"Hex Voice Assistant {latest.TagName} is available.");
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("UPDATE_CHECK_ON_LAUNCH_FAILED: " + ex.Message);
-            if (!IsDisposed && !_shutdownStarted && !_maintenanceBusy)
-                SetUpdateStatus("Could not check for updates. Click Check for updates to try again.");
-        }
-        finally
-        {
-            _autoUpdateCheckRunning = false;
-            if (ReferenceEquals(_autoUpdateCheckCts, cts)) _autoUpdateCheckCts = null;
-        }
-    }
-
-    private void CancelAutoUpdateCheck()
-    {
-        try { _autoUpdateCheckCts?.Cancel(); }
-        catch (ObjectDisposedException) { }
-    }
-
     private async Task UninstallAsync()
     {
         if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
@@ -668,45 +450,27 @@ internal sealed partial class MainForm
         AppLog.Info($"CLOSE_REQUEST: reason={e.CloseReason} exitRequested={_exitRequested} minimizeToTray={_settings.MinimizeToTray} pendingUpdate={_pendingUpdatePath is not null}");
         if (!_exitRequested && _settings.MinimizeToTray && e.CloseReason == CloseReason.UserClosing)
         {
-            var stayInTray = true;
+            // No popup on close: a pending update stays staged and installs on a full exit. Closing the
+            // window with minimize-to-tray on just hides to the tray and shows a non-modal balloon.
             var balloon = "Still running in the system tray.";
             if (_pendingUpdatePath is not null)
             {
-                if (!File.Exists(_pendingUpdatePath))
+                if (File.Exists(_pendingUpdatePath))
+                {
+                    balloon = "Update ready. Use Exit from the tray menu to install it.";
+                }
+                else
                 {
                     _pendingUpdatePath = null;
                     _pendingUpdateTag = null;
                 }
-                else
-                {
-                    var closeChoice = AskPendingUpdateClose();
-                    AppLog.Info("PENDING_UPDATE_CLOSE_PROMPT: " + closeChoice);
-                    if (closeChoice == PendingUpdateCloseChoice.Cancel)
-                    {
-                        e.Cancel = true;
-                        return;
-                    }
-
-                    if (closeChoice == PendingUpdateCloseChoice.StayInTray)
-                    {
-                        balloon = "Update ready. Use Exit from the tray menu to install it.";
-                    }
-                    else
-                    {
-                        stayInTray = false;
-                        _exitRequested = true;
-                    }
-                }
             }
 
-            if (stayInTray)
-            {
-                e.Cancel = true;
-                if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
-                Hide();
-                ShowBalloon(balloon);
-                return;
-            }
+            e.Cancel = true;
+            if (_licenseDialog is { IsDisposed: false }) _licenseDialog.Close();
+            Hide();
+            ShowBalloon(balloon);
+            return;
         }
 
         e.Cancel = true;

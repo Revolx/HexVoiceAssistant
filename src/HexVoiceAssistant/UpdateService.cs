@@ -36,6 +36,9 @@ public sealed record AvailableUpdate(
     string? ChecksumsUrl,
     string? ExecutableDigest);
 
+/// <summary>One step of the update download/verification pipeline with an overall 0..100 percentage.</summary>
+public sealed record UpdateDownloadProgress(string Message, int Percent);
+
 public static class UpdateService
 {
     private const string ExecutableAssetName = "HexVoiceAssistant.exe";
@@ -100,13 +103,13 @@ public static class UpdateService
             digest);
     }
 
-    public static async Task<string> DownloadAndVerifyAsync(AvailableUpdate update, IProgress<string>? progress, CancellationToken cancellationToken)
+    public static async Task<string> DownloadAndVerifyAsync(AvailableUpdate update, IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)
     {
         var stagingDirectory = Path.Combine(Path.GetTempPath(), "HexVoiceAssistant-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stagingDirectory);
         try
         {
-            progress?.Report("Reading the release checksum...");
+            progress?.Report(new UpdateDownloadProgress("Reading the release checksum...", 2));
             string? expectedHash;
             if (update.ChecksumsUrl is not null)
             {
@@ -122,7 +125,7 @@ public static class UpdateService
                     throw new InvalidDataException("The release does not contain a valid SHA-256 checksum.");
             }
 
-            progress?.Report("Downloading the update...");
+            progress?.Report(new UpdateDownloadProgress("Downloading the update...", 5));
             var finalPath = Path.Combine(stagingDirectory, ExecutableAssetName);
             var partialPath = finalPath + ".download";
             using (var downloadClient = CreateDownloadClient())
@@ -131,11 +134,31 @@ public static class UpdateService
                 response.EnsureSuccessStatusCode();
                 await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                 await using var output = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-                await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                var totalBytes = response.Content.Headers.ContentLength ?? -1;
+                var buffer = new byte[81920];
+                long readBytes = 0;
+                var lastPercent = 5;
+                int read;
+                while ((read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
+                {
+                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    readBytes += read;
+                    if (totalBytes > 0)
+                    {
+                        // Reserve 5..90 for the download itself; checksum/verify/version steps use 2..5 and 90..100.
+                        var percent = 5 + (int)Math.Clamp(readBytes * 85L / totalBytes, 0L, 85L);
+                        if (percent >= lastPercent + 1)
+                        {
+                            lastPercent = percent;
+                            progress?.Report(new UpdateDownloadProgress("Downloading the update...", percent));
+                        }
+                    }
+                }
+                if (totalBytes <= 0) progress?.Report(new UpdateDownloadProgress("Downloading the update...", 90));
             }
             File.Move(partialPath, finalPath, overwrite: true);
 
-            progress?.Report("Verifying the update...");
+            progress?.Report(new UpdateDownloadProgress("Verifying the update...", 92));
             string actualHash;
             await using (var hashStream = File.OpenRead(finalPath))
             {
@@ -148,6 +171,7 @@ public static class UpdateService
                 !string.Equals(actualHash, update.ExecutableDigest, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The downloaded update did not match the release asset digest.");
             EnsureDownloadedVersionMatches(finalPath, update.Version);
+            progress?.Report(new UpdateDownloadProgress("Update verified", 100));
             return finalPath;
         }
         catch

@@ -63,10 +63,6 @@ internal sealed partial class MainForm : Form
     private string _currentPageName = "Home";
     private AssistantState _currentState;
     private bool _layoutInProgress;
-    private string? _pendingUpdatePath;
-    private string? _pendingUpdateTag;
-    private bool _autoUpdateCheckRunning;
-    private CancellationTokenSource? _autoUpdateCheckCts;
     private bool _exitRequested;
     private bool _allowClose;
     private bool _shutdownStarted;
@@ -307,7 +303,10 @@ internal sealed partial class MainForm : Form
             page.AutoScroll = false;
 
             var contentHeight = page.Padding.Vertical;
-            foreach (Control child in page.Controls) contentHeight += child.Height + child.Margin.Vertical;
+            foreach (Control child in page.Controls)
+            {
+                if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
+            }
 
             var needsVertical = contentHeight > fullHeight;
             var width = fullWidth - page.Padding.Horizontal;
@@ -316,7 +315,10 @@ internal sealed partial class MainForm : Form
 
             page.SuspendLayout();
             page.AutoScrollMinSize = new Size(0, contentHeight);
-            foreach (Control child in page.Controls) child.Width = width;
+            foreach (Control child in page.Controls)
+            {
+                if (child.Visible) child.Width = width;
+            }
             page.ResumeLayout(true);
             page.AutoScroll = true;
             if (scrollOffset > 0) page.AutoScrollPosition = new Point(0, scrollOffset);
@@ -561,7 +563,7 @@ internal sealed partial class MainForm : Form
     {
         var page = CreatePage("Updates");
 
-        var updates = new CardPanel { Height = 204, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var updates = new CardPanel { Height = 176, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var updatesLayout = NewCardLayout(updates);
         var versionRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Height = 42, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0) };
         versionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -580,12 +582,14 @@ internal sealed partial class MainForm : Form
         AddAutoRow(updatesLayout, _updatesNote);
         page.Controls.Add(updates);
 
-        var automatic = new CardPanel { Height = 180, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        BuildUpdateCard(page);
+
+        var automatic = new CardPanel { Height = 196, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var automaticLayout = NewCardLayout(automatic);
-        AddCardTitle(automaticLayout, "Automatic checks", "Stay informed about new versions without being interrupted.");
+        AddCardTitle(automaticLayout, "Automatic checks", "Updates are handled inside the app — no popups or separate update windows.");
         _updateOnLaunchToggle.Checked = _settings.CheckForUpdatesOnLaunch;
         _updateOnLaunchToggle.CheckedChanged += OnCheckForUpdatesOnLaunchChanged;
-        var row = MakeSettingRow("Check for updates when this app opens", "Runs one read-only check on launch and reports available updates.", _updateOnLaunchToggle);
+        var row = MakeSettingRow("Check for updates when this app opens", "Checks on launch and downloads a verified update in the background. It installs when you exit, or via Restart to update in Updates. No popup; progress is shown in Updates.", _updateOnLaunchToggle);
         AddAutoRow(automaticLayout, row);
         page.Controls.Add(automatic);
     }
