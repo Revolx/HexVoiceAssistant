@@ -84,7 +84,7 @@ The main window, theme gallery, and sidebar icon are shown below; the optional *
 ## Install and first run
 
 1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.12.0` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
-2. Put the EXE anywhere convenient and double-click it.
+2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show “Windows protected your PC” with Publisher: Unknown publisher** because releases are not yet code-signed. Verify the file against `SHA256SUMS.txt`, then choose **More info → Run anyway** (or `Unblock-File` after verifying); see [Code signing and SmartScreen](docs/CODE_SIGNING.md). Never disable SmartScreen globally.
 3. The **license agreement** appears first, with the full license (or use `--portable`; portable runs ask too). Read it and choose **Agree and continue**, or choose **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user, and you will only be asked again if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (`%LOCALAPPDATA%\Programs\HexVoiceAssistant`) is preselected; use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back. Then choose **Install**.
    - Custom folders must be new, empty, or contain only `HexVoiceAssistant.exe` (a dedicated app folder). The app installs into its own folder so uninstall can remove it safely; folders with unrelated files are rejected with an inline message and nothing is touched.
@@ -398,6 +398,7 @@ Nothing in the per-user data folder belongs in the repository. Hex's own setting
 - **Closing requires confirmation.** `Close <app>` always asks first and only terminates processes mapped under `processes` for that app. Save your work before confirming.
 - **Restricted mappings.** Targets ending in `.ps1`, `.bat`, or `.cmd` are rejected when mappings load. Everything else is launched through the Windows shell as configured; the app is not a sandbox, so only add apps and targets you trust.
 - **No elevation, and a folder you choose.** The app runs with your normal user rights and installs into `%LOCALAPPDATA%\Programs\HexVoiceAssistant` by default or a dedicated custom folder you choose. It uses Desktop, Start Menu, and Startup-folder shortcuts rather than system services or registry startup entries. The only registry footprint is a per-user `HKCU` Installed apps entry for display/uninstall; no administrator rights are requested. Custom paths are limited to writable, dedicated folders: drive roots, Windows, Program Files, user-profile/AppData/Desktop/Documents roots, the app data folder, and folders containing unrelated files are rejected; the chosen folder is recorded in `install-location.txt` and the Installed apps entry so updates and uninstall follow it.
+- **Release signing (optional, not yet configured).** As of v0.12.0 releases are unsigned, so SmartScreen may show Unknown publisher; verify SHA-256 and see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md). The release workflow supports optional Authenticode signing (PFX secret or Azure Artifact Signing) and verifies the signature before publishing; checksums are generated after signing. Self-signed certificates are not used.
 - **Verified updates.** Updates come only from GitHub Releases for `Revolx/HexVoiceAssistant`, must be newer than the running version, and are SHA-256 verified against the release checksum and GitHub's asset digest when present. The downloaded EXE's embedded version must also match the release tag. Any mismatch aborts the update before the downloaded EXE is run in helper mode.
 - **Hands-free is opt-in and visible.** Hands-free mode is off by default, requires the explicit consent dialog before the microphone opens, and keeps push-to-talk as the default. While it is on, the microphone-on state is shown in the app and tray; **Stop assistant** cancels a capture, closes the microphone, and runs no command. Pre-wake speech is never displayed, executed, or written to the activity log by this app. Commands run only from the final transcript after a wake phrase and stop/silence. See [Privacy and microphone](#privacy-and-microphone).
 - **Local loopback integration with Hex.** Hands-free uses only Hex's local API on `127.0.0.1`, with a token read from Hex's local API discovery file (read-only). The token is sent only to loopback and is never logged. The app does not read `/audio`, change Hex settings, or send audio to any other service. Hex ignores its own dictation shortcut and CLI requests while a hands-free capture is active.
@@ -421,7 +422,8 @@ HexVoiceAssistant/
 ├─ CONTRIBUTING.md                Contribution process, DCO sign-off, CLA, tests, and PR checks
 ├─ SECURITY.md                    Security policy and private reporting
 ├─ - **Hands-free mode is optional and off by default.** Opt in on the **Hands-free** page, accept the consent dialog, then say your wake phrase at the very start of an utterance (default "hey computer"). Finish with the stop phrase (default "stop listening") or after the silence grace (default 5 seconds, configurable 3–10). Commands run only from the final transcript after a wake phrase. Requires Hex 3.9.0+ on Windows with a GGUF streaming model. See [Hands-free mode](#using-hands-free-mode).                      Screenshots, usage, build, release, troubleshooting
-├─ docs/images/                   README icon, Home/theme-gallery/Hands-free/bubble/consent/install-location/install-window/uninstall/license-agreement/update-dialog screenshots, social-preview source (upload manually in GitHub Settings → Social preview)
+├─ docs/images/                   README icon, Home/theme-gallery/Hands-free/bubble/consent/install-location/install-window/uninstall/license-agreement/update-dialog screenshots, social-preview source
+├─ docs/CODE_SIGNING.md           SmartScreen explanation, code-signing options, CI secrets, verification steps (upload manually in GitHub Settings → Social preview)
 ├─ src/
 │  └─ HexVoiceAssistant/
 │     ├─ HexVoiceAssistant.csproj  net8.0-windows WinForms app; version in <Version>
@@ -512,18 +514,20 @@ The workflow is [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and runs 
 2. Restore both projects, then run `dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release`.
 3. Publish with the exact single-file command from [Build, test, and publish](#build-test-and-publish) into `dist`.
 4. Verify that `dist` contains exactly one file, `HexVoiceAssistant.exe`; fail otherwise.
-5. Copy the repository `LICENSE` into `dist` so the binary and license ship together.
-6. Generate `dist\SHA256SUMS.txt` in standard `sha256sum` format (`<sha256>  HexVoiceAssistant.exe`) and self-check it.
-7. Upload `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` as the `release-assets` artifact (`actions/upload-artifact@v7`, kept for 7 days).
+5. **Optional code signing:** if the `WINDOWS_CERTIFICATE_PFX` secret is set, sign with `signtool` (SHA-256, RFC 3161 timestamp, temp PFX removed afterwards); otherwise, if Azure signing secrets are set, sign with Azure Artifact Signing via OIDC (`azure/login@v3` + `azure/artifact-signing-action@v2`). If neither is configured, the step is skipped and a notice says the release is unsigned. See [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md).
+6. Check the Authenticode state: accept `NotSigned` only when no signing secrets are configured; fail if signing was configured and the signature is not `Valid` (or if the state is anything other than `Valid`/`NotSigned`).
+7. Copy the repository `LICENSE` into `dist` so the binary and license ship together.
+8. Generate `dist\SHA256SUMS.txt` in standard `sha256sum` format (`<sha256>  HexVoiceAssistant.exe`) **from the final signed/unsigned binary** and self-check it.
+9. Upload `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` as the `release-assets` artifact (`actions/upload-artifact@v7`, kept for 7 days).
 
 **`release` job** (only for tags matching `v*`; needs `build`; `contents: write`):
 
 1. Check out the tagged commit and download the `release-assets` artifact.
 2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.12.0` must match `<Version>0.12.0</Version>`). A mismatch fails the job; no release is created or updated.
-3. Verify the downloaded `LICENSE` matches the tracked file, re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE, and confirm all three assets are present.
+3. Verify the downloaded `LICENSE` matches the tracked file, re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE, confirm all three assets are present, and re-check the Authenticode state (fail if signing secrets are configured but the EXE is not `Valid`; otherwise report unsigned/signed).
 4. Using the preinstalled `gh` CLI with `GH_TOKEN: ${{ github.token }}`, create a GitHub Release for the tag with `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` (title `Hex Voice Assistant vX.Y.Z`, generated notes, marked latest). If a release for the tag already exists, upload all three assets with `gh release upload --clobber` instead, so reruns are idempotent and replace the assets without duplicating the release.
 
-The workflow uses no `.ps1`/`.bat` helper files and no third-party release actions. A few steps use the runner's bash shell for version, file-count, checksum, and license checks.
+The workflow uses no `.ps1`/`.bat` helper files. The release job uses no third-party actions; the build job's only optional third-party actions are the Azure signing steps (`azure/login@v3`, `azure/artifact-signing-action@v2`), which run only when Azure secrets are configured and the PFX secret is empty. PFX signing uses `signtool.exe` from the Windows runner. A few steps use the runner's bash shell for version, file-count, checksum, and license checks.
 
 The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
 
@@ -604,9 +608,19 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 - If the downloaded EXE's SHA-256 does not match `SHA256SUMS.txt`, GitHub's release asset digest, or the release's embedded version, the update is aborted and nothing from the download is run. Retry; if it keeps failing, the release's assets may be inconsistent. Report it on the repository.
 
-**Windows SmartScreen or antivirus warning**
+**Windows SmartScreen says “Windows protected your PC” / Publisher: Unknown publisher**
 
-- The EXE is not code-signed, so Windows SmartScreen may warn the first time you run a downloaded release. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases), and verify the SHA-256 against `SHA256SUMS.txt` if you want to check the file. Antivirus may also inspect the self-extracting single-file EXE on first run.
+- This is expected for **v0.12.0**: releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- **Check the SHA-256** (a browser duplicate such as `HexVoiceAssistant (1).exe` is fine if the hash matches):
+
+  ```powershell
+  Get-FileHash .\HexVoiceAssistant.exe -Algorithm SHA256
+  ```
+
+  Compare it with `SHA256SUMS.txt` on the release. For v0.12.0 the EXE hash is `204efba95c155cc85ad4c9505f95e2a2d4be231f442876bb8cda15898bac2f1e`.
+- If the hash matches, choose **More info → Run anyway** in the SmartScreen prompt. You can also run `Unblock-File .\HexVoiceAssistant.exe` **after verifying the hash** to remove the Mark of the Web from that one file; do not disable SmartScreen or Defender globally, and do not run a file whose hash does not match.
+- **The real fix is Authenticode code signing**, so Windows shows a verified publisher and stops warning for everyone. The release workflow now supports optional signing via a PFX certificate secret or Azure Artifact Signing (Trusted Signing); see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md) for the options, secrets, and verification steps. Until a trusted certificate or signing account is configured, releases remain unsigned, and a self-signed certificate is not a fix.
+- Antivirus may also inspect the self-extracting single-file EXE on first run; the file is SHA-256 verified by the updater before any update runs.
 
 **Install or shortcut fails**
 

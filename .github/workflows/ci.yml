@@ -23,6 +23,19 @@ jobs:
   build:
     name: Build, test and publish
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Optional Authenticode signing. Configure exactly one path; see docs/CODE_SIGNING.md.
+      SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+      SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_CERTIFICATE_PROFILE: ${{ secrets.AZURE_SIGNING_CERTIFICATE_PROFILE }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -57,6 +70,67 @@ jobs:
             exit 1
           fi
           echo "Publish output verified: dist/HexVoiceAssistant.exe"
+
+      - name: Sign EXE with PFX certificate (optional)
+        if: ${{ env.SIGNING_PFX_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'hexvoice-signing.pfx'
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe was not found on the runner.' }
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGNING_PFX_BASE64))
+            & $signtool.FullName sign /fd SHA256 /td SHA256 /tr 'http://timestamp.digicert.com' /f $pfxPath /p $env:SIGNING_PFX_PASSWORD /d 'Hex Voice Assistant' 'dist\HexVoiceAssistant.exe'
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE." }
+          }
+          finally {
+            Remove-Item -LiteralPath $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+          Write-Host 'Signed dist\HexVoiceAssistant.exe with the configured PFX certificate.'
+
+      - name: Azure login for Artifact Signing (optional)
+        if: ${{ env.SIGNING_PFX_BASE64 == '' && env.AZURE_CLIENT_ID != '' }}
+        uses: azure/login@v3
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign EXE with Azure Artifact Signing (optional)
+        if: ${{ env.SIGNING_PFX_BASE64 == '' && env.AZURE_CLIENT_ID != '' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ env.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_SIGNING_CERTIFICATE_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify code signature state
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature 'dist\HexVoiceAssistant.exe'
+          $signer = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '(none)' }
+          Write-Host "Code signature: $($sig.Status); signer: $signer"
+          if ($sig.Status -notin @('Valid', 'NotSigned')) {
+            throw "Unexpected code signature state: $($sig.Status) ($($sig.StatusMessage))"
+          }
+          $signingConfigured = ($env:SIGNING_PFX_BASE64 -ne '') -or ($env:AZURE_CLIENT_ID -ne '')
+          if ($signingConfigured -and $sig.Status -ne 'Valid') {
+            throw "Code signing is configured but dist\HexVoiceAssistant.exe is not validly signed: $($sig.Status) ($($sig.StatusMessage))"
+          }
+          if ($sig.Status -eq 'Valid') {
+            Write-Host 'Signed EXE verified; SHA256SUMS.txt will be generated from the signed binary.'
+          } else {
+            Write-Host '::notice::EXE is unsigned (no code-signing secrets configured); SmartScreen may show Unknown publisher. See docs/CODE_SIGNING.md.'
+          }
 
       - name: Stage license for release
         shell: bash
@@ -94,6 +168,9 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+    env:
+      SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -138,6 +215,21 @@ jobs:
           test -f SHA256SUMS.txt
           test -f LICENSE
           sha256sum --check SHA256SUMS.txt
+
+      - name: Verify code signature state
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature 'release-assets\HexVoiceAssistant.exe'
+          $signer = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '(none)' }
+          Write-Host "Code signature: $($sig.Status); signer: $signer"
+          if ($sig.Status -notin @('Valid', 'NotSigned')) {
+            throw "Unexpected code signature state: $($sig.Status) ($($sig.StatusMessage))"
+          }
+          $signingConfigured = ($env:SIGNING_PFX_BASE64 -ne '') -or ($env:AZURE_CLIENT_ID -ne '')
+          if ($signingConfigured -and $sig.Status -ne 'Valid') {
+            throw "Signing secrets are configured but the release EXE is not validly signed: $($sig.Status) ($($sig.StatusMessage))"
+          }
+          if ($sig.Status -eq 'Valid') { Write-Host 'Release EXE is signed and valid.' } else { Write-Host '::notice::Release EXE is unsigned; SmartScreen may show Unknown publisher. See docs/CODE_SIGNING.md.' }
 
       - name: Create or update GitHub Release
         shell: bash
