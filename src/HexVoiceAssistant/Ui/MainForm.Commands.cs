@@ -184,7 +184,7 @@ internal sealed partial class MainForm
         finally
         {
             _commandRows.ResumeLayout();
-            NativeScrollBars.Hide(_commandRows);
+            NativeScrollBars.HideAndRepaint(_commandRows);
             SyncCommandScrollBar();
         }
     }

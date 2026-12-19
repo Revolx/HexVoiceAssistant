@@ -27,6 +27,25 @@ internal static class NativeScrollBars
             // Best-effort; a missing native scrollbar is harmless.
         }
     }
+
+    /// <summary>
+    /// Hides the native scrollbars, then immediately repaints the control and its children. Without this the
+    /// strip a just-hidden scrollbar occupied can stay white until some unrelated repaint happens.
+    /// </summary>
+    public static void HideAndRepaint(Control control)
+    {
+        if (control.IsDisposed || !control.IsHandleCreated) return;
+        Hide(control);
+        try
+        {
+            control.Invalidate(true);
+            control.Update();
+        }
+        catch
+        {
+            // Best-effort; painting will still happen on the next normal invalidation.
+        }
+    }
 }
 
 /// <summary>

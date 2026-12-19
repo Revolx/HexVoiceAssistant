@@ -25,7 +25,7 @@ internal sealed partial class MainForm
     private List<string> _micDevices = new();
     private CancellationTokenSource? _micTestCts;
 
-    private void BuildMicrophoneCard(FlowLayoutPanel page)
+    private void BuildMicrophoneCard(ModernScrollPage page)
     {
         var card = new CardPanel { Height = 326, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var layout = NewCardLayout(card);

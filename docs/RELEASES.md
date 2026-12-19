@@ -1,19 +1,19 @@
 # Releases
 
-This page describes how Hex Voice Assistant is versioned, how the in-app changelog is maintained, how CI builds and publishes a release, and the checklist for shipping one. Current release: **v0.19.0**. For signing and SmartScreen details see [Code signing and SmartScreen](CODE_SIGNING.md); for test steps see [Testing](TESTING.md); for build commands see [Development](DEVELOPMENT.md#build-test-and-publish).
+This page describes how Hex Voice Assistant is versioned, how the in-app changelog is maintained, how CI builds and publishes a release, and the checklist for shipping one. Current release: **v0.19.1**. For signing and SmartScreen details see [Code signing and SmartScreen](CODE_SIGNING.md); for test steps see [Testing](TESTING.md); for build commands see [Development](DEVELOPMENT.md#build-test-and-publish).
 
 ## Versioning
 
 The single source of the app version is the `<Version>` property in [src/HexVoiceAssistant/HexVoiceAssistant.csproj](../src/HexVoiceAssistant/HexVoiceAssistant.csproj):
 
 ```xml
-<Version>0.19.0</Version>
+<Version>0.19.1</Version>
 ```
 
-- Assembly, file, and product versions derive from this value. The EXE reports FileVersion **0.19.0.0** and ProductVersion **0.19.0** for the current release, with ProductName/FileDescription **Hex Voice Assistant**. The app's sidebar and update checks use AppInfo.VersionText.
-- **Tests pin the shipped version.** [tests/HexVoiceAssistant.Tests/App/AppInfoTests.cs](../tests/HexVoiceAssistant.Tests/App/AppInfoTests.cs) asserts 0.19.0 in VersionText, assembly file version, informational version, and the user agent. A version bump must update those assertions (and the csproj, changelog, and docs) together.
-- **Tags match exactly.** A release tag is v + the project version: tag v0.19.0 must match `<Version>0.19.0</Version>`. CI strips the leading v and fails the release job on any mismatch. VersionUtil accepts 2–4 numeric parts, with or without a leading v, for update comparisons.
-- v0.19.0 is the current release; v0.18.0 was the previous release; v0.6.0 was the initial release. The downloadable assets use the version: HexVoiceAssistant-0.19.0.exe alongside the canonical HexVoiceAssistant.exe.
+- Assembly, file, and product versions derive from this value. The EXE reports FileVersion **0.19.1.0** and ProductVersion **0.19.1** for the current release, with ProductName/FileDescription **Hex Voice Assistant**. The app's sidebar and update checks use AppInfo.VersionText.
+- **Tests pin the shipped version.** [tests/HexVoiceAssistant.Tests/App/AppInfoTests.cs](../tests/HexVoiceAssistant.Tests/App/AppInfoTests.cs) asserts 0.19.1 in VersionText, assembly file version, informational version, and the user agent. A version bump must update those assertions (and the csproj, changelog, and docs) together.
+- **Tags match exactly.** A release tag is v + the project version: tag v0.19.1 must match `<Version>0.19.1</Version>`. CI strips the leading v and fails the release job on any mismatch. VersionUtil accepts 2–4 numeric parts, with or without a leading v, for update comparisons.
+- v0.19.1 is the current release; v0.19.0 was the previous release; v0.18.0 came before it; v0.6.0 was the initial release. The downloadable assets use the version: HexVoiceAssistant-0.19.1.exe alongside the canonical HexVoiceAssistant.exe.
 
 ## Changelog and What's new
 
@@ -24,10 +24,10 @@ Hex Voice Assistant has two release-note surfaces:
 
 The in-app changelog is what users see after updating, so update it in the same pull request as the version bump:
 
-- Add or revise a versions entry with version, a short title, and a changes array. The 0.19.0 entry covers the loading view, microphone preload/dropdown, responsive layout, quiet testing, and file/docs clean-up.
+- Add or revise a versions entry with version, a short title, and a changes array. The 0.19.1 entry covers the white-scrollbar flash fix; the 0.19.0 entry covers the loading view, microphone preload/dropdown, responsive layout, quiet testing, and file/docs clean-up.
 - Keep each summary brief and user-facing. The in-app summary shows up to five changes per version; the full notes can live in release history or docs.
 - Entries are parsed and sorted newest-first; malformed or empty entries are ignored. The file is embedded in the EXE, so What's new needs no network connection.
-- Do not remove older entries. Updating across skipped versions shows every embedded entry newer than the previous version, e.g. 0.15.0 → 0.19.0 shows 0.19.0, 0.18.0, 0.17.0, and 0.16.0.
+- Do not remove older entries. Updating across skipped versions shows every embedded entry newer than the previous version, e.g. 0.15.0 → 0.19.1 shows 0.19.1, 0.19.0, 0.18.0, 0.17.0, and 0.16.0.
 
 **Marker and LastRunVersion**
 
@@ -49,7 +49,7 @@ The workflow is [.github/workflows/ci.yml](../.github/workflows/ci.yml) and runs
 2. Restore the app and test projects, then run `dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release` (the headless unit-test suite).
 3. Publish with the exact single-file command from [Build, test, and publish](DEVELOPMENT.md#build-test-and-publish) into dist.
 4. Verify that dist contains exactly one file, HexVoiceAssistant.exe; fail otherwise.
-5. **Optional Authenticode signing.** If WINDOWS_CERTIFICATE_PFX is configured, sign with signtool (SHA-256, RFC 3161 timestamp; temp PFX removed afterwards). Otherwise, if Azure signing secrets are configured, sign with Azure Artifact Signing via OIDC (azure/login@v3 and azure/artifact-signing-action@v2). If neither path is configured, the signing steps are skipped and the run reports that the release is unsigned. PFX takes precedence; configure only one. Signing is **not currently configured** for v0.19.0, so its EXE is NotSigned and SmartScreen may warn. See [Code signing and SmartScreen](CODE_SIGNING.md).
+5. **Optional Authenticode signing.** If WINDOWS_CERTIFICATE_PFX is configured, sign with signtool (SHA-256, RFC 3161 timestamp; temp PFX removed afterwards). Otherwise, if Azure signing secrets are configured, sign with Azure Artifact Signing via OIDC (azure/login@v3 and azure/artifact-signing-action@v2). If neither path is configured, the signing steps are skipped and the run reports that the release is unsigned. PFX takes precedence; configure only one. Signing is **not currently configured** for v0.19.1, so its EXE is NotSigned and SmartScreen may warn. See [Code signing and SmartScreen](CODE_SIGNING.md).
 6. Check Authenticode state: accept NotSigned only when no signing secrets are configured; fail if signing is configured but the signature is not Valid, or if the state is anything other than Valid/NotSigned.
 7. Copy the tracked LICENSE into dist and create the versioned download copy `HexVoiceAssistant-<version>.exe` from the final signed/unsigned EXE (identical bytes).
 8. Generate dist\SHA256SUMS.txt in standard sha256sum format from that final binary, listing **both** HexVoiceAssistant.exe and `HexVoiceAssistant-<version>.exe` (same hash), then self-check it with sha256sum --check.
@@ -62,7 +62,7 @@ CI runs the headless unit tests. UI harnesses under tests/ui are separate from t
 The release job needs build, runs on windows-latest, and has contents: write:
 
 1. Check out the tagged commit and download the release-assets artifact.
-2. Read `<Version>` from src/HexVoiceAssistant/HexVoiceAssistant.csproj and require the tag with its leading v removed to match it exactly. For example tag v0.19.0 must match `<Version>0.19.0</Version>`. A mismatch fails the job; no release is created or updated.
+2. Read `<Version>` from src/HexVoiceAssistant/HexVoiceAssistant.csproj and require the tag with its leading v removed to match it exactly. For example tag v0.19.1 must match `<Version>0.19.1</Version>`. A mismatch fails the job; no release is created or updated.
 3. Verify the downloaded LICENSE matches the tracked LICENSE, confirm all four assets are present (canonical EXE, versioned EXE for the version, SHA256SUMS.txt, LICENSE), and re-check SHA256SUMS.txt against the downloaded files.
 4. Re-check the Authenticode state: fail if signing secrets are configured but the EXE is not Valid; otherwise report unsigned/signed.
 5. Using the preinstalled gh CLI with the workflow's GH_TOKEN, create a GitHub Release for the tag with title **Hex Voice Assistant vX.Y.Z**, generated notes, marked latest, and verify the tag. If a release for the tag already exists, upload all four assets with gh release upload --clobber instead, so reruns are idempotent and replace assets without duplicating the release.
@@ -71,38 +71,39 @@ Merging a pull request to main without a v* tag runs tests and publishes the art
 
 ## Release checklist
 
-Use this checklist for each release. The version below uses the current release, 0.19.0, as the example.
+Use this checklist for each release. The version below uses the current release, 0.19.1, as the example.
 
 1. **Prepare the version and notes.**
-   - Bump `<Version>` in src/HexVoiceAssistant/HexVoiceAssistant.csproj (for 0.19.0: `<Version>0.19.0</Version>`).
-   - Update the version assertions in tests/HexVoiceAssistant.Tests/App/AppInfoTests.cs (0.19.0, 0.19.0.0, and the 0.19.0 user-agent prefix).
-   - Add the matching entry to src/HexVoiceAssistant/config/whats-new.json (version 0.19.0; user-facing summary of the loading view, microphone dropdown, responsive layout, quiet testing, and structure/docs changes).
+   - Bump `<Version>` in src/HexVoiceAssistant/HexVoiceAssistant.csproj (for 0.19.1: `<Version>0.19.1</Version>`).
+   - Update the version assertions in tests/HexVoiceAssistant.Tests/App/AppInfoTests.cs (0.19.1, 0.19.1.0, and the 0.19.1 user-agent prefix).
+   - Add the matching entry to src/HexVoiceAssistant/config/whats-new.json (version 0.19.1; user-facing summary of the no-more-white-flashes fix).
    - Update current-version references in README.md, docs/CODE_SIGNING.md, docs/TROUBLESHOOTING.md, SECURITY.md, and any other user-facing docs; add the new release to the history below.
-   - If the license text changed, update LICENSE, LicenseText, and the acceptance fingerprint/version as needed. (The license text was not changed for 0.19.0.)
+   - If the license text changed, update LICENSE, LicenseText, and the acceptance fingerprint/version as needed. (The license text was not changed for 0.19.1.)
 2. **Test locally.**
    - Run `dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release` (headless).
    - Run the quiet UI harnesses through the tests/ui runner; for real visual or screenshot checks use a VM, Windows Sandbox, or a dedicated test machine — never your working desktop. See [Testing](TESTING.md).
-   - Smoke-test the built EXE: first-run license and install, push-to-talk, hands-free, microphone test, command editor, loading view, updates card, restart-to-update, portable mode, and uninstall. If possible, test an update from the previous installed version (for example 0.18.0 → 0.19.0) to confirm What's new includes skipped versions.
+   - Smoke-test the built EXE: first-run license and install, push-to-talk, hands-free, microphone test, command editor, loading view, updates card, restart-to-update, portable mode, and uninstall. If possible, test an update from the previous installed version (for example 0.19.0 → 0.19.1) to confirm What's new includes skipped versions.
 3. **Review signing state.** Decide whether code signing is configured. Never commit a PFX or password. If signing is configured, confirm the workflow's secrets and verify the resulting Authenticode signature. If not, expect an unsigned release; do not claim it is signed. See [Code signing and SmartScreen](CODE_SIGNING.md).
 4. **Merge through a pull request.** Sign off commits (git commit -s), accept the CLA, and wait for the required DCO/CLA policy check and the Build, test and publish check. Branch protection blocks direct pushes to main.
 5. **Tag and push the merged commit.** The tag must equal v + `<Version>`:
 
    ```text
-   git tag v0.19.0
-   git push origin v0.19.0
+   git tag v0.19.1
+   git push origin v0.19.1
    ```
 
 6. **Watch the workflow and verify the release.**
    - Confirm the build job passed tests, published, passed the signing-state check, created the versioned copy and SHA256SUMS.txt, and uploaded all four assets.
    - Confirm the release job passed tag/version matching, license and checksum checks, and signature-state checks; it creates or updates the GitHub Release.
-   - On the Release page, verify the title, latest flag, assets HexVoiceAssistant.exe, HexVoiceAssistant-0.19.0.exe, SHA256SUMS.txt, and LICENSE, and that SHA256SUMS.txt lists both EXE names with the same hash.
-   - Download the assets manually (or use `gh release download v0.19.0`) and verify SHA-256. If signed, verify Authenticode with Get-AuthenticodeSignature; if unsigned, confirm that is expected.
-   - Install the release, check the version in the sidebar and EXE properties (FileVersion 0.19.0.0), and test an in-app update from the previous release when available.
+   - On the Release page, verify the title, latest flag, assets HexVoiceAssistant.exe, HexVoiceAssistant-0.19.1.exe, SHA256SUMS.txt, and LICENSE, and that SHA256SUMS.txt lists both EXE names with the same hash.
+   - Download the assets manually (or use `gh release download v0.19.1`) and verify SHA-256. If signed, verify Authenticode with Get-AuthenticodeSignature; if unsigned, confirm that is expected.
+   - Install the release, check the version in the sidebar and EXE properties (FileVersion 0.19.1.0), and test an in-app update from the previous release when available.
 7. **If a release job must be rerun.** Push a new matching tag only with a new version; do not move a published tag. Rerunning the workflow for the same tag replaces the four assets via gh release upload --clobber and does not duplicate the release. A tag/version mismatch fails without creating a release.
 
 ## Release history
 
-- **0.19.0 (current):** themed Getting things ready loading view; microphone list preload and smoother themed dropdown; responsive auto-fit cards and full-screen layout fixes; quiet isolated UI testing mode; source/tests/docs reorganization and tests/ui harnesses. Retains the 0.18.0 update card, What's new, scrollbars, picker summary, versioned download, and EXE metadata.
+- **0.19.1 (current):** fixed white blocks/strips flashing on Updates (Check for updates, What's new) and when switching pages; pages now scroll without WinForms AutoScroll/native scrollbars (`ModernScrollPage`), and the Commands/app lists repaint after hiding their native bars. No other behavior changes.
+- **0.19.0:** themed Getting things ready loading view; microphone list preload and smoother themed dropdown; responsive auto-fit cards and full-screen layout fixes; quiet isolated UI testing mode; source/tests/docs reorganization and tests/ui harnesses. Retains the 0.18.0 update card, What's new, scrollbars, picker summary, versioned download, and EXE metadata.
 - **0.18.0:** one version card for updates; embedded What's new including skipped versions; custom themed scrollbars; app-name-only picker summary; versioned download asset and EXE metadata; built on the 0.17.0 themed controls, audio-driven listening wave, and command search.
 - **0.17.0:** uniform themed microphone dropdown, app list, and tray menu with Commands...; audio-driven 126×30 dotted listening wave; command search.
 - **0.16.0:** in-app Commands editor; fixed audio dialog; six listening-bar positions; Hex shortcut guard.

@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.19.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.19.1**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -28,7 +28,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.19.0**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.19.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.19.1 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -96,12 +96,12 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Windows SmartScreen says "Windows protected your PC"
 
-- This is expected for **v0.19.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- This is expected for **v0.19.1** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 - **Avoid the prompt for routine updates:** use **Updates → Check for updates** inside the installed app. The app downloads and SHA-256-verifies the release itself and applies it through the update helper, so there is no browser download and no SmartScreen prompt for the update. This is the recommended path and updates the installed version and file metadata (FileVersion 0.19.0.0, ProductName **Hex Voice Assistant**).
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.19.0.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.19.1.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.
@@ -127,4 +127,5 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - On a normal launch a brief **"Getting things ready"** loading view is shown while the workspace is built, then the real UI replaces it. A --minimized autostart skips the loading view and starts in the tray — look for the tray icon or launch the app again to show the window.
 - If the startup error dialog appears ("Hex Voice Assistant could not finish starting"), check %LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log for STARTUP_UI_FAILED and include it in a report. Restart the app; if it persists, try the portable EXE from the release.
 - In 0.19.0, cards auto-fit their content and the page scrollbar handles tall pages, so buttons such as **Save phrases** should not clip at full-screen or resized windows. If something still clips, try resizing or maximizing the window, then report the window size, theme, and a screenshot along with the activity log.
+- **White blocks or strips flash on Updates or when switching pages (fixed in 0.19.1):** 0.19.0's custom page scrollbar still used WinForms AutoScroll behind the scenes; showing and then hiding its native white scrollbar left an unpainted strip for a frame, and the same happened when status text changed the card height. 0.19.1's `ModernScrollPage` scrolls without AutoScroll at all (and the Commands list/app list repaint after hiding their native bars), so the white scrollbar cannot appear. Update in-app to 0.19.1 or install the 0.19.1 EXE.
 - If the microphone list is still loading or shows an error when **Hands-free** opens, wait a moment or click **Refresh**. Preloading happens in the background at startup; a failure is shown inline and does not affect Hex's capture.
