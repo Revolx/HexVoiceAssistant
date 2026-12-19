@@ -11,7 +11,7 @@ internal sealed class CommandEditorDialog : Form
     private readonly Func<CommandMapping, string?> _save;
     private readonly IReadOnlyList<InstalledAppChoice> _installedApps;
     private readonly ModernTextBox _phraseBox = new();
-    private readonly ModernTextBox _searchBox = new();
+    private readonly ModernSearchBox _searchBox = new();
     private readonly ModernListBox _appList = new();
     private Panel? _appListHost;
     private ModernScrollBar? _appScrollBar;
@@ -75,7 +75,13 @@ internal sealed class CommandEditorDialog : Form
         AddRow(root, MakeHint("Enter the app or thing after the action word: \"open Brave\" is stored as \"Brave\" and works with or without \"open\".", palette));
 
         AddRow(root, MakeFieldLabel("Find an installed app", palette));
-        ConfigureBox(_searchBox, "Search installed apps", "Search Start Menu apps (e.g., brave, spotify, browser)", palette);
+        _searchBox.AccessibleName = "Search installed apps";
+        _searchBox.PlaceholderText = "Search Start Menu apps (e.g., brave, spotify, browser)";
+        _searchBox.Font = new Font("Segoe UI", 9.75F, FontStyle.Regular, GraphicsUnit.Point);
+        _searchBox.Height = 46;
+        _searchBox.Dock = DockStyle.Fill;
+        _searchBox.Margin = new Padding(0, 2, 0, 4);
+        _searchBox.ApplyTheme(palette, palette.CardBackground);
         _searchBox.TextChanged += (_, _) => FilterApps();
         AddRow(root, _searchBox);
         _appList.AccessibleName = "Installed apps";

@@ -88,7 +88,7 @@ $catalog = @(
     [pscustomobject]@{ Name = "volume_history_run"; Tier = "core"; Type = "ps1"; File = "volume_history_run.ps1"; What = "Hands-free fake-API run: volume history and mapped command execution" },
     [pscustomobject]@{ Name = "audio_info_run"; Tier = "core"; Type = "ps1"; File = "audio_info_run.ps1"; What = "How hands-free handles audio dialog and consent flow" },
     [pscustomobject]@{ Name = "hotkey_guard_run"; Tier = "core"; Type = "ps1"; File = "hotkey_guard_run.ps1"; What = "Hex shortcut guard: temporary rebind, restore, crash recovery" },
-    [pscustomobject]@{ Name = "scrollbar_run"; Tier = "core"; Type = "ps1"; File = "scrollbar_run.ps1"; What = "Themed page / command-list / installed-apps scrollbars" },
+    [pscustomobject]@{ Name = "scrollbar_run"; Tier = "core"; Type = "ps1"; File = "scrollbar_run.ps1"; What = "Themed page / installed-apps scrollbars; inline Commands list" },
     [pscustomobject]@{ Name = "whats_new_run"; Tier = "core"; Type = "ps1"; File = "whats_new_run.ps1"; What = "What's new summaries after updates and for older LastRunVersion" },
     [pscustomobject]@{ Name = "quiet_polish_run"; Tier = "core"; Type = "ps1"; File = "quiet_polish_run.ps1"; What = "Loading view, quiet window properties, mic preload, Save phrases at 980/1080/1920" },
     [pscustomobject]@{ Name = "state_run"; Tier = "extended"; Type = "ps1"; File = "state_run.ps1"; What = "Assistant lifecycle against the fake API: stale consent, PTT, unavailable" },

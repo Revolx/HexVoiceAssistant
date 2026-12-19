@@ -60,7 +60,7 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `volume_history_run` | Hands-free fake-API run: wake/command/silence, volume bubble, Start Menu fallback, Home history |
 | `audio_info_run` | "How hands-free handles audio" dialog and consent flow in off/busy/already-on states |
 | `hotkey_guard_run` | Hex shortcut guard: temporary rebind, restore, crash-recovery backup, default shortcuts untouched |
-| `scrollbar_run` | Themed page, command-list and installed-apps scrollbars (track clicks) |
+| `scrollbar_run` | Themed page and installed-apps scrollbars (track clicks); all command rows inline, no nested command-list scrollbar, page scroll reveals lower rows and Add command |
 | `whats_new_run` | What's new summaries after updates, skipped versions, manual reopening, older `LastRunVersion` |
 | `quiet_polish_run` | Loading view + hold, quiet window properties (off-screen, no taskbar button, no focus steal), mic preload, Save phrases visible at 980/1080/1920 |
 

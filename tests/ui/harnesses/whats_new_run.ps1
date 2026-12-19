@@ -55,18 +55,18 @@ function Write-Marker([string]$from) { [System.IO.File]::WriteAllText($markerPat
 function Set-Settings([hashtable]$s) { [System.IO.File]::WriteAllText($settingsPath, ($s | ConvertTo-Json), $utf8) }
 function Settings-Base { return @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="1807c62b333948365940a2b1e444a0655abc0ae9131386c47c73aa06ef1e17d1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" } }
 try {
-    # A. In-app update marker from 0.15.0 -> show 0.20.0, 0.19.1, 0.19.0, 0.18.0, 0.17.0, and 0.16.0 summaries.
+    # A. In-app update marker from 0.15.0 -> show 0.21.0, 0.20.0, 0.19.1, 0.19.0, 0.18.0, 0.17.0, and 0.16.0 summaries.
     Write-Marker "0.15.0"
     $launch = Launch-App
     Check "main window appears after update" ($launch.Hwnd -ne [IntPtr]::Zero)
     Open-Updates $launch.Hwnd
     $texts = All-Texts $script:win
-    Check "What's new summary is expanded after an update" ($null -ne (Find-Text $script:win "What's new") -and $null -ne (Find-Text $script:win "Version 0.20.0") -and $null -ne (Find-Text $script:win "Version 0.19.1") -and $null -ne (Find-Text $script:win "Version 0.19.0") -and $null -ne (Find-Text $script:win "Version 0.18.0")) ("texts=" + ($texts -join " | ").Substring(0,[Math]::Min(600, ($texts -join " | ").Length)))
+    Check "What's new summary is expanded after an update" ($null -ne (Find-Text $script:win "What's new") -and $null -ne (Find-Text $script:win "Version 0.21.0") -and $null -ne (Find-Text $script:win "Version 0.20.0") -and $null -ne (Find-Text $script:win "Version 0.19.1") -and $null -ne (Find-Text $script:win "Version 0.19.0") -and $null -ne (Find-Text $script:win "Version 0.18.0")) ("texts=" + ($texts -join " | ").Substring(0,[Math]::Min(600, ($texts -join " | ").Length)))
     Check "skipped versions are included" ($null -ne (Find-Text $script:win "Version 0.17.0") -and $null -ne (Find-Text $script:win "Version 0.16.0") -and $null -eq (Find-Text $script:win "Version 0.15.0"))
-    Check "summary bullets describe the changes" ($null -ne (Find-Text $script:win "fully themed rounded dropdown") -and $null -ne (Find-Text $script:win "white blocks and strips") -and $null -ne (Find-Text $script:win "themed loading view") -and $null -ne (Find-Text $script:win "microphone list preloads") -and $null -ne (Find-Text $script:win "Update progress, ready state") -and $null -ne (Find-Text $script:win "microphone source, installed-apps list") -and $null -ne (Find-Text $script:win "Commands are edited inside the app"))
+    Check "summary bullets describe the changes" ($null -ne (Find-Text $script:win "shows every command inline") -and $null -ne (Find-Text $script:win "fully themed rounded dropdown") -and $null -ne (Find-Text $script:win "white blocks and strips") -and $null -ne (Find-Text $script:win "themed loading view") -and $null -ne (Find-Text $script:win "microphone list preloads") -and $null -ne (Find-Text $script:win "Update progress, ready state") -and $null -ne (Find-Text $script:win "microphone source, installed-apps list") -and $null -ne (Find-Text $script:win "Commands are edited inside the app"))
     Check "pending marker is consumed" (-not (Test-Path $markerPath))
     $s = Read-Settings
-    Check "last run version is recorded" ($s.LastRunVersion -eq "0.20.0") ("last=" + $s.LastRunVersion)
+    Check "last run version is recorded" ($s.LastRunVersion -eq "0.21.0") ("last=" + $s.LastRunVersion)
     Save-Shot "updates-whats-new" $launch.Hwnd
     Click-Main "Hide what's new"
     Start-Sleep -Milliseconds 500
@@ -79,18 +79,18 @@ try {
     # B. Clean next launch: no auto summary; What's new shows only the current version.
     $launch = Launch-App
     Open-Updates $launch.Hwnd
-    Check "next launch does not auto-show old update notes" ($null -eq (Find-Text $script:win "Version 0.19.1") -and $null -eq (Find-Text $script:win "Version 0.19.0") -and $null -eq (Find-Text $script:win "Version 0.18.0") -and $null -eq (Find-Text $script:win "Version 0.17.0") -and $null -ne (Find-Button $script:win "What's new"))
+    Check "next launch does not auto-show old update notes" ($null -eq (Find-Text $script:win "Version 0.20.0") -and $null -eq (Find-Text $script:win "Version 0.19.1") -and $null -eq (Find-Text $script:win "Version 0.19.0") -and $null -eq (Find-Text $script:win "Version 0.18.0") -and $null -eq (Find-Text $script:win "Version 0.17.0") -and $null -ne (Find-Button $script:win "What's new"))
     Click-Main "What's new"
     Start-Sleep -Milliseconds 500
-    Check "manual What's new shows the current version" ($null -ne (Find-Text $script:win "What's new in 0.20.0") -and $null -eq (Find-Text $script:win "Version 0.19.1") -and $null -eq (Find-Text $script:win "Version 0.19.0") -and $null -eq (Find-Text $script:win "Version 0.18.0"))
+    Check "manual What's new shows the current version" ($null -ne (Find-Text $script:win "What's new in 0.21.0") -and $null -eq (Find-Text $script:win "Version 0.20.0") -and $null -eq (Find-Text $script:win "Version 0.19.1") -and $null -eq (Find-Text $script:win "Version 0.19.0") -and $null -eq (Find-Text $script:win "Version 0.18.0"))
     Close-App $launch.Proc
 
     # C. No marker, but LastRunVersion is older (manual EXE update in a future release): show entries since it.
     $s = Settings-Base; $s.LastRunVersion = "0.17.0"; Set-Settings $s
     $launch = Launch-App
     Open-Updates $launch.Hwnd
-    Check "older LastRunVersion shows the new version summary" ($null -ne (Find-Text $script:win "Version 0.20.0") -and $null -ne (Find-Text $script:win "Version 0.19.1") -and $null -ne (Find-Text $script:win "Version 0.19.0") -and $null -ne (Find-Text $script:win "Version 0.18.0") -and $null -eq (Find-Text $script:win "Version 0.17.0"))
-    Check "LastRunVersion is advanced after showing" ((Read-Settings).LastRunVersion -eq "0.20.0")
+    Check "older LastRunVersion shows the new version summary" ($null -ne (Find-Text $script:win "Version 0.21.0") -and $null -ne (Find-Text $script:win "Version 0.20.0") -and $null -ne (Find-Text $script:win "Version 0.19.1") -and $null -ne (Find-Text $script:win "Version 0.19.0") -and $null -ne (Find-Text $script:win "Version 0.18.0") -and $null -eq (Find-Text $script:win "Version 0.17.0"))
+    Check "LastRunVersion is advanced after showing" ((Read-Settings).LastRunVersion -eq "0.21.0")
     Close-App $launch.Proc
 }
 catch { Check "whats new harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }

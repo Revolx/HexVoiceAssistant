@@ -55,24 +55,34 @@ try {
     Start-Sleep -Milliseconds 800
     $pageBar = Find-ByName $script:win "Page scroll"
     Check "custom page scrollbar is exposed" ($null -ne $pageBar)
+    # The old nested fixed-height command list and its own scrollbar are gone: every command row is inline in
+    # the Your commands card, and the single page scrollbar scrolls the whole card.
+    Check "no nested command-list scrollbar remains" ($null -eq (Find-ByName $script:win "Command list scroll"))
+    $btnCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+    $allButtons = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants,$btnCondition)
+    $editNames = @(); for($i=0;$i -lt $allButtons.Count;$i++){ $n=$allButtons[$i].Current.Name; if($n -like "Edit command *"){ $editNames += $n } }
+    Check "all 9 default command rows are inline in the card" ($editNames.Count -eq 9 -and ($editNames -contains "Edit command Discord") -and ($editNames -contains "Edit command OP Auto Clicker")) ("edit buttons=" + $editNames.Count + ": " + ($editNames -join ", "))
+    $barRect = $pageBar.Current.BoundingRectangle
     $builtinsBefore = Y-Of (Find-TextContaining $script:win "Built-in commands")
+    $lastBefore = Y-Of (Find-Button $script:win "Edit command OP Auto Clicker")
     Click-BarAt $pageBar 0.86
     $builtinsAfter = Y-Of (Find-TextContaining $script:win "Built-in commands")
+    $pageBar = Find-ByName $script:win "Page scroll"
+    $barRect = $pageBar.Current.BoundingRectangle
+    $lastAfter = Y-Of (Find-Button $script:win "Edit command OP Auto Clicker")
     Check "custom page scrollbar scrolls the page on track click" ($builtinsAfter -lt ($builtinsBefore - 40)) ("before=" + $builtinsBefore + " after=" + $builtinsAfter)
+    Check "page scrollbar reveals the last inline command row" ($lastAfter -lt ($lastBefore - 40) -and $lastAfter -ge ($barRect.Top - 2) -and $lastAfter -lt ($barRect.Bottom - 10)) ("before=" + $lastBefore + " after=" + $lastAfter + " viewport=" + $barRect.Top + ".." + $barRect.Bottom)
     Save-Shot "scrollbar-page" $hwnd
     Click-BarAt $pageBar 0.04
-    Start-Sleep -Milliseconds 400
-    $innerBar = Find-ByName $script:win "Command list scroll"
-    Check "custom command-list scrollbar is exposed" ($null -ne $innerBar)
-    $steamBefore = Y-Of (Find-Button $script:win "Edit command Steam")
-    Click-BarAt $innerBar 0.72
-    $steamAfter = Y-Of (Find-Button $script:win "Edit command Steam")
-    Check "custom command-list scrollbar scrolls rows on track click" ($steamAfter -lt ($steamBefore - 20)) ("before=" + $steamBefore + " after=" + $steamAfter)
-    Save-Shot "scrollbar-command-list" $hwnd
-    Click-BarAt $innerBar 0.04
-    Start-Sleep -Milliseconds 900
+    Start-Sleep -Milliseconds 450
+    $lastBackAtTop = Y-Of (Find-Button $script:win "Edit command OP Auto Clicker")
+    Check "page scrollbar returns to the top of the inline list" ($lastBackAtTop -gt ($barRect.Bottom + 40)) ("lastRowTop=" + $lastBackAtTop + " viewportBottom=" + $barRect.Bottom)
+    Click-BarAt $pageBar 0.86
+    Start-Sleep -Milliseconds 450
     $addBtn = $null; $deadline=(Get-Date).AddSeconds(4); while((Get-Date) -lt $deadline -and -not $addBtn){ $addBtn = Find-Button $script:win "Add command"; if(-not $addBtn){ Start-Sleep -Milliseconds 250 } }
     if(-not $addBtn){ $bnames=@(); $btns=$script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))); for($i=0;$i -lt $btns.Count;$i++){ $bnames += $btns[$i].Current.Name }; throw ("Add command button missing; buttons: " + ($bnames -join " | ")) }
+    $addTop = Y-Of $addBtn
+    Check "page scrollbar brings the Add command action into view" ($addTop -ge ($barRect.Top - 2) -and $addTop -lt $barRect.Bottom) ("addTop=" + $addTop + " viewport=" + $barRect.Top + ".." + $barRect.Bottom)
     $addHandle=[IntPtr]$addBtn.Current.NativeWindowHandle
     if($addHandle -ne [IntPtr]::Zero){ [HexScrollCap]::PostMessage($addHandle,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null }
     $dlgHwnd = Wait-Window $proc.Id "Add command - Hex Voice Assistant" 30

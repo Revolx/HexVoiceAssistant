@@ -7,14 +7,17 @@ internal sealed partial class MainForm
 {
     private readonly ModernButton _addCommandButton = new() { Text = "Add command", Kind = ButtonKind.Primary, Size = new Size(164, 38), Margin = new Padding(0, 0, 8, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _restoreCommandsButton = new() { Text = "Restore defaults", Kind = ButtonKind.Secondary, Size = new Size(160, 38), Margin = new Padding(0, 0, 8, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
-    private FlowLayoutPanel _commandRows = null!;
-    private Panel _commandScrollHost = null!;
-    private ModernScrollBar _commandScrollBar = null!;
-    private bool _syncingCommandScroll;
+    // Inline, auto-sizing rows inside the Your commands card: the page's ModernScrollPage scrollbar scrolls them.
+    private TableLayoutPanel _commandList = null!;
+    private readonly List<CommandRowPanel> _commandRowPanels = new();
+    private Label _commandEmpty = null!;
     private Label _commandsStatus = null!;
-    private ModernTextBox _commandFilterBox = null!;
+    private ModernSearchBox _commandFilterBox = null!;
     private ToolTip? _commandToolTip;
     private bool _commandsLoadFailed;
+    // In-memory cache of the last loaded command file. Search only filters this cache; the disk is read again
+    // only when RefreshCommandsList runs after a data change (add/edit/remove/restore/recover/external change).
+    private IReadOnlyList<CommandMapping> _commandMappings = Array.Empty<CommandMapping>();
 
     private void BuildCommandsPage()
     {
@@ -31,17 +34,17 @@ internal sealed partial class MainForm
         tip.Margin = new Padding(0, 0, 0, 4);
         AddAutoRow(mappingsLayout, tip);
 
-        _commandFilterBox = new ModernTextBox
+        _commandFilterBox = new ModernSearchBox
         {
             PlaceholderText = "Search commands by phrase, target, alias, or close process",
             AccessibleName = "Search commands",
-            Font = new Font("Segoe UI", 9.25F, FontStyle.Regular, GraphicsUnit.Point),
-            Height = 42,
+            Height = 46,
             Dock = DockStyle.Fill,
-            Margin = new Padding(0, 0, 0, 6),
+            Margin = new Padding(0, 0, 0, 8),
         };
         _commandFilterBox.ApplyTheme(_palette, _palette.CardBackground);
-        _commandFilterBox.TextChanged += (_, _) => RefreshCommandsList();
+        // Typing only filters the cached rows (visibility + counts + page relayout) — no rebuild, no disk read.
+        _commandFilterBox.TextChanged += (_, _) => ApplyCommandFilter();
         _commandFilterBox.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Escape && _commandFilterBox.Text.Length > 0)
@@ -59,27 +62,31 @@ internal sealed partial class MainForm
         _commandsStatus.Margin = new Padding(0, 0, 0, 4);
         AddAutoRow(mappingsLayout, _commandsStatus);
 
-        _commandScrollHost = new Panel { Dock = DockStyle.Fill, Height = 306, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0), BackColor = _palette.CardBackground };
-        _commandRows = new FlowLayoutPanel
+        // Every (filtered) command lives directly in the card: no fixed-height viewport and no nested scrollbar.
+        // AutoSize rows make the card grow with the command set; the page scrollbar handles the overflow.
+        _commandList = new TableLayoutPanel
         {
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoScroll = true,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 0,
             Dock = DockStyle.Fill,
-            Height = 306,
             Margin = new Padding(0, 0, 0, 2),
             Padding = new Padding(0),
+            BackColor = _palette.CardBackground,
             AccessibleName = "Command list",
         };
-        _commandRows.Resize += (_, _) => ResizeCommandRows();
-        _commandRows.Scroll += (_, _) => SyncCommandScrollBar();
-        _commandRows.HandleCreated += (_, _) => NativeScrollBars.Hide(_commandRows);
-        _commandScrollBar = new ModernScrollBar { Dock = DockStyle.Right, Width = 16, TabStop = false, Text = "Command list scroll", AccessibleName = "Command list scroll" };
-        _commandScrollBar.ValueChanged += (_, _) => ScrollCommandsFromBar();
-        _commandScrollHost.Controls.Add(_commandRows);
-        _commandScrollHost.Controls.Add(_commandScrollBar);
-        _commandScrollBar.BringToFront();
-        AddAutoRow(mappingsLayout, _commandScrollHost);
+        _commandList.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        AddAutoRow(mappingsLayout, _commandList);
+
+        _commandEmpty = MakeLabel(string.Empty, 9F, FontStyle.Regular, "muted");
+        _commandEmpty.AutoSize = false;
+        _commandEmpty.Dock = DockStyle.Fill;
+        _commandEmpty.Height = 52;
+        _commandEmpty.TextAlign = ContentAlignment.MiddleLeft;
+        _commandEmpty.Margin = new Padding(4, 4, 4, 8);
+        _commandEmpty.Visible = false;
+        AddAutoRow(mappingsLayout, _commandEmpty);
 
         _addCommandButton.AccessibleName = "Add command";
         _addCommandButton.Click += (_, _) => OpenCommandEditor(null);
@@ -128,184 +135,144 @@ internal sealed partial class MainForm
         RefreshCommandsList();
     }
 
+    /// <summary>
+    /// Data path: re-reads applications.json, rebuilds the inline rows once, then applies the current search.
+    /// Only add/edit/remove/restore, corrupt-file recovery and an external file change call this; search text
+    /// changes go through <see cref="ApplyCommandFilter"/> alone.
+    /// </summary>
     private void RefreshCommandsList(string? status = null, string? tag = "muted")
     {
-        if (IsDisposed || _commandRows is null || _commandsStatus is null) return;
-        _commandRows.SuspendLayout();
+        if (IsDisposed || _commandList is null || _commandsStatus is null) return;
+        IReadOnlyList<CommandMapping> allMappings;
         try
         {
-            ClearCommandRows();
-            IReadOnlyList<CommandMapping> allMappings;
-            try
-            {
-                allMappings = CommandMappings.List();
-            }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
-            {
-                AppLog.Error("COMMANDS_LOAD_FAILED: " + ex.Message);
-                _commandsLoadFailed = true;
-                _addCommandButton.Enabled = false;
-                _restoreCommandsButton.Enabled = true;
-                SetCommandsStatus("Could not read your commands: " + ex.Message + " Use Restore defaults to recover the file.", "danger");
-                return;
-            }
-
-            _commandsLoadFailed = false;
-            _addCommandButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+            allMappings = CommandMappings.List();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            AppLog.Error("COMMANDS_LOAD_FAILED: " + ex.Message);
+            _commandsLoadFailed = true;
+            _addCommandButton.Enabled = false;
             _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
-            var filter = _commandFilterBox?.Text?.Trim() ?? string.Empty;
-            var mappings = filter.Length == 0 ? allMappings : CommandMappings.Filter(allMappings, filter);
-            foreach (var mapping in mappings) _commandRows.Controls.Add(BuildCommandRow(mapping));
-            if (mappings.Count == 0)
-            {
-                var empty = MakeLabel("No commands match \"" + filter + "\". Clear the search to see all commands.", 9F, FontStyle.Regular, "muted");
-                empty.AutoSize = false;
-                empty.Width = 420;
-                empty.Height = 44;
-                empty.TextAlign = ContentAlignment.MiddleLeft;
-                empty.Margin = new Padding(4, 8, 4, 4);
-                _commandRows.Controls.Add(empty);
-            }
-            ResizeCommandRows();
-            if (!string.IsNullOrEmpty(status))
-            {
-                SetCommandsStatus(status, tag ?? "muted");
-            }
-            else if (filter.Length > 0)
-            {
-                SetCommandsStatus("Showing " + mappings.Count + " of " + allMappings.Count + (allMappings.Count == 1 ? " command" : " commands") + " for \"" + filter + "\".", "muted");
-            }
-            else
-            {
-                SetCommandsStatus(allMappings.Count == 1 ? "1 command configured." : allMappings.Count + " commands configured.", "muted");
-            }
+            _commandMappings = Array.Empty<CommandMapping>();
+            RebuildCommandRows();
+            _commandEmpty.Visible = false;
+            SetCommandsStatus("Could not read your commands: " + ex.Message + " Use Restore defaults to recover the file.", "danger");
+            _commandsSourceStamp = ReadCommandsSourceStamp();
+            RelayoutCurrentPage();
+            return;
         }
-        finally
+
+        _commandsLoadFailed = false;
+        _addCommandButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+        _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+        _commandMappings = allMappings;
+        RebuildCommandRows();
+        ApplyCommandFilter(status, tag ?? "muted");
+        // Keep the external-change stamp in step with what is on screen so returning to the page does not
+        // trigger a redundant re-read/rebuild; a later hand edit still changes the stamp and reloads.
+        _commandsSourceStamp = ReadCommandsSourceStamp();
+    }
+
+    /// <summary>Search path (every keystroke): toggle the cached rows' visibility, update counts/empty state and
+    /// relayout the page. Never touches disk and never disposes or recreates a control.</summary>
+    private void ApplyCommandFilter(string? status = null, string? tag = "muted")
+    {
+        if (IsDisposed || _commandList is null || _commandsStatus is null || _commandsLoadFailed) return;
+        var filter = _commandFilterBox?.Text?.Trim() ?? string.Empty;
+        HashSet<string>? visibleNames = null;
+        if (filter.Length > 0)
         {
-            _commandRows.ResumeLayout();
-            NativeScrollBars.HideAndRepaint(_commandRows);
-            SyncCommandScrollBar();
+            visibleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var mapping in CommandMappings.Filter(_commandMappings, filter)) visibleNames.Add(mapping.Name);
         }
-    }
 
-    private Panel BuildCommandRow(CommandMapping mapping)
-    {
-        var row = new Panel { Height = 58, Width = 420, Margin = new Padding(0, 0, 0, 6), BackColor = _palette.CardBackground };
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0), Padding = new Padding(4, 0, 2, 0), BackColor = _palette.CardBackground };
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        var textCell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0), Padding = new Padding(0), BackColor = _palette.CardBackground };
-        textCell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        textCell.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        textCell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var nameLabel = MakeLabel(mapping.Name, 9.75F, FontStyle.Bold);
-        nameLabel.AutoSize = false;
-        nameLabel.Dock = DockStyle.Fill;
-        nameLabel.AutoEllipsis = true;
-        nameLabel.TextAlign = ContentAlignment.MiddleLeft;
-        nameLabel.Margin = new Padding(0, 3, 8, 0);
-        nameLabel.AccessibleName = "Command " + mapping.Name;
-        var detailText = DescribeCommand(mapping);
-        var detailLabel = MakeLabel(detailText, 8.5F, FontStyle.Regular, "muted");
-        detailLabel.AutoSize = false;
-        detailLabel.Dock = DockStyle.Fill;
-        detailLabel.AutoEllipsis = true;
-        detailLabel.TextAlign = ContentAlignment.MiddleLeft;
-        detailLabel.Margin = new Padding(0, 0, 8, 2);
-        detailLabel.AccessibleName = "Command details " + mapping.Name;
-        textCell.Controls.Add(nameLabel, 0, 0);
-        textCell.Controls.Add(detailLabel, 0, 1);
-        table.Controls.Add(textCell, 0, 0);
-
-        var editButton = new ModernButton { Text = "Edit", Kind = ButtonKind.Secondary, Size = new Size(62, 30), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold), Margin = new Padding(4, 13, 6, 0) };
-        editButton.AccessibleName = "Edit command " + mapping.Name;
-        editButton.ApplyTheme(_palette, _palette.CardBackground);
-        editButton.Click += (_, _) => OpenCommandEditor(mapping);
-        table.Controls.Add(editButton, 1, 0);
-
-        var removeButton = new ModernButton { Text = "Remove", Kind = ButtonKind.DangerSubtle, Size = new Size(82, 30), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold), Margin = new Padding(0, 13, 0, 0) };
-        removeButton.AccessibleName = "Remove command " + mapping.Name;
-        removeButton.ApplyTheme(_palette, _palette.CardBackground);
-        removeButton.Click += (_, _) => RemoveCommand(mapping);
-        table.Controls.Add(removeButton, 2, 0);
-        row.Controls.Add(table);
-
-        _commandToolTip ??= new ToolTip();
-        _commandToolTip.SetToolTip(row, "Say \"" + mapping.Name + "\" or \"open " + mapping.Name + "\"\nOpens: " + mapping.Target + (mapping.Aliases.Count > 0 ? "\nAlso: " + string.Join(", ", mapping.Aliases) : string.Empty) + (mapping.ProcessNames.Count > 0 ? "\nClose processes: " + string.Join(", ", mapping.ProcessNames) : string.Empty));
-        _commandToolTip.SetToolTip(detailLabel, mapping.Target);
-        return row;
-    }
-
-    private static string DescribeCommand(CommandMapping mapping)
-    {
-        var text = "Opens: " + mapping.Target;
-        if (mapping.Aliases.Count > 0) text += "  •  Also: " + string.Join(", ", mapping.Aliases);
-        if (mapping.ProcessNames.Count > 0) text += "  •  Close: " + string.Join(", ", mapping.ProcessNames);
-        return text;
-    }
-
-    private void ResizeCommandRows()
-    {
-        if (_commandRows is null || _commandRows.IsDisposed) return;
-        NativeScrollBars.Hide(_commandRows);
-        var width = Math.Max(240, _commandRows.ClientSize.Width - 2);
-        foreach (Control row in _commandRows.Controls)
-        {
-            if (row.Width != width) row.Width = width;
-        }
-        SyncCommandScrollBar();
-    }
-
-    private int CommandListContentHeight()
-    {
-        var height = _commandRows.Padding.Vertical;
-        foreach (Control child in _commandRows.Controls)
-            if (child.Visible) height += child.Height + child.Margin.Vertical;
-        return height;
-    }
-
-    private void SyncCommandScrollBar()
-    {
-        if (_layoutInProgress || _syncingCommandScroll || _commandRows is null || _commandRows.IsDisposed || _commandScrollBar is null || _commandScrollBar.IsDisposed) return;
-        var contentHeight = CommandListContentHeight();
-        var viewport = Math.Max(0, _commandRows.ClientSize.Height);
-        var maxScroll = Math.Max(0, contentHeight - viewport);
-        _syncingCommandScroll = true;
+        var shown = 0;
+        var lastVisible = -1;
+        _commandList.SuspendLayout();
         try
         {
-            _commandScrollBar.SetRange(contentHeight, viewport);
-            _commandScrollBar.SetValue(Math.Clamp(-_commandRows.AutoScrollPosition.Y, 0, maxScroll));
+            for (var i = 0; i < _commandRowPanels.Count; i++)
+            {
+                var row = _commandRowPanels[i];
+                var visible = visibleNames is null || visibleNames.Contains(row.Mapping.Name);
+                // Assign unconditionally: Control.Visible reads false while an ancestor page is hidden, so an
+                // equality check would skip hiding rows if the filter ever changed off-screen.
+                row.Visible = visible;
+                if (visible)
+                {
+                    shown++;
+                    lastVisible = i;
+                }
+            }
+            for (var i = 0; i < _commandRowPanels.Count; i++) _commandRowPanels[i].ShowSeparator = i < lastVisible;
         }
         finally
         {
-            _syncingCommandScroll = false;
+            _commandList.ResumeLayout(true);
         }
+
+        if (_commandEmpty.Visible != (shown == 0)) _commandEmpty.Visible = shown == 0;
+        if (shown == 0)
+        {
+            _commandEmpty.Text = filter.Length > 0
+                ? "No commands match \"" + filter + "\". Clear the search to see all commands."
+                : "No commands configured yet. Add a command or restore the defaults.";
+        }
+
+        if (!string.IsNullOrEmpty(status))
+        {
+            SetCommandsStatus(status, tag ?? "muted");
+        }
+        else if (filter.Length > 0)
+        {
+            SetCommandsStatus("Showing " + shown + " of " + _commandMappings.Count + (_commandMappings.Count == 1 ? " command" : " commands") + " for \"" + filter + "\".", "muted");
+        }
+        else
+        {
+            SetCommandsStatus(_commandMappings.Count == 1 ? "1 command configured." : _commandMappings.Count + " commands configured.", "muted");
+        }
+
+        RelayoutCurrentPage();
     }
 
-    private void ScrollCommandsFromBar()
+    private void RebuildCommandRows()
     {
-        if (_syncingCommandScroll || _commandRows is null || _commandRows.IsDisposed || _commandScrollBar is null || _commandScrollBar.IsDisposed) return;
-        _syncingCommandScroll = true;
+        _commandList.SuspendLayout();
         try
         {
-            _commandRows.AutoScrollPosition = new Point(0, _commandScrollBar.Value);
-            NativeScrollBars.Hide(_commandRows);
+            var old = _commandList.Controls.Cast<Control>().ToArray();
+            _commandList.Controls.Clear();
+            _commandList.RowCount = 0;
+            _commandList.RowStyles.Clear();
+            _commandRowPanels.Clear();
+            foreach (var control in old) control.Dispose();
+
+            _commandToolTip ??= new ToolTip();
+            for (var i = 0; i < _commandMappings.Count; i++)
+            {
+                var mapping = _commandMappings[i];
+                var row = new CommandRowPanel(mapping, _palette, OpenCommandEditor, RemoveCommand);
+                _commandToolTip.SetToolTip(row, CommandToolTipText(mapping));
+                _commandToolTip.SetToolTip(row.NameLabel, CommandToolTipText(mapping));
+                _commandToolTip.SetToolTip(row.DetailLabel, mapping.Target);
+                _commandList.RowCount = i + 1;
+                _commandList.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                _commandList.Controls.Add(row, 0, i);
+                _commandRowPanels.Add(row);
+            }
         }
         finally
         {
-            _syncingCommandScroll = false;
+            _commandList.ResumeLayout(true);
         }
     }
 
-    private void ClearCommandRows()
+    private static string CommandToolTipText(CommandMapping mapping)
     {
-        if (_commandRows is null) return;
-        var rows = _commandRows.Controls.Cast<Control>().ToArray();
-        _commandRows.Controls.Clear();
-        foreach (var row in rows) row.Dispose();
+        return "Say \"" + mapping.Name + "\" or \"open " + mapping.Name + "\"\nOpens: " + mapping.Target
+            + (mapping.Aliases.Count > 0 ? "\nAlso: " + string.Join(", ", mapping.Aliases) : string.Empty)
+            + (mapping.ProcessNames.Count > 0 ? "\nClose processes: " + string.Join(", ", mapping.ProcessNames) : string.Empty);
     }
 
     private void SetCommandsStatus(string text, string tag)

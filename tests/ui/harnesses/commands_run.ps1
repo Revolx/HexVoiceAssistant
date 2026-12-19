@@ -85,14 +85,25 @@ try {
     Start-Sleep -Milliseconds 600
     Check "command search filters rows" ($null -ne (Find-Button $script:win "Edit command Chrome") -and $null -eq (Find-Button $script:win "Edit command Discord"))
     Check "filtered status reports the shown count" ($null -ne (Find-Text $script:win "Showing 1 of 9 commands"))
-    Set-Value $script:win "Search commands" ""
-    Start-Sleep -Milliseconds 600
-    Check "clearing the search restores all rows" ($null -ne (Find-Button $script:win "Edit command Discord"))
+    $clearSearch = Find-Button $script:win "Clear search"
+    Check "search clear button appears while text is present" ($null -ne $clearSearch)
+    Save-Shot "commands-search-filtered" $mainH
+    if($clearSearch){ Click-Button $script:win "Clear search"; Start-Sleep -Milliseconds 700 }
+    Check "clear button empties the search and restores all rows" ((Get-Value $script:win "Search commands") -eq "" -and ($null -ne (Find-Button $script:win "Edit command Discord")))
+    Check "clear button hides again when the search is empty" ($null -eq (Find-Button $script:win "Clear search"))
     Set-Value $script:win "Search commands" "zzz-no-match"
     Start-Sleep -Milliseconds 600
     Check "no-match search shows a clear empty state" ($null -ne (Find-Text $script:win "No commands match"))
     Set-Value $script:win "Search commands" ""
     Start-Sleep -Milliseconds 600
+    # Escape clears the search field (existing Commands keyboard contract, still forwarded through ModernSearchBox).
+    Set-Value $script:win "Search commands" "steam"
+    Start-Sleep -Milliseconds 600
+    Check "search filters while typing before the Escape check" ($null -ne (Find-Button $script:win "Edit command Steam") -and $null -eq (Find-Button $script:win "Edit command Discord"))
+    $searchEdit = Find-Edit $script:win "Search commands"
+    [UiTestNative]::PostMessage([IntPtr]$searchEdit.Current.NativeWindowHandle, 0x0100, [IntPtr]0x1B, [IntPtr]::Zero) | Out-Null
+    Start-Sleep -Milliseconds 700
+    Check "Escape clears the command search and restores all rows" ((Get-Value $script:win "Search commands") -eq "" -and ($null -ne (Find-Button $script:win "Edit command Discord")))
 
     # Add a command using the installed-app search.
     Click-Button $script:win "Add command"
@@ -109,6 +120,14 @@ try {
     Start-Sleep -Milliseconds 500
     $fakeBrave = Find-ListItem $dlg "Fake Brave"
     Check "search filters to the matching app" ($null -ne $fakeBrave -and $null -eq (Find-ListItem $dlg "Fake Music"))
+    $dlgClear = Find-Button $dlg "Clear search"
+    Check "editor search clear button appears while text is present" ($null -ne $dlgClear)
+    if($dlgClear){ Click-Button $dlg "Clear search"; Start-Sleep -Milliseconds 600 }
+    Check "editor search clear empties text and restores the full app list" ((Get-Value $dlg "Search installed apps") -eq "" -and ($null -ne (Find-ListItem $dlg "Fake Music")))
+    Check "editor search clear button hides again when empty" ($null -eq (Find-Button $dlg "Clear search"))
+    Set-Value $dlg "Search installed apps" "brave"
+    Start-Sleep -Milliseconds 500
+    $fakeBrave = Find-ListItem $dlg "Fake Brave"
     if($fakeBrave){ Select-UiListItem $list $fakeBrave; Start-Sleep -Milliseconds 700 }
     $target = Get-Value $dlg "Open target"
     Check "picking an app fills what it opens" ($target -and $target.EndsWith("Fake Brave.lnk")) ("target=" + $target)
