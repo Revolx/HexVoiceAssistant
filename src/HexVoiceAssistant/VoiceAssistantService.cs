@@ -38,6 +38,7 @@ public sealed class VoiceAssistantService : IDisposable
     private HexCli? _hex;
     private AppCatalog? _catalog;
     private ConfigFileChangeTracker? _configTracker;
+    private HexShortcutGuard? _shortcutGuard;
     private volatile bool _recording;
     private bool _handsFreeRun;
     private AssistantState _state = AssistantState.Stopped;
@@ -129,6 +130,7 @@ public sealed class VoiceAssistantService : IDisposable
                 else
                 {
                     _handsFreeRun = false;
+                    await PreparePushToTalkShortcutsAsync(token).ConfigureAwait(false);
                     _runTask = Task.Run(() => PollLoopAsync(token), CancellationToken.None);
                     SetState(AssistantState.Listening, "Listening - hold Ctrl + Left Alt to speak.");
                     AppLog.Info("Assistant started. Push-to-talk: hold Ctrl + Left Alt.");
@@ -139,6 +141,7 @@ public sealed class VoiceAssistantService : IDisposable
                 _runTask = null;
                 _runCts = null;
                 _handsFreeRun = false;
+                await RestoreShortcutsAsync().ConfigureAwait(false);
                 cts.Dispose();
                 SetState(AssistantState.Stopped, "Assistant stopped.");
             }
@@ -147,6 +150,7 @@ public sealed class VoiceAssistantService : IDisposable
                 _runTask = null;
                 _runCts = null;
                 _handsFreeRun = false;
+                await RestoreShortcutsAsync().ConfigureAwait(false);
                 cts.Dispose();
                 var message = ex switch
                 {
@@ -198,6 +202,7 @@ public sealed class VoiceAssistantService : IDisposable
             _recording = false;
             if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
             _handsFreeRun = false;
+            await RestoreShortcutsAsync().ConfigureAwait(false);
             _runCts?.Dispose();
             _runCts = null;
             SetState(AssistantState.Stopped, "Assistant stopped.");
@@ -240,6 +245,53 @@ public sealed class VoiceAssistantService : IDisposable
         _recording = false;
         if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
         _handsFreeRun = false;
+        await RestoreShortcutsAsync().ConfigureAwait(false);
+    }
+
+    private async Task PreparePushToTalkShortcutsAsync(CancellationToken token)
+    {
+        var hex = _hex ?? throw new AssistantStartException("Hex CLI was not found.");
+        var guard = new HexShortcutGuard(hex);
+        try
+        {
+            await guard.ApplyAsync(token).ConfigureAwait(false);
+        }
+        catch (HexShortcutConflictException ex)
+        {
+            throw new AssistantStartException(ex.Message, ex);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Best effort: if Hex will not report its shortcut settings, keep the existing push-to-talk path.
+            AppLog.Warn("HEX_SHORTCUT_CHECK_FAILED: " + ex.Message);
+            return;
+        }
+        _shortcutGuard = guard;
+        if (guard.Conflicts.Count > 0)
+        {
+            var detail = string.Join("; ", guard.Conflicts.Select(conflict => conflict.Label + " (" + conflict.Binding + ") -> " + (conflict.Replacement ?? "off")));
+            AppLog.Info("HEX_SHORTCUTS_ADJUSTED: " + detail);
+            Notify("Hex's shortcut overlapped Ctrl + Left Alt, so it was adjusted while the assistant runs; it will be restored when you stop.");
+        }
+    }
+
+    private async Task RestoreShortcutsAsync()
+    {
+        var guard = _shortcutGuard;
+        _shortcutGuard = null;
+        if (guard is null) return;
+        try
+        {
+            await guard.RestoreAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("HEX_HOTKEY_RESTORE_FAILED: " + ex.Message);
+        }
     }
 
     private async Task EnsureHexReadyAsync(CancellationToken token)
@@ -569,7 +621,7 @@ public sealed class VoiceAssistantService : IDisposable
                     else
                     {
                         AppLog.Error($"APP_NOT_FOUND {action.App.Name} target={action.App.Target}: {error}");
-                        Notify($"I couldn't find {action.App.Name}. Add its EXE path or Start Menu name to applications.json.");
+                        Notify($"I couldn't find {action.App.Name}. Add it or fix its target on the Commands page.");
                         Record("Couldn't open " + action.App.Name, false, error);
                     }
                 }
@@ -610,7 +662,7 @@ public sealed class VoiceAssistantService : IDisposable
         catch (Exception ex)
         {
             AppLog.Error("CONFIG_RELOAD_FAILED: " + ex.Message);
-            Notify("applications.json could not be reloaded. The previous command mappings are still active.");
+            Notify("Your commands could not be reloaded. The previous commands are still active.");
         }
     }
 

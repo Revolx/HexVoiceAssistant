@@ -191,6 +191,20 @@ public static class AppLauncher
         }
     }
 
+    /// <summary>All Start Menu shortcuts as launch choices for the in-app command editor (sorted by name, deduplicated).</summary>
+    internal static IReadOnlyList<StartMenuApplication> ListStartMenuApplications()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var applications = new List<StartMenuApplication>();
+        foreach (var shortcut in EnumerateStartMenuShortcuts())
+        {
+            var name = Path.GetFileNameWithoutExtension(shortcut);
+            if (string.IsNullOrWhiteSpace(name) || !seen.Add(name)) continue;
+            applications.Add(new StartMenuApplication(name, shortcut));
+        }
+        return applications.OrderBy(application => application.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     private static string? FindStartMenuShortcut(IEnumerable<string> names)
     {
         var wanted = names

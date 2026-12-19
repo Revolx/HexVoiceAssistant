@@ -19,6 +19,7 @@ public sealed class AppSettings
     public string? HandsFreeConsentVersion { get; set; }
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
     public bool CompactVolumeBubble { get; set; } = false;
+    public string FloatingBubblePosition { get; set; } = OverlayPosition.Default;
 }
 
 public static class SettingsStore
@@ -65,6 +66,7 @@ public static class SettingsStore
         settings.WakePhrase = HandsFreeSettings.NormalizeWakePhrase(settings.WakePhrase);
         settings.StopPhrase = HandsFreeSettings.NormalizeStopPhrase(settings.StopPhrase);
         settings.SilenceGraceSeconds = HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceSeconds);
+        settings.FloatingBubblePosition = OverlayPosition.Normalize(settings.FloatingBubblePosition);
     }
 
 }
