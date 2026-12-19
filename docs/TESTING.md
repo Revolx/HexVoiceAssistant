@@ -2,7 +2,7 @@
 
 Hex Voice Assistant has two test tiers. **Unit tests are headless** and safe to run at any time. **UI harnesses** exercise real windows and controls, so v0.19.0 adds a quiet, isolated test mode so they no longer need to pop windows over your desktop. This page explains both tiers and how to run them without disturbing your working machine.
 
-Current version: **0.19.0**. For the full list of test-only environment variables see [Development](DEVELOPMENT.md#developer-testing-overrides); for how tests fit into releases see [Releases](RELEASES.md).
+Current version: **0.19.1**. For the full list of test-only environment variables see [Development](DEVELOPMENT.md#developer-testing-overrides); for how tests fit into releases see [Releases](RELEASES.md).
 
 ## Unit tests (headless)
 
@@ -101,6 +101,7 @@ These variables are **test-only**. They have no effect on a normal launch becaus
 
 How the quiet mode works:
 
+- **No native scrollbar flashes (0.19.1).** Pages use `ModernScrollPage` (custom scrolling, `AutoScroll=false`) so WinForms cannot briefly add a native scrollbar or leave a white ghost when pages change; the Commands list and installed-apps list repaint synchronously after hiding their native bars. `scrollbar_run` covers the custom page/command/app bars and `ModernScrollPageTests` covers the offset/clamp logic.
 - **Off-screen, no taskbar button, no activation.** UiTestMode applies an off-screen position (-3200, 40), a fixed manual start position, and ShowInTaskbar=false to the main window and dialogs when HEXVOICE_E2E_QUIET=1. The main form and every dialog report ShowWithoutActivation, so showing them (including modal command editor / confirm / consent dialogs) does not take foreground focus; the harness drives controls with messages and accessibility patterns. Hands-free/volume bubbles and the tray icon are also kept off-screen/hidden in quiet mode. Quiet mode is opt-in: it only activates when the environment variable is exactly 1.
 - **Functional harnesses can skip the loading view.** With HEXVOICE_E2E_SKIP_LOADING=1 the constructor builds the workspace synchronously instead of showing LoadingView. This is for harnesses that are not testing startup.
 - **Loading-view harnesses can hold it.** Normal startup waits at least 320 ms before replacing the loading view. HEXVOICE_E2E_LOADING_MS raises that minimum so a harness has time to confirm the "Getting things ready" view is present before the real UI replaces it.

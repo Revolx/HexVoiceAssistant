@@ -12,7 +12,7 @@ internal sealed partial class MainForm
     private Label? _historyEmpty;
     private ModernButton? _clearHistoryButton;
 
-    private void BuildHistoryCard(FlowLayoutPanel page)
+    private void BuildHistoryCard(ModernScrollPage page)
     {
         var card = new CardPanel { Height = 380, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var layout = NewCardLayout(card);

@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.19.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.19.1** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -36,7 +36,7 @@ For build and test requirements, see [Development](DEVELOPMENT.md).
 ## Install and first run
 
 1. Download the release from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases), or build it yourself with the [publish command](DEVELOPMENT.md#build-test-and-publish). Releases are produced by CI from v* tags; v0.19.0 is the current release and v0.6.0 was the first. Each release includes **`HexVoiceAssistant-<version>.exe`** (a versioned copy so downloads are easy to tell apart), **HexVoiceAssistant.exe** (the canonical name the updater expects), **SHA256SUMS.txt** (both EXE names and the same hash), and **LICENSE**.
-2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.19.0 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
+2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.19.1 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 3. The **license agreement** appears first, including for portable runs. Read it and choose **Agree and continue**, or **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user; the agreement is shown again only if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) is preselected. Use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back, then choose **Install**.
    - Custom folders must be new, empty, or contain only HexVoiceAssistant.exe (a dedicated app folder). Folders with unrelated files are rejected with an inline message and nothing is touched.
@@ -358,6 +358,8 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 ![Themed tray menu with Commands, Settings, updates, and Exit](images/tray-menu.png)
 
 ## Loading screen and window layout
+
+**No white flashes (0.19.1).** Pages now scroll without a native WinForms scrollbar at all, so clicking **Check for updates**, showing or hiding **What's new**, or switching pages no longer flashes white blocks or strips over the dark theme. If you saw them in 0.19.0, update to 0.19.1.
 
 **Loading screen (0.19.0).** On a normal launch, the main window paints a themed **"Getting things ready"** loading view immediately while the rest of the workspace is built. The theme is applied before the interface appears and the main form is double-buffered, so the first frame no longer shows half-painted controls, unthemed text boxes, or white boxes. When the workspace is ready, the real UI replaces the loading view. The loading view is normally brief; a loading failure is logged and shown in a startup error dialog. A **--minimized** autostart builds the workspace directly and skips the loading view because the window starts in the tray. Test-only settings for holding or skipping the loading view are covered in [Testing](TESTING.md#quiet-isolated-ui-testing).
 

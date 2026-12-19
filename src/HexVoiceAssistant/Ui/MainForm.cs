@@ -46,7 +46,7 @@ internal sealed partial class MainForm : Form
     private readonly ToggleSwitch _startWithWindowsToggle = new();
 
     private readonly List<ThemeCard> _themeCards = new();
-    private readonly Dictionary<string, FlowLayoutPanel> _pages = new();
+    private readonly Dictionary<string, ModernScrollPage> _pages = new();
 
     private Panel _sidebar = null!;
     private Panel _pageHost = null!;
@@ -359,38 +359,38 @@ internal sealed partial class MainForm : Form
         BuildSettingsPage();
     }
 
-    private FlowLayoutPanel CreatePage(string name)
+    private ModernScrollPage CreatePage(string name)
     {
-        var page = new FlowLayoutPanel
+        // ModernScrollPage keeps AutoScroll off and translates the cards itself, so WinForms never adds a
+        // native white scrollbar (or leaves its ghost) over the dark page. The custom bar on the right mirrors
+        // the page offset; wheel scrolling is handled by the page.
+        var page = new ModernScrollPage
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
-            AutoScroll = true,
             Tag = "page",
             Margin = new Padding(0),
             Padding = new Padding(0),
             Visible = false,
         };
         page.Resize += (_, _) => LayoutPage(page);
-        page.Scroll += (_, _) => SyncPageScrollBar();
-        page.HandleCreated += (_, _) => NativeScrollBars.Hide(page);
+        page.Scrolled += (_, _) => SyncPageScrollBar();
         _pages[name] = page;
         _pageHost.Controls.Add(page);
         return page;
     }
 
-    private void LayoutPage(FlowLayoutPanel page)
+    private void LayoutPage(ModernScrollPage page)
     {
         if (_layoutInProgress || page.IsDisposed || !page.Visible) return;
         _layoutInProgress = true;
         try
         {
-            // The native non-client scrollbar is hidden; the page still uses AutoScroll for wheel/keyboard
-            // scrolling, and the custom bar on the right mirrors the offset.
-            var scrollOffset = -page.AutoScrollPosition.Y;
+            // ModernScrollPage never uses AutoScroll, so there is no native scrollbar to show or leave a white
+            // ghost behind. Keep the current offset, re-fit the cards, then reapply it (clamped) and repaint.
+            var scrollOffset = page.ScrollOffset;
             var fullWidth = page.ClientSize.Width;
-            page.AutoScroll = false;
 
             var width = Math.Max(280, fullWidth - page.Padding.Horizontal - 2);
             var contentHeight = 0;
@@ -425,18 +425,16 @@ internal sealed partial class MainForm : Form
                 {
                     if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
                 }
-                page.AutoScrollMinSize = new Size(0, contentHeight);
+                page.ContentHeight = contentHeight;
             }
             finally
             {
                 page.ResumeLayout(true);
             }
-            page.AutoScroll = true;
-            NativeScrollBars.Hide(page);
             var maxScroll = Math.Max(0, contentHeight - page.ClientSize.Height);
-            var target = Math.Clamp(scrollOffset, 0, maxScroll);
-            page.AutoScrollPosition = new Point(0, target);
-            NativeScrollBars.Hide(page);
+            page.SetScrollOffset(Math.Clamp(scrollOffset, 0, maxScroll));
+            page.Invalidate(true);
+            page.Update();
             UpdatePageScrollBar(page, contentHeight);
         }
         finally
@@ -452,7 +450,7 @@ internal sealed partial class MainForm : Form
         if (_pages.TryGetValue(_currentPageName, out var page) && page.Visible) LayoutPage(page);
     }
 
-    private void UpdatePageScrollBar(FlowLayoutPanel page, int contentHeight)
+    private void UpdatePageScrollBar(ModernScrollPage page, int contentHeight)
     {
         if (_pageScrollBar is null || _pageScrollBar.IsDisposed) return;
         if (!_pages.TryGetValue(_currentPageName, out var current) || !ReferenceEquals(current, page)) return;
@@ -462,7 +460,7 @@ internal sealed partial class MainForm : Form
         try
         {
             _pageScrollBar.SetRange(contentHeight, viewport);
-            _pageScrollBar.SetValue(Math.Clamp(-page.AutoScrollPosition.Y, 0, maxScroll));
+            _pageScrollBar.SetValue(Math.Clamp(page.ScrollOffset, 0, maxScroll));
         }
         finally
         {
@@ -474,8 +472,7 @@ internal sealed partial class MainForm : Form
     {
         if (_layoutInProgress || _syncingPageScroll || _pageScrollBar is null || _pageScrollBar.IsDisposed) return;
         if (!_pages.TryGetValue(_currentPageName, out var page) || !page.Visible || page.IsDisposed) return;
-        NativeScrollBars.Hide(page);
-        var contentHeight = page.AutoScrollMinSize.Height;
+        var contentHeight = page.ContentHeight;
         if (contentHeight <= 0)
         {
             contentHeight = page.Padding.Vertical;
@@ -488,7 +485,7 @@ internal sealed partial class MainForm : Form
         try
         {
             _pageScrollBar.SetRange(contentHeight, viewport);
-            _pageScrollBar.SetValue(Math.Clamp(-page.AutoScrollPosition.Y, 0, maxScroll));
+            _pageScrollBar.SetValue(Math.Clamp(page.ScrollOffset, 0, maxScroll));
         }
         finally
         {
@@ -504,8 +501,7 @@ internal sealed partial class MainForm : Form
         _syncingPageScroll = true;
         try
         {
-            page.AutoScrollPosition = new Point(0, _pageScrollBar.Value);
-            NativeScrollBars.Hide(page);
+            page.SetScrollOffset(_pageScrollBar.Value);
         }
         finally
         {
@@ -796,7 +792,6 @@ internal sealed partial class MainForm : Form
         foreach (var candidate in _pages.Values) candidate.Visible = false;
         page.Visible = true;
         page.BringToFront();
-        NativeScrollBars.Hide(page);
         _currentPageName = pageName;
 
         switch (pageName)

@@ -83,8 +83,8 @@ internal sealed class CommandEditorDialog : Form
         _appList.Dock = DockStyle.Fill;
         _appList.ApplyTheme(palette, palette.CardBackground);
         _appList.SelectedIndexChanged += (_, _) => OnAppSelected();
-        _appList.HandleCreated += (_, _) => { NativeScrollBars.Hide(_appList); SyncAppScrollBar(); };
-        _appList.ScrollChanged += (_, _) => { NativeScrollBars.Hide(_appList); SyncAppScrollBar(); };
+        _appList.HandleCreated += (_, _) => { NativeScrollBars.HideAndRepaint(_appList); SyncAppScrollBar(); };
+        _appList.ScrollChanged += (_, _) => { NativeScrollBars.HideAndRepaint(_appList); SyncAppScrollBar(); };
         _appList.Resize += (_, _) => { NativeScrollBars.Hide(_appList); SyncAppScrollBar(); };
         _appScrollBar = new ModernScrollBar { Dock = DockStyle.Right, Width = 16, TabStop = false, Text = "Installed apps scroll", AccessibleName = "Installed apps scroll" };
         _appScrollBar.ApplyTheme(palette, palette.CardBackground);
@@ -170,7 +170,7 @@ internal sealed class CommandEditorDialog : Form
             _appList.Items.Clear();
             foreach (var choice in results) _appList.Items.Add(choice);
             _appList.EndUpdate();
-            NativeScrollBars.Hide(_appList);
+            NativeScrollBars.HideAndRepaint(_appList);
             SyncAppScrollBar();
             if (results.Count == 0 && string.IsNullOrWhiteSpace(_searchBox.Text))
                 _appPreview.Text = "No installed apps were found. Browse for an EXE or shortcut, or type what to open below.";
@@ -221,7 +221,7 @@ internal sealed class CommandEditorDialog : Form
         try
         {
             if (_appList.TopIndex != top) _appList.TopIndex = top;
-            NativeScrollBars.Hide(_appList);
+            NativeScrollBars.HideAndRepaint(_appList);
         }
         finally
         {

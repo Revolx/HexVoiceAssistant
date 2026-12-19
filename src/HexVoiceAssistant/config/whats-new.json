@@ -1,6 +1,15 @@
 {
   "versions": [
     {
+      "version": "0.19.1",
+      "title": "No more white flashes",
+      "changes": [
+        "Fixed the brief white blocks and strips that appeared on Updates while checking for updates or toggling What's new, and when switching pages. Pages now scroll with the themed scrollbar only — a native WinForms scrollbar can no longer flash or leave a white ghost over the dark page.",
+        "The Commands list and installed-apps list now repaint immediately when their own native scrollbar is hidden, so filtering and opening the command editor do not flash either.",
+        "Keeps your scroll position while the page re-fits; no settings, commands, microphone or shortcut changes."
+      ]
+    },
+    {
       "version": "0.19.0",
       "title": "Loading screen, smoother microphone dropdown, responsive layout, quieter testing",
       "changes": [

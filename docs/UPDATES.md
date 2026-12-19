@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.19.0** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.19.1** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.19.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.19.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.19.0.0** and ProductVersion **0.19.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.19.1 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.19.1.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.19.1.0** and ProductVersion **0.19.1**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.19.0",
-  "title": "Loading screen, smoother microphone dropdown, responsive layout, quieter testing",
+  "version": "0.19.1",
+  "title": "No more white flashes",
   "changes": [
-    "A brief themed loading view appears when the app opens while the workspace is built..."
+    "Fixed the brief white blocks and strips that appeared on Updates while checking for updates or toggling What's new, and when switching pages..."
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.19.0 release notes](#0190-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.19.1 release notes](#0191-release-notes).
 
 ### How the app decides what to show
 
@@ -145,9 +145,17 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.19.1 release notes
+
+**0.19.1 — current release**
+
+- **No more white flashes:** fixed the brief white blocks and strips that appeared on **Updates** while checking for updates or showing/hiding **What's new**, and when switching pages. Pages now scroll with the themed scrollbar only — `ModernScrollPage` never enables WinForms AutoScroll, so a native white scrollbar cannot flash in or leave a white ghost over the dark page.
+- **Commands list and installed-apps list:** repaint immediately after hiding their native scrollbars, so filtering and opening the app picker do not flash either.
+- **Nothing else changed:** settings, commands, microphone choice, shortcuts, install and update behavior are the same as 0.19.0.
+
 ## 0.19.0 release notes
 
-**0.19.0 — current release**
+**0.19.0 — previous release**
 
 - A brief themed **"Getting things ready"** loading view appears when the app opens while the workspace is built, so the first frame no longer shows unthemed text boxes or scrollbars. The theme is applied before the UI appears and the main form is double-buffered. A --minimized autostart skips the loading view.
 - The microphone list preloads in the background at startup, and the themed microphone dropdown opens smoothly and immediately (it is sized once before opening). Native ComboBox accessibility is retained.
@@ -169,8 +177,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.19.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.19.1 is offered to a 0.19.0 app; v0.19.0 is not.
+- Confirm the running version on **Updates**. v0.19.1 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.19.2 is offered to a 0.19.1 app; v0.19.1 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.
