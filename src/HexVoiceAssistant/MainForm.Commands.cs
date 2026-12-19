@@ -8,6 +8,9 @@ internal sealed partial class MainForm
     private readonly ModernButton _addCommandButton = new() { Text = "Add command", Kind = ButtonKind.Primary, Size = new Size(164, 38), Margin = new Padding(0, 0, 8, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _restoreCommandsButton = new() { Text = "Restore defaults", Kind = ButtonKind.Secondary, Size = new Size(160, 38), Margin = new Padding(0, 0, 8, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private FlowLayoutPanel _commandRows = null!;
+    private Panel _commandScrollHost = null!;
+    private ModernScrollBar _commandScrollBar = null!;
+    private bool _syncingCommandScroll;
     private Label _commandsStatus = null!;
     private TextBox _commandFilterBox = null!;
     private ToolTip? _commandToolTip;
@@ -57,6 +60,7 @@ internal sealed partial class MainForm
         _commandsStatus.Margin = new Padding(0, 0, 0, 4);
         AddAutoRow(mappingsLayout, _commandsStatus);
 
+        _commandScrollHost = new Panel { Dock = DockStyle.Fill, Height = 306, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0), BackColor = _palette.CardBackground };
         _commandRows = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown,
@@ -69,7 +73,14 @@ internal sealed partial class MainForm
             AccessibleName = "Command list",
         };
         _commandRows.Resize += (_, _) => ResizeCommandRows();
-        AddAutoRow(mappingsLayout, _commandRows);
+        _commandRows.Scroll += (_, _) => SyncCommandScrollBar();
+        _commandRows.HandleCreated += (_, _) => NativeScrollBars.Hide(_commandRows);
+        _commandScrollBar = new ModernScrollBar { Dock = DockStyle.Right, Width = 16, TabStop = false, Text = "Command list scroll", AccessibleName = "Command list scroll" };
+        _commandScrollBar.ValueChanged += (_, _) => ScrollCommandsFromBar();
+        _commandScrollHost.Controls.Add(_commandRows);
+        _commandScrollHost.Controls.Add(_commandScrollBar);
+        _commandScrollBar.BringToFront();
+        AddAutoRow(mappingsLayout, _commandScrollHost);
 
         _addCommandButton.AccessibleName = "Add command";
         _addCommandButton.Click += (_, _) => OpenCommandEditor(null);
@@ -173,6 +184,8 @@ internal sealed partial class MainForm
         finally
         {
             _commandRows.ResumeLayout();
+            NativeScrollBars.Hide(_commandRows);
+            SyncCommandScrollBar();
         }
     }
 
@@ -238,10 +251,53 @@ internal sealed partial class MainForm
     private void ResizeCommandRows()
     {
         if (_commandRows is null || _commandRows.IsDisposed) return;
-        var width = Math.Max(240, _commandRows.ClientSize.Width - (_commandRows.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0) - 2);
+        NativeScrollBars.Hide(_commandRows);
+        var width = Math.Max(240, _commandRows.ClientSize.Width - 2);
         foreach (Control row in _commandRows.Controls)
         {
             if (row.Width != width) row.Width = width;
+        }
+        SyncCommandScrollBar();
+    }
+
+    private int CommandListContentHeight()
+    {
+        var height = _commandRows.Padding.Vertical;
+        foreach (Control child in _commandRows.Controls)
+            if (child.Visible) height += child.Height + child.Margin.Vertical;
+        return height;
+    }
+
+    private void SyncCommandScrollBar()
+    {
+        if (_layoutInProgress || _syncingCommandScroll || _commandRows is null || _commandRows.IsDisposed || _commandScrollBar is null || _commandScrollBar.IsDisposed) return;
+        var contentHeight = CommandListContentHeight();
+        var viewport = Math.Max(0, _commandRows.ClientSize.Height);
+        var maxScroll = Math.Max(0, contentHeight - viewport);
+        _syncingCommandScroll = true;
+        try
+        {
+            _commandScrollBar.SetRange(contentHeight, viewport);
+            _commandScrollBar.SetValue(Math.Clamp(-_commandRows.AutoScrollPosition.Y, 0, maxScroll));
+        }
+        finally
+        {
+            _syncingCommandScroll = false;
+        }
+    }
+
+    private void ScrollCommandsFromBar()
+    {
+        if (_syncingCommandScroll || _commandRows is null || _commandRows.IsDisposed || _commandScrollBar is null || _commandScrollBar.IsDisposed) return;
+        _syncingCommandScroll = true;
+        try
+        {
+            _commandRows.AutoScrollPosition = new Point(0, _commandScrollBar.Value);
+            NativeScrollBars.Hide(_commandRows);
+        }
+        finally
+        {
+            _syncingCommandScroll = false;
         }
     }
 

@@ -237,8 +237,9 @@ internal sealed partial class MainForm
         var canMaintain = !active && !_maintenanceBusy && !_updateFlowRunning && installed && !_shutdownStarted;
         var canChangeSettings = !_maintenanceBusy && !_shutdownStarted;
 
-        _checkUpdatesButton.Text = _pendingUpdatePath is null ? "Check for updates" : "Restart to update";
-        _trayUpdateItem.Text = _pendingUpdatePath is null ? "Check for updates" : "Restart to update";
+        var updateDownloading = _updatePanelState == UpdatePanelState.Downloading;
+        _checkUpdatesButton.Text = _pendingUpdatePath is not null ? "Restart to update" : updateDownloading ? "Downloading..." : "Check for updates";
+        _trayUpdateItem.Text = _pendingUpdatePath is not null ? "Restart to update" : "Check for updates";
         _startButton.Enabled = canStart;
         _stopButton.Enabled = canStop;
         _checkUpdatesButton.Enabled = canMaintain;
@@ -287,10 +288,19 @@ internal sealed partial class MainForm
         _ => "Assistant stopped",
     };
 
-    private void SetUpdateStatus(string text)
+    private void SetUpdateStatus(string text, string tag = "muted")
     {
         if (IsDisposed) return;
         _updateStatus.Text = text;
+        _updateStatus.Tag = tag;
+        _updateStatus.ForeColor = tag switch
+        {
+            "accent" => _palette.Accent,
+            "success" => _palette.Success,
+            "warning" => _palette.Warning,
+            "danger" => _palette.Danger,
+            _ => _palette.TextSecondary,
+        };
     }
 
     private void SetUpdateBadge(bool visible)

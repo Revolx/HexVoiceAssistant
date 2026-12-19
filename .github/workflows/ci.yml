@@ -132,20 +132,28 @@ jobs:
             Write-Host '::notice::EXE is unsigned (no code-signing secrets configured); SmartScreen may show Unknown publisher. See docs/CODE_SIGNING.md.'
           }
 
-      - name: Stage license for release
+      - name: Stage license and versioned download copy for release
         shell: bash
         run: |
           set -euo pipefail
           cp LICENSE dist/LICENSE
-          echo "Staged LICENSE for release assets."
+          version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' src/HexVoiceAssistant/HexVoiceAssistant.csproj | head -n 1 | tr -d '[:space:]')
+          if [ -z "$version" ]; then
+            echo "::error::Could not read <Version> from src/HexVoiceAssistant/HexVoiceAssistant.csproj."
+            exit 1
+          fi
+          cp dist/HexVoiceAssistant.exe "dist/HexVoiceAssistant-${version}.exe"
+          echo "Staged LICENSE and versioned download copy HexVoiceAssistant-${version}.exe for release assets."
 
       - name: Generate SHA256SUMS.txt
         shell: bash
         run: |
           set -euo pipefail
           cd dist
+          version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' ../src/HexVoiceAssistant/HexVoiceAssistant.csproj | head -n 1 | tr -d '[:space:]')
           hash=$(sha256sum HexVoiceAssistant.exe | awk '{print $1}')
           printf '%s  %s\n' "$hash" "HexVoiceAssistant.exe" > SHA256SUMS.txt
+          printf '%s  %s\n' "$hash" "HexVoiceAssistant-${version}.exe" >> SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           echo "SHA256SUMS.txt:"
           cat SHA256SUMS.txt
@@ -156,6 +164,7 @@ jobs:
           name: release-assets
           path: |
             dist/HexVoiceAssistant.exe
+            dist/HexVoiceAssistant-*.exe
             dist/SHA256SUMS.txt
             dist/LICENSE
           if-no-files-found: error
@@ -210,8 +219,10 @@ jobs:
             exit 1
           fi
           echo "Release LICENSE matches the tracked LICENSE."
+          version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' src/HexVoiceAssistant/HexVoiceAssistant.csproj | head -n 1 | tr -d '[:space:]')
           cd release-assets
           test -f HexVoiceAssistant.exe
+          test -f "HexVoiceAssistant-${version}.exe"
           test -f SHA256SUMS.txt
           test -f LICENSE
           sha256sum --check SHA256SUMS.txt
@@ -238,7 +249,8 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          assets=(release-assets/HexVoiceAssistant.exe release-assets/SHA256SUMS.txt release-assets/LICENSE)
+          version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' src/HexVoiceAssistant/HexVoiceAssistant.csproj | head -n 1 | tr -d '[:space:]')
+          assets=(release-assets/HexVoiceAssistant.exe "release-assets/HexVoiceAssistant-${version}.exe" release-assets/SHA256SUMS.txt release-assets/LICENSE)
           if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG_NAME already exists; replacing assets."
             gh release upload "$TAG_NAME" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
@@ -251,4 +263,4 @@ jobs:
               --latest \
               --verify-tag
           fi
-          echo "Release $TAG_NAME is ready with HexVoiceAssistant.exe, SHA256SUMS.txt, and LICENSE."
+          echo "Release $TAG_NAME is ready with HexVoiceAssistant.exe, HexVoiceAssistant-${version}.exe (versioned download copy), SHA256SUMS.txt, and LICENSE."

@@ -138,6 +138,9 @@ internal sealed class ModernListBox : ListBox, IThemedControl
 {
     private ThemePalette? _palette;
 
+    /// <summary>Raised after wheel/keyboard/click/mouse scrolling so a custom scrollbar can mirror TopIndex.</summary>
+    public event EventHandler? ScrollChanged;
+
     public ModernListBox()
     {
         DrawMode = DrawMode.OwnerDrawFixed;
@@ -160,6 +163,13 @@ internal sealed class ModernListBox : ListBox, IThemedControl
     {
         base.OnHandleCreated(e);
         ItemHeight = Math.Max(24, (int)Math.Round(30 * Math.Max(1f, DeviceDpi / 96f)));
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg is 0x0115 or 0x020A or 0x0100 or 0x0104 or 0x0201 or 0x0202 or 0x0005 or 0x0007)
+            ScrollChanged?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnDrawItem(DrawItemEventArgs e)

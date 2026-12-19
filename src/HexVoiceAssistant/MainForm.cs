@@ -49,6 +49,8 @@ internal sealed partial class MainForm : Form
 
     private Panel _sidebar = null!;
     private Panel _pageHost = null!;
+    private ModernScrollBar _pageScrollBar = null!;
+    private bool _syncingPageScroll;
     private PictureBox _brandIconBox = null!;
     private NotifyIcon _tray = null!;
     private ContextMenuStrip _trayMenu = null!;
@@ -76,6 +78,7 @@ internal sealed partial class MainForm : Form
         _startMinimized = options.StartMinimized;
         _portable = options.Mode == AppMode.Portable;
         _settings = SettingsStore.Load();
+        InitializeWhatsNew();
         _palette = ThemeCatalog.Resolve(_settings.Theme, ThemeCatalog.SystemPrefersDark());
 
         try { AppPaths.EnsureDataDirectories(); }
@@ -200,6 +203,13 @@ internal sealed partial class MainForm : Form
         root.Controls.Add(content, 1, 0);
 
         BuildPages();
+
+        // Custom themed page scrollbar; pages keep AutoScroll for wheel/keyboard scrolling while the native
+        // non-client scrollbar is hidden.
+        _pageScrollBar = new ModernScrollBar { Dock = DockStyle.Right, Width = 16, TabStop = false, Text = "Page scroll", AccessibleName = "Page scroll" };
+        _pageScrollBar.ValueChanged += (_, _) => ScrollPageFromBar();
+        _pageHost.Controls.Add(_pageScrollBar);
+        _pageScrollBar.BringToFront();
     }
 
     private void BuildSidebar()
@@ -285,6 +295,8 @@ internal sealed partial class MainForm : Form
             Visible = false,
         };
         page.Resize += (_, _) => LayoutPage(page);
+        page.Scroll += (_, _) => SyncPageScrollBar();
+        page.HandleCreated += (_, _) => NativeScrollBars.Hide(page);
         _pages[name] = page;
         _pageHost.Controls.Add(page);
         return page;
@@ -296,11 +308,10 @@ internal sealed partial class MainForm : Form
         _layoutInProgress = true;
         try
         {
-            // AutoScroll can keep a stale horizontal scrollbar after the window shrinks.
-            // Toggle it off while recalculating the content height and card widths.
+            // The native non-client scrollbar is hidden; the page still uses AutoScroll for wheel/keyboard
+            // scrolling, and the custom bar on the right mirrors the offset.
             var scrollOffset = -page.AutoScrollPosition.Y;
-            var fullWidth = page.ClientSize.Width + (page.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0);
-            var fullHeight = page.ClientSize.Height + (page.HorizontalScroll.Visible ? SystemInformation.HorizontalScrollBarHeight : 0);
+            var fullWidth = page.ClientSize.Width;
             page.AutoScroll = false;
 
             var contentHeight = page.Padding.Vertical;
@@ -309,10 +320,7 @@ internal sealed partial class MainForm : Form
                 if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
             }
 
-            var needsVertical = contentHeight > fullHeight;
-            var width = fullWidth - page.Padding.Horizontal;
-            if (needsVertical) width -= SystemInformation.VerticalScrollBarWidth;
-            width = Math.Max(280, width - 2);
+            var width = Math.Max(280, fullWidth - page.Padding.Horizontal - 2);
 
             page.SuspendLayout();
             page.AutoScrollMinSize = new Size(0, contentHeight);
@@ -322,11 +330,76 @@ internal sealed partial class MainForm : Form
             }
             page.ResumeLayout(true);
             page.AutoScroll = true;
-            if (scrollOffset > 0) page.AutoScrollPosition = new Point(0, scrollOffset);
+            NativeScrollBars.Hide(page);
+            var maxScroll = Math.Max(0, contentHeight - page.ClientSize.Height);
+            var target = Math.Clamp(scrollOffset, 0, maxScroll);
+            page.AutoScrollPosition = new Point(0, target);
+            NativeScrollBars.Hide(page);
+            UpdatePageScrollBar(page, contentHeight);
         }
         finally
         {
             _layoutInProgress = false;
+        }
+    }
+
+    private void UpdatePageScrollBar(FlowLayoutPanel page, int contentHeight)
+    {
+        if (_pageScrollBar is null || _pageScrollBar.IsDisposed) return;
+        if (!_pages.TryGetValue(_currentPageName, out var current) || !ReferenceEquals(current, page)) return;
+        var viewport = Math.Max(0, page.ClientSize.Height);
+        var maxScroll = Math.Max(0, contentHeight - viewport);
+        _syncingPageScroll = true;
+        try
+        {
+            _pageScrollBar.SetRange(contentHeight, viewport);
+            _pageScrollBar.SetValue(Math.Clamp(-page.AutoScrollPosition.Y, 0, maxScroll));
+        }
+        finally
+        {
+            _syncingPageScroll = false;
+        }
+    }
+
+    private void SyncPageScrollBar()
+    {
+        if (_layoutInProgress || _syncingPageScroll || _pageScrollBar is null || _pageScrollBar.IsDisposed) return;
+        if (!_pages.TryGetValue(_currentPageName, out var page) || !page.Visible || page.IsDisposed) return;
+        NativeScrollBars.Hide(page);
+        var contentHeight = page.AutoScrollMinSize.Height;
+        if (contentHeight <= 0)
+        {
+            contentHeight = page.Padding.Vertical;
+            foreach (Control child in page.Controls)
+                if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
+        }
+        var viewport = Math.Max(0, page.ClientSize.Height);
+        var maxScroll = Math.Max(0, contentHeight - viewport);
+        _syncingPageScroll = true;
+        try
+        {
+            _pageScrollBar.SetRange(contentHeight, viewport);
+            _pageScrollBar.SetValue(Math.Clamp(-page.AutoScrollPosition.Y, 0, maxScroll));
+        }
+        finally
+        {
+            _syncingPageScroll = false;
+        }
+    }
+
+    private void ScrollPageFromBar()
+    {
+        if (_layoutInProgress || _syncingPageScroll || _pageScrollBar is null || _pageScrollBar.IsDisposed) return;
+        if (!_pages.TryGetValue(_currentPageName, out var page) || !page.Visible || page.IsDisposed) return;
+        _syncingPageScroll = true;
+        try
+        {
+            page.AutoScrollPosition = new Point(0, _pageScrollBar.Value);
+            NativeScrollBars.Hide(page);
+        }
+        finally
+        {
+            _syncingPageScroll = false;
         }
     }
 
@@ -519,26 +592,38 @@ internal sealed partial class MainForm : Form
     {
         var page = CreatePage("Updates");
 
+        // One version card holds everything: version, status, download progress, inline actions, and the
+        // post-update "What's new" summary. There is no separate update card.
         var updates = new CardPanel { Height = 176, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        updates.AccessibleName = "Version and updates";
+        _updateTopCard = updates;
         var updatesLayout = NewCardLayout(updates);
+        _updateTopLayout = updatesLayout;
         var versionRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Height = 42, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0) };
         versionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         versionRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         versionRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var versionLeft = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Anchor = AnchorStyles.Left | AnchorStyles.Top, Margin = new Padding(0), Padding = new Padding(0) };
         var versionLabel = MakeLabel("Version " + AppInfo.VersionText, 14F, FontStyle.Bold);
-        versionLabel.Anchor = AnchorStyles.Left | AnchorStyles.Top;
+        versionLabel.Margin = new Padding(0, 4, 10, 0);
+        _whatsNewButton = new ModernButton { Text = "What's new", Kind = ButtonKind.Link, Size = new Size(150, 30), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 4, 0, 0), Visible = false };
+        _whatsNewButton.Click += (_, _) => ToggleWhatsNew();
+        versionLeft.Controls.Add(versionLabel);
+        versionLeft.Controls.Add(_whatsNewButton);
         _checkUpdatesButton.Anchor = AnchorStyles.Right | AnchorStyles.Top;
         _checkUpdatesButton.Click += async (_, _) => await CheckForUpdatesAsync();
-        versionRow.Controls.Add(versionLabel, 0, 0);
+        versionRow.Controls.Add(versionLeft, 0, 0);
         versionRow.Controls.Add(_checkUpdatesButton, 1, 0);
         AddAutoRow(updatesLayout, versionRow);
         AddAutoRow(updatesLayout, _updateStatus);
+        AddUpdateStateControls(updatesLayout);
         _updatesNote = MakeLabel("Updates are downloaded from GitHub Releases and verified before they run.", 9F, FontStyle.Regular, "muted");
         _updatesNote.MaximumSize = new Size(620, 0);
         AddAutoRow(updatesLayout, _updatesNote);
+        AddWhatsNewControls(updatesLayout);
         page.Controls.Add(updates);
-
-        BuildUpdateCard(page);
+        RefreshWhatsNewUi();
+        RelayoutUpdateCard();
 
         var automatic = new CardPanel { Height = 196, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var automaticLayout = NewCardLayout(automatic);
@@ -600,6 +685,7 @@ internal sealed partial class MainForm : Form
         foreach (var candidate in _pages.Values) candidate.Visible = false;
         page.Visible = true;
         page.BringToFront();
+        NativeScrollBars.Hide(page);
         _currentPageName = pageName;
 
         switch (pageName)
@@ -639,6 +725,7 @@ internal sealed partial class MainForm : Form
         _navUpdates.Selected = pageName == "Updates";
         _navSettings.Selected = pageName == "Settings";
         LayoutPage(page);
+        if (pageName == "Updates") RelayoutUpdateCard();
         RefreshHandsFreeUi();
     }
 
@@ -664,6 +751,8 @@ internal sealed partial class MainForm : Form
         ApplyThemeToControl(this, _palette);
         UpdateThemeSelection();
         UpdateStatusColor();
+        if (_whatsNewPanel is not null && _whatsNewEntries.Count > 0 && _whatsNewExpanded) RebuildWhatsNewPanel();
+        RelayoutUpdateCard();
         RefreshHandsFreeUi();
         if (IsHandleCreated) WindowChrome.Apply(Handle, _palette);
     }

@@ -15,35 +15,58 @@ internal sealed partial class MainForm
     private bool _updateFlowRunning;
     private UpdatePanelState _updatePanelState = UpdatePanelState.None;
 
-    private CardPanel? _updateCard;
-    private Label? _updateCardTitle;
-    private Label? _updateCardDetail;
+    private CardPanel? _updateTopCard;
+    private TableLayoutPanel? _updateTopLayout;
     private InlineProgressBar? _updateProgress;
     private Label? _updateProgressLabel;
-    private FlowLayoutPanel? _updateButtons;
-    private ModernButton? _restartToUpdateButton;
+    private FlowLayoutPanel? _updateActionRow;
     private ModernButton? _cancelUpdateButton;
     private ModernButton? _retryUpdateButton;
     private ModernButton? _dismissUpdateButton;
+    private ModernButton? _whatsNewButton;
+    private TableLayoutPanel? _whatsNewPanel;
+    private Version _whatsNewCurrent = new(0, 0, 0, 0);
+    private IReadOnlyList<WhatsNewEntry> _whatsNewEntries = Array.Empty<WhatsNewEntry>();
+    private Version? _whatsNewPreviousVersion;
+    private bool _whatsNewExpanded;
 
-    private void BuildUpdateCard(FlowLayoutPanel page)
+    /// <summary>Runs before the layout is built: decides whether this launch follows an update and loads What's new entries.</summary>
+    private void InitializeWhatsNew()
     {
-        _updateCard = new CardPanel { Height = 240, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16), Visible = false };
-        _updateCard.AccessibleName = "Update status";
-        var layout = NewCardLayout(_updateCard);
+        var pending = WhatsNew.ConsumePendingUpdate();
+        _whatsNewCurrent = VersionUtil.Normalize(AppInfo.Version);
+        _whatsNewPreviousVersion = null;
+        var updated = false;
+        if (pending.Pending)
+        {
+            updated = true;
+            _whatsNewPreviousVersion = pending.FromVersion;
+        }
+        else if (VersionUtil.TryParseTag(_settings.LastRunVersion, out var lastSeen))
+        {
+            var normalizedLast = VersionUtil.Normalize(lastSeen);
+            if (normalizedLast < _whatsNewCurrent)
+            {
+                updated = true;
+                _whatsNewPreviousVersion = normalizedLast;
+            }
+        }
+        _whatsNewEntries = updated ? WhatsNew.ForUpdate(_whatsNewCurrent, _whatsNewPreviousVersion) : Array.Empty<WhatsNewEntry>();
+        _whatsNewExpanded = _whatsNewEntries.Count > 0;
+        if (!string.Equals(_settings.LastRunVersion, AppInfo.VersionText, StringComparison.Ordinal))
+        {
+            _settings.LastRunVersion = AppInfo.VersionText;
+            try { SettingsStore.Save(_settings); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                AppLog.Warn("LAST_RUN_VERSION_SAVE_FAILED: " + ex.Message);
+            }
+        }
+    }
 
-        _updateCardTitle = MakeLabel("Update available", 11.5F, FontStyle.Bold);
-        _updateCardTitle.Margin = new Padding(0, 0, 0, 2);
-        AddAutoRow(layout, _updateCardTitle);
-
-        _updateCardDetail = MakeLabel(string.Empty, 9F, FontStyle.Regular, "muted");
-        _updateCardDetail.AutoSize = false;
-        _updateCardDetail.Dock = DockStyle.Fill;
-        _updateCardDetail.Height = 42;
-        _updateCardDetail.AutoEllipsis = true;
-        _updateCardDetail.Margin = new Padding(0, 0, 0, 8);
-        AddAutoRow(layout, _updateCardDetail);
-
+    /// <summary>Status bar, progress, and inline actions that live inside the top version card (no separate update box).</summary>
+    private void AddUpdateStateControls(TableLayoutPanel layout)
+    {
         _updateProgress = new InlineProgressBar { Height = 10, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 4), Visible = false };
         AddAutoRow(layout, _updateProgress);
 
@@ -52,22 +75,123 @@ internal sealed partial class MainForm
         _updateProgressLabel.Visible = false;
         AddAutoRow(layout, _updateProgressLabel);
 
-        _restartToUpdateButton = new ModernButton { Text = "Restart to update", Kind = ButtonKind.Primary, Size = new Size(168, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 8, 0) };
-        _cancelUpdateButton = new ModernButton { Text = "Cancel download", Kind = ButtonKind.Secondary, Size = new Size(140, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 8, 0) };
-        _retryUpdateButton = new ModernButton { Text = "Try again", Kind = ButtonKind.Primary, Size = new Size(120, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 8, 0) };
-        _dismissUpdateButton = new ModernButton { Text = "Dismiss", Kind = ButtonKind.Link, Size = new Size(88, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0) };
-        _restartToUpdateButton.Click += (_, _) => ApplyPendingUpdate();
+        _cancelUpdateButton = new ModernButton { Text = "Cancel download", Kind = ButtonKind.Secondary, Size = new Size(140, 34), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 8, 0), Visible = false };
+        _retryUpdateButton = new ModernButton { Text = "Try again", Kind = ButtonKind.Primary, Size = new Size(112, 34), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 8, 0), Visible = false };
+        _dismissUpdateButton = new ModernButton { Text = "Dismiss", Kind = ButtonKind.Link, Size = new Size(84, 34), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0), Visible = false };
         _cancelUpdateButton.Click += (_, _) => CancelUpdateDownload();
         _retryUpdateButton.Click += async (_, _) => await CheckForUpdatesAsync();
         _dismissUpdateButton.Click += (_, _) => DismissUpdateCard();
-        _updateButtons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 6, 0, 0), Padding = new Padding(0) };
-        _updateButtons.Controls.Add(_restartToUpdateButton);
-        _updateButtons.Controls.Add(_cancelUpdateButton);
-        _updateButtons.Controls.Add(_retryUpdateButton);
-        _updateButtons.Controls.Add(_dismissUpdateButton);
-        AddAutoRow(layout, _updateButtons);
+        _updateActionRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 4, 0, 2), Padding = new Padding(0), Visible = false };
+        _updateActionRow.Controls.Add(_cancelUpdateButton);
+        _updateActionRow.Controls.Add(_retryUpdateButton);
+        _updateActionRow.Controls.Add(_dismissUpdateButton);
+        AddAutoRow(layout, _updateActionRow);
+    }
 
-        page.Controls.Add(_updateCard);
+    /// <summary>The small "What's new" summary that appears inside the version card after an update.</summary>
+    private void AddWhatsNewControls(TableLayoutPanel layout)
+    {
+        _whatsNewPanel = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 0,
+            Padding = new Padding(14, 10, 14, 10),
+            Margin = new Padding(0, 8, 0, 0),
+            Visible = false,
+            AccessibleName = "What's new summary",
+        };
+        AddAutoRow(layout, _whatsNewPanel);
+    }
+
+    private void RefreshWhatsNewUi()
+    {
+        if (_whatsNewButton is null || _whatsNewPanel is null) return;
+        if (_whatsNewEntries.Count == 0 && _whatsNewExpanded)
+            _whatsNewEntries = WhatsNew.ForCurrent(_whatsNewCurrent);
+        var hasAny = _whatsNewEntries.Count > 0 || WhatsNew.ForCurrent(_whatsNewCurrent).Count > 0;
+        _whatsNewButton.Visible = hasAny;
+        _whatsNewButton.Text = _whatsNewExpanded ? "Hide what's new" : "What's new";
+        _whatsNewPanel.Visible = _whatsNewExpanded && _whatsNewEntries.Count > 0;
+        if (_whatsNewPanel.Visible) RebuildWhatsNewPanel();
+        RelayoutUpdateCard();
+    }
+
+    private void ToggleWhatsNew()
+    {
+        if (!_whatsNewExpanded && _whatsNewEntries.Count == 0)
+            _whatsNewEntries = WhatsNew.ForCurrent(_whatsNewCurrent);
+        if (_whatsNewEntries.Count == 0) return;
+        _whatsNewExpanded = !_whatsNewExpanded;
+        RefreshWhatsNewUi();
+    }
+
+    private void CollapseWhatsNew()
+    {
+        _whatsNewExpanded = false;
+        RefreshWhatsNewUi();
+    }
+
+    private void RebuildWhatsNewPanel()
+    {
+        if (_whatsNewPanel is null) return;
+        _whatsNewPanel.SuspendLayout();
+        try
+        {
+            var old = _whatsNewPanel.Controls.Cast<Control>().ToArray();
+            _whatsNewPanel.Controls.Clear();
+            _whatsNewPanel.RowCount = 0;
+            _whatsNewPanel.RowStyles.Clear();
+            foreach (var control in old) control.Dispose();
+            var tint = UiDrawing.Blend(_palette.CardBackground, _palette.Accent, _palette.IsDark ? 0.09 : 0.06);
+            _whatsNewPanel.BackColor = tint;
+            var entries = _whatsNewEntries;
+
+            Label Tinted(string text, float size, FontStyle style, string? tag, int topMargin = 0)
+            {
+                var label = MakeLabel(text, size, style, tag);
+                label.BackColor = tint;
+                label.MaximumSize = new Size(560, 0);
+                label.Margin = new Padding(0, topMargin, 0, 2);
+                return label;
+            }
+
+            var header = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0), BackColor = tint };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var titleText = entries.Count == 1 ? "What's new in " + entries[0].VersionText : "What's new";
+            var title = Tinted(titleText, 10F, FontStyle.Bold, null);
+            title.MaximumSize = new Size(470, 0);
+            title.Margin = new Padding(0, 2, 8, 0);
+            var hide = new ModernButton { Text = "Hide", Kind = ButtonKind.Link, Size = new Size(56, 26), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0), AccessibleName = "Hide what's new" };
+            hide.ApplyTheme(_palette, tint);
+            hide.Click += (_, _) => CollapseWhatsNew();
+            header.Controls.Add(title, 0, 0);
+            header.Controls.Add(hide, 1, 0);
+            AddWhatsNewRow(_whatsNewPanel, header);
+            foreach (var entry in entries)
+            {
+                if (entries.Count > 1)
+                    AddWhatsNewRow(_whatsNewPanel, Tinted("Version " + entry.VersionText, 9.25F, FontStyle.Bold, "accent", 7));
+                foreach (var change in entry.Changes.Take(5))
+                    AddWhatsNewRow(_whatsNewPanel, Tinted("•  " + change, 8.75F, FontStyle.Regular, null));
+            }
+        }
+        finally
+        {
+            _whatsNewPanel.ResumeLayout(true);
+        }
+    }
+
+    private static void AddWhatsNewRow(TableLayoutPanel panel, Control control)
+    {
+        var row = panel.RowCount;
+        panel.RowCount = row + 1;
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.Controls.Add(control, 0, row);
     }
 
     private void RelayoutUpdatesPage()
@@ -75,59 +199,89 @@ internal sealed partial class MainForm
         if (_pages.TryGetValue("Updates", out var page) && page.Visible) LayoutPage(page);
     }
 
-    private void ShowUpdateCard(UpdatePanelState state, string title, string detail)
+    /// <summary>Fits the version card to its visible contents (status, progress, actions, and What's new).</summary>
+    private void RelayoutUpdateCard()
     {
-        if (_updateCard is null || _updateCardTitle is null || _updateCardDetail is null || _updateProgress is null || _updateProgressLabel is null) return;
-        _updatePanelState = state;
-        _updateCardTitle.Text = title;
-        _updateCardDetail.Text = detail;
-        _updateCard.Height = state switch
+        if (_updateTopCard is null || _updateTopLayout is null || _updateTopCard.IsDisposed) return;
+        var width = _updateTopCard.ClientSize.Width > 0 ? _updateTopCard.ClientSize.Width - _updateTopCard.Padding.Horizontal : 620;
+        var height = _updateTopCard.Padding.Vertical;
+        foreach (Control child in _updateTopLayout.Controls)
         {
-            UpdatePanelState.Downloading => 236,
-            UpdatePanelState.Ready => 172,
-            UpdatePanelState.Error => 204,
-            _ => 200,
-        };
-        _updateCard.Visible = true;
-        _updateProgress.Visible = state == UpdatePanelState.Downloading;
-        _updateProgressLabel.Visible = state == UpdatePanelState.Downloading;
-        if (_cancelUpdateButton is not null) _cancelUpdateButton.Visible = state == UpdatePanelState.Downloading;
-        if (_restartToUpdateButton is not null) _restartToUpdateButton.Visible = state == UpdatePanelState.Ready;
-        if (_retryUpdateButton is not null) _retryUpdateButton.Visible = state == UpdatePanelState.Error;
-        if (_dismissUpdateButton is not null) _dismissUpdateButton.Visible = state == UpdatePanelState.Error;
-        _updateProgressLabel.Text = string.Empty;
-        if (state == UpdatePanelState.Downloading) _updateProgress.Value = 0;
+            if (!child.Visible) continue;
+            var childHeight = child.AutoSize ? child.PreferredSize.Height : child.Height;
+            if (child is Label label && label.AutoSize)
+            {
+                var maxWidth = label.MaximumSize.Width > 0 ? Math.Min(label.MaximumSize.Width, width) : width;
+                childHeight = label.GetPreferredSize(new Size(Math.Max(80, maxWidth), 0)).Height;
+            }
+            height += childHeight + child.Margin.Vertical;
+        }
+        _updateTopCard.Height = Math.Max(176, height + 6);
         RelayoutUpdatesPage();
+    }
+
+    private void ShowUpdateCardState(UpdatePanelState state)
+    {
+        _updatePanelState = state;
+    }
+
+    private void HideUpdateStateControls()
+    {
+        if (_updateProgress is not null)
+        {
+            _updateProgress.Visible = false;
+            _updateProgress.Value = 0;
+        }
+        if (_updateProgressLabel is not null)
+        {
+            _updateProgressLabel.Visible = false;
+            _updateProgressLabel.Text = string.Empty;
+        }
+        if (_cancelUpdateButton is not null) _cancelUpdateButton.Visible = false;
+        if (_retryUpdateButton is not null) _retryUpdateButton.Visible = false;
+        if (_dismissUpdateButton is not null) _dismissUpdateButton.Visible = false;
+        if (_updateActionRow is not null) _updateActionRow.Visible = false;
     }
 
     private void HideUpdateCard()
     {
-        if (_updateCard is null) return;
-        _updateCard.Visible = false;
-        if (_updateProgress is not null) _updateProgress.Visible = false;
-        if (_updateProgressLabel is not null) _updateProgressLabel.Visible = false;
+        HideUpdateStateControls();
         _updatePanelState = UpdatePanelState.None;
-        RelayoutUpdatesPage();
+        RelayoutUpdateCard();
     }
 
     private void ShowUpdateDownloading(AvailableUpdate update)
     {
-        ShowUpdateCard(UpdatePanelState.Downloading, "Downloading " + update.TagName + "...",
-            "You are on v" + AppInfo.VersionText + ". The update is downloaded from GitHub Releases and verified before it installs. It will apply when you exit, or use Restart to update when it is ready.");
-        SetUpdateStatus("Downloading " + update.TagName + "...");
+        _updatePanelState = UpdatePanelState.Downloading;
+        HideUpdateStateControls();
+        if (_updateProgress is not null) { _updateProgress.Visible = true; _updateProgress.Value = 0; }
+        if (_updateProgressLabel is not null) { _updateProgressLabel.Visible = true; _updateProgressLabel.Text = "Preparing download..."; }
+        if (_cancelUpdateButton is not null) { _cancelUpdateButton.Visible = true; _cancelUpdateButton.Enabled = true; }
+        if (_updateActionRow is not null) _updateActionRow.Visible = true;
+        SetUpdateStatus("Downloading " + update.TagName + "...", "accent");
+        RelayoutUpdateCard();
+        UpdateControlStates(_currentState);
     }
 
     private void ShowUpdateReady(AvailableUpdate update)
     {
-        ShowUpdateCard(UpdatePanelState.Ready, "Update " + update.TagName + " is ready",
-            "It will install the next time you fully exit (with minimize-to-tray on, use tray → Exit). Or click Restart to update to apply it now.");
-        if (_restartToUpdateButton is not null) _restartToUpdateButton.Enabled = true;
+        _updatePanelState = UpdatePanelState.Ready;
+        HideUpdateStateControls();
+        var exitHint = _settings.MinimizeToTray ? " (tray → Exit)" : "";
+        SetUpdateStatus("Update " + update.TagName + " is ready. It will install when you exit" + exitHint + ", or click Restart to update to apply it now.", "success");
+        RelayoutUpdateCard();
+        UpdateControlStates(_currentState);
     }
 
     private void ShowUpdateError(string title, string detail)
     {
-        ShowUpdateCard(UpdatePanelState.Error, title, detail);
-        if (_updateProgress is not null) _updateProgress.Value = 0;
+        _updatePanelState = UpdatePanelState.Error;
+        HideUpdateStateControls();
+        if (_retryUpdateButton is not null) _retryUpdateButton.Visible = true;
+        if (_dismissUpdateButton is not null) _dismissUpdateButton.Visible = true;
+        if (_updateActionRow is not null) _updateActionRow.Visible = true;
+        SetUpdateStatus(title + (string.IsNullOrWhiteSpace(detail) ? string.Empty : ": " + detail), "danger");
+        RelayoutUpdateCard();
     }
 
     private void OnUpdateDownloadProgress(UpdateDownloadProgress progress)
@@ -136,7 +290,6 @@ internal sealed partial class MainForm
         var percent = Math.Clamp(progress.Percent, 0, 100);
         if (_updateProgress is not null) _updateProgress.Value = percent;
         if (_updateProgressLabel is not null) _updateProgressLabel.Text = progress.Message + " " + percent + "%";
-        SetUpdateStatus(progress.Message + " " + percent + "%");
     }
 
     private void CancelUpdateDownload()
@@ -171,13 +324,13 @@ internal sealed partial class MainForm
             _pendingUpdatePath = null;
             _pendingUpdateTag = null;
             HideUpdateCard();
-            SetUpdateStatus("The staged update is no longer available. Checking GitHub for the latest release...");
+            SetUpdateStatus("The staged update is no longer available. Checking GitHub for the latest release...", "warning");
             UpdateControlStates(_currentState);
         }
         if (_service.IsActive) return;
         if (!InstallationService.IsRunningInstalled())
         {
-            SetUpdateStatus("Updates are available only for the installed app.");
+            SetUpdateStatus("Updates are available only for the installed app.", "warning");
             return;
         }
 
@@ -208,13 +361,13 @@ internal sealed partial class MainForm
         {
             HideUpdateCard();
             _currentUpdate = null;
-            SetUpdateStatus("Checking GitHub for the latest release...");
+            SetUpdateStatus("Checking GitHub for the latest release...", "accent");
             var latest = await UpdateService.GetLatestAvailableAsync(AppInfo.Version, token);
             if (IsDisposed || _shutdownStarted || token.IsCancellationRequested) return;
             if (latest is null)
             {
                 SetUpdateBadge(false);
-                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").");
+                SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").", "success");
                 return;
             }
 
@@ -236,7 +389,7 @@ internal sealed partial class MainForm
                 _currentUpdate = null;
                 HideUpdateCard();
                 SetUpdateBadge(false);
-                SetUpdateStatus("Update download cancelled. Click Check for updates to try again.");
+                SetUpdateStatus("Update download cancelled. Click Check for updates to try again.", "muted");
                 return;
             }
             finally
@@ -249,8 +402,6 @@ internal sealed partial class MainForm
             _pendingUpdateTag = latest.TagName;
             AppLog.Info("UPDATE_STAGED: " + latest.TagName);
             ShowUpdateReady(latest);
-            var exitHint = _settings.MinimizeToTray ? " (tray → Exit)" : "";
-            SetUpdateStatus("Version " + latest.TagName + " is ready. It will install when you exit" + exitHint + ", or click Restart to update to apply it now.");
             if (!Visible || WindowState == FormWindowState.Minimized)
                 ShowBalloon("Update " + latest.TagName + " is ready. Use Exit from the tray to install it.");
         }
@@ -262,7 +413,6 @@ internal sealed partial class MainForm
             AppLog.Error((automatic ? "UPDATE_ON_LAUNCH_FAILED: " : "UPDATE_FAILED: ") + ex);
             if (!IsDisposed && !_shutdownStarted)
             {
-                SetUpdateStatus("Update failed: " + ex.Message);
                 SetUpdateBadge(_pendingUpdatePath is not null);
                 if (automatic)
                 {
@@ -293,7 +443,7 @@ internal sealed partial class MainForm
             _pendingUpdatePath = null;
             _pendingUpdateTag = null;
             HideUpdateCard();
-            SetUpdateStatus("The staged update is no longer available. Click Check for updates to download it again.");
+            SetUpdateStatus("The staged update is no longer available. Click Check for updates to download it again.", "warning");
             UpdateControlStates(_currentState);
             return;
         }
@@ -313,7 +463,6 @@ internal sealed partial class MainForm
         {
             AppLog.Error("UPDATE_LAUNCH_FAILED: " + ex);
             _maintenanceBusy = false;
-            SetUpdateStatus("Could not start the update: " + ex.Message);
             SetUpdateBadge(_pendingUpdatePath is not null);
             ShowUpdateError("Could not start the update", ex.Message);
             UpdateControlStates(_currentState);

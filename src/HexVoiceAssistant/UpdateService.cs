@@ -215,12 +215,22 @@ public static class UpdateService
             if (AppPaths.PathEquals(source, target))
                 throw new InvalidOperationException("The update helper must run from its temporary download location.");
             if (!File.Exists(source)) throw new FileNotFoundException("The update helper executable was not found.", source);
+            Version? previousVersion = null;
+            if (File.Exists(target) && TryGetFileVersion(target, out var installedVersion)) previousVersion = installedVersion;
 
             InstallationService.CopyExecutable(source, target, TimeSpan.FromSeconds(60));
             InstallationService.CleanInstallDirectoryExcept(target, removeStrayFiles: AppPaths.PathEquals(directory, AppPaths.DefaultInstallDirectory));
             AppPaths.SetInstallLocation(directory);
             InstallationService.EnsureStartMenuShortcut(force: true);
             InstallationService.RegisterInstalledApp();
+            try
+            {
+                WhatsNew.WritePendingUpdate(previousVersion);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn("WHATS_NEW_MARKER_FAILED: " + ex.Message);
+            }
             AppLog.Info("UPDATE_APPLIED: " + target);
             if (launch) InstallationService.LaunchInstalled();
             return 0;

@@ -14,6 +14,8 @@ internal sealed class CommandEditorDialog : Form
     private readonly TextBox _searchBox = new();
     private readonly ModernListBox _appList = new();
     private Panel? _appListHost;
+    private ModernScrollBar? _appScrollBar;
+    private bool _syncingAppScroll;
     private readonly Label _appPreview;
     private readonly TextBox _targetBox = new();
     private readonly TextBox _aliasesBox = new();
@@ -75,9 +77,17 @@ internal sealed class CommandEditorDialog : Form
         _appList.Dock = DockStyle.Fill;
         _appList.ApplyTheme(palette, palette.CardBackground);
         _appList.SelectedIndexChanged += (_, _) => OnAppSelected();
+        _appList.HandleCreated += (_, _) => { NativeScrollBars.Hide(_appList); SyncAppScrollBar(); };
+        _appList.ScrollChanged += (_, _) => { NativeScrollBars.Hide(_appList); SyncAppScrollBar(); };
+        _appList.Resize += (_, _) => { NativeScrollBars.Hide(_appList); SyncAppScrollBar(); };
+        _appScrollBar = new ModernScrollBar { Dock = DockStyle.Right, Width = 16, TabStop = false, Text = "Installed apps scroll", AccessibleName = "Installed apps scroll" };
+        _appScrollBar.ApplyTheme(palette, palette.CardBackground);
+        _appScrollBar.ValueChanged += (_, _) => ScrollAppsFromBar();
         _appListHost = new Panel { Dock = DockStyle.Fill, Height = 138, Padding = new Padding(1), BackColor = palette.CardBorder, Margin = new Padding(0, 3, 0, 3), AccessibleName = "Installed apps list" };
-        _appListHost.Resize += (_, _) => ApplyRoundedRegion(_appListHost, 10f);
+        _appListHost.Resize += (_, _) => { ApplyRoundedRegion(_appListHost, 10f); NativeScrollBars.Hide(_appList); SyncAppScrollBar(); };
         _appListHost.Controls.Add(_appList);
+        _appListHost.Controls.Add(_appScrollBar);
+        _appScrollBar.BringToFront();
         AddRow(root, _appListHost);
         _appPreview = MakeHint(_installedApps.Count == 0 ? "No installed apps were found. Browse for an EXE or shortcut, or type what to open below." : "Pick an app to fill what it opens and its close process, or type what to open below.", palette);
         _appPreview.AutoSize = false;
@@ -139,7 +149,7 @@ internal sealed class CommandEditorDialog : Form
             _targetBox.Text = existing.Target;
             _aliasesBox.Text = string.Join(", ", existing.Aliases);
             _processesBox.Text = string.Join(", ", existing.ProcessNames);
-            _appPreview.Text = "Current target: " + Shorten(existing.Target, 80);
+            _appPreview.Text = "Current: " + existing.Name;
         }
         FilterApps();
     }
@@ -154,6 +164,8 @@ internal sealed class CommandEditorDialog : Form
             _appList.Items.Clear();
             foreach (var choice in results) _appList.Items.Add(choice);
             _appList.EndUpdate();
+            NativeScrollBars.Hide(_appList);
+            SyncAppScrollBar();
             if (results.Count == 0 && string.IsNullOrWhiteSpace(_searchBox.Text))
                 _appPreview.Text = "No installed apps were found. Browse for an EXE or shortcut, or type what to open below.";
             else if (results.Count == 0)
@@ -163,6 +175,53 @@ internal sealed class CommandEditorDialog : Form
         {
             _updatingAppList = false;
         }
+    }
+
+    private void SyncAppScrollBar()
+    {
+        if (_syncingAppScroll || _appList.IsDisposed || _appScrollBar is null || _appScrollBar.IsDisposed) return;
+        NativeScrollBars.Hide(_appList);
+        var itemHeight = Math.Max(1, _appList.ItemHeight);
+        var items = _appList.Items.Count;
+        var visible = Math.Max(1, _appList.ClientSize.Height / itemHeight);
+        var maxTop = Math.Max(0, items - visible);
+        var viewport = Math.Max(1, _appList.ClientSize.Height);
+        var maxScroll = maxTop * itemHeight;
+        var top = Math.Clamp(Math.Max(0, _appList.TopIndex), 0, maxTop);
+        _syncingAppScroll = true;
+        try
+        {
+            _appScrollBar.SetRange(maxScroll + viewport, viewport);
+            _appScrollBar.SetValue(top * itemHeight);
+            _appList.AccessibleDescription = items == 0
+                ? "No installed apps"
+                : "Showing apps " + (top + 1) + " to " + Math.Min(items, top + visible) + " of " + items;
+        }
+        finally
+        {
+            _syncingAppScroll = false;
+        }
+    }
+
+    private void ScrollAppsFromBar()
+    {
+        if (_syncingAppScroll || _appList.IsDisposed || _appScrollBar is null || _appScrollBar.IsDisposed) return;
+        var itemHeight = Math.Max(1, _appList.ItemHeight);
+        var items = _appList.Items.Count;
+        var visible = Math.Max(1, _appList.ClientSize.Height / itemHeight);
+        var maxTop = Math.Max(0, items - visible);
+        var top = Math.Clamp(_appScrollBar.Value / itemHeight, 0, maxTop);
+        _syncingAppScroll = true;
+        try
+        {
+            if (_appList.TopIndex != top) _appList.TopIndex = top;
+            NativeScrollBars.Hide(_appList);
+        }
+        finally
+        {
+            _syncingAppScroll = false;
+        }
+        SyncAppScrollBar();
     }
 
     private void OnAppSelected()
@@ -175,8 +234,7 @@ internal sealed class CommandEditorDialog : Form
             var process = InstalledAppSearch.SuggestProcessName(choice);
             if (!string.IsNullOrWhiteSpace(process)) _processesBox.Text = process;
         }
-        var extra = choice.Aliases.Count > 0 ? " (also " + string.Join(", ", choice.Aliases.Take(3)) + ")" : string.Empty;
-        _appPreview.Text = "Selected: " + choice.Name + extra + " -> " + Shorten(choice.Target, 74);
+        _appPreview.Text = "Selected: " + choice.Name;
         SetError(string.Empty);
     }
 
@@ -197,7 +255,7 @@ internal sealed class CommandEditorDialog : Form
             var process = InstalledAppSearch.SuggestProcessNameForTarget(dialog.FileName);
             if (!string.IsNullOrWhiteSpace(process)) _processesBox.Text = process;
         }
-        _appPreview.Text = "Selected file: " + Shorten(dialog.FileName, 86);
+        _appPreview.Text = "Selected: " + Path.GetFileNameWithoutExtension(dialog.FileName);
         SetError(string.Empty);
     }
 
