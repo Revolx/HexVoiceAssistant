@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.19.1** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.20.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -36,7 +36,7 @@ For build and test requirements, see [Development](DEVELOPMENT.md).
 ## Install and first run
 
 1. Download the release from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases), or build it yourself with the [publish command](DEVELOPMENT.md#build-test-and-publish). Releases are produced by CI from v* tags; v0.19.0 is the current release and v0.6.0 was the first. Each release includes **`HexVoiceAssistant-<version>.exe`** (a versioned copy so downloads are easy to tell apart), **HexVoiceAssistant.exe** (the canonical name the updater expects), **SHA256SUMS.txt** (both EXE names and the same hash), and **LICENSE**.
-2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.19.1 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
+2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.20.0 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 3. The **license agreement** appears first, including for portable runs. Read it and choose **Agree and continue**, or **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user; the agreement is shown again only if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) is preselected. Use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back, then choose **Install**.
    - Custom folders must be new, empty, or contain only HexVoiceAssistant.exe (a dedicated app folder). Folders with unrelated files are rejected with an inline message and nothing is touched.
@@ -191,9 +191,11 @@ If **Hands-free** is selected but consent is missing or stale, the mode stays se
 
 ## Microphone source and hear-yourself test
 
-The **Microphone** card on **Hands-free** changes the microphone Hex uses and tests it. In 0.19.0 the microphone list preloads in the background when the app starts, so opening **Hands-free** later shows a ready dropdown. The themed dropdown opens smoothly and immediately, with native ComboBox accessibility retained. Refresh still re-reads the devices and Hex's current setting.
+The **Microphone** card on **Hands-free** changes the microphone Hex uses and tests it. The microphone list preloads in the background when the app starts, so opening **Hands-free** later shows a ready dropdown. In 0.20.0 **Microphone source** is a fully themed rounded select: click it (or press F4 / Alt+Down while focused) to open its dark rounded popup, then use the mouse, Up/Down/Home/End, type-ahead, Enter or Space to choose, and Esc to cancel. Hover, focus and the selected row use the accent styling; there is no native white border or arrow. Refresh still re-reads the devices and Hex's current setting.
 
 ![Microphone card on the Hands-free page](images/microphone-card.png)
+
+![Microphone source dropdown open with the current device checked](images/microphone-popup.png)
 
 - **Microphone source** lists **System default** plus every microphone hex devices reports, with the current Hex setting preselected. A configured device that is unplugged is kept and marked *not currently detected*. **Refresh** re-reads devices and the setting. Choosing a device writes Hex's microphone setting through hex settings apply; Hex still handles microphone capture for push-to-talk and hands-free. If Hex or the assistant is running, the change applies to the next capture; if a capture still uses the old source, stop and start the assistant. Hex 3.9.0+ is required.
 - **Hear yourself back (5s)** records up to 5 seconds from the selected source using Windows Multimedia and plays it back through your default speakers; choose **Stop and play back** to finish early. The recording is held in memory only — it is not saved to disk, logged, sent anywhere, or shared with Hex. Use headphones to avoid feedback. The card shows recording, playback, and completion status, and inline errors (device busy, unplugged, no audio).
@@ -358,6 +360,8 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 ![Themed tray menu with Commands, Settings, updates, and Exit](images/tray-menu.png)
 
 ## Loading screen and window layout
+
+**Skydive-inspired polish (0.20.0).** The microphone source is a rounded themed dropdown now, text fields have matching soft input shells (no white native borders), pages open immediately on click, and scrolling glides with the wheel or scrollbar. The whole app uses calmer near-black surfaces, softer borders, pill-shaped actions/navigation and a subtle accent glow; all seven themes were retuned. If you preferred the previous look, the light and named colour themes are still in **Appearance**.
 
 **No white flashes (0.19.1).** Pages now scroll without a native WinForms scrollbar at all, so clicking **Check for updates**, showing or hiding **What's new**, or switching pages no longer flashes white blocks or strips over the dark theme. If you saw them in 0.19.0, update to 0.19.1.
 

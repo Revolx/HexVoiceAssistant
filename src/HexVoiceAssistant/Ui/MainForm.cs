@@ -66,6 +66,20 @@ internal sealed partial class MainForm : Form
     private string _currentPageName = "Home";
     private AssistantState _currentState;
     private bool _layoutInProgress;
+    private int _layoutPasses;
+    private double _layoutMsTotal;
+    private bool _pageSwitchInProgress;
+    private bool _prelayoutBusy;
+    private sealed class PageLayoutCache
+    {
+        public int Width = -1;
+        public int ContentHeight;
+        public int UpdateCardHeight = -1;
+    }
+    private readonly Dictionary<ModernScrollPage, PageLayoutCache> _pageLayoutCache = new();
+    private readonly Queue<ModernScrollPage> _prelayoutQueue = new();
+    private System.Windows.Forms.Timer? _prelayoutTimer;
+    private string? _commandsSourceStamp;
     private bool _exitRequested;
     private bool _allowClose;
     private bool _shutdownStarted;
@@ -136,6 +150,7 @@ internal sealed partial class MainForm : Form
     private void InitializeInterfaceCore()
     {
         BuildLayout();
+        _commandsSourceStamp = ReadCommandsSourceStamp();
         BuildTray();
         WireEngineEvents();
         ApplyTheme();
@@ -147,6 +162,17 @@ internal sealed partial class MainForm : Form
         if (InstallationService.IsRunningInstalled())
             InstallationService.SyncStartWithWindows(_settings.StartWithWindows);
         _interfaceReady = true;
+
+        // Warm hidden pages once the window has real bounds (immediately when the workspace is built behind the
+        // loading view; on HandleCreated when tests/tray autostart build synchronously before the form is shown).
+        if (IsHandleCreated && _pageHost.ClientSize.Width > 0)
+        {
+            SchedulePagePrelayout();
+        }
+        else
+        {
+            HandleCreated += (_, _) => BeginInvoke(new Action(() => { if (!IsDisposed && _interfaceReady) SchedulePagePrelayout(); }));
+        }
 
         // Load the microphone list in the background so opening Hands-free later shows a ready, responsive dropdown.
         _ = EnsureMicrophoneLoadedAsync();
@@ -285,6 +311,7 @@ internal sealed partial class MainForm : Form
         // Custom themed page scrollbar; pages keep AutoScroll for wheel/keyboard scrolling while the native
         // non-client scrollbar is hidden.
         _pageScrollBar = new ModernScrollBar { Dock = DockStyle.Right, Width = 16, TabStop = false, Text = "Page scroll", AccessibleName = "Page scroll" };
+        _pageScrollBar.SmoothUserScroll = true;
         _pageScrollBar.ValueChanged += (_, _) => ScrollPageFromBar();
         _pageHost.Controls.Add(_pageScrollBar);
         _pageScrollBar.BringToFront();
@@ -366,6 +393,7 @@ internal sealed partial class MainForm : Form
         // the page offset; wheel scrolling is handled by the page.
         var page = new ModernScrollPage
         {
+            Name = name,
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
@@ -374,80 +402,223 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(0),
             Visible = false,
         };
-        page.Resize += (_, _) => LayoutPage(page);
+        page.Resize += (_, _) =>
+        {
+            if (_pageSwitchInProgress || _layoutInProgress || _prelayoutBusy) return;
+            LayoutPage(page);
+            SchedulePagePrelayout();
+        };
         page.Scrolled += (_, _) => SyncPageScrollBar();
         _pages[name] = page;
         _pageHost.Controls.Add(page);
         return page;
     }
 
+    /// <summary>Lays out the visible page when its size, content or theme changed; cached by width otherwise.</summary>
     private void LayoutPage(ModernScrollPage page)
     {
-        if (_layoutInProgress || page.IsDisposed || !page.Visible) return;
+        if (_layoutInProgress || page.IsDisposed || !page.Visible || _pageSwitchInProgress) return;
+        LayoutPageCore(page, force: false);
+    }
+
+    private void LayoutPageCore(ModernScrollPage page, bool force)
+    {
+        if (_layoutInProgress || page.IsDisposed) return;
         _layoutInProgress = true;
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
         try
         {
             // ModernScrollPage never uses AutoScroll, so there is no native scrollbar to show or leave a white
-            // ghost behind. Keep the current offset, re-fit the cards, then reapply it (clamped) and repaint.
+            // ghost behind. Keep the current offset, re-fit the cards, then reapply it (clamped).
             var scrollOffset = page.ScrollOffset;
             var fullWidth = page.ClientSize.Width;
-
+            var viewportHeight = page.ClientSize.Height;
+            if (fullWidth <= 0 || viewportHeight <= 0) return; // hidden page without bounds yet (pre-layout handles it)
             var width = Math.Max(280, fullWidth - page.Padding.Horizontal - 2);
-            var contentHeight = 0;
+            var updatesPage = _pages.TryGetValue("Updates", out var candidate) ? candidate : null;
+            var isUpdates = ReferenceEquals(updatesPage, page);
+            var updateCardHeight = isUpdates && _updateTopCard is not null ? _updateTopCard.Height : -1;
+            var cache = GetPageLayoutCache(page);
+            int contentHeight;
+            var reuse = !force
+                && cache.Width == fullWidth
+                && cache.ContentHeight > 0
+                && (!isUpdates || cache.UpdateCardHeight == updateCardHeight);
 
-            page.SuspendLayout();
-            try
+            if (reuse)
             {
-                foreach (Control child in page.Controls)
-                {
-                    if (child.Visible) child.Width = width;
-                }
-                page.PerformLayout();
-
-                // Cards fit their own content instead of using fixed heights: help text that wraps at narrow
-                // widths, larger fonts, and full-screen widths can no longer clip buttons such as Save phrases.
-                foreach (Control child in page.Controls)
-                {
-                    if (!child.Visible || child is not CardPanel { AutoFitHeight: true } card) continue;
-                    var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
-                    if (layout is null) continue;
-                    layout.PerformLayout();
-                    card.PerformLayout();
-                    var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
-                    var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
-                    var cardHeight = Math.Max(64, preferred + card.Padding.Vertical + 2);
-                    if (card.Height != cardHeight) card.Height = cardHeight;
-                }
-                page.PerformLayout();
-
-                contentHeight = page.Padding.Vertical;
-                foreach (Control child in page.Controls)
-                {
-                    if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
-                }
+                contentHeight = cache.ContentHeight;
                 page.ContentHeight = contentHeight;
             }
-            finally
+            else
             {
-                page.ResumeLayout(true);
+                page.SuspendLayout();
+                try
+                {
+                    foreach (Control child in page.Controls)
+                    {
+                        if (child.Visible) child.Width = width;
+                    }
+                    page.PerformLayout();
+
+                    // Cards fit their own content instead of using fixed heights: help text that wraps at narrow
+                    // widths, larger fonts, and full-screen widths can no longer clip buttons such as Save phrases.
+                    foreach (Control child in page.Controls)
+                    {
+                        if (!child.Visible || child is not CardPanel { AutoFitHeight: true } card) continue;
+                        var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
+                        if (layout is null) continue;
+                        layout.PerformLayout();
+                        card.PerformLayout();
+                        var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
+                        var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
+                        var cardHeight = Math.Max(64, preferred + card.Padding.Vertical + 2);
+                        if (card.Height != cardHeight) card.Height = cardHeight;
+                    }
+                    page.PerformLayout();
+
+                    contentHeight = page.Padding.Vertical;
+                    foreach (Control child in page.Controls)
+                    {
+                        if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
+                    }
+                    page.ContentHeight = contentHeight;
+                }
+                finally
+                {
+                    page.ResumeLayout(true);
+                }
+
+                cache.Width = fullWidth;
+                cache.ContentHeight = contentHeight;
+                cache.UpdateCardHeight = updateCardHeight;
             }
-            var maxScroll = Math.Max(0, contentHeight - page.ClientSize.Height);
+
+            var maxScroll = Math.Max(0, contentHeight - viewportHeight);
             page.SetScrollOffset(Math.Clamp(scrollOffset, 0, maxScroll));
-            page.Invalidate(true);
-            page.Update();
             UpdatePageScrollBar(page, contentHeight);
+            if (timing is not null)
+            {
+                _layoutPasses++;
+                _layoutMsTotal += timing.Elapsed.TotalMilliseconds;
+                UiTiming.Log("layout page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + fullWidth + " height=" + viewportHeight + " content=" + contentHeight + " cached=" + (reuse ? "1" : "0"));
+            }
         }
         finally
         {
             _layoutInProgress = false;
+            // The Commands page's inner list syncs its own scrollbar on Resize/Scroll, but those events fire while
+            // _layoutInProgress is set and are ignored; re-sync once the page layout has settled.
+            SyncCommandScrollBar();
         }
+    }
+
+    private PageLayoutCache GetPageLayoutCache(ModernScrollPage page)
+    {
+        if (!_pageLayoutCache.TryGetValue(page, out var cache))
+        {
+            cache = new PageLayoutCache();
+            _pageLayoutCache[page] = cache;
+        }
+        return cache;
     }
 
     /// <summary>Re-fits the visible page after dynamic content changed (state text, history rows, etc.).</summary>
     private void RelayoutCurrentPage()
     {
-        if (IsDisposed || _layoutInProgress) return;
-        if (_pages.TryGetValue(_currentPageName, out var page) && page.Visible) LayoutPage(page);
+        if (IsDisposed || _layoutInProgress || _pageSwitchInProgress) return;
+        // State text can change on hidden pages too (Home/Hands-free), so drop every cached measurement.
+        _pageLayoutCache.Clear();
+        if (_pages.TryGetValue(_currentPageName, out var page) && page.Visible) LayoutPageCore(page, force: true);
+    }
+
+    /// <summary>Warms hidden pages after startup and after a resize, one page per idle tick, so the first click is instant.</summary>
+    private void SchedulePagePrelayout()
+    {
+        if (IsDisposed || !_interfaceReady || _prelayoutBusy) return;
+        _prelayoutQueue.Clear();
+        foreach (var page in _pages.Values)
+        {
+            if (!page.IsDisposed && !page.Visible) _prelayoutQueue.Enqueue(page);
+        }
+        if (_prelayoutQueue.Count == 0) return;
+        if (_prelayoutTimer is null)
+        {
+            _prelayoutTimer = new System.Windows.Forms.Timer { Interval = 40 };
+            _prelayoutTimer.Tick += OnPrelayoutTick;
+        }
+        _prelayoutTimer.Start();
+    }
+
+    private void OnPrelayoutTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed || _prelayoutQueue.Count == 0)
+        {
+            _prelayoutTimer?.Stop();
+            return;
+        }
+        if (_layoutInProgress || _pageSwitchInProgress || _prelayoutBusy) return;
+        var page = _prelayoutQueue.Dequeue();
+        if (page.IsDisposed || page.Visible) return;
+        var targetWidth = _pageHost.ClientSize.Width - _pageScrollBar.Width;
+        var targetHeight = _pageHost.ClientSize.Height;
+        if (targetWidth <= 0 || targetHeight <= 0) return;
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+        _prelayoutBusy = true;
+        try
+        {
+            // WinForms reports every child of a hidden page as Visible=false, so a layout pass on a hidden
+            // page measures nothing. Present the page behind the current (opaque, full-size) page for the
+            // duration of the measurement: its controls become measurable, Windows never shows it in front,
+            // and it is hidden again on the next line.
+            page.Dock = DockStyle.None;
+            page.SetBounds(0, 0, targetWidth, targetHeight);
+            page.Visible = true;
+            try
+            {
+                LayoutPageCore(page, force: false);
+            }
+            finally
+            {
+                page.Visible = false;
+                page.Dock = DockStyle.Fill;
+            }
+            WarmHandles(page);
+        }
+        finally
+        {
+            _prelayoutBusy = false;
+        }
+        if (timing is not null)
+        {
+            UiTiming.Log("prelayout page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + targetWidth + " height=" + targetHeight + " remaining=" + _prelayoutQueue.Count);
+        }
+    }
+
+    private static void WarmHandles(Control root)
+    {
+        foreach (Control child in root.Controls)
+        {
+            if (child.IsDisposed) continue;
+            try { _ = child.Handle; } catch { }
+            WarmHandles(child);
+        }
+    }
+
+    private bool CommandsSourceChanged() => !string.Equals(_commandsSourceStamp, ReadCommandsSourceStamp(), StringComparison.Ordinal);
+
+    private static string ReadCommandsSourceStamp()
+    {
+        try
+        {
+            var info = new FileInfo(AppPaths.ConfigPath);
+            if (!info.Exists) return "missing";
+            return info.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + info.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch
+        {
+            return "error";
+        }
     }
 
     private void UpdatePageScrollBar(ModernScrollPage page, int contentHeight)
@@ -491,7 +662,8 @@ internal sealed partial class MainForm : Form
         {
             _syncingPageScroll = false;
         }
-        if (UiTestMode.Quiet && IsHandleCreated) BeginInvoke(new Action(() => MaybeCaptureUiForTest("page-" + (_currentPageName ?? "home").ToLowerInvariant() + "-scrolled")));
+        // One snapshot per settled scroll (an animation fires Scrolled on every frame).
+        if (UiTestMode.Quiet && IsHandleCreated && !page.IsScrollAnimating) BeginInvoke(new Action(() => MaybeCaptureUiForTest("page-" + (_currentPageName ?? "home").ToLowerInvariant() + "-scrolled")));
     }
 
     private void ScrollPageFromBar()
@@ -783,56 +955,88 @@ internal sealed partial class MainForm : Form
 
     private void ShowPage(string pageName)
     {
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+        _layoutPasses = 0;
+        _layoutMsTotal = 0;
         if (!_pages.TryGetValue(pageName, out var page))
         {
             pageName = "Home";
             page = _pages["Home"];
         }
 
-        foreach (var candidate in _pages.Values) candidate.Visible = false;
-        page.Visible = true;
-        page.BringToFront();
-        _currentPageName = pageName;
-
-        switch (pageName)
+        var alreadyShowing = page.Visible;
+        _pageSwitchInProgress = true;
+        var refreshCommands = false;
+        try
         {
-            case "Hands-free":
-                _pageTitle.Text = "Hands-free";
-                _pageSubtitle.Text = "Wake-phrase commands with live captions.";
-                _ = EnsureMicrophoneLoadedAsync();
-                break;
-            case "Appearance":
-                _pageTitle.Text = "Appearance";
-                _pageSubtitle.Text = "Choose the look and feel of your assistant.";
-                break;
-            case "Commands":
-                _pageTitle.Text = "Commands";
-                _pageSubtitle.Text = "Manage phrases and what they open, right inside the app.";
-                RefreshCommandsList();
-                break;
-            case "Updates":
-                _pageTitle.Text = "Updates";
-                _pageSubtitle.Text = "Keep Hex Voice Assistant current.";
-                break;
-            case "Settings":
-                _pageTitle.Text = "Settings";
-                _pageSubtitle.Text = "Startup behavior and advanced tools.";
-                break;
-            default:
-                _pageTitle.Text = "Home";
-                _pageSubtitle.Text = "Your assistant at a glance.";
-                break;
+            if (!alreadyShowing)
+            {
+                // Bring the incoming page to the front BEFORE showing it: that way its Dock=Fill bounds are
+                // worked out once, at the final (scrollbar-reserved) width, instead of a transient full-width
+                // layout followed by an immediate re-layout after BringToFront.
+                foreach (var candidate in _pages.Values) candidate.Visible = false;
+                page.BringToFront();
+                page.Visible = true;
+            }
+            _currentPageName = pageName;
+
+            switch (pageName)
+            {
+                case "Hands-free":
+                    _pageTitle.Text = "Hands-free";
+                    _pageSubtitle.Text = "Wake-phrase commands with live captions.";
+                    _ = EnsureMicrophoneLoadedAsync();
+                    break;
+                case "Appearance":
+                    _pageTitle.Text = "Appearance";
+                    _pageSubtitle.Text = "Choose the look and feel of your assistant.";
+                    break;
+                case "Commands":
+                    _pageTitle.Text = "Commands";
+                    _pageSubtitle.Text = "Manage phrases and what they open, right inside the app.";
+                    // Rebuilding every command row is the single most expensive part of opening this page.
+                    // Do it only when applications.json changed since the list was last built (edits, restores
+                    // and hand-edited/corrupt files all change the file stamp).
+                    refreshCommands = CommandsSourceChanged();
+                    if (refreshCommands) RefreshCommandsList();
+                    break;
+                case "Updates":
+                    _pageTitle.Text = "Updates";
+                    _pageSubtitle.Text = "Keep Hex Voice Assistant current.";
+                    break;
+                case "Settings":
+                    _pageTitle.Text = "Settings";
+                    _pageSubtitle.Text = "Startup behavior and advanced tools.";
+                    break;
+                default:
+                    _pageTitle.Text = "Home";
+                    _pageSubtitle.Text = "Your assistant at a glance.";
+                    break;
+            }
+
+            _navHome.Selected = pageName == "Home";
+            _navHandsFree.Selected = pageName == "Hands-free";
+            _navAppearance.Selected = pageName == "Appearance";
+            _navCommands.Selected = pageName == "Commands";
+            _navUpdates.Selected = pageName == "Updates";
+            _navSettings.Selected = pageName == "Settings";
+
+            // Update every dynamic label first; the single layout pass below then measures the fresh content.
+            RefreshHandsFreeUi();
+        }
+        finally
+        {
+            _pageSwitchInProgress = false;
         }
 
-        _navHome.Selected = pageName == "Home";
-        _navHandsFree.Selected = pageName == "Hands-free";
-        _navAppearance.Selected = pageName == "Appearance";
-        _navCommands.Selected = pageName == "Commands";
-        _navUpdates.Selected = pageName == "Updates";
-        _navSettings.Selected = pageName == "Settings";
-        LayoutPage(page);
+        if (refreshCommands) _pageLayoutCache.Remove(page);
+        LayoutPageCore(page, force: refreshCommands);
         if (pageName == "Updates") RelayoutUpdateCard();
-        RefreshHandsFreeUi();
+        if (pageName == "Commands") _commandsSourceStamp = ReadCommandsSourceStamp();
+        if (timing is not null)
+        {
+            UiTiming.Log("showpage page=" + pageName + " totalMs=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " layouts=" + _layoutPasses + " layoutMs=" + _layoutMsTotal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+        }
         if (UiTestMode.Quiet && IsHandleCreated) BeginInvoke(new Action(() => MaybeCaptureUiForTest("page-" + pageName.ToLowerInvariant())));
     }
 

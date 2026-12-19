@@ -7,6 +7,7 @@ namespace HexVoiceAssistant;
 /// <summary>Themes the tray context menu so its dropdown matches the app instead of the default system menu.</summary>
 internal sealed class ModernMenuRenderer : ToolStripProfessionalRenderer
 {
+    private const float MenuRadius = 11f;
     private readonly ThemePalette _palette;
 
     public ModernMenuRenderer(ThemePalette palette) : base(new ModernColorTable(palette))
@@ -26,16 +27,29 @@ internal sealed class ModernMenuRenderer : ToolStripProfessionalRenderer
         var strip = e.ToolStrip;
         if (strip.Width <= 0 || strip.Height <= 0) return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        UiDrawing.DrawRounded(e.Graphics, new RectangleF(0.5f, 0.5f, strip.Width - 1f, strip.Height - 1f), _palette.CardBorder, 11f, 1f);
+        e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        UiDrawing.DrawRounded(e.Graphics, new RectangleF(0.5f, 0.5f, strip.Width - 1f, strip.Height - 1f), _palette.CardBorder, MenuRadius, 1f);
     }
 
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
         if (!e.Item.Selected && !e.Item.Pressed) return;
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var graphics = e.Graphics;
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var bounds = new RectangleF(4f, 1.5f, Math.Max(1f, e.Item.Width - 8f), Math.Max(1f, e.Item.Height - 3f));
-        var fill = e.Item.Pressed ? _palette.Accent : _palette.SelectedBackground;
-        UiDrawing.FillRounded(e.Graphics, bounds, fill, 8f);
+        var radius = Math.Min(Math.Max(2f, bounds.Height / 2f), 10f);
+        if (e.Item.Pressed)
+        {
+            UiDrawing.FillRoundedGradient(graphics, bounds,
+                UiDrawing.Blend(_palette.Accent, Color.White, _palette.IsDark ? 0.12 : 0.05), _palette.Accent, radius);
+        }
+        else
+        {
+            // Soft tinted selection, matching the sidebar pills; a hairline rim keeps it crisp on any card surface.
+            UiDrawing.FillRounded(graphics, bounds, _palette.SelectedBackground, radius);
+            UiDrawing.DrawRounded(graphics, new RectangleF(bounds.X + 0.5f, bounds.Y + 0.5f, bounds.Width - 1f, bounds.Height - 1f),
+                UiDrawing.Blend(_palette.SelectedBackground, _palette.Accent, 0.28), Math.Max(0f, radius - 0.5f), 1f);
+        }
     }
 
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
@@ -48,7 +62,7 @@ internal sealed class ModernMenuRenderer : ToolStripProfessionalRenderer
     {
         var y = e.Item.Height / 2;
         using var pen = new Pen(_palette.Divider, 1f);
-        e.Graphics.DrawLine(pen, 12, y, Math.Max(12, e.Item.Width - 12), y);
+        e.Graphics.DrawLine(pen, 14, y, Math.Max(14, e.Item.Width - 14), y);
     }
 
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)

@@ -11,7 +11,7 @@ internal sealed partial class MainForm
     }
 
     private readonly ModernComboBox _micSourceCombo = new();
-    private readonly ModernButton _micRefreshButton = new() { Text = "Refresh", Kind = ButtonKind.Secondary, Size = new Size(104, 36), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _micRefreshButton = new() { Text = "Refresh", Kind = ButtonKind.Secondary, Size = new Size(104, 42), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _micTestButton = new() { Text = "Hear yourself back (5s)", Kind = ButtonKind.Secondary, Size = new Size(190, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private Label? _micSourceStatus;
     private Label? _micTestStatus;
@@ -41,7 +41,8 @@ internal sealed partial class MainForm
         sourceRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _micSourceCombo.AccessibleName = "Microphone source";
         _micSourceCombo.Dock = DockStyle.Fill;
-        _micSourceCombo.Margin = new Padding(0, 2, 10, 0);
+        _micSourceCombo.MinimumSize = new Size(160, 42);
+        _micSourceCombo.Margin = new Padding(0, 0, 10, 0);
         _micSourceCombo.SelectedIndexChanged += OnMicrophoneSelectedIndexChanged;
         _micRefreshButton.Click += async (_, _) => await LoadMicrophoneAsync(force: true);
         sourceRow.Controls.Add(_micSourceCombo, 0, 0);
@@ -151,6 +152,7 @@ internal sealed partial class MainForm
                 }
             }
             if (_micSourceCombo.SelectedIndex != selected) _micSourceCombo.SelectedIndex = selected;
+            _micSourceCombo.Invalidate();
         }
         finally
         {

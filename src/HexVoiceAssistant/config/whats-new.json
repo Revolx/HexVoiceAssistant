@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.20.0",
+      "title": "Skydive-inspired polish: custom inputs, instant pages, silky scrolling",
+      "changes": [
+        "The microphone source is now a fully themed rounded dropdown, and every text field (Commands search, wake/stop phrases, the command editor and installer path) matches it — no more native white borders or arrows.",
+        "Pages switch immediately when clicked: layouts are prepared ahead of time and navigation no longer waits on a full repaint.",
+        "Scrolling now glides: the mouse wheel moves the page in short eased steps wherever you point, scrollbar track clicks glide, and dragging stays responsive.",
+        "A Skydive-inspired refresh: calmer near-black surfaces, softer borders, pill-shaped actions and navigation, rounder cards, cleaner headings and a subtle blue accent glow across all seven themes."
+      ]
+    },
+    {
       "version": "0.19.1",
       "title": "No more white flashes",
       "changes": [
