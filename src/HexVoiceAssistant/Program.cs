@@ -8,6 +8,7 @@ internal enum AppMode
     Normal,
     Portable,
     ApplyUpdate,
+    Uninstall,
     UninstallWorker,
 }
 
@@ -33,6 +34,9 @@ internal sealed record CommandLineOptions(AppMode Mode, bool StartMinimized, int
                     break;
                 case "--apply-update":
                     mode = AppMode.ApplyUpdate;
+                    break;
+                case "--uninstall":
+                    mode = AppMode.Uninstall;
                     break;
                 case "--uninstall-worker":
                     mode = AppMode.UninstallWorker;
@@ -106,6 +110,11 @@ internal static class Program
             return InstallationService.RunUninstallWorker(options.ParentPid, options.RemoveData);
         }
 
+        if (options.Mode == AppMode.Uninstall)
+        {
+            return RunInteractiveUninstall();
+        }
+
         if (Path.GetFileNameWithoutExtension(AppPaths.CurrentExecutablePath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
             MessageBox.Show(
@@ -129,7 +138,21 @@ internal static class Program
         {
             try
             {
-                var warning = InstallationService.InstallSelf();
+                var installSettings = SettingsStore.Load();
+                var installPalette = ThemeCatalog.Resolve(installSettings.Theme, ThemeCatalog.SystemPrefersDark());
+                using var installDialog = new InstallProgressDialog(installPalette, AppPaths.InstallDirectory);
+                var warning = installDialog.Run(progress => InstallationService.InstallSelf(progress));
+                if (!installDialog.Succeeded)
+                {
+                    var message = installDialog.ErrorMessage ?? "The installation did not complete.";
+                    AppLog.Error("INSTALL_FAILED: " + message);
+                    MessageBox.Show(
+                        "Hex Voice Assistant could not be installed:" + Environment.NewLine + Environment.NewLine + message,
+                        AppInfo.Name,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                    return 1;
+                }
                 if (!string.IsNullOrEmpty(warning))
                     MessageBox.Show(warning, AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 instance.Dispose();
@@ -150,13 +173,15 @@ internal static class Program
 
         if (options.Mode != AppMode.Portable && InstallationService.IsRunningInstalled())
         {
-            // Repair the Start Menu entry for installs that predate it (or if it was removed).
+            // Repair entries for installs that predate Start Menu/Installed apps registration (or if they were removed).
             InstallationService.EnsureStartMenuShortcut();
+            InstallationService.EnsureInstalledRegistration();
         }
 
         using var service = new VoiceAssistantService();
         using var form = new MainForm(service, options);
         instance.SetShowHandler(form.ShowFromTray);
+        instance.SetExitForUninstallHandler(form.RequestExitForUninstall);
         _ = Task.Run(() =>
         {
             UpdateService.CleanupLeftovers();
@@ -164,6 +189,54 @@ internal static class Program
         });
         Application.Run(form);
         return 0;
+    }
+
+    /// <summary>Windows Settings → Installed apps launches the installed EXE with --uninstall.</summary>
+    private static int RunInteractiveUninstall()
+    {
+        if (!AppPaths.IsCurrentProcessInstalled || !File.Exists(AppPaths.InstalledExePath))
+        {
+            MessageBox.Show(
+                "Hex Voice Assistant is not installed for this Windows account.",
+                AppInfo.Name,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return 1;
+        }
+
+        var settings = SettingsStore.Load();
+        var palette = ThemeCatalog.Resolve(settings.Theme, ThemeCatalog.SystemPrefersDark());
+        using var dialog = new UninstallDialog(palette, AppPaths.InstallDirectory, AppPaths.DataRoot);
+        if (dialog.ShowDialog() != DialogResult.OK) return 0;
+
+        var removeData = dialog.RemoveEverything;
+        AppLog.Info("UNINSTALL_REQUESTED removeData=" + removeData + " source=installed-apps");
+        SingleInstance.SignalExitForUninstall();
+        if (!InstallationService.WaitForInstalledProcessesToExit(TimeSpan.FromSeconds(15)))
+        {
+            MessageBox.Show(
+                "Hex Voice Assistant is still running or finishing a task. Exit it from the tray, then try uninstalling again.",
+                AppInfo.Name,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return 1;
+        }
+
+        try
+        {
+            InstallationService.LaunchUninstallWorker(removeData);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("UNINSTALL_START_FAILED: " + ex);
+            MessageBox.Show(
+                "Uninstall could not start:" + Environment.NewLine + Environment.NewLine + ex.Message,
+                AppInfo.Name,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return 1;
+        }
     }
 
     private static bool EnsureLicenseAccepted()

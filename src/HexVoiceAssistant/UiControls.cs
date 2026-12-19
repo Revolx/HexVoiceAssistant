@@ -16,6 +16,7 @@ internal enum ButtonKind
     Ghost,
     Link,
     DangerSubtle,
+    Danger,
 }
 
 internal sealed class ModernButton : Button, IThemedControl
@@ -88,6 +89,11 @@ internal sealed class ModernButton : Button, IThemedControl
                     text = palette.Danger;
                     border = UiDrawing.Blend(_surface, palette.Danger, 0.55);
                     break;
+                case ButtonKind.Danger:
+                    fill = _pressed ? UiDrawing.Blend(palette.Danger, Color.Black, 0.25) :
+                        _hovered ? UiDrawing.Blend(palette.Danger, Color.Black, 0.12) : palette.Danger;
+                    text = Color.White;
+                    break;
                 default:
                     fill = _pressed ? UiDrawing.Blend(palette.SecondaryButtonHover, palette.TextPrimary, palette.IsDark ? 0.10 : 0.06) :
                         _hovered ? palette.SecondaryButtonHover : palette.SecondaryButtonBackground;
@@ -112,7 +118,7 @@ internal sealed class ModernButton : Button, IThemedControl
 
         if (Focused && ShowFocusCues)
         {
-            var focusColor = Kind == ButtonKind.Primary ? palette.AccentText : palette.Accent;
+            var focusColor = Kind == ButtonKind.Primary ? palette.AccentText : Kind == ButtonKind.Danger ? Color.White : palette.Accent;
             UiDrawing.DrawRounded(graphics, new RectangleF(2f, 2f, Width - 4f, Height - 4f), UiDrawing.Blend(_surface, focusColor, 0.7), 8f, 1.5f);
         }
     }

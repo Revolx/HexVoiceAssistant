@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security;
+using Microsoft.Win32;
 
 namespace HexVoiceAssistant;
 
@@ -10,19 +12,23 @@ public static class InstallationService
 
     public static bool IsRunningInstalled() => AppPaths.IsCurrentProcessInstalled;
 
-    public static string? InstallSelf()
+    public static string? InstallSelf(Action<int, string>? progress = null)
     {
         var source = AppPaths.CurrentExecutablePath;
         var target = AppPaths.InstalledExePath;
+        progress?.Invoke(8, "Preparing install folder...");
         Directory.CreateDirectory(AppPaths.InstallDirectory);
 
         if (!AppPaths.PathEquals(source, target))
         {
+            progress?.Invoke(18, "Copying " + AppInfo.ExecutableName + "...");
             CopyExecutable(source, target, TimeSpan.FromSeconds(15));
         }
+        progress?.Invoke(52, "Cleaning install folder...");
         CleanInstallDirectoryExcept(target);
 
         var warnings = new List<string>();
+        progress?.Invoke(62, "Creating Desktop shortcut...");
         try
         {
             ShortcutService.Create(AppPaths.DesktopShortcutPath, target, null, AppPaths.InstallDirectory, AppInfo.Name);
@@ -33,6 +39,7 @@ public static class InstallationService
             AppLog.Error("DESKTOP_SHORTCUT_FAILED: " + ex.Message);
         }
 
+        progress?.Invoke(74, "Creating Start Menu shortcut...");
         try
         {
             // The Start Menu shortcut is what makes the app appear in Windows Search for "Hex" / "Voice Assistant".
@@ -45,7 +52,93 @@ public static class InstallationService
             AppLog.Error("START_MENU_SHORTCUT_FAILED: " + ex.Message);
         }
 
+        progress?.Invoke(86, "Registering with Windows...");
+        var registrationError = RegisterInstalledApp();
+        if (!string.IsNullOrEmpty(registrationError)) warnings.Add(registrationError);
+
+        progress?.Invoke(96, "Finishing up...");
+        AppLog.Info("INSTALL_COMPLETED: " + target);
         return warnings.Count == 0 ? null : string.Join(Environment.NewLine + Environment.NewLine, warnings);
+    }
+
+    /// <summary>
+    /// Registers (or refreshes) the per-user Windows "Installed apps" entry under HKCU. This is what makes the app
+    /// visible in Settings → Apps → Installed apps and gives Windows an Uninstall button that launches the app's own
+    /// uninstall dialog. Returns an error message instead of throwing so install/update can continue.
+    /// </summary>
+    public static string? RegisterInstalledApp()
+    {
+        var exe = AppPaths.InstalledExePath;
+        if (!File.Exists(exe)) return "The Windows Installed apps entry could not be updated because the installed executable was not found.";
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(AppPaths.UninstallRegistryKeyPath, writable: true)
+                ?? throw new InvalidOperationException("Could not create the per-user Installed apps registry key.");
+            var existingDate = key.GetValue("InstallDate") as string;
+            var installDate = !string.IsNullOrWhiteSpace(existingDate) && existingDate.Length == 8
+                ? existingDate
+                : DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            key.SetValue("DisplayName", AppInfo.Name, RegistryValueKind.String);
+            key.SetValue("DisplayVersion", AppInfo.VersionText, RegistryValueKind.String);
+            key.SetValue("Publisher", "Revolx", RegistryValueKind.String);
+            key.SetValue("DisplayIcon", exe + ",0", RegistryValueKind.String);
+            key.SetValue("InstallLocation", AppPaths.InstallDirectory, RegistryValueKind.String);
+            key.SetValue("UninstallString", "\"" + exe + "\" --uninstall", RegistryValueKind.String);
+            key.SetValue("InstallDate", installDate, RegistryValueKind.String);
+            key.SetValue("EstimatedSize", EstimateSizeKb(exe), RegistryValueKind.DWord);
+            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+            key.SetValue("URLInfoAbout", AppInfo.RepositoryUrl, RegistryValueKind.String);
+            key.SetValue("Comments", "Wake-phrase voice commands for Windows. Works with Hex.", RegistryValueKind.String);
+            AppLog.Info("INSTALLED_APPS_REGISTERED: version=" + AppInfo.VersionText);
+            return null;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException or IOException or InvalidOperationException or ArgumentException)
+        {
+            AppLog.Warn("INSTALLED_APPS_REGISTER_FAILED: " + ex.Message);
+            return "The app was installed, but the Windows Installed apps entry could not be updated:" + Environment.NewLine + ex.Message;
+        }
+    }
+
+    /// <summary>Repairs the Installed apps entry for installed launches/upgrades when it is missing or stale.</summary>
+    public static void EnsureInstalledRegistration()
+    {
+        if (!AppPaths.IsCurrentProcessInstalled) return;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(AppPaths.UninstallRegistryKeyPath);
+            var version = key?.GetValue("DisplayVersion") as string;
+            var uninstall = key?.GetValue("UninstallString") as string;
+            var expected = "\"" + AppPaths.InstalledExePath + "\" --uninstall";
+            if (key is not null
+                && string.Equals(version, AppInfo.VersionText, StringComparison.Ordinal)
+                && string.Equals(uninstall, expected, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException or IOException or InvalidOperationException or ArgumentException)
+        {
+            AppLog.Warn("INSTALLED_APPS_READ_FAILED: " + ex.Message);
+        }
+        RegisterInstalledApp();
+    }
+
+    private static int EstimateSizeKb(string exe)
+    {
+        try { return (int)Math.Clamp(new FileInfo(exe).Length / 1024L, 1L, int.MaxValue); }
+        catch { return 1; }
+    }
+
+    private static void UnregisterInstalledApp()
+    {
+        try
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(AppPaths.UninstallRegistryKeyPath, throwOnMissingSubKey: false);
+            AppLog.Info("INSTALLED_APPS_UNREGISTERED");
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException or IOException or InvalidOperationException or ArgumentException)
+        {
+            AppLog.Warn("INSTALLED_APPS_UNREGISTER_FAILED: " + ex.Message);
+        }
     }
 
     /// <summary>
@@ -201,6 +294,7 @@ public static class InstallationService
             if (currentDirectory is not null && AppPaths.PathEquals(currentDirectory, installDirectory))
                 throw new InvalidOperationException("The uninstall helper must run from a temporary location.");
 
+            UnregisterInstalledApp();
             TryDeleteFile(AppPaths.DesktopShortcutPath);
             TryDeleteFile(AppPaths.StartMenuShortcutPath);
             TryDeleteFile(AppPaths.StartupShortcutPath);
@@ -217,6 +311,47 @@ public static class InstallationService
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
             return 1;
+        }
+    }
+
+    /// <summary>
+    /// Waits for all running copies of the installed EXE (other than this process) to exit. Used by the
+    /// interactive --uninstall mode (Windows Installed apps) after asking the main window to close.
+    /// </summary>
+    public static bool WaitForInstalledProcessesToExit(TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!AnyInstalledProcessRunning()) return true;
+            Thread.Sleep(150);
+        }
+        return !AnyInstalledProcessRunning();
+    }
+
+    private static bool AnyInstalledProcessRunning()
+    {
+        Process[] processes;
+        try { processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(AppInfo.ExecutableName)); }
+        catch { return false; }
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (process.Id != Environment.ProcessId && AppPaths.PathEquals(process.MainModule?.FileName, AppPaths.InstalledExePath)) return true;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                {
+                    // The process exited while being inspected; ignore it.
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            foreach (var process in processes) process.Dispose();
         }
     }
 

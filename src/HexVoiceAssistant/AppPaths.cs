@@ -27,6 +27,10 @@ public static class AppPaths
     public static string StartMenuShortcutPath =>
         Path.Combine(Override("HEXVOICE_START_MENU_DIR") ?? Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppInfo.Name + ".lnk");
 
+    /// <summary>Per-user Add/Remove Programs key so Windows "Installed apps" lists the app and can uninstall it.</summary>
+    public static string UninstallRegistryKeyPath =>
+        RawOverride("HEXVOICE_UNINSTALL_REGISTRY_KEY") ?? @"Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant";
+
     public static string CurrentExecutablePath =>
         Environment.ProcessPath ?? throw new InvalidOperationException("Unable to determine the current executable path.");
 
@@ -59,5 +63,11 @@ public static class AppPaths
     {
         var value = Environment.GetEnvironmentVariable(name);
         return string.IsNullOrWhiteSpace(value) ? null : Path.GetFullPath(value);
+    }
+
+    private static string? RawOverride(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 }

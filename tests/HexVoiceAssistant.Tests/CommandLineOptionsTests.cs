@@ -90,6 +90,17 @@ public class CommandLineOptionsTests
     }
 
     [Fact]
+    public void Parse_Uninstall_IsInteractiveUninstallMode()
+    {
+        var options = CommandLineOptions.Parse(new[] { "--uninstall" });
+        Assert.Equal(AppMode.Uninstall, options.Mode);
+        Assert.False(options.RemoveData);
+        Assert.False(options.NoLaunch);
+        Assert.Equal(0, options.ParentPid);
+        Assert.False(options.StartMinimized);
+    }
+
+    [Fact]
     public void Parse_ParentPidBeforeMode_IsOrderIndependent()
     {
         var options = CommandLineOptions.Parse(new[] { "--parent-pid", "2468", "--apply-update" });
@@ -123,6 +134,10 @@ public class CommandLineOptionsTests
     [InlineData("--uninstall-worker --portable", "UninstallWorker")]
     [InlineData("--apply-update --uninstall-worker", "UninstallWorker")]
     [InlineData("--uninstall-worker --apply-update", "ApplyUpdate")]
+    [InlineData("--portable --uninstall", "Uninstall")]
+    [InlineData("--uninstall --portable", "Uninstall")]
+    [InlineData("--uninstall --uninstall-worker", "UninstallWorker")]
+    [InlineData("--uninstall --apply-update", "ApplyUpdate")]
     public void Parse_SpecialModesWinOverPortable(string commandLine, string expectedMode)
     {
         var options = ParseCommandLine(commandLine);
