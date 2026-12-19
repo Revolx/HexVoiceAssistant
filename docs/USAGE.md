@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.21.1** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.21.2** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -36,7 +36,7 @@ For build and test requirements, see [Development](DEVELOPMENT.md).
 ## Install and first run
 
 1. Download the release from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases), or build it yourself with the [publish command](DEVELOPMENT.md#build-test-and-publish). Releases are produced by CI from v* tags; v0.19.0 is the current release and v0.6.0 was the first. Each release includes **`HexVoiceAssistant-<version>.exe`** (a versioned copy so downloads are easy to tell apart), **HexVoiceAssistant.exe** (the canonical name the updater expects), **SHA256SUMS.txt** (both EXE names and the same hash), and **LICENSE**.
-2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.21.1 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
+2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.21.2 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 3. The **license agreement** appears first, including for portable runs. Read it and choose **Agree and continue**, or **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user; the agreement is shown again only if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) is preselected. Use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back, then choose **Install**.
    - Custom folders must be new, empty, or contain only HexVoiceAssistant.exe (a dedicated app folder). Folders with unrelated files are rejected with an inline message and nothing is touched.
@@ -362,6 +362,8 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 ![Themed tray menu with Commands, Settings, updates, and Exit](images/tray-menu.png)
 
 ## Loading screen and window layout
+
+**Microphone menu and the wheel (0.21.2).** Scrolling the wheel while the **Microphone source** menu is open just closes it — the menu no longer moves with the page and the page does not scroll underneath. Wheel over the popup also closes it. Changing a silence-grace pill with hands-free on no longer re-fits the Hands-free page at all, and toggling hands-free does only a measure-only pass.
 
 **No button-click flashes (0.21.1).** Clicking **Refresh**, a listening-bar position pill, a silence-grace pill, **Save phrases**, **Check for updates** or other controls no longer re-lays out and repaints the whole page; only the values that changed update, and a re-fit is skipped when the measured heights are unchanged. The Updates card still expands for What's new and download progress, but does not re-lay out the page for status text that fits the same height.
 

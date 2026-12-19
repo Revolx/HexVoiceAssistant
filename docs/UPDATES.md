@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.21.1** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.21.2** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.21.1 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.21.1.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.21.1.0** and ProductVersion **0.21.1**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.21.2 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.21.2.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.21.2.0** and ProductVersion **0.21.2**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -124,7 +124,7 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.21.1 release notes](#0211-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.21.2 release notes](#0212-release-notes).
 
 ### How the app decides what to show
 
@@ -145,9 +145,18 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.21.2 release notes
+
+**0.21.2 — current release**
+
+- **Microphone source menu + wheel:** with the custom dropdown open, a mouse wheel now closes the menu and is swallowed — it no longer scrolls the page underneath or moves the menu; wheel over the popup closes it too.
+- **Grace pill / hands-free toggle:** Home and Hands-free layout signatures are separate and only include AutoSize labels whose text can change geometry. Saving grace with hands-free on now produces **zero** page layout calls (measured refresh 1.6ms); hands-free toggle does one measure-only pass, content unchanged, refresh ~12.6ms including ~6ms settings save.
+- **Review + memory:** single self-contained 63MB EXE, no child processes, four data files (~20KB); baseline ~115MB working set / ~38MB private (installed idle). Temp-app stress probe: 60 page switches, 20 popup open/close, 8 toggle cycles, 20 pill clicks → handles 398→392, GDI 53→56, USER 298→300, no popup leftovers, private 23→54.5MB, WS 73→109MB. No leaks observed.
+- **Unchanged:** visual design, settings, commands, mic, shortcuts, update behavior, SmartScreen (unsigned).
+
 ## 0.21.1 release notes
 
-**0.21.1 — current release**
+**0.21.1 — previous release**
 
 - **No more click flashes:** `RefreshHandsFreeUi` ran on every button/state refresh and unconditionally forced a full page re-layout, re-themed all grace/overlay buttons, and repainted the page — so Refresh, option pills, Save phrases, Check for updates and other clicks could look like the app was loading again. It now computes a layout signature and only re-fits Home/Hands-free when a layout-relevant value actually changed; unchanged buttons are not re-themed.
 - **Measure before re-laying out:** a forced page relayout now measures each auto-fit card first and skips resizing/repositioning/repainting the page when heights are unchanged. The Updates card only re-lays out the page when its height really changes; What's new and progress still expand.
@@ -205,8 +214,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.21.1 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.21.2 is offered to a 0.21.1 app; v0.21.1 is not.
+- Confirm the running version on **Updates**. v0.21.2 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.21.3 is offered to a 0.21.2 app; v0.21.2 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.

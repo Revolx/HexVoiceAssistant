@@ -122,6 +122,7 @@ internal sealed partial class MainForm
 
     private void SaveSettings()
     {
+        var timing = UiTiming.Enabled ? System.Diagnostics.Stopwatch.StartNew() : null;
         try
         {
             SettingsStore.Save(_settings);
@@ -130,6 +131,10 @@ internal sealed partial class MainForm
         {
             AppLog.Error("SETTINGS_SAVE_FAILED: " + ex.Message);
             SetUpdateStatus("Could not save settings: " + ex.Message);
+        }
+        finally
+        {
+            if (timing is not null) UiTiming.Log("savesettings ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
         }
     }
 

@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.21.2",
+      "title": "Dismiss the microphone menu on scroll; quieter grace and toggle",
+      "changes": [
+        "Scrolling the mouse wheel while the microphone-source menu is open now simply closes the menu — it no longer scrolls the page underneath or moves the menu. Wheel over the popup itself closes it too.",
+        "Home and Hands-free layout tracking is now separate and only considers labels whose text can change geometry: changing silence grace with hands-free on triggers no page layout at all, toggling hands-free does one measure-only pass, and fixed-height status text never triggers layout.",
+        "Reviewed the running app: one self-contained 63 MB EXE, no child processes, four small data files (~20 KB); after 60 page switches, 20 popup open/close cycles, 8 hands-free toggles and 20 pill clicks, handles stayed flat (~392–404), GDI 53→56 and no popup windows were left behind.",
+        "No settings, commands, microphone, shortcut or update behavior changes; SmartScreen is still unsigned."
+      ]
+    },
+    {
       "version": "0.21.1",
       "title": "No more flashes when clicking buttons",
       "changes": [
