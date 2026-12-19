@@ -10,16 +10,16 @@ internal sealed class CommandEditorDialog : Form
     private readonly CommandMapping? _existing;
     private readonly Func<CommandMapping, string?> _save;
     private readonly IReadOnlyList<InstalledAppChoice> _installedApps;
-    private readonly TextBox _phraseBox = new();
-    private readonly TextBox _searchBox = new();
+    private readonly ModernTextBox _phraseBox = new();
+    private readonly ModernTextBox _searchBox = new();
     private readonly ModernListBox _appList = new();
     private Panel? _appListHost;
     private ModernScrollBar? _appScrollBar;
     private bool _syncingAppScroll;
     private readonly Label _appPreview;
-    private readonly TextBox _targetBox = new();
-    private readonly TextBox _aliasesBox = new();
-    private readonly TextBox _processesBox = new();
+    private readonly ModernTextBox _targetBox = new();
+    private readonly ModernTextBox _aliasesBox = new();
+    private readonly ModernTextBox _processesBox = new();
     private readonly Label _errorLabel;
     private readonly ModernButton _saveButton;
     private readonly ModernButton _cancelButton;
@@ -61,7 +61,7 @@ internal sealed class CommandEditorDialog : Form
         ClientSize = new Size(700, 690);
         AutoScroll = true;
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 0, Padding = new Padding(26, 20, 26, 18), Margin = new Padding(0), BackColor = palette.CardBackground, AutoSize = true };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 0, Padding = new Padding(26, 14, 26, 12), Margin = new Padding(0), BackColor = palette.CardBackground, AutoSize = true };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         var heading = MakeLabel(existing is null ? "Add command" : "Edit command", 17F, FontStyle.Bold, palette.TextPrimary);
@@ -89,7 +89,7 @@ internal sealed class CommandEditorDialog : Form
         _appScrollBar = new ModernScrollBar { Dock = DockStyle.Right, Width = 16, TabStop = false, Text = "Installed apps scroll", AccessibleName = "Installed apps scroll" };
         _appScrollBar.ApplyTheme(palette, palette.CardBackground);
         _appScrollBar.ValueChanged += (_, _) => ScrollAppsFromBar();
-        _appListHost = new Panel { Dock = DockStyle.Fill, Height = 138, Padding = new Padding(1), BackColor = palette.CardBorder, Margin = new Padding(0, 3, 0, 3), AccessibleName = "Installed apps list" };
+        _appListHost = new Panel { Dock = DockStyle.Fill, Height = 116, Padding = new Padding(1), BackColor = palette.CardBorder, Margin = new Padding(0, 3, 0, 3), AccessibleName = "Installed apps list" };
         _appListHost.Resize += (_, _) => { ApplyRoundedRegion(_appListHost, 10f); NativeScrollBars.Hide(_appList); SyncAppScrollBar(); };
         _appListHost.Controls.Add(_appList);
         _appListHost.Controls.Add(_appScrollBar);
@@ -112,7 +112,7 @@ internal sealed class CommandEditorDialog : Form
         ConfigureBox(_targetBox, "Open target", "App, shortcut, folder, URL, or shell target", palette);
         _targetBox.Dock = DockStyle.Fill;
         _targetBox.Margin = new Padding(0, 2, 10, 0);
-        var browseButton = new ModernButton { Text = "Browse...", Kind = ButtonKind.Secondary, Size = new Size(104, 34), Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
+        var browseButton = new ModernButton { Text = "Browse...", Kind = ButtonKind.Secondary, Size = new Size(104, 42), Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
         browseButton.AccessibleName = "Browse for an app or shortcut";
         browseButton.ApplyTheme(palette, palette.CardBackground);
         browseButton.Click += (_, _) => BrowseForTarget();
@@ -143,7 +143,7 @@ internal sealed class CommandEditorDialog : Form
         _cancelButton.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         AcceptButton = _saveButton;
         CancelButton = _cancelButton;
-        var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 0), Padding = new Padding(0), BackColor = palette.CardBackground };
+        var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(0), BackColor = palette.CardBackground };
         buttons.Controls.Add(_saveButton);
         buttons.Controls.Add(_cancelButton);
         AddRow(root, buttons);
@@ -304,19 +304,18 @@ internal sealed class CommandEditorDialog : Form
         if (message.Length > 0) _errorLabel.ForeColor = _palette.Danger;
     }
 
-    private static void ConfigureBox(TextBox box, string accessibleName, string placeholder, ThemePalette palette)
+    private static void ConfigureBox(ModernTextBox box, string accessibleName, string placeholder, ThemePalette palette)
     {
         box.AccessibleName = accessibleName;
-        box.BackColor = palette.CardBackground;
-        box.ForeColor = palette.TextPrimary;
         box.PlaceholderText = placeholder;
         box.Font = new Font("Segoe UI", 9.75F, FontStyle.Regular, GraphicsUnit.Point);
-        box.BorderStyle = BorderStyle.FixedSingle;
+        box.Height = 42;
         box.Margin = new Padding(0, 2, 0, 2);
         box.Dock = DockStyle.Fill;
+        box.ApplyTheme(palette, palette.CardBackground);
     }
 
-    private static TableLayoutPanel MakeFieldCell(string title, string hint, TextBox box, string accessibleName, ThemePalette palette)
+    private static TableLayoutPanel MakeFieldCell(string title, string hint, ModernTextBox box, string accessibleName, ThemePalette palette)
     {
         var cell = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0), BackColor = palette.CardBackground };
         cell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

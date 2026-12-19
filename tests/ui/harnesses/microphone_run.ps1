@@ -19,6 +19,11 @@ public static class HexMicCap {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr hWnd, ref POINT point);
+    public static void ClickAt(IntPtr hwnd, int screenX, int screenY) { POINT pt; pt.X = screenX; pt.Y = screenY; ScreenToClient(hwnd, ref pt); IntPtr lp = (IntPtr)(((pt.Y & 0xFFFF) << 16) | (pt.X & 0xFFFF)); PostMessage(hwnd, 0x0201, (IntPtr)1, lp); System.Threading.Thread.Sleep(120); PostMessage(hwnd, 0x0202, IntPtr.Zero, lp); }
+    public static void ClickCenter(IntPtr hwnd) { RECT r; GetWindowRect(hwnd, out r); ClickAt(hwnd, r.Left + (r.Right - r.Left) / 2, r.Top + (r.Bottom - r.Top) / 2); }
+    public static int AvgBrightness(IntPtr hwnd) { var bmp = Capture(hwnd); long sum = 0; int n = 0; for (int y = 6; y < bmp.Height - 6; y += 6) for (int x = 6; x < bmp.Width - 6; x += 6) { var c = bmp.GetPixel(x, y); sum += (c.R + c.G + c.B) / 3; n++; } bmp.Dispose(); return n == 0 ? 0 : (int)(sum / n); }
     public static IntPtr FindWindow(int processId, string title) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
@@ -60,6 +65,8 @@ function Click-Button($ui,[string]$name) { $b=Find-Button $ui $name; if(-not $b)
 function Invoke-Nav($ui,[string]$name) { $el=Find-AnyByName $ui $name; if(-not $el){ throw ("Nav not found: " + $name) }; Invoke-UiControl $el; Start-Sleep -Milliseconds 600 }
 function Wait-UiText($pattern,[int]$seconds=15) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ try { $texts=All-Texts $script:mainUi } catch { $texts=@() }; foreach($t in $texts){ if($t -match $pattern){ return $t } }; Start-Sleep -Milliseconds 150 }; return $null }
 function Save-Shot([string]$name,[IntPtr]$h) { Start-Sleep -Milliseconds 250; $bmp=[HexMicCap]::Capture($h); $p=Join-Path $OutDir ($name + ".png"); $bmp.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); Write-Host ("saved " + $p) }
+function Get-WinRect([IntPtr]$h) { $r = New-Object HexMicCap+RECT; [HexMicCap]::GetWindowRect($h, [ref]$r) | Out-Null; return $r }
+function Wait-WindowGone([int]$procId,[string]$title,[int]$seconds=3) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ if([HexMicCap]::FindWindow($procId,$title) -eq [IntPtr]::Zero){ return $true }; Start-Sleep -Milliseconds 100 }; return $false }
 function Read-State { try { return (Get-Content -Raw $statePath | ConvertFrom-Json).microphone } catch { return $null } }
 function Selected-Mic($ui) { $combo=Find-ComboBox $ui "Microphone source"; if(-not $combo){ return $null }; try { $sel=$combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection(); if($sel -and $sel.Length -gt 0 -and $sel[0].Current.Name){ return $sel[0].Current.Name } } catch {}; try { $v=$combo.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if($v){ return $v } } catch {}; return $null }
 function Select-Mic($ui,[string]$label) {
@@ -99,7 +106,39 @@ try {
     Check "current Hex microphone is preselected" ($selected -eq "Fake USB Microphone") ("selected=" + $selected)
     Check "microphone card explains Hex setting and hear-yourself test" ($null -ne (Find-AnyByName $script:mainUi "Hear yourself back (5s)"))
 
-    # Change source to the second device; fake Hex persists the setting.
+    # Custom dropdown: a posted click on the field opens the app's own rounded dark popup (not the native list).
+    $comboHwnd = [IntPtr]$combo.Current.NativeWindowHandle
+    [HexMicCap]::ClickCenter($comboHwnd)
+    $popupH = Wait-Window $proc.Id "Microphone source options" 5
+    Check "clicking the microphone select opens its custom dropdown" ($popupH -ne [IntPtr]::Zero)
+    if ($popupH -ne [IntPtr]::Zero) {
+        $pr = Get-WinRect $popupH
+        $popupW = $pr.Right - $pr.Left; $popupHgt = $pr.Bottom - $pr.Top
+        Check "custom dropdown matches the field width and lists all four sources" (($popupW -eq [int]$combo.Current.BoundingRectangle.Width) -and ($popupHgt -eq 156)) ("rect=" + $popupW + "x" + $popupHgt)
+        Save-Shot "microphone-popup" $popupH
+        $avg = [HexMicCap]::AvgBrightness($popupH)
+        Check "custom dropdown is a dark surface, not a native white list" ($avg -lt 80) ("avgBrightness=" + $avg)
+        # Real hit-testing: click the third device row ("Fake Studio Mic") in the popup.
+        $rowH = ($popupHgt - 12) / 4.0
+        [HexMicCap]::ClickAt($popupH, $pr.Left + [int]($popupW / 2), $pr.Top + 6 + [int]($rowH * 3.5))
+        $d=(Get-Date).AddSeconds(8); $popupApplied=$false; while((Get-Date) -lt $d){ if((Read-State) -eq "Fake Studio Mic"){ $popupApplied=$true; break }; Start-Sleep -Milliseconds 150 }
+        Check "clicking a custom dropdown row selects that device and writes Hex setting" $popupApplied ("state=" + (Read-State))
+        $popupConfirm = Wait-UiText "Microphone set to Fake Studio Mic" 8
+        Check "UI confirms the popup-selected microphone" ($null -ne $popupConfirm) ((All-Texts $script:mainUi) -join " | ")
+        $selectedPopup = Selected-Mic $script:mainUi
+        Check "combo shows the popup-selected microphone" ($selectedPopup -eq "Fake Studio Mic") ("selected=" + $selectedPopup)
+        Check "choosing a row closes the custom dropdown" (Wait-WindowGone $proc.Id "Microphone source options" 3)
+    }
+
+    # Keyboard: Down opens the custom dropdown and Escape closes it again (posted key messages, no focus changes).
+    [HexMicCap]::PostMessage($comboHwnd, 0x0100, [IntPtr]0x28, [IntPtr]::Zero) | Out-Null
+    $keyPopup = Wait-Window $proc.Id "Microphone source options" 4
+    Check "Down arrow opens the custom dropdown" ($keyPopup -ne [IntPtr]::Zero)
+    [HexMicCap]::PostMessage($comboHwnd, 0x0100, [IntPtr]0x1B, [IntPtr]::Zero) | Out-Null
+    Start-Sleep -Milliseconds 400
+    Check "Escape closes the custom dropdown" ([HexMicCap]::FindWindow($proc.Id, "Microphone source options") -eq [IntPtr]::Zero)
+
+    # Change source to the second device; fake Hex persists the setting (native CB_SETCURSEL path still works).
     Select-Mic $script:mainUi "Fake Headset Microphone"
     $d=(Get-Date).AddSeconds(8); $changed=$false; while((Get-Date) -lt $d){ if((Read-State) -eq "Fake Headset Microphone"){ $changed=$true; break }; Start-Sleep -Milliseconds 150 }
     Check "selecting a device writes Hex microphone setting" $changed ("state=" + (Read-State))

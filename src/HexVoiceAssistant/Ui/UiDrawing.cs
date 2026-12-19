@@ -40,6 +40,66 @@ internal static class UiDrawing
         graphics.DrawPath(pen, path);
     }
 
+    /// <summary>Pill radius: the largest radius that still yields a fully rounded end for a control of this height.</summary>
+    public static float PillRadius(float height) => Math.Max(0f, height / 2f);
+
+    /// <summary>
+    /// Fills a rounded shape with a gentle top-to-bottom wash. Used by pill primary buttons so the airy accent
+    /// reads as a soft surface instead of a hard flat block.
+    /// </summary>
+    public static void FillRoundedGradient(Graphics graphics, RectangleF bounds, Color top, Color bottom, float radius)
+    {
+        if (bounds.Width <= 0f || bounds.Height <= 0f) return;
+        using var path = RoundedRect(bounds, radius);
+        using var brush = new LinearGradientBrush(bounds, top, bottom, LinearGradientMode.Vertical);
+        graphics.FillPath(brush, path);
+    }
+
+    /// <summary>
+    /// Paints the elevated "hero" surface: a soft vertical wash plus one restrained accent bloom in the top-right
+    /// corner. The glow is clipped to the rounded card so it reads as a glassy surface, never as a neon halo.
+    /// </summary>
+    public static void FillHeroSurface(Graphics graphics, RectangleF bounds, ThemePalette palette, float radius)
+    {
+        if (bounds.Width <= 0f || bounds.Height <= 0f) return;
+        var top = palette.IsDark
+            ? Blend(palette.HeroBackground, palette.Accent, 0.12)
+            : Blend(palette.HeroBackground, Color.White, 0.45);
+        var bottom = palette.IsDark
+            ? Blend(palette.HeroBackground, palette.WindowBackground, 0.35)
+            : palette.HeroBackground;
+
+        using var path = RoundedRect(bounds, radius);
+        using (var wash = new LinearGradientBrush(bounds, top, bottom, LinearGradientMode.Vertical))
+        {
+            graphics.FillPath(wash, path);
+        }
+
+        var state = graphics.Save();
+        try
+        {
+            graphics.SetClip(path, CombineMode.Intersect);
+            var glowRect = new RectangleF(
+                bounds.X + bounds.Width * 0.48f,
+                bounds.Y - bounds.Height * 0.95f,
+                bounds.Width * 0.84f,
+                bounds.Height * 1.9f);
+            var centerAlpha = palette.IsDark ? 44 : 28;
+            using var glowPath = new GraphicsPath();
+            glowPath.AddEllipse(glowRect);
+            using var glow = new PathGradientBrush(glowPath)
+            {
+                CenterColor = Color.FromArgb(centerAlpha, palette.Accent),
+                SurroundColors = new[] { Color.FromArgb(0, palette.Accent) },
+            };
+            graphics.FillPath(glow, glowPath);
+        }
+        finally
+        {
+            graphics.Restore(state);
+        }
+    }
+
     public static Color Blend(Color from, Color to, double amount)
     {
         amount = Math.Clamp(amount, 0d, 1d);

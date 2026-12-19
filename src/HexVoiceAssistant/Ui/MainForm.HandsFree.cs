@@ -18,8 +18,8 @@ internal sealed partial class MainForm
     private readonly List<ModernButton> _overlayPositionButtons = new();
     private readonly Label _micChip = new() { AutoSize = true, Text = "Microphone off", Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), UseMnemonic = false, Tag = "muted" };
 
-    private TextBox _wakePhraseBox = null!;
-    private TextBox _stopPhraseBox = null!;
+    private ModernTextBox _wakePhraseBox = null!;
+    private ModernTextBox _stopPhraseBox = null!;
     private Label _modeHint = null!;
     private Label _micStateLabel = null!;
     private Label _micDetailLabel = null!;
@@ -218,17 +218,21 @@ internal sealed partial class MainForm
         _stopPhraseBox.Text = _settings.StopPhrase;
     }
 
-    private static TextBox CreatePhraseBox(string accessibleName, int width) =>
-        new()
+    private ModernTextBox CreatePhraseBox(string accessibleName, int width)
+    {
+        var box = new ModernTextBox
         {
             Width = width,
+            Height = 42,
             MaxLength = 80,
             Font = new Font("Segoe UI", 10F, FontStyle.Regular, GraphicsUnit.Point),
-            BorderStyle = BorderStyle.FixedSingle,
             AccessibleName = accessibleName,
             Margin = new Padding(0, 2, 0, 2),
             Tag = "phrase",
         };
+        box.ApplyTheme(_palette, _palette.CardBackground);
+        return box;
+    }
 
     private void OnHandsFreeToggleChanged(object? sender, EventArgs e)
     {

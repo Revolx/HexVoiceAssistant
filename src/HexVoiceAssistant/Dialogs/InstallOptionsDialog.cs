@@ -9,7 +9,7 @@ internal sealed class InstallOptionsDialog : Form
     private readonly ThemePalette _palette;
     private readonly string _defaultDirectory;
     private readonly string _dataRoot;
-    private readonly TextBox _pathBox;
+    private readonly ModernTextBox _pathBox;
     private readonly Label _errorLabel;
     private readonly ModernButton _browseButton;
     private readonly ModernButton _defaultButton;
@@ -80,18 +80,17 @@ internal sealed class InstallOptionsDialog : Form
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         pathRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         pathRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        _pathBox = new TextBox
+        _pathBox = new ModernTextBox
         {
             Text = defaultDirectory,
             Dock = DockStyle.Fill,
+            Height = 42,
             Font = new Font("Segoe UI", 10F, FontStyle.Regular, GraphicsUnit.Point),
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = palette.CardBackground,
-            ForeColor = palette.TextPrimary,
             AccessibleName = "Install location",
-            Margin = new Padding(0, 2, 10, 0),
+            Margin = new Padding(0, 0, 10, 0),
         };
-        _browseButton = new ModernButton { Text = "Browse...", Kind = ButtonKind.Secondary, Size = new Size(104, 36), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+        _pathBox.ApplyTheme(palette, palette.WindowBackground);
+        _browseButton = new ModernButton { Text = "Browse...", Kind = ButtonKind.Secondary, Size = new Size(104, 42), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
         _browseButton.ApplyTheme(palette, palette.WindowBackground);
         _browseButton.Click += (_, _) => BrowseForFolder();
         pathRow.Controls.Add(_pathBox, 0, 0);

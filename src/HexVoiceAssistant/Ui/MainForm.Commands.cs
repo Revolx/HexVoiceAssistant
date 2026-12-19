@@ -12,7 +12,7 @@ internal sealed partial class MainForm
     private ModernScrollBar _commandScrollBar = null!;
     private bool _syncingCommandScroll;
     private Label _commandsStatus = null!;
-    private TextBox _commandFilterBox = null!;
+    private ModernTextBox _commandFilterBox = null!;
     private ToolTip? _commandToolTip;
     private bool _commandsLoadFailed;
 
@@ -31,17 +31,16 @@ internal sealed partial class MainForm
         tip.Margin = new Padding(0, 0, 0, 4);
         AddAutoRow(mappingsLayout, tip);
 
-        _commandFilterBox = new TextBox
+        _commandFilterBox = new ModernTextBox
         {
             PlaceholderText = "Search commands by phrase, target, alias, or close process",
             AccessibleName = "Search commands",
             Font = new Font("Segoe UI", 9.25F, FontStyle.Regular, GraphicsUnit.Point),
-            BorderStyle = BorderStyle.FixedSingle,
-            BackColor = _palette.CardBackground,
-            ForeColor = _palette.TextPrimary,
+            Height = 42,
             Dock = DockStyle.Fill,
             Margin = new Padding(0, 0, 0, 6),
         };
+        _commandFilterBox.ApplyTheme(_palette, _palette.CardBackground);
         _commandFilterBox.TextChanged += (_, _) => RefreshCommandsList();
         _commandFilterBox.KeyDown += (_, e) =>
         {
