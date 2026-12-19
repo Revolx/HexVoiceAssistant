@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.21.1**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.21.2**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -28,7 +28,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.21.1**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.21.1 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.21.2 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -98,12 +98,12 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Windows SmartScreen says "Windows protected your PC"
 
-- This is expected for **v0.21.1** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- This is expected for **v0.21.2** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 - **Avoid the prompt for routine updates:** use **Updates → Check for updates** inside the installed app. The app downloads and SHA-256-verifies the release itself and applies it through the update helper, so there is no browser download and no SmartScreen prompt for the update. This is the recommended path and updates the installed version and file metadata (FileVersion 0.19.0.0, ProductName **Hex Voice Assistant**).
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.21.1.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.21.2.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.
@@ -125,6 +125,9 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - Uninstall never removes Hex or edits Hex's own data. A microphone selection written to Hex's microphone setting remains part of Hex's settings.
 
 ## Startup, loading screen, or layout issues
+
+- **Scrolling the microphone source list moved the menu/page instead of closing it (fixed in 0.21.2):** when the **Microphone source** dropdown was open, the wheel was routed to the page underneath (or scrolled the popup list), so the menu stayed open while the page moved. 0.21.2 now closes the menu on any wheel over it and swallows that wheel so neither the menu nor the page moves. Tap/click the field again or press Esc to dismiss it.
+- **Silence grace or the hands-free toggle still felt laggy (improved in 0.21.2):** Home and Hands-free layout tracking is now separate and limited to AutoSize labels whose text changes geometry. Saving grace with hands-free on causes no page layout; toggling hands-free only does one measure-only pass, no full layout when heights are unchanged. Measured refresh 1.6ms (grace) / 12.6ms (toggle incl. save).
 
 - **Clicking a button briefly flashed/reloaded the page (fixed in 0.21.1):** 0.21.0 forced a full page re-layout on every state refresh, which repainted the whole page and re-themed the grace/overlay pills. 0.21.1 only re-fits when text changes geometry, measures before re-laying out, skips unchanged geometry, and only re-themes buttons whose selected state changed. Refresh, option pills, Save phrases and Check for updates now update only what changed. If you still see a flash, note the exact button, page and theme and report it with the activity log.
 

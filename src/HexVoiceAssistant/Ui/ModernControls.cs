@@ -265,6 +265,9 @@ internal sealed class ModernComboBox : ComboBox, IThemedControl
     private int _lastPopupX;
     private int _lastPopupY;
 
+    /// <summary>The currently open custom select popup, if any (used by page wheel handling to dismiss it).</summary>
+    internal static ModernComboBox? OpenInstance { get; private set; }
+
     public ModernComboBox()
     {
         DropDownStyle = ComboBoxStyle.DropDownList;
@@ -316,6 +319,7 @@ internal sealed class ModernComboBox : ComboBox, IThemedControl
 
     public void CloseDropDown()
     {
+        if (ReferenceEquals(OpenInstance, this)) OpenInstance = null;
         var popup = _popup;
         _popup = null;
         _watch.Stop();
@@ -357,6 +361,7 @@ internal sealed class ModernComboBox : ComboBox, IThemedControl
             if (ReferenceEquals(_popup, popup))
             {
                 _popup = null;
+                if (ReferenceEquals(OpenInstance, this)) OpenInstance = null;
                 _watch.Stop();
                 _pressed = false;
                 if (IsHandleCreated && !IsDisposed) Invalidate();
@@ -369,6 +374,7 @@ internal sealed class ModernComboBox : ComboBox, IThemedControl
         _lastPopupX = location.X;
         _lastPopupY = location.Y;
         _popup = popup;
+        OpenInstance = this;
         popup.Show(ownerForm);
         _watch.Start();
         _pressed = true;
@@ -652,7 +658,8 @@ internal sealed class ModernComboBox : ComboBox, IThemedControl
         if (delta == 0) return;
         if (IsOpen)
         {
-            _popup?.ScrollByRows(-Math.Sign(delta), Items.Count);
+            // Scrolling while the select is open should just dismiss the menu, never move it or scroll the page underneath.
+            CloseDropDown();
             return;
         }
         // A focused select must not change the microphone when the user scrolls the page over it;
@@ -888,7 +895,7 @@ internal sealed class ModernDropDownForm : Form
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (e.Delta != 0) ScrollByRows(-Math.Sign(e.Delta), _labels.Count);
+        if (e.Delta != 0) Close(); // wheel anywhere dismisses the open menu
     }
 
     internal void ScrollByRows(int deltaRows, int totalCount)

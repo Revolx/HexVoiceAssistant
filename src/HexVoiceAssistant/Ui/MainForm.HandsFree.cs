@@ -31,7 +31,8 @@ internal sealed partial class MainForm
     private Label _howNote = null!;
 
     private bool _handsFreeUiSyncing;
-    private string? _handsFreeLayoutSignature;
+    private string? _homeLayoutSignature;
+    private string? _handsFreePageLayoutSignature;
     private string _lastStatusMessage = "Assistant stopped.";
     private HandsFreeBubble? _bubble;
     private VolumeBubble? _volumeBubble;
@@ -401,6 +402,7 @@ internal sealed partial class MainForm
     private void RefreshHandsFreeUi()
     {
         if (_handsFreeUiSyncing || IsDisposed || _wakePhraseBox is null) return;
+        var refreshTiming = UiTiming.Enabled ? System.Diagnostics.Stopwatch.StartNew() : null;
         _handsFreeUiSyncing = true;
         try
         {
@@ -565,37 +567,43 @@ internal sealed partial class MainForm
 
             // State refreshes happen on every button click/status tick. Most of them only change text that
             // fits the same geometry; a forced page relayout on every refresh made the whole page flash as if
-            // it were reloading. Only re-fit the Home/Hands-free pages when a layout-relevant value actually
-            // changed; LayoutPageCore additionally skips changes when measured heights are unchanged.
-            var layoutSignature = BuildHandsFreeLayoutSignature();
-            if (!string.Equals(layoutSignature, _handsFreeLayoutSignature, StringComparison.Ordinal))
-            {
-                _handsFreeLayoutSignature = layoutSignature;
-                RelayoutHandsFreePages();
-            }
+            // it were reloading. Track Home and Hands-free signatures separately so e.g. changing the silence
+            // grace (which only rewrites Home's explanation) never touches the visible Hands-free page.
+            // Only labels whose AutoSize can change card geometry belong here. Fixed-height status lines
+            // (microphone status, caption, phrase status, etc.) never change the layout, so a grace save or
+            // status tick must not force even a measuring pass on the visible page.
+            var homeSignature = string.Join("\u001f", _detailLabel?.Text, _howBody?.Text, _howNote?.Text);
+            var handsFreeSignature = string.Join("\u001f", _modeHint?.Text, _signInSummary?.Text);
+            var homeChanged = !string.Equals(homeSignature, _homeLayoutSignature, StringComparison.Ordinal);
+            var handsFreeChanged = !string.Equals(handsFreeSignature, _handsFreePageLayoutSignature, StringComparison.Ordinal);
+            if (homeChanged) _homeLayoutSignature = homeSignature;
+            if (handsFreeChanged) _handsFreePageLayoutSignature = handsFreeSignature;
+            if (homeChanged || handsFreeChanged) RelayoutHandsFreePages(homeChanged, handsFreeChanged);
         }
         finally
         {
             _handsFreeUiSyncing = false;
+            if (refreshTiming is not null)
+                UiTiming.Log("refresh_handsfree ms=" + refreshTiming.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
         }
     }
 
-    private string BuildHandsFreeLayoutSignature() => string.Join("\u001f",
-        _modeHint?.Text, _signInSummary?.Text, _detailLabel?.Text, _homeHint?.Text, _howBody?.Text, _howNote?.Text,
-        _micStateLabel?.Text, _micDetailLabel?.Text, _captionLabel?.Text, _micSourceStatus?.Text, _micTestStatus?.Text);
-
     /// <summary>
-    /// Re-measures Home/Hands-free after a layout-relevant text change without touching unrelated pages.
+    /// Re-measures a Home/Hands-free page after a layout-relevant text change without touching unrelated pages.
     /// Hidden affected pages just lose their cached measurements so their next visit re-fits.
     /// </summary>
-    private void RelayoutHandsFreePages()
+    private void RelayoutHandsFreePages(bool homeChanged, bool handsFreeChanged)
     {
         ModernScrollPage? visible = null;
-        foreach (var name in new[] { "Home", "Hands-free" })
+        if (homeChanged && _pages.TryGetValue("Home", out var home))
         {
-            if (!_pages.TryGetValue(name, out var page)) continue;
-            _pageLayoutCache.Remove(page);
-            if (page.Visible) visible = page;
+            _pageLayoutCache.Remove(home);
+            if (home.Visible) visible = home;
+        }
+        if (handsFreeChanged && _pages.TryGetValue("Hands-free", out var handsFree))
+        {
+            _pageLayoutCache.Remove(handsFree);
+            if (handsFree.Visible) visible = handsFree;
         }
         if (visible is null || _layoutInProgress || _pageSwitchInProgress) return;
         LayoutPageCore(visible, force: true);

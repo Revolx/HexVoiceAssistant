@@ -295,6 +295,13 @@ internal sealed class ModernScrollPage : FlowLayoutPanel, IMessageFilter
         if (m.Msg != WmMouseWheel || IsDisposed || !Visible || !IsHandleCreated) return false;
         var delta = (short)((long)m.WParam >> 16);
         if (delta == 0) return false;
+        // An open microphone-select popup owns the wheel: scrolling should dismiss it, not move the menu or scroll
+        // the page underneath. Swallow this wheel message so nothing moves.
+        if (ModernComboBox.OpenInstance is { IsOpen: true } openSelect)
+        {
+            openSelect.CloseDropDown();
+            return true;
+        }
         var target = ResolveWheelTarget(m.HWnd, m.LParam);
         if (target is null || !IsWithinPage(target)) return false;
 

@@ -138,6 +138,27 @@ try {
     Start-Sleep -Milliseconds 400
     Check "Escape closes the custom dropdown" ([HexMicCap]::FindWindow($proc.Id, "Microphone source options") -eq [IntPtr]::Zero)
 
+    # Mouse wheel while the dropdown is open must dismiss it, not scroll/move the popup or the page beneath it.
+    $wheel = [IntPtr](([int](-120)) -shl 16)
+    $yBefore = [int]$combo.Current.BoundingRectangle.Top
+    [HexMicCap]::PostMessage($comboHwnd, 0x0100, [IntPtr]0x28, [IntPtr]::Zero) | Out-Null
+    $wheelPopup = Wait-Window $proc.Id "Microphone source options" 4
+    Check "dropdown opens for the wheel dismissal check" ($wheelPopup -ne [IntPtr]::Zero)
+    [HexMicCap]::PostMessage($comboHwnd, 0x020A, $wheel, [IntPtr]::Zero) | Out-Null
+    Start-Sleep -Milliseconds 500
+    $yAfter = [int]$combo.Current.BoundingRectangle.Top
+    Check "mouse wheel over the field closes the open dropdown" ([HexMicCap]::FindWindow($proc.Id, "Microphone source options") -eq [IntPtr]::Zero)
+    Check "wheel-dismissing the dropdown does not scroll the page" ($yAfter -eq $yBefore) ("yBefore=" + $yBefore + " yAfter=" + $yAfter)
+    [HexMicCap]::PostMessage($comboHwnd, 0x0100, [IntPtr]0x28, [IntPtr]::Zero) | Out-Null
+    $wheelPopup2 = Wait-Window $proc.Id "Microphone source options" 4
+    if($wheelPopup2 -ne [IntPtr]::Zero){
+        [HexMicCap]::PostMessage($wheelPopup2, 0x020A, $wheel, [IntPtr]::Zero) | Out-Null
+        Start-Sleep -Milliseconds 500
+        $yAfter2 = [int]$combo.Current.BoundingRectangle.Top
+        Check "mouse wheel over the popup closes it" ([HexMicCap]::FindWindow($proc.Id, "Microphone source options") -eq [IntPtr]::Zero)
+        Check "wheel over the popup does not scroll the page" ($yAfter2 -eq $yBefore) ("yBefore=" + $yBefore + " yAfter=" + $yAfter2)
+    }
+
     # Change source to the second device; fake Hex persists the setting (native CB_SETCURSEL path still works).
     Select-Mic $script:mainUi "Fake Headset Microphone"
     $d=(Get-Date).AddSeconds(8); $changed=$false; while((Get-Date) -lt $d){ if((Read-State) -eq "Fake Headset Microphone"){ $changed=$true; break }; Start-Sleep -Milliseconds 150 }
