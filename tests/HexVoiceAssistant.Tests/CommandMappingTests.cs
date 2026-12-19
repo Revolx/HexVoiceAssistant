@@ -151,6 +151,27 @@ public class CommandMappingTests
     }
 
     [Fact]
+    public void Filter_MatchesNameTargetAliasesAndProcessesAcrossTokens()
+    {
+        var mappings = new[]
+        {
+            new CommandMapping("Brave", @"C:\\Apps\\Brave\\brave.exe", new[] { "my browser" }, new[] { "brave" }),
+            new CommandMapping("Chrome", "chrome", new[] { "google chrome", "chrome browser" }, new[] { "chrome" }),
+            new CommandMapping("Notepad", "notepad", Array.Empty<string>(), new[] { "notepad" }),
+        };
+        Assert.Equal(3, CommandMappings.Filter(mappings, "").Count);
+        Assert.Equal(new[] { "Chrome" }, CommandMappings.Filter(mappings, "chrome").Select(mapping => mapping.Name));
+        Assert.Equal(new[] { "Chrome" }, CommandMappings.Filter(mappings, "google").Select(mapping => mapping.Name));
+        Assert.Equal(new[] { "Brave" }, CommandMappings.Filter(mappings, "my browser").Select(mapping => mapping.Name));
+        Assert.Equal(new[] { "Brave" }, CommandMappings.Filter(mappings, "brave.exe").Select(mapping => mapping.Name));
+        Assert.Equal(new[] { "Chrome" }, CommandMappings.Filter(mappings, "google chrome").Select(mapping => mapping.Name));
+        Assert.Empty(CommandMappings.Filter(mappings, "notepad chrome"));
+        Assert.Equal(new[] { "Notepad" }, CommandMappings.Filter(mappings, "notepad").Select(mapping => mapping.Name));
+        Assert.Empty(CommandMappings.Filter(mappings, "zzz-no-match"));
+        Assert.Empty(CommandMappings.Filter(mappings, "my notepad"));
+    }
+
+    [Fact]
     public void ConfigChangeTracker_SeesInAppSave()
     {
         WithDataRoot(_ =>

@@ -12,7 +12,8 @@ internal sealed class CommandEditorDialog : Form
     private readonly IReadOnlyList<InstalledAppChoice> _installedApps;
     private readonly TextBox _phraseBox = new();
     private readonly TextBox _searchBox = new();
-    private readonly ListBox _appList = new();
+    private readonly ModernListBox _appList = new();
+    private Panel? _appListHost;
     private readonly Label _appPreview;
     private readonly TextBox _targetBox = new();
     private readonly TextBox _aliasesBox = new();
@@ -71,16 +72,13 @@ internal sealed class CommandEditorDialog : Form
         AddRow(root, _searchBox);
         _appList.AccessibleName = "Installed apps";
         _appList.DisplayMember = nameof(InstalledAppChoice.Name);
-        _appList.IntegralHeight = false;
         _appList.Dock = DockStyle.Fill;
-        _appList.Height = 128;
-        _appList.Font = new Font("Segoe UI", 9.25F, FontStyle.Regular);
-        _appList.BackColor = palette.CardBackground;
-        _appList.ForeColor = palette.TextPrimary;
-        _appList.BorderStyle = BorderStyle.FixedSingle;
-        _appList.Margin = new Padding(0, 2, 0, 2);
+        _appList.ApplyTheme(palette, palette.CardBackground);
         _appList.SelectedIndexChanged += (_, _) => OnAppSelected();
-        AddRow(root, _appList);
+        _appListHost = new Panel { Dock = DockStyle.Fill, Height = 138, Padding = new Padding(1), BackColor = palette.CardBorder, Margin = new Padding(0, 3, 0, 3), AccessibleName = "Installed apps list" };
+        _appListHost.Resize += (_, _) => ApplyRoundedRegion(_appListHost, 10f);
+        _appListHost.Controls.Add(_appList);
+        AddRow(root, _appListHost);
         _appPreview = MakeHint(_installedApps.Count == 0 ? "No installed apps were found. Browse for an EXE or shortcut, or type what to open below." : "Pick an app to fill what it opens and its close process, or type what to open below.", palette);
         _appPreview.AutoSize = false;
         _appPreview.Dock = DockStyle.Fill;
@@ -317,6 +315,15 @@ internal sealed class CommandEditorDialog : Form
     }
 
     private static string Shorten(string text, int max) => text.Length <= max ? text : text[..(max - 3)] + "...";
+
+    private static void ApplyRoundedRegion(Control control, float radius)
+    {
+        if (control.Width <= 0 || control.Height <= 0) return;
+        using var path = UiDrawing.RoundedRect(new RectangleF(0, 0, control.Width, control.Height), radius);
+        var old = control.Region;
+        control.Region = new Region(path);
+        old?.Dispose();
+    }
 
     protected override void OnHandleCreated(EventArgs e)
     {

@@ -75,6 +75,19 @@ public static class CommandMappings
         return new CommandMapping(name, cleanTarget, cleanAliases, cleanProcesses);
     }
 
+    /// <summary>Filters commands by any token appearing in the name, target, aliases, or close process names.</summary>
+    public static IReadOnlyList<CommandMapping> Filter(IEnumerable<CommandMapping> mappings, string? query)
+    {
+        var items = mappings.ToArray();
+        var text = (query ?? string.Empty).Trim();
+        if (text.Length == 0) return items;
+        var tokens = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return items.Where(mapping => tokens.All(token =>
+                new[] { mapping.Name, mapping.Target }.Concat(mapping.Aliases).Concat(mapping.ProcessNames)
+                    .Any(value => value.Contains(token, StringComparison.OrdinalIgnoreCase))))
+            .ToArray();
+    }
+
     /// <summary>Adds a command, rejecting duplicate phrases and invalid targets before writing.</summary>
     public static CommandMapping Add(CommandMapping draft)
     {

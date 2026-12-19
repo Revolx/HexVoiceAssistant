@@ -9,6 +9,7 @@ internal sealed partial class MainForm
     private readonly ModernButton _restoreCommandsButton = new() { Text = "Restore defaults", Kind = ButtonKind.Secondary, Size = new Size(160, 38), Margin = new Padding(0, 0, 8, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private FlowLayoutPanel _commandRows = null!;
     private Label _commandsStatus = null!;
+    private TextBox _commandFilterBox = null!;
     private ToolTip? _commandToolTip;
     private bool _commandsLoadFailed;
 
@@ -16,7 +17,7 @@ internal sealed partial class MainForm
     {
         var page = CreatePage("Commands");
 
-        var mappings = new CardPanel { Height = 600, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var mappings = new CardPanel { Height = 646, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var mappingsLayout = NewCardLayout(mappings);
         AddCardTitle(mappingsLayout, "Your commands", "Add phrases and choose what they open. Changes are validated in the app and reloaded before your next spoken command.");
 
@@ -26,6 +27,28 @@ internal sealed partial class MainForm
         tip.Height = 34;
         tip.Margin = new Padding(0, 0, 0, 4);
         AddAutoRow(mappingsLayout, tip);
+
+        _commandFilterBox = new TextBox
+        {
+            PlaceholderText = "Search commands by phrase, target, alias, or close process",
+            AccessibleName = "Search commands",
+            Font = new Font("Segoe UI", 9.25F, FontStyle.Regular, GraphicsUnit.Point),
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = _palette.CardBackground,
+            ForeColor = _palette.TextPrimary,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 0, 6),
+        };
+        _commandFilterBox.TextChanged += (_, _) => RefreshCommandsList();
+        _commandFilterBox.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape && _commandFilterBox.Text.Length > 0)
+            {
+                _commandFilterBox.Text = string.Empty;
+                e.SuppressKeyPress = true;
+            }
+        };
+        AddAutoRow(mappingsLayout, _commandFilterBox);
 
         _commandsStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
         _commandsStatus.AutoSize = false;
@@ -102,10 +125,10 @@ internal sealed partial class MainForm
         try
         {
             ClearCommandRows();
-            IReadOnlyList<CommandMapping> mappings;
+            IReadOnlyList<CommandMapping> allMappings;
             try
             {
-                mappings = CommandMappings.List();
+                allMappings = CommandMappings.List();
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {
@@ -120,15 +143,31 @@ internal sealed partial class MainForm
             _commandsLoadFailed = false;
             _addCommandButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
             _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+            var filter = _commandFilterBox?.Text?.Trim() ?? string.Empty;
+            var mappings = filter.Length == 0 ? allMappings : CommandMappings.Filter(allMappings, filter);
             foreach (var mapping in mappings) _commandRows.Controls.Add(BuildCommandRow(mapping));
+            if (mappings.Count == 0)
+            {
+                var empty = MakeLabel("No commands match \"" + filter + "\". Clear the search to see all commands.", 9F, FontStyle.Regular, "muted");
+                empty.AutoSize = false;
+                empty.Width = 420;
+                empty.Height = 44;
+                empty.TextAlign = ContentAlignment.MiddleLeft;
+                empty.Margin = new Padding(4, 8, 4, 4);
+                _commandRows.Controls.Add(empty);
+            }
             ResizeCommandRows();
             if (!string.IsNullOrEmpty(status))
             {
                 SetCommandsStatus(status, tag ?? "muted");
             }
+            else if (filter.Length > 0)
+            {
+                SetCommandsStatus("Showing " + mappings.Count + " of " + allMappings.Count + (allMappings.Count == 1 ? " command" : " commands") + " for \"" + filter + "\".", "muted");
+            }
             else
             {
-                SetCommandsStatus(mappings.Count == 1 ? "1 command configured." : mappings.Count + " commands configured.", "muted");
+                SetCommandsStatus(allMappings.Count == 1 ? "1 command configured." : allMappings.Count + " commands configured.", "muted");
             }
         }
         finally
@@ -266,6 +305,7 @@ internal sealed partial class MainForm
         }, DiscoverInstalledAppsForEditor());
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Result is null) return;
         var verb = existing is null ? "Added" : "Updated";
+        if (_commandFilterBox is not null && _commandFilterBox.Text.Length > 0) _commandFilterBox.Text = string.Empty;
         RefreshCommandsList(verb + " \"" + dialog.Result.Name + "\". It is active before your next spoken command.", "success");
     }
 
@@ -307,6 +347,7 @@ internal sealed partial class MainForm
         {
             CommandMappings.ResetToDefaults();
             AppLog.Info("COMMANDS_RESTORED_DEFAULTS");
+            if (_commandFilterBox is not null && _commandFilterBox.Text.Length > 0) _commandFilterBox.Text = string.Empty;
             RefreshCommandsList("Default commands restored. They are active before your next spoken command.", "success");
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)

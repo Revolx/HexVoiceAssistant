@@ -55,6 +55,7 @@ internal sealed partial class MainForm : Form
     private ToolStripMenuItem _trayStartItem = null!;
     private ToolStripMenuItem _trayStopItem = null!;
     private ToolStripMenuItem _trayUpdateItem = null!;
+    private ToolStripMenuItem _trayCommandsItem = null!;
     private LicenseDialog? _licenseDialog;
     private Icon? _appIcon;
     private Image? _brandImage;
@@ -118,6 +119,7 @@ internal sealed partial class MainForm : Form
 
         FormClosing += OnFormClosing;
         SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
+        Shown += (_, _) => PreviewTrayMenuForTestIfRequested();
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -658,6 +660,7 @@ internal sealed partial class MainForm : Form
         _palette = ThemeCatalog.Resolve(_settings.Theme, ThemeCatalog.SystemPrefersDark());
         BackColor = _palette.WindowBackground;
         ForeColor = _palette.TextPrimary;
+        ApplyTrayMenuTheme();
         ApplyThemeToControl(this, _palette);
         UpdateThemeSelection();
         UpdateStatusColor();
@@ -762,15 +765,18 @@ internal sealed partial class MainForm : Form
         _trayStartItem = new ToolStripMenuItem("Start assistant", null, async (_, _) => await StartAssistantAsync());
         _trayStopItem = new ToolStripMenuItem("Stop assistant", null, async (_, _) => await StopAssistantAsync());
         _trayUpdateItem = new ToolStripMenuItem("Check for updates", null, async (_, _) => await CheckForUpdatesAsync());
+        _trayCommandsItem = new ToolStripMenuItem("Commands...", null, (_, _) => { ShowFromTray(); ShowPage("Commands"); });
         var settingsItem = new ToolStripMenuItem("Settings...", null, (_, _) => { ShowFromTray(); ShowPage("Settings"); });
         _trayMenu.Items.Add(new ToolStripMenuItem("Open Hex Voice Assistant", null, (_, _) => ShowFromTray()));
         _trayMenu.Items.Add(_trayStartItem);
         _trayMenu.Items.Add(_trayStopItem);
         _trayMenu.Items.Add(new ToolStripSeparator());
+        _trayMenu.Items.Add(_trayCommandsItem);
         _trayMenu.Items.Add(settingsItem);
         _trayMenu.Items.Add(_trayUpdateItem);
         _trayMenu.Items.Add(new ToolStripSeparator());
         _trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => ExitApplication()));
+        _trayMenu.Opened += OnTrayMenuOpened;
 
         _tray = new NotifyIcon
         {
@@ -780,6 +786,43 @@ internal sealed partial class MainForm : Form
             Visible = true,
         };
         _tray.DoubleClick += (_, _) => ShowFromTray();
+    }
+
+    private void ApplyTrayMenuTheme()
+    {
+        if (_trayMenu is null) return;
+        _trayMenu.Renderer = new ModernMenuRenderer(_palette);
+        _trayMenu.BackColor = _palette.CardBackground;
+        _trayMenu.ForeColor = _palette.TextPrimary;
+        _trayMenu.Font = new Font("Segoe UI", 9.5F, FontStyle.Regular, GraphicsUnit.Point);
+        _trayMenu.ShowImageMargin = false;
+        _trayMenu.ShowCheckMargin = false;
+        _trayMenu.Padding = new Padding(6, 6, 6, 6);
+        foreach (ToolStripItem item in _trayMenu.Items)
+        {
+            if (item is ToolStripMenuItem menuItem) menuItem.Padding = new Padding(8, 4, 10, 4);
+        }
+    }
+
+    /// <summary>Test-only preview hook so the isolated tray-menu harness can capture the themed dropdown.</summary>
+    private void PreviewTrayMenuForTestIfRequested()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SHOW_TRAY_MENU"), "1", StringComparison.Ordinal)) return;
+        if (_trayMenu is null || IsDisposed) return;
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        var point = new Point(
+            Math.Min(area.Right - 280, Math.Max(area.Left + 40, Right + 12)),
+            Math.Min(area.Bottom - 320, Math.Max(area.Top + 40, Top + 90)));
+        BeginInvoke(new Action(() => { if (!IsDisposed && _trayMenu is not null) _trayMenu.Show(point); }));
+    }
+
+    private void OnTrayMenuOpened(object? sender, EventArgs e)
+    {
+        if (_trayMenu is null || _trayMenu.Width <= 0 || _trayMenu.Height <= 0) return;
+        using var path = UiDrawing.RoundedRect(new RectangleF(0, 0, _trayMenu.Width, _trayMenu.Height), 12f);
+        var old = _trayMenu.Region;
+        _trayMenu.Region = new Region(path);
+        old?.Dispose();
     }
 
     private void OpenExternalLink(string url)

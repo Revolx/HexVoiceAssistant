@@ -54,6 +54,33 @@ public class MicrophoneTests
     }
 
     [Fact]
+    public void LevelMonitor_ComputeLevel_ReturnsRmsBasedDisplayLevel()
+    {
+        Assert.Equal(0d, MicrophoneLevelMonitor.ComputeLevel(Array.Empty<byte>()));
+        Assert.Equal(0d, MicrophoneLevelMonitor.ComputeLevel(new byte[] { 0, 0, 0, 0, 0, 0, 0, 0 }));
+        // 1000 / 32768 * 5.0 = ~0.1526; 6000 / 32768 * 5.0 = ~0.9155; clipping clamps at 1.
+        Assert.InRange(MicrophoneLevelMonitor.ComputeLevel(TestPcm(1000, 160)), 0.14, 0.17);
+        Assert.InRange(MicrophoneLevelMonitor.ComputeLevel(TestPcm(6000, 160)), 0.90, 0.93);
+        Assert.Equal(1d, MicrophoneLevelMonitor.ComputeLevel(TestPcm(short.MaxValue, 160)));
+        Assert.Equal(1d, MicrophoneLevelMonitor.ComputeLevel(TestPcm(short.MinValue, 160)));
+        // A single loud sample in a quiet buffer barely moves the RMS level.
+        var oneSpike = TestPcm(0, 1600);
+        oneSpike[0] = 0xFF; oneSpike[1] = 0x7F;
+        Assert.InRange(MicrophoneLevelMonitor.ComputeLevel(oneSpike), 0.10, 0.15);
+    }
+
+    private static byte[] TestPcm(short amplitude, int samples)
+    {
+        var bytes = new byte[samples * 2];
+        for (var i = 0; i < samples; i++)
+        {
+            bytes[i * 2] = (byte)(amplitude & 0xFF);
+            bytes[i * 2 + 1] = (byte)((amplitude >> 8) & 0xFF);
+        }
+        return bytes;
+    }
+
+    [Fact]
     public void BuildWav_WritesPcmHeaderAndData()
     {
         var pcm = new byte[] { 1, 2, 3, 4, 5, 6 };

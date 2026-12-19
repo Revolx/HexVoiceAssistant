@@ -36,6 +36,7 @@ internal sealed partial class MainForm
     private VolumeBubble? _volumeBubble;
     private double _currentInputLevel;
     private string _lastHandsFreeCaption = string.Empty;
+    private bool _pttLevelsLive;
 
     private void WireHeaderMicChip(Panel header)
     {
@@ -559,6 +560,7 @@ internal sealed partial class MainForm
     {
         var compact = _settings.CompactVolumeBubble;
         var pttRecording = !HandsFreeSettings.IsOpenMic(_settings) && state == AssistantState.Recording;
+        if (!pttRecording) _pttLevelsLive = false;
         var compactListening = openMic && state == AssistantState.Listening;
         var compactCapturing = openMic && state == AssistantState.Recording;
         if (compact)
@@ -577,7 +579,7 @@ internal sealed partial class MainForm
                 _volumeBubble ??= new VolumeBubble();
                 _volumeBubble.SetPosition(_settings.FloatingBubblePosition);
                 var compactAccent = compactListening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
-                _volumeBubble.ShowLevel(_currentInputLevel, compactAccent, synthetic: pttRecording);
+                _volumeBubble.ShowLevel(_currentInputLevel, compactAccent, synthetic: pttRecording && !_pttLevelsLive);
             }
             catch (ObjectDisposedException)
             {
@@ -660,9 +662,20 @@ internal sealed partial class MainForm
     private void UpdateVolumeBubbleLevel()
     {
         if (IsDisposed || !_settings.CompactVolumeBubble || _volumeBubble is null || !_volumeBubble.Visible) return;
-        if (!HandsFreeSettings.IsOpenMic(_settings)) return;
-        var accent = _currentState == AssistantState.Listening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
-        try { _volumeBubble.SetLevel(_currentInputLevel, accent); }
+        Color accent;
+        bool synthetic;
+        if (HandsFreeSettings.IsOpenMic(_settings))
+        {
+            accent = _currentState == AssistantState.Listening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
+            synthetic = false;
+        }
+        else
+        {
+            if (_currentState != AssistantState.Recording) return;
+            accent = HandsFreeBubble.CapturingAccent;
+            synthetic = !_pttLevelsLive;
+        }
+        try { _volumeBubble.SetLevel(_currentInputLevel, accent, synthetic); }
         catch (ObjectDisposedException) { _volumeBubble = null; }
     }
 

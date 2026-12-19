@@ -6,10 +6,11 @@ using System.Windows.Forms;
 namespace HexVoiceAssistant;
 
 /// <summary>
-/// Compact, click-through, always-on-top volume pill shown while voice detection/capture is active when the
-/// "Compact volume bubble" option is on. It replaces the larger status/live-caption bubble with five animated
-/// level bars and contains no text. Hands-free levels come from Hex's local API; push-to-talk uses a gentle
-/// synthetic motion because Hex's CLI does not expose live levels.
+/// Compact, click-through, always-on-top listening wave bar shown while voice detection/capture is active when
+/// the "Compact volume bubble" option is on. It replaces the larger status/live-caption bubble with a slim
+/// 126×30 dotted waveform and contains no text. The wave mirrors the incoming audio envelope: real Hex local API
+/// levels in hands-free, real app-side RMS levels for push-to-talk (the Hex CLI exposes none), and a gentle
+/// synthetic fallback only if no live levels are available.
 /// </summary>
 internal sealed class VolumeBubble : Form
 {
@@ -17,10 +18,13 @@ internal sealed class VolumeBubble : Form
     private const int WsExToolWindow = 0x00000080;
     private const int WsExTransparent = 0x00000020;
     private const int WsExTopMost = 0x00000008;
-    private const int BarCount = 5;
+    private const int DotColumns = 25;
+    private const int MaxDotsPerColumn = 7;
+    private const int HistorySamples = 13; // centre + 12 mirrored steps (~400 ms of incoming audio at 33 ms)
 
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 33 };
     private readonly Stopwatch _clock = new();
+    private readonly double[] _history = new double[HistorySamples];
     private double _targetLevel;
     private double _shownLevel;
     private Color _accent = HandsFreeBubble.ListeningAccent;
@@ -35,8 +39,8 @@ internal sealed class VolumeBubble : Form
         StartPosition = FormStartPosition.Manual;
         TopMost = true;
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(88, 40);
-        BackColor = Color.FromArgb(22, 25, 35);
+        ClientSize = new Size(126, 30);
+        BackColor = Color.FromArgb(20, 23, 32);
         DoubleBuffered = true;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         AccessibleName = "Voice volume";
@@ -61,15 +65,15 @@ internal sealed class VolumeBubble : Form
     /// <summary>Shows/updates the pill. Caller must be on the UI thread.</summary>
     /// <param name="level">0..1 input level (ignored while <paramref name="synthetic"/> is true).</param>
     /// <param name="accent">Listening teal or capturing violet.</param>
-    /// <param name="synthetic">True for push-to-talk, which has no live level stream.</param>
+    /// <param name="synthetic">True only for the fallback when no live levels are available.</param>
     public void ShowLevel(double level, Color accent, bool synthetic)
     {
         _targetLevel = Math.Clamp(level, 0d, 1d);
         _accent = accent;
         _synthetic = synthetic;
         var s = PixelScale;
-        var width = (int)Math.Round(88 * s);
-        var height = (int)Math.Round(40 * s);
+        var width = (int)Math.Round(126 * s);
+        var height = (int)Math.Round(30 * s);
         if (ClientSize.Width != width || ClientSize.Height != height)
         {
             ClientSize = new Size(width, height);
@@ -79,6 +83,8 @@ internal sealed class VolumeBubble : Form
         AccessibleDescription = synthetic ? "Push-to-talk microphone activity" : "Microphone level while listening";
         if (!Visible)
         {
+            Array.Clear(_history, 0, _history.Length);
+            _shownLevel = _targetLevel;
             _clock.Restart();
             Show();
         }
@@ -90,11 +96,12 @@ internal sealed class VolumeBubble : Form
         Invalidate();
     }
 
-    /// <summary>Updates the target level without changing visibility (used for live hands-free levels).</summary>
-    public void SetLevel(double level, Color accent)
+    /// <summary>Updates the target level without changing visibility (used for live input levels).</summary>
+    public void SetLevel(double level, Color accent, bool synthetic = false)
     {
         _targetLevel = Math.Clamp(level, 0d, 1d);
         _accent = accent;
+        _synthetic = synthetic;
     }
 
     public void HideBubble()
@@ -115,11 +122,16 @@ internal sealed class VolumeBubble : Form
     {
         if (_synthetic)
         {
+            // Fallback only: if no real levels arrive (monitor unavailable), keep a gentle synthetic motion.
             var t = _clock.Elapsed.TotalSeconds;
             _targetLevel = Math.Clamp(0.24 + (0.44 * (0.5 + (0.5 * Math.Sin(t * 6.2)))) + (0.12 * Math.Sin(t * 2.4 + 0.8)), 0.14, 0.9);
         }
-        _shownLevel += (_targetLevel - _shownLevel) * 0.38;
+        // Fast attack and slower release so the wave visibly follows incoming speech.
+        var smoothing = _targetLevel > _shownLevel ? 0.62 : 0.24;
+        _shownLevel += (_targetLevel - _shownLevel) * smoothing;
         if (Math.Abs(_targetLevel - _shownLevel) < 0.004) _shownLevel = _targetLevel;
+        for (var i = HistorySamples - 1; i > 0; i--) _history[i] = _history[i - 1];
+        _history[0] = _shownLevel;
         Invalidate();
     }
 
@@ -151,31 +163,39 @@ internal sealed class VolumeBubble : Form
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var s = PixelScale;
-        using (var background = new SolidBrush(Color.FromArgb(22, 25, 35)))
-        using (var path = UiDrawing.RoundedRect(new RectangleF(0, 0, Width, Height), Height / 2f))
+        var radius = Height / 2f;
+        using (var background = new SolidBrush(Color.FromArgb(20, 23, 32)))
+        using (var path = UiDrawing.RoundedRect(new RectangleF(0, 0, Width, Height), radius))
             g.FillPath(background, path);
-        using (var border = new Pen(Color.FromArgb(150, _accent), 1.4f * s))
+        using (var border = new Pen(Color.FromArgb(140, _accent), 1.2f * s))
         using (var path = UiDrawing.RoundedRect(new RectangleF(0.7f * s, 0.7f * s, Width - 1.4f * s, Height - 1.4f * s), (Height - 1.4f * s) / 2f))
             g.DrawPath(border, path);
 
-        var t = _clock.Elapsed.TotalSeconds;
-        var barWidth = 3.2f * s;
-        var gap = 5.6f * s;
-        var totalWidth = (BarCount * barWidth) + ((BarCount - 1) * gap);
-        var startX = (Width - totalWidth) / 2f;
+        // Slim dotted waveform: 25 dotted columns mirroring the incoming audio envelope. The newest level is
+        // at the centre and older samples ripple outward to both edges, so the wave follows speech rather than
+        // oscillating on its own. Silence leaves a quiet single-dot row.
+        var padding = 14f * s;
+        var usable = Math.Max(1f, Width - (padding * 2f));
+        var spacing = usable / Math.Max(1, DotColumns - 1);
+        var dotSize = 2.2f * s;
+        var dotGap = 3.9f * s;
         var centerY = Height / 2f;
-        using var barBrush = new SolidBrush(_accent);
-        for (var i = 0; i < BarCount; i++)
+        var mid = (DotColumns - 1) / 2f;
+        for (var i = 0; i < DotColumns; i++)
         {
-            // Center bars react most; a moving phase makes the pill feel alive even at low levels.
-            var centerWeight = 1.0 - (Math.Abs(i - ((BarCount - 1) / 2.0)) / ((BarCount - 1) / 2.0)) * 0.35;
-            var wave = 0.55 + (0.45 * Math.Sin((t * 7.2) + (i * 0.95)));
-            var maxHeight = 21f * s;
-            var minHeight = 4.5f * s;
-            var height = (float)Math.Clamp(minHeight + (maxHeight * _shownLevel * centerWeight * wave), minHeight, maxHeight);
-            var x = startX + (i * (barWidth + gap));
-            var rect = new RectangleF(x, centerY - (height / 2f), barWidth, height);
-            UiDrawing.FillRounded(g, rect, _accent, barWidth / 2f);
+            var distance = Math.Abs(i - mid);
+            var sampleIndex = Math.Clamp((int)MathF.Round(distance), 0, HistorySamples - 1);
+            var sample = _history[sampleIndex];
+            var centerWeight = 1f - ((distance / mid) * 0.5f);
+            var count = Math.Clamp((int)MathF.Round((float)(1f + (sample * centerWeight * 7.4f))), 1, MaxDotsPerColumn);
+            var alpha = (int)Math.Clamp(150f + (85f * centerWeight), 0f, 255f);
+            var x = padding + (i * spacing) - (dotSize / 2f);
+            using var brush = new SolidBrush(Color.FromArgb(alpha, _accent));
+            for (var row = 0; row < count; row++)
+            {
+                var y = centerY + ((row - ((count - 1) / 2f)) * dotGap) - (dotSize / 2f);
+                g.FillEllipse(brush, x, y, dotSize, dotSize);
+            }
         }
     }
 }
