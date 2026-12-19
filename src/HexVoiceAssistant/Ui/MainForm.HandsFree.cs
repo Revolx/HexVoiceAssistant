@@ -31,6 +31,7 @@ internal sealed partial class MainForm
     private Label _howNote = null!;
 
     private bool _handsFreeUiSyncing;
+    private string? _handsFreeLayoutSignature;
     private string _lastStatusMessage = "Assistant stopped.";
     private HandsFreeBubble? _bubble;
     private VolumeBubble? _volumeBubble;
@@ -428,15 +429,23 @@ internal sealed partial class MainForm
             {
                 button.Enabled = canEdit;
                 var selected = button.Tag is int value && value == HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceSeconds);
-                button.Kind = selected ? ButtonKind.Primary : ButtonKind.Secondary;
-                button.ApplyTheme(_palette, _palette.CardBackground);
+                var kind = selected ? ButtonKind.Primary : ButtonKind.Secondary;
+                if (button.Kind != kind)
+                {
+                    button.Kind = kind;
+                    button.ApplyTheme(_palette, _palette.CardBackground);
+                }
             }
             foreach (var button in _overlayPositionButtons)
             {
                 button.Enabled = !_maintenanceBusy && !_shutdownStarted;
                 var selected = button.Tag is string value && value == OverlayPosition.Normalize(_settings.FloatingBubblePosition);
-                button.Kind = selected ? ButtonKind.Primary : ButtonKind.Secondary;
-                button.ApplyTheme(_palette, _palette.CardBackground);
+                var kind = selected ? ButtonKind.Primary : ButtonKind.Secondary;
+                if (button.Kind != kind)
+                {
+                    button.Kind = kind;
+                    button.ApplyTheme(_palette, _palette.CardBackground);
+                }
             }
 
             _modeHint.Text = active
@@ -553,12 +562,43 @@ internal sealed partial class MainForm
 
             UpdateHomeHandsFreeCopy(openMic, modeSelected, state, wake, stop, grace);
             UpdateHandsFreeBubble(openMic, state, wake, stop, grace);
-            RelayoutCurrentPage();
+
+            // State refreshes happen on every button click/status tick. Most of them only change text that
+            // fits the same geometry; a forced page relayout on every refresh made the whole page flash as if
+            // it were reloading. Only re-fit the Home/Hands-free pages when a layout-relevant value actually
+            // changed; LayoutPageCore additionally skips changes when measured heights are unchanged.
+            var layoutSignature = BuildHandsFreeLayoutSignature();
+            if (!string.Equals(layoutSignature, _handsFreeLayoutSignature, StringComparison.Ordinal))
+            {
+                _handsFreeLayoutSignature = layoutSignature;
+                RelayoutHandsFreePages();
+            }
         }
         finally
         {
             _handsFreeUiSyncing = false;
         }
+    }
+
+    private string BuildHandsFreeLayoutSignature() => string.Join("\u001f",
+        _modeHint?.Text, _signInSummary?.Text, _detailLabel?.Text, _homeHint?.Text, _howBody?.Text, _howNote?.Text,
+        _micStateLabel?.Text, _micDetailLabel?.Text, _captionLabel?.Text, _micSourceStatus?.Text, _micTestStatus?.Text);
+
+    /// <summary>
+    /// Re-measures Home/Hands-free after a layout-relevant text change without touching unrelated pages.
+    /// Hidden affected pages just lose their cached measurements so their next visit re-fits.
+    /// </summary>
+    private void RelayoutHandsFreePages()
+    {
+        ModernScrollPage? visible = null;
+        foreach (var name in new[] { "Home", "Hands-free" })
+        {
+            if (!_pages.TryGetValue(name, out var page)) continue;
+            _pageLayoutCache.Remove(page);
+            if (page.Visible) visible = page;
+        }
+        if (visible is null || _layoutInProgress || _pageSwitchInProgress) return;
+        LayoutPageCore(visible, force: true);
     }
 
     private void UpdateHandsFreeBubble(bool openMic, AssistantState state, string wake, string stop, int grace)

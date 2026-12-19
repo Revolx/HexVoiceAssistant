@@ -216,7 +216,15 @@ internal sealed partial class MainForm
             }
             height += childHeight + child.Margin.Vertical;
         }
-        _updateTopCard.Height = Math.Max(176, height + 6);
+        var newHeight = Math.Max(176, height + 6);
+        if (_updateTopCard.Height == newHeight)
+        {
+            // Height is the only thing that affects the page layout. Status text / progress visibility often
+            // changes while the card keeps the same height; forcing a page relayout for that made clicking
+            // Check for updates flash the whole page. Inner control layout still updates on its own.
+            return;
+        }
+        _updateTopCard.Height = newHeight;
         RelayoutUpdatesPage();
     }
 
