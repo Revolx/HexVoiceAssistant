@@ -7,20 +7,25 @@ internal sealed class SingleInstance : IDisposable
 {
     private const string BaseMutexName = @"Local\HexVoiceAssistant.SingleInstance";
     private const string BaseShowEventName = @"Local\HexVoiceAssistant.ShowWindow";
+    private const string BaseExitForUninstallEventName = @"Local\HexVoiceAssistant.ExitForUninstall";
 
     private readonly Mutex _mutex;
     private readonly EventWaitHandle _showEvent;
+    private readonly EventWaitHandle _exitForUninstallEvent;
     private readonly Thread _listener;
     private readonly object _gate = new();
     private Action? _showHandler;
+    private Action? _exitForUninstallHandler;
     private bool _pendingShow;
+    private bool _pendingExitForUninstall;
     private volatile bool _disposed;
     private bool _ownsMutex = true;
 
-    private SingleInstance(Mutex mutex, EventWaitHandle showEvent)
+    private SingleInstance(Mutex mutex, EventWaitHandle showEvent, EventWaitHandle exitForUninstallEvent)
     {
         _mutex = mutex;
         _showEvent = showEvent;
+        _exitForUninstallEvent = exitForUninstallEvent;
         _listener = new Thread(ListenLoop)
         {
             IsBackground = true,
@@ -49,10 +54,12 @@ internal sealed class SingleInstance : IDisposable
         }
 
         EventWaitHandle? showEvent = null;
+        EventWaitHandle? exitEvent = null;
         try
         {
             showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
-            return new SingleInstance(mutex, showEvent);
+            exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitForUninstallEventName);
+            return new SingleInstance(mutex, showEvent, exitEvent);
         }
         catch
         {
@@ -60,6 +67,7 @@ internal sealed class SingleInstance : IDisposable
             catch (ApplicationException) { }
             mutex.Dispose();
             showEvent?.Dispose();
+            exitEvent?.Dispose();
             throw;
         }
     }
@@ -74,6 +82,20 @@ internal sealed class SingleInstance : IDisposable
         catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or UnauthorizedAccessException)
         {
             // The first instance may be starting or shutting down; there is nothing else to do.
+        }
+    }
+
+    /// <summary>Asks a running instance to close for uninstall (Windows Settings → Installed apps).</summary>
+    public static void SignalExitForUninstall()
+    {
+        try
+        {
+            using var exitEvent = EventWaitHandle.OpenExisting(ExitForUninstallEventName);
+            exitEvent.Set();
+        }
+        catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or UnauthorizedAccessException)
+        {
+            // No running instance, or it is already shutting down.
         }
     }
 
@@ -96,12 +118,33 @@ internal sealed class SingleInstance : IDisposable
         }
     }
 
+    public void SetExitForUninstallHandler(Action handler)
+    {
+        var invokeNow = false;
+        lock (_gate)
+        {
+            _exitForUninstallHandler = handler;
+            if (_pendingExitForUninstall)
+            {
+                _pendingExitForUninstall = false;
+                invokeNow = true;
+            }
+        }
+        if (invokeNow)
+        {
+            try { handler(); }
+            catch { /* The form may already be closing. */ }
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
 
         try { _showEvent.Set(); }
+        catch (ObjectDisposedException) { }
+        try { _exitForUninstallEvent.Set(); }
         catch (ObjectDisposedException) { }
 
         try { _listener.Join(TimeSpan.FromSeconds(1)); }
@@ -118,31 +161,39 @@ internal sealed class SingleInstance : IDisposable
         _ownsMutex = false;
         _mutex.Dispose();
         _showEvent.Dispose();
+        _exitForUninstallEvent.Dispose();
     }
 
     private void ListenLoop()
     {
+        var waitHandles = new WaitHandle[] { _showEvent, _exitForUninstallEvent };
         while (true)
         {
-            try { _showEvent.WaitOne(); }
+            int signalled;
+            try { signalled = WaitHandle.WaitAny(waitHandles); }
             catch (ObjectDisposedException) { return; }
             if (_disposed) return;
 
             Action? handler;
             lock (_gate)
             {
-                handler = _showHandler;
-                if (handler is null)
+                if (signalled == 1)
                 {
-                    _pendingShow = true;
-                    continue;
+                    handler = _exitForUninstallHandler;
+                    if (handler is null) _pendingExitForUninstall = true;
+                }
+                else
+                {
+                    handler = _showHandler;
+                    if (handler is null) _pendingShow = true;
                 }
             }
+            if (handler is null) continue;
 
             try { handler(); }
             catch
             {
-                // A late activation signal must never take down the listener thread.
+                // A late signal must never take down the listener thread.
             }
         }
     }
@@ -150,6 +201,8 @@ internal sealed class SingleInstance : IDisposable
     private static string MutexName => BaseMutexName + DataRootScope();
 
     private static string ShowEventName => BaseShowEventName + DataRootScope();
+
+    private static string ExitForUninstallEventName => BaseExitForUninstallEventName + DataRootScope();
 
     private static string DataRootScope()
     {

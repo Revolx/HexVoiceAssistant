@@ -558,15 +558,9 @@ internal sealed partial class MainForm
         if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
         if (!InstallationService.IsRunningInstalled()) return;
 
-        var choice = Ask(
-            "Uninstall Hex Voice Assistant?" + Environment.NewLine + Environment.NewLine +
-            "Yes: also remove settings, logs and command mappings." + Environment.NewLine +
-            "No: keep them." + Environment.NewLine +
-            "Cancel: do nothing.",
-            "Uninstall",
-            MessageBoxButtons.YesNoCancel,
-            MessageBoxIcon.Warning);
-        if (choice == DialogResult.Cancel) return;
+        using var dialog = new UninstallDialog(_palette, AppPaths.InstallDirectory, AppPaths.DataRoot);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        var removeData = dialog.RemoveEverything;
 
         _pendingUpdatePath = null;
         _pendingUpdateTag = null;
@@ -576,8 +570,8 @@ internal sealed partial class MainForm
         {
             await _service.StopAsync();
             if (IsDisposed) return;
-            InstallationService.LaunchUninstallWorker(removeData: choice == DialogResult.Yes);
-            AppLog.Info("UNINSTALL_STARTED removeData=" + (choice == DialogResult.Yes));
+            InstallationService.LaunchUninstallWorker(removeData: removeData);
+            AppLog.Info("UNINSTALL_STARTED removeData=" + removeData + " source=settings");
             _exitRequested = true;
             Close();
         }
@@ -594,6 +588,27 @@ internal sealed partial class MainForm
     {
         _exitRequested = true;
         Close();
+    }
+
+    /// <summary>Called from the single-instance listener when Windows Installed apps launches --uninstall.</summary>
+    internal void RequestExitForUninstall()
+    {
+        if (IsDisposed) return;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed) return;
+                _pendingUpdatePath = null;
+                _pendingUpdateTag = null;
+                _maintenanceBusy = false;
+                _exitRequested = true;
+                Close();
+            }));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+        }
     }
 
     protected override void OnShown(EventArgs e)

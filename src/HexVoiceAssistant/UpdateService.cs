@@ -192,6 +192,7 @@ public static class UpdateService
             InstallationService.CopyExecutable(source, target, TimeSpan.FromSeconds(60));
             InstallationService.CleanInstallDirectoryExcept(target);
             InstallationService.EnsureStartMenuShortcut(force: true);
+            InstallationService.RegisterInstalledApp();
             AppLog.Info("UPDATE_APPLIED: " + target);
             if (launch) InstallationService.LaunchInstalled();
             return 0;

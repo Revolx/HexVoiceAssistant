@@ -8,7 +8,7 @@ Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Left Alt**
 
 The desktop UI uses a modern sidebar with **Home**, **Hands-free**, **Appearance**, **Commands**, **Updates**, and **Settings** pages. Choose from seven themes — **System**, **Light**, **Dark**, **Midnight**, **Ocean**, **Forest**, and **Blossom** — and pick one from the theme gallery in **Appearance**. Uninstall is deliberately tucked into **Settings → Advanced**, not the main screen.
 
-Current version: **0.10.2**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj). Hands-free mode requires Hex 3.9.0 or later on Windows with a GGUF streaming model; push-to-talk continues to work through the Hex CLI.
+Current version: **0.11.0**, controlled by `<Version>` in [`src/HexVoiceAssistant/HexVoiceAssistant.csproj`](src/HexVoiceAssistant/HexVoiceAssistant.csproj). Hands-free mode requires Hex 3.9.0 or later on Windows with a GGUF streaming model; push-to-talk continues to work through the Hex CLI.
 
 ## Not affiliated with Hex
 
@@ -45,11 +45,11 @@ The main window, theme gallery, and sidebar icon are shown below; the optional *
 
 - **One process, one EXE.** The GUI and the voice engine run in the same process. Push-to-talk polls the keyboard for Ctrl + Left Alt and calls the Hex CLI for dictation; hands-free mode talks to Hex's local API. The app does not start PowerShell, cmd, a console engine, a service, or any background helper. Hands-free adds no native dependencies, and the app is still a single self-contained EXE.
 - **Hands-free uses Hex's local API.** While hands-free is on, the app connects to Hex's local API on `127.0.0.1` (loopback) using a token read from Hex's local API discovery file (read-only). It starts and cancels dictations, reads partial transcripts and audio levels, and does not read `/audio`, change Hex settings, or send audio anywhere else. See [Hands-free mode](#using-hands-free-mode) and [Privacy and microphone](#privacy-and-microphone).
-- **Per-user install.** A normal launch from anywhere other than the install folder copies the EXE to `%LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe`, creates a **Hex Voice Assistant** shortcut on the current user's Desktop and in the Start Menu (so Windows Search finds it for “Hex” / “Voice Assistant”), launches the installed copy, and exits. Nothing is written to `Program Files` or the registry, and no administrator rights are requested.
+- **Per-user install.** A normal launch from anywhere other than the install folder copies the EXE to `%LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe`, creates **Desktop and Start Menu** shortcuts (Start Menu so Windows Search finds it for “Hex” / “Voice Assistant”), registers a per-user **Installed apps** entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant`, launches the installed copy, and exits. Nothing is written to `Program Files` or the machine-wide registry, and no administrator rights are requested.
 - **Clean install folder.** The install folder contains only `HexVoiceAssistant.exe`; stray files are removed when installing or updating.
 - **Separate per-user data.** Settings, the editable command mappings, and logs are kept in `%LOCALAPPDATA%\HexVoiceAssistant`, so replacing or reinstalling the EXE does not wipe them.
 - **Single instance.** Only one copy runs per Windows session; launching the EXE again brings the existing window back (including from the tray).
-- **Built-in helpers.** The same EXE is reused for updates (`--apply-update`) and uninstall (`--uninstall-worker`). Those helper modes are internal and are started automatically by the app; there are no helper scripts.
+- **Built-in helpers.** The same EXE is reused for updates (`--apply-update`), the Windows Installed apps uninstall entry (`--uninstall`), and the uninstall helper (`--uninstall-worker`). Those modes are internal and are started automatically by the app or Windows; there are no helper scripts.
 - **Warm-start cache.** The compressed single-file bundle unpacks its runtime to `%TEMP%\.net\HexVoiceAssistant` on first run. Later runs use that cache, which is faster and uses much less memory; caches for old builds are removed after a day. A fresh download or portable EXE pays the extraction cost on its first run.
 - **One icon everywhere.** The README icon (`docs/images/icon.png`) is embedded in the EXE and displayed in the sidebar; the executable icon (`HexVoiceAssistant.ico`) is used for the EXE, window, taskbar, tray, and shortcuts. All of them come from the same artwork.
 
@@ -59,6 +59,7 @@ The main window, theme gallery, and sidebar icon are shown below; the optional *
 | `HexVoiceAssistant.exe --portable` | Runs in place without installing and without creating Desktop/Start Menu shortcuts. |
 | `HexVoiceAssistant.exe --minimized` | Starts in the tray (also forwarded after a first-run install). The Start with Windows shortcut uses this flag. |
 | `HexVoiceAssistant.exe --apply-update` | Internal update-helper mode, launched automatically from a temporary download. |
+| `HexVoiceAssistant.exe --uninstall` | Opens the custom uninstall confirmation; used by Windows **Installed apps** → Uninstall (and can be run manually from the installed EXE). |
 | `HexVoiceAssistant.exe --uninstall-worker` | Internal uninstall-helper mode, launched automatically from a temporary copy. |
 
 ## Requirements
@@ -81,17 +82,22 @@ The main window, theme gallery, and sidebar icon are shown below; the optional *
 
 ## Install and first run
 
-1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.10.2` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
+1. Get `HexVoiceAssistant.exe` from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) or build it yourself with the [publish command](#build-test-and-publish). Releases are produced by CI from `v*` tags; `v0.11.0` is the current release and `v0.6.0` was the initial release. Releases also include `LICENSE` and `SHA256SUMS.txt`.
 2. Put the EXE anywhere convenient and double-click it.
 3. The **license agreement** appears first, with the full license (or use `--portable`; portable runs ask too). Read it and choose **Agree and continue**, or choose **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user, and you will only be asked again if the license text changes.
-4. After you agree, the first normal launch:
+4. After you agree, the first normal launch shows a branded **install window** with a progress bar and loading spinner while it:
    - copies itself to `%LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe`;
    - creates a **Hex Voice Assistant** shortcut on your Desktop;
    - creates a **Hex Voice Assistant** shortcut in the Start Menu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Hex Voice Assistant.lnk`), so Windows Search finds it for **Hex**, **Voice Assistant**, **Hex Voice**, or **assistant**;
+   - registers the app under Windows **Installed apps** (per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant`);
    - starts the installed copy and closes the first process.
-5. From then on, use the Start Menu, the Desktop shortcut, or the installed EXE in `%LOCALAPPDATA%\Programs\HexVoiceAssistant`. The original download is no longer needed once installation succeeds.
+5. From then on, use the Start Menu, the Desktop shortcut, the installed EXE in `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, or Windows **Installed apps**. The original download is no longer needed once installation succeeds.
 
-Running a normal (non-portable) EXE from another location again replaces the installed copy and refreshes the Desktop and Start Menu shortcuts. If the copy fails, the app reports the error; if only a shortcut fails, it shows a warning and the installed EXE still works.
+Running a normal (non-portable) EXE from another location again replaces the installed copy, refreshes the Desktop and Start Menu shortcuts, and updates the Installed apps entry. If the copy fails, the app reports the error; if only a shortcut or registry entry fails, it shows a warning and the installed EXE still works. Installed launches repair a missing Start Menu shortcut or stale Installed apps entry.
+
+![Install window with progress bar and loading spinner](docs/images/install-window.png)
+
+**Installed apps.** Open **Settings → Apps → Installed apps** and search for **Hex Voice Assistant** (it is listed under Publisher **Revolx** with the current version and icon). Its **Uninstall** button launches the app's own themed uninstall confirmation instead of a plain Windows prompt. If the app is running when you uninstall from Settings, confirming closes it first.
 
 **Windows Search.** The Start Menu shortcut is named **Hex Voice Assistant** and has a description containing “voice commands, dictation, and hands-free wake phrase”. Windows Search indexes Start Menu shortcuts, so searching for `Hex`, `Voice Assistant`, `Hex Voice`, or `assistant` should show it. If the Start Menu entry is ever missing, the next installed launch recreates it, and installed updates refresh it. Pin it to Start or the taskbar from the Start Menu if you want it one click away.
 
@@ -302,23 +308,23 @@ The tray menu includes **Settings...**, **Start assistant**, **Stop assistant**,
 
 Update checks are built into the app and use GitHub Releases for the public repository [`Revolx/HexVoiceAssistant`](https://github.com/Revolx/HexVoiceAssistant).
 
-- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.10.3`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
+- **Eligibility.** The app asks GitHub for the latest release and compares its tag (for example `v0.11.1`) with the running version. Drafts and pre-releases are ignored, and only a strictly newer version is offered. Update installation is available only for the installed copy, not `--portable`.
 - **Launch check.** When enabled (the default for installed copies), the app performs a read-only update check when it opens and reports availability in **Updates**, with an accent dot on the **Updates** item in the sidebar, plus a tray notification if the window is hidden. It never downloads or installs without the normal confirmation. You can turn this off with **Check for updates when this app opens**. A failed background check is logged and shown only in the status label, never as a popup.
 - **Assets.** A release must publish `HexVoiceAssistant.exe` and `SHA256SUMS.txt` (standard `sha256sum` format: `<sha256>  HexVoiceAssistant.exe`). Releases also include `LICENSE` so the binary and license travel together; the updater only needs the EXE and checksum. The app downloads the checksum, downloads the EXE into a temporary folder under `%TEMP%\HexVoiceAssistant-update-*`, verifies its SHA-256, cross-checks GitHub's release asset digest when present, and confirms the downloaded EXE's embedded file version matches the release tag. Any mismatch stops the update before the downloaded EXE is run.
 - **Choose when to install.** When a newer release is found, the app offers three choices:
   - **Install on exit** (default) downloads and verifies the update now, but leaves the app open. It is applied quietly when you next fully exit Hex Voice Assistant, and the new version starts the next time you open it. No new instance is opened automatically.
   - **Restart now** downloads and verifies the update, closes the app, installs it, and reopens the new version immediately.
   - **Later** cancels without downloading.
-- **Applying the update.** For **Restart now**, the downloaded EXE is launched in update-helper mode (`--apply-update`); it waits for the app to exit, replaces the installed EXE, removes stray files from the install folder, and starts the installed app again. For **Install on exit**, the same helper is started only when you exit, with `--no-launch`, so the app is updated without reopening. Either way the helper runs from the temporary download, and stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
+- **Applying the update.** For **Restart now**, the downloaded EXE is launched in update-helper mode (`--apply-update`); it waits for the app to exit, replaces the installed EXE, removes stray files from the install folder, refreshes the Start Menu shortcut and the Installed apps registration, and starts the installed app again. For **Install on exit**, the same helper is started only when you exit, with `--no-launch`, so the app is updated without reopening. Either way the helper runs from the temporary download, and stale `HexVoiceAssistant-update-*` folders are removed on later launches once they are more than a day old.
 - **Pending update.** After **Install on exit**, the Updates page reports that the update is ready (with a `tray → Exit` hint when minimize-to-tray is on), and the **Check for updates** button (and tray menu item) becomes **Restart to update**. Click it to apply the staged update immediately. Otherwise, exit from the tray to install it; if minimize-to-tray is on, closing the window shows a prompt where you can choose **Exit and update**, **Stay in tray**, or **Cancel**. If a pending update cannot be applied at exit, it is offered again on the next launch when launch checks are enabled, or you can click **Check for updates**. If the updated app carries a changed license, it shows the license agreement once before continuing.
 - **Stop the assistant first.** The in-app update actions are disabled while the assistant is running, and so is **Uninstall**. When that happens, the note on the **Updates** and **Settings → Advanced** pages changes to say **Stop the assistant to check for updates** / **Stop the assistant to uninstall it**. Stop the assistant (Home or tray), then the buttons enable. If an update is pending, exiting stops the assistant before the update helper runs.
-- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.10.2` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
+- **Releases.** Releases are created by CI when a `v*` tag is pushed; `v0.11.0` is the current release and `v0.6.0` was the initial release (see [Release and CI model](#release-and-ci-model)). If the latest eligible release is not newer than the running version, the update check reports that no update is available.
 
 Windows locks a running executable, so the app cannot replace its own EXE in place. **Install on exit** is the workaround: it avoids closing and reopening during the update, and the new version appears the next time you open the app. **Restart now** remains available for anyone who wants the new version immediately.
 
 **Upgrading from 0.8.x, 0.9.0, or 0.9.1:** the older version you are running still controls that first update, so it will close and reopen once to install 0.9.2 or later. The install-on-exit behavior applies to updates from 0.9.2 onward.
 
-**Upgrading to 0.10.x:** update behavior is unchanged. Existing v0.9.4 installs keep their settings and command mappings, stay on **Push-to-talk**, and do not start using the microphone hands-free after the update. v0.10.1 adds the floating hands-free status/live-transcript bubble; v0.10.2 adds the Start Menu shortcut (so Windows Search finds the app), the clearer “Stop the assistant…” hints for disabled update/uninstall actions, and a Start Menu repair on installed launch. Older 0.10.x installs update normally and are not charged the license again. Hands-free is opt-in: it is off by default, and the first time you select it you must accept a consent dialog; existing consent is not assumed. No new startup flag or scheduled task is added. **Install on exit** continues to work the same way.
+**Upgrading to 0.11.0:** update behavior is unchanged; existing v0.9.4 and v0.10.x installs keep settings, command mappings, consent, and phrases. The update replaces the installed EXE, refreshes the Start Menu shortcut, and registers/refreshes the Windows **Installed apps** entry (version, icon, uninstall command) — it does not run the first-run install window, because the app is already installed. v0.10.1 added the floating hands-free status/live-transcript bubble; v0.10.2 added the Start Menu shortcut and the “Stop the assistant…” hints; **v0.11.0** adds the branded first-run install window (progress bar + loading spinner), the Windows Installed apps entry with a working Uninstall action, and the custom uninstall confirmation with the **Remove everything** toggle. The license text is unchanged, so no re-consent is required. Hands-free is opt-in: it is off by default, and the first time you select it you must accept a consent dialog; existing consent is not assumed. No new startup flag or scheduled task is added. **Install on exit** continues to work the same way.
 
 <img src="docs/images/update-choice.png" width="620" alt="Update available dialog with Install on exit, Restart now, and Later buttons">
 
@@ -328,15 +334,27 @@ You can verify a release download yourself by comparing the SHA-256 of `HexVoice
 
 ## Uninstall
 
-Open the app, go to **Settings** in the sidebar, and use **Advanced → Uninstall Hex Voice Assistant...**. It lets you choose whether to also remove settings, command mappings, and logs. Uninstall is intentionally not on the Home page or in the tray menu; the tray's **Exit** command only exits the app.
+There are two ways to uninstall, and both use the same themed confirmation dialog:
 
-1. The app asks whether to remove user data, then starts a temporary copy of the same EXE in uninstall-helper mode (`--uninstall-worker`) from `%TEMP%\HexVoiceAssistant-uninstall-*` and exits.
-2. The helper waits for the app to exit, removes the Desktop, Start Menu, and Startup shortcuts, deletes `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, and, if you chose it, deletes `%LOCALAPPDATA%\HexVoiceAssistant`.
-3. If you keep user data, a later reinstall reuses your settings (including hands-free mode, phrases, silence grace, and consent), command mappings, and logs.
+- **Windows Installed apps:** **Settings → Apps → Installed apps → Hex Voice Assistant → Uninstall** (this runs the installed EXE with `--uninstall`).
+- **In the app:** **Settings → Advanced → Uninstall Hex Voice Assistant...**. Uninstall is intentionally not on the Home page or in the tray menu; the tray's **Exit** command only exits the app. Stop the assistant first if it is running.
 
-If uninstall fails, the helper shows an error; you can remove the install folder, the three shortcuts (Desktop, Start Menu, Startup), and (optionally) the data folder manually. If you only ever ran the app with `--portable`, nothing was installed: delete the EXE, and delete `%LOCALAPPDATA%\HexVoiceAssistant` if you also want to remove your settings and logs.
+![Custom uninstall confirmation with the Remove everything toggle off](docs/images/uninstall-dialog.png)
 
-Uninstall is available only while the assistant is stopped; stop it first, which also cancels hands-free listening and closes the microphone. Uninstall removes only this app and, optionally, its data; it does not uninstall Hex or change Hex's settings, history, or logs.
+The dialog is a dark, warning-styled confirmation (not a default Windows popup) that lists what will be removed. It has a **Remove everything, including my settings, command mappings, and logs** toggle:
+
+- **Off (default):** removes only the app. Your settings, command mappings, and logs stay in `%LOCALAPPDATA%\HexVoiceAssistant`, so a later reinstall reuses them (including hands-free mode, phrases, silence grace, and consent).
+- **On:** also deletes settings, command mappings, and activity logs (and the data folder). The note under the toggle updates to say this cannot be undone.
+
+![Remove everything turned on](docs/images/uninstall-dialog-remove-all.png)
+
+1. Confirming starts a temporary copy of the same EXE in uninstall-helper mode (`--uninstall-worker`) from `%TEMP%\HexVoiceAssistant-uninstall-*` and exits the app. If uninstall was started from Windows Installed apps while the app was open, the app is asked to close first; it clears any pending update, stops listening, and exits.
+2. The helper waits for the app to exit, removes the per-user Installed apps registry entry, the Desktop, Start Menu, and Startup shortcuts, deletes `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, and, if you turned on **Remove everything**, deletes `%LOCALAPPDATA%\HexVoiceAssistant`.
+3. If you keep data, a later reinstall reuses it; the Installed apps entry and shortcuts are recreated.
+
+If uninstall fails, the helper shows an error; you can remove the install folder, the three shortcuts (Desktop, Start Menu, Startup), the registry key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant`, and (optionally) the data folder manually. If you only ever ran the app with `--portable`, nothing was installed: delete the EXE, and delete `%LOCALAPPDATA%\HexVoiceAssistant` if you also want to remove your settings and logs.
+
+Uninstall removes only this app and, optionally, its data; it does not uninstall Hex or change Hex's settings, history, or logs.
 
 ## Data locations
 
@@ -351,6 +369,7 @@ Uninstall is available only while the assistant is stopped; stop it first, which
 | Desktop shortcut | `Hex Voice Assistant.lnk` on your Desktop (wherever Windows places it, including OneDrive-redirected Desktops) |
 | Start Menu shortcut (Windows Search) | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Hex Voice Assistant.lnk` (created on install/update; repaired on installed launch if missing; removed on uninstall) |
 | Startup shortcut (Start with Windows) | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Hex Voice Assistant.lnk` |
+| Installed apps registration | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant` (DisplayName, Publisher, version, icon, install location, `UninstallString` → `"…\HexVoiceAssistant.exe" --uninstall`, estimated size, install date; created/refreshed on install/update/launch, removed on uninstall) |
 | Update staging | `%TEMP%\HexVoiceAssistant-update-*` (the update helper runs from here; leftovers older than a day are cleaned up on later launches) |
 | Uninstall helper | `%TEMP%\HexVoiceAssistant-uninstall-*` (the helper runs from here; leftovers older than a day are cleaned up on later launches) |
 | Single-file runtime cache | `%TEMP%\.net\HexVoiceAssistant` (extracted runtime; caches for old builds older than a day are cleaned up on later launches) |
@@ -364,7 +383,7 @@ Nothing in the per-user data folder belongs in the repository. Hex's own setting
 - **No shell execution of speech.** Spoken text is never passed to PowerShell, cmd, or any shell interpreter. In push-to-talk mode the transcript is matched locally when you release the chord; in hands-free mode only the final transcript after a wake phrase and stop/silence can run a command. Unmatched speech does not execute anything.
 - **Closing requires confirmation.** `Close <app>` always asks first and only terminates processes mapped under `processes` for that app. Save your work before confirming.
 - **Restricted mappings.** Targets ending in `.ps1`, `.bat`, or `.cmd` are rejected when mappings load. Everything else is launched through the Windows shell as configured; the app is not a sandbox, so only add apps and targets you trust.
-- **No elevation.** The app runs with your normal user rights, installs per-user, and uses Desktop, Start Menu, and Startup-folder shortcuts rather than system services or registry startup entries.
+- **No elevation.** The app runs with your normal user rights, installs per-user, and uses Desktop, Start Menu, and Startup-folder shortcuts rather than system services or registry startup entries. The only registry footprint is a per-user `HKCU` Installed apps entry for display/uninstall; no administrator rights are requested.
 - **Verified updates.** Updates come only from GitHub Releases for `Revolx/HexVoiceAssistant`, must be newer than the running version, and are SHA-256 verified against the release checksum and GitHub's asset digest when present. The downloaded EXE's embedded version must also match the release tag. Any mismatch aborts the update before the downloaded EXE is run in helper mode.
 - **Hands-free is opt-in and visible.** Hands-free mode is off by default, requires the explicit consent dialog before the microphone opens, and keeps push-to-talk as the default. While it is on, the microphone-on state is shown in the app and tray; **Stop assistant** cancels a capture, closes the microphone, and runs no command. Pre-wake speech is never displayed, executed, or written to the activity log by this app. Commands run only from the final transcript after a wake phrase and stop/silence. See [Privacy and microphone](#privacy-and-microphone).
 - **Local loopback integration with Hex.** Hands-free uses only Hex's local API on `127.0.0.1`, with a token read from Hex's local API discovery file (read-only). The token is sent only to loopback and is never logged. The app does not read `/audio`, change Hex settings, or send audio to any other service. Hex ignores its own dictation shortcut and CLI requests while a hands-free capture is active.
@@ -388,7 +407,7 @@ HexVoiceAssistant/
 ├─ CONTRIBUTING.md                Contribution process, DCO sign-off, CLA, tests, and PR checks
 ├─ SECURITY.md                    Security policy and private reporting
 ├─ - **Hands-free mode is optional and off by default.** Opt in on the **Hands-free** page, accept the consent dialog, then say your wake phrase at the very start of an utterance (default "hey computer"). Finish with the stop phrase (default "stop listening") or after the silence grace (default 5 seconds, configurable 3–10). Commands run only from the final transcript after a wake phrase. Requires Hex 3.9.0+ on Windows with a GGUF streaming model. See [Hands-free mode](#using-hands-free-mode).                      Screenshots, usage, build, release, troubleshooting
-├─ docs/images/                   README icon, Home/theme-gallery/Hands-free/bubble/consent/license-agreement/update-dialog screenshots, social-preview source (upload manually in GitHub Settings → Social preview)
+├─ docs/images/                   README icon, Home/theme-gallery/Hands-free/bubble/consent/install/uninstall/license-agreement/update-dialog screenshots, social-preview source (upload manually in GitHub Settings → Social preview)
 ├─ src/
 │  └─ HexVoiceAssistant/
 │     ├─ HexVoiceAssistant.csproj  net8.0-windows WinForms app; version in <Version>
@@ -421,10 +440,13 @@ HexVoiceAssistant/
 │     ├─ NativeMethods.cs          Key polling, foreground window, lock workstation
 │     ├─ UpdateService.cs          Release check, download, SHA-256 verify, deferred/immediate update helper
 │     ├─ UpdateChoiceDialog.cs     Install on exit / Restart now / Later choice dialog
+│     ├─ InstallProgressDialog.cs  Branded first-run install window (progress bar, spinner, status)
+│     ├─ UninstallDialog.cs        Warning-styled uninstall confirmation with Remove everything toggle
+│     ├─ BrandAssets.cs            Embedded brand image / app icon helper for dialogs
 │     ├─ PendingUpdateCloseDialog.cs  Exit and update / Stay in tray / Cancel prompt when closing with a pending update
-│     ├─ InstallationService.cs    Self-install, uninstall helper, Desktop/Start Menu/startup shortcuts
+│     ├─ InstallationService.cs    Self-install, Installed apps registration, uninstall helpers, shortcuts
 │     ├─ ShortcutService.cs        .lnk creation and removal (Desktop, Start Menu, Startup)
-│     ├─ SingleInstance.cs         Single instance per session; show existing window
+│     ├─ SingleInstance.cs         Single instance per session; show existing window; close for uninstall
 │     ├─ AppSettings.cs            Settings model and store
 │     ├─ ConfigStore.cs            Embedded defaults, config load/validation
 │     ├─ ConfigFileChangeTracker.cs  Detects applications.json edits while listening
@@ -482,7 +504,7 @@ The workflow is [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and runs 
 **`release` job** (only for tags matching `v*`; needs `build`; `contents: write`):
 
 1. Check out the tagged commit and download the `release-assets` artifact.
-2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.10.2` must match `<Version>0.10.2</Version>`). A mismatch fails the job; no release is created or updated.
+2. Read `<Version>` from `src/HexVoiceAssistant/HexVoiceAssistant.csproj` and require that the tag with its leading `v` removed matches it exactly (for example tag `v0.11.0` must match `<Version>0.11.0</Version>`). A mismatch fails the job; no release is created or updated.
 3. Verify the downloaded `LICENSE` matches the tracked file, re-check the downloaded `SHA256SUMS.txt` against the downloaded EXE, and confirm all three assets are present.
 4. Using the preinstalled `gh` CLI with `GH_TOKEN: ${{ github.token }}`, create a GitHub Release for the tag with `HexVoiceAssistant.exe`, `SHA256SUMS.txt`, and `LICENSE` (title `Hex Voice Assistant vX.Y.Z`, generated notes, marked latest). If a release for the tag already exists, upload all three assets with `gh release upload --clobber` instead, so reruns are idempotent and replace the assets without duplicating the release.
 
@@ -490,17 +512,17 @@ The workflow uses no `.ps1`/`.bat` helper files and no third-party release actio
 
 The app version comes from the single `<Version>` property in `src/HexVoiceAssistant/HexVoiceAssistant.csproj`; assembly, file, and product versions derive from it. To publish a release:
 
-1. Bump `<Version>` in the project file (for example to `0.10.3`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
+1. Bump `<Version>` in the project file (for example to `0.11.1`) on a branch and merge it through a pull request after the required checks pass. Branch protection blocks direct pushes to `main`.
 2. Tag that merged commit with the matching tag and push the tag:
 
    ```text
-   git tag v0.10.3
-   git push origin v0.10.3
+   git tag v0.11.1
+   git push origin v0.11.1
    ```
 
 3. The tag push runs CI. When the `build` and `release` jobs pass, the release is available and installed copies can update to it.
 
-Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.10.2` is the current release and `v0.6.0` was the initial release.
+Merging a pull request to `main` without a `v*` tag runs tests and builds the artifact but creates no release. A release is only visible to the updater once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. `v0.11.0` is the current release and `v0.6.0` was the initial release.
 
 ## Developer testing overrides
 
@@ -513,11 +535,12 @@ These environment variables exist for isolated tests and local development. Norm
 | `HEXVOICE_DESKTOP_DIR` | Put the Desktop shortcut in a different folder. |
 | `HEXVOICE_STARTUP_DIR` | Put the Startup shortcut in a different folder. |
 | `HEXVOICE_START_MENU_DIR` | Put the Start Menu shortcut in a different folder (for isolated install tests; the real Start Menu is not touched). |
+| `HEXVOICE_UNINSTALL_REGISTRY_KEY` | Use a different `HKCU` registry key for the Installed apps entry (for isolated install/uninstall tests; the real Installed apps list is not touched). Test-only. |
 | `HEXVOICE_HEX_PATH` | Use a specific Hex CLI executable instead of the normal lookup. |
 | `HEXVOICE_HEX_API_CONFIG` | Use a specific Hex local API discovery file (`local-api.json`) for hands-free testing. The client still connects only to loopback. |
 | `HEXVOICE_UPDATE_FEED_URL` | Point the update checker at a local mock release feed. Only absolute loopback URLs are accepted; any other value is ignored. |
 
-A typical isolated run uses temporary folders for the first five variables (`DATA_ROOT`, `INSTALL_ROOT`, `DESKTOP_DIR`, `STARTUP_DIR`, `START_MENU_DIR`) and `--portable` so the real per-user install, shortcuts, and data are untouched. The test suite does not touch the internet, a real Hex installation, the registry, or real user data; local API tests use loopback fake servers and temporary discovery files.
+A typical isolated run uses temporary folders for `DATA_ROOT`, `INSTALL_ROOT`, `DESKTOP_DIR`, `STARTUP_DIR`, and `START_MENU_DIR`, a test-only `HEXVOICE_UNINSTALL_REGISTRY_KEY`, and `--portable` so the real per-user install, shortcuts, registry entry, and data are untouched. The test suite does not touch the internet, a real Hex installation, the registry, or real user data; local API tests use loopback fake servers and temporary discovery files.
 
 ## Troubleshooting
 
@@ -532,8 +555,8 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **No update is offered**
 
-- Updates are published by CI from `v*` tags; `v0.10.2` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
-- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.10.3`, and whose version is strictly newer than the app's current version (for example, `v0.10.3` is offered to a `0.10.2` app, while `v0.10.2` is not). If you are already on the latest version, no update is offered.
+- Updates are published by CI from `v*` tags; `v0.11.0` is the current release and `v0.6.0` was the initial release. Pushing to `main` alone does not create a release.
+- The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as `v0.11.1`, and whose version is strictly newer than the app's current version (for example, `v0.11.1` is offered to a `0.11.0` app, while `v0.11.0` is not). If you are already on the latest version, no update is offered.
 - If the launch check is disabled, use **Check for updates** manually; the manual check behaves identically.
 - The release must contain `HexVoiceAssistant.exe` and `SHA256SUMS.txt`; if the EXE or a valid checksum is missing, the app reports an update error. Releases also include `LICENSE`, which the updater does not download.
 - If the update check fails with a network or GitHub rate-limit error, try again later.
@@ -571,7 +594,7 @@ Start with the activity log: `%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log
 
 **Install or shortcut fails**
 
-- If the EXE cannot be copied to `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, the app shows an error; check free space, permissions, and security software. If the copy succeeds but a Desktop or Start Menu shortcut cannot be created, the app shows a warning; launch the installed EXE directly or create the shortcut yourself. The installed app also repairs a missing Start Menu shortcut on its next launch, and updates recreate it.
+- If the EXE cannot be copied to `%LOCALAPPDATA%\Programs\HexVoiceAssistant`, the install window closes and the app shows an error; check free space, permissions, and security software. If the copy succeeds but a Desktop/Start Menu shortcut or the Installed apps entry cannot be created, the app shows a warning; launch the installed EXE directly, create the shortcut yourself, or re-run the installed app (it repairs a missing Start Menu shortcut and stale Installed apps entry on launch; updates recreate both).
 
 ## Legacy scripts removed
 
@@ -600,7 +623,7 @@ Starting with **v0.9.0**, Hex Voice Assistant is released under the [Hex Voice A
 - **In the app:** open **License** in the sidebar to read the full license. The same `LICENSE` file is embedded in the executable and included with each release.
 - **First-run agreement:** before installing or starting for the first time, the app shows the full license and requires **Agree and continue**; **Decline and exit** leaves nothing installed. The accepted version, a fingerprint of the license text, and the acceptance time are stored in `app-settings.json`. If the license text changes, the app asks once again. This applies to portable runs and to an app that has just been updated. Acceptance is a condition of use and does not change the license terms.
 
-The license text and terms were not changed for **v0.10.0**, **v0.10.1**, or **v0.10.2**, so existing installs do not need to accept the license again.
+The license text and terms were not changed for **v0.10.0**, **v0.10.1**, **v0.10.2**, or **v0.11.0**, so existing installs do not need to accept the license again.
 
 ### Trademarks and affiliation
 
