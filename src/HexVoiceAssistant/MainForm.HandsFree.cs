@@ -112,6 +112,8 @@ internal sealed partial class MainForm
         AddAutoRow(bubbleLayout, MakeSettingRow("Compact volume bubble (less intrusive)", "Show only a small volume indicator while listening, instead of the larger text bubble. Also appears while recording push-to-talk.", _volumeBubbleToggle));
         page.Controls.Add(bubbleCard);
 
+        BuildMicrophoneCard(page);
+
         // ----- phrases card -----
         var phraseCard = new CardPanel { Height = 318, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var phraseLayout = NewCardLayout(phraseCard);
@@ -333,6 +335,10 @@ internal sealed partial class MainForm
             _handsFreeToggle.Enabled = canEdit;
             _volumeBubbleToggle.Checked = _settings.CompactVolumeBubble;
             _volumeBubbleToggle.Enabled = !_maintenanceBusy && !_shutdownStarted;
+            var canEditMic = !active && !_maintenanceBusy && !_shutdownStarted && !_micLoading && !_micApplying && !_micTestRecording && !_micTestPlaying;
+            _micSourceCombo.Enabled = canEditMic;
+            _micRefreshButton.Enabled = canEditMic;
+            _micTestButton.Enabled = !active && !_maintenanceBusy && !_shutdownStarted && !_micLoading && !_micApplying && !_micTestPlaying;
             _handsFreeStartButton.Enabled = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted;
             _handsFreeStopButton.Enabled = active && state != AssistantState.Stopping && !_shutdownStarted;
             _wakePhraseBox.Enabled = canEdit;

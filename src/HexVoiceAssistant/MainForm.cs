@@ -651,6 +651,7 @@ internal sealed partial class MainForm : Form
             case "Hands-free":
                 _pageTitle.Text = "Hands-free";
                 _pageSubtitle.Text = "Wake-phrase commands with live captions.";
+                _ = EnsureMicrophoneLoadedAsync();
                 break;
             case "Appearance":
                 _pageTitle.Text = "Appearance";
@@ -744,6 +745,11 @@ internal sealed partial class MainForm : Form
         {
             textBox.BackColor = SurfaceFor(textBox, palette);
             textBox.ForeColor = palette.TextPrimary;
+        }
+        else if (control is ComboBox comboBox)
+        {
+            comboBox.BackColor = SurfaceFor(comboBox, palette);
+            comboBox.ForeColor = palette.TextPrimary;
         }
         else if (control is Label label)
         {
