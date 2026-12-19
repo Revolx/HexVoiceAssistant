@@ -507,9 +507,6 @@ internal sealed partial class MainForm : Form
         finally
         {
             _layoutInProgress = false;
-            // The Commands page's inner list syncs its own scrollbar on Resize/Scroll, but those events fire while
-            // _layoutInProgress is set and are ignored; re-sync once the page layout has settled.
-            SyncCommandScrollBar();
         }
     }
 

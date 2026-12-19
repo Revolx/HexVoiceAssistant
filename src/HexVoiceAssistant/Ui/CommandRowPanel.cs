@@ -1,0 +1,244 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace HexVoiceAssistant;
+
+/// <summary>
+/// One inline row in the Commands page list: a leading glyph tile, the phrase, a compact target summary and
+/// the Edit / Remove pill actions. Rows are created once per loaded command set and reused by the search
+/// filter (only Visible changes), so typing never rebuilds controls or re-reads the command file.
+/// </summary>
+internal sealed class CommandRowPanel : Control, IThemedControl
+{
+    internal const int RowHeight = 72;
+    private const int TileSize = 40;
+    private const int TileLeft = 14;
+    private const int TextLeft = 68;
+    private const int ActionGap = 8;
+    private const int RightPadding = 14;
+    private const int EditWidth = 64;
+    private const int RemoveWidth = 84;
+    private const int ActionHeight = 32;
+
+    private static readonly Font GlyphFont = new("Segoe UI", 12.5F, FontStyle.Bold, GraphicsUnit.Point);
+
+    private readonly Label _nameLabel;
+    private readonly Label _detailLabel;
+    private readonly ModernButton _editButton;
+    private readonly ModernButton _removeButton;
+    private ThemePalette? _palette;
+    private Color _surface = SystemColors.Control;
+    private bool _hovered;
+    private bool _showSeparator = true;
+
+    public CommandRowPanel(CommandMapping mapping, ThemePalette palette, Action<CommandMapping> edit, Action<CommandMapping> remove)
+    {
+        Mapping = mapping;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        DoubleBuffered = true;
+        Height = RowHeight;
+        Width = 420;
+        Dock = DockStyle.Fill;
+        Margin = new Padding(0);
+        TabStop = false;
+
+        _nameLabel = new Label
+        {
+            Text = mapping.Name,
+            AutoSize = false,
+            AutoEllipsis = true,
+            UseMnemonic = false,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font("Segoe UI", 10F, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = palette.TextPrimary,
+            BackColor = palette.CardBackground,
+        };
+        _nameLabel.AccessibleName = "Command " + mapping.Name;
+
+        _detailLabel = new Label
+        {
+            Text = Describe(mapping),
+            AutoSize = false,
+            AutoEllipsis = true,
+            UseMnemonic = false,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font("Segoe UI", 8.5F, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = palette.TextSecondary,
+            BackColor = palette.CardBackground,
+            Tag = "muted",
+        };
+        _detailLabel.AccessibleName = "Command details " + mapping.Name;
+
+        _editButton = new ModernButton
+        {
+            Text = "Edit",
+            Kind = ButtonKind.Secondary,
+            Size = new Size(EditWidth, ActionHeight),
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+            TabIndex = 0,
+        };
+        _editButton.AccessibleName = "Edit command " + mapping.Name;
+        _editButton.Click += (_, _) => edit(mapping);
+
+        _removeButton = new ModernButton
+        {
+            Text = "Remove",
+            Kind = ButtonKind.DangerSubtle,
+            Size = new Size(RemoveWidth, ActionHeight),
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+            TabIndex = 1,
+        };
+        _removeButton.AccessibleName = "Remove command " + mapping.Name;
+        _removeButton.Click += (_, _) => remove(mapping);
+
+        Controls.Add(_nameLabel);
+        Controls.Add(_detailLabel);
+        Controls.Add(_editButton);
+        Controls.Add(_removeButton);
+        ApplyTheme(palette, palette.CardBackground);
+
+        AttachHover(_nameLabel);
+        AttachHover(_detailLabel);
+        AttachHover(_editButton);
+        AttachHover(_removeButton);
+    }
+
+    public CommandMapping Mapping { get; }
+
+    public Label NameLabel => _nameLabel;
+
+    public Label DetailLabel => _detailLabel;
+
+    public ModernButton EditButton => _editButton;
+
+    public ModernButton RemoveButton => _removeButton;
+
+    /// <summary>Hairline under the row; cleared for the last visible row so a filtered list ends cleanly.</summary>
+    public bool ShowSeparator
+    {
+        get => _showSeparator;
+        set
+        {
+            if (_showSeparator == value) return;
+            _showSeparator = value;
+            Invalidate();
+        }
+    }
+
+    /// <summary>"Opens / Also / Close" summary with quiet separators instead of a long dot sentence.</summary>
+    public static string Describe(CommandMapping mapping)
+    {
+        var text = "Opens  " + mapping.Target;
+        if (mapping.Aliases.Count > 0) text += "   ·   Also  " + string.Join(", ", mapping.Aliases);
+        if (mapping.ProcessNames.Count > 0) text += "   ·   Close  " + string.Join(", ", mapping.ProcessNames);
+        return text;
+    }
+
+    public void ApplyTheme(ThemePalette palette, Color surface)
+    {
+        _palette = palette;
+        _surface = surface;
+        _hovered = false;
+        BackColor = surface;
+        _nameLabel.ForeColor = palette.TextPrimary;
+        _detailLabel.ForeColor = palette.TextSecondary;
+        _nameLabel.BackColor = surface;
+        _detailLabel.BackColor = surface;
+        _editButton.ApplyTheme(palette, surface);
+        _removeButton.ApplyTheme(palette, surface);
+        Invalidate();
+    }
+
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        base.OnLayout(levent);
+        // Setting Height in the constructor raises OnLayout before the child fields below are assigned.
+        if (_removeButton is null || _editButton is null || _nameLabel is null || _detailLabel is null) return;
+        var width = ClientSize.Width;
+        var height = ClientSize.Height;
+        var removeLeft = Math.Max(TextLeft + 48, width - RightPadding - RemoveWidth);
+        var editLeft = removeLeft - ActionGap - EditWidth;
+        var buttonTop = Math.Max(0, (height - ActionHeight) / 2);
+        _removeButton.SetBounds(removeLeft, buttonTop, RemoveWidth, ActionHeight);
+        _editButton.SetBounds(editLeft, buttonTop, EditWidth, ActionHeight);
+        var textWidth = Math.Max(48, editLeft - 12 - TextLeft);
+        _nameLabel.SetBounds(TextLeft, 12, textWidth, 24);
+        _detailLabel.SetBounds(TextLeft, 37, textWidth, 22);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var palette = _palette;
+        if (palette is null)
+        {
+            base.OnPaint(e);
+            return;
+        }
+
+        var graphics = e.Graphics;
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        graphics.Clear(_surface);
+
+        var hovered = _hovered && Enabled;
+        if (hovered)
+            UiDrawing.FillRounded(graphics, new RectangleF(0, 2, Width, Height - 4), palette.HoverBackground, 12f);
+
+        if (_showSeparator)
+        {
+            using var separator = new Pen(palette.Divider, 1f);
+            graphics.DrawLine(separator, TextLeft, Height - 1, Math.Max(TextLeft, Width - RightPadding), Height - 1);
+        }
+
+        var tile = new RectangleF(TileLeft, (Height - TileSize) / 2f, TileSize, TileSize);
+        var tileFill = UiDrawing.Blend(_surface, palette.Accent, palette.IsDark ? (hovered ? 0.28 : 0.18) : (hovered ? 0.19 : 0.11));
+        UiDrawing.FillRounded(graphics, tile, tileFill, 12f);
+        UiDrawing.DrawRounded(graphics, new RectangleF(tile.X + 0.5f, tile.Y + 0.5f, tile.Width - 1f, tile.Height - 1f), UiDrawing.Blend(tileFill, palette.Accent, palette.IsDark ? 0.42 : 0.34), 11.5f, 1f);
+
+        var name = Mapping.Name.Trim();
+        var initial = name.Length > 0 ? char.ToUpperInvariant(name[0]).ToString() : "?";
+        TextRenderer.DrawText(
+            graphics,
+            initial,
+            GlyphFont,
+            Rectangle.Round(tile),
+            palette.Accent,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        SetHovered(true);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        SetHovered(false);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (!Visible) SetHovered(false);
+    }
+
+    private void AttachHover(Control child)
+    {
+        child.MouseEnter += (_, _) => SetHovered(true);
+        child.MouseLeave += (_, _) => SetHovered(false);
+    }
+
+    private void SetHovered(bool hovered)
+    {
+        if (_palette is null || _hovered == hovered) return;
+        _hovered = hovered;
+        var background = hovered ? _palette.HoverBackground : _surface;
+        _nameLabel.BackColor = background;
+        _detailLabel.BackColor = background;
+        _editButton.ApplyTheme(_palette, background);
+        _removeButton.ApplyTheme(_palette, background);
+        Invalidate();
+    }
+}

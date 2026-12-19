@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.21.0",
+      "title": "Commands list and search fields, done properly",
+      "changes": [
+        "The Commands list now shows every command inline on the page — the cramped nested scroll box is gone, and the smooth page scroll handles the list. Rows have a leading glyph, a clearer two-line summary, a soft hover highlight and pill Edit / Remove actions.",
+        "Searching commands is instant: rows are built once and simply filtered as you type, with no disk reads or control rebuilds on each keystroke.",
+        "Search fields are properly designed now: a leading magnifier, a softly tinted custom placeholder, a rounded elevated bar, accent focus ring and a clear × button (plus a keyboard hint) — in Commands and in the command editor's app search.",
+        "No settings, commands, microphone, shortcut or update behavior changes; SmartScreen is still unsigned."
+      ]
+    },
+    {
       "version": "0.20.0",
       "title": "Skydive-inspired polish: custom inputs, instant pages, silky scrolling",
       "changes": [

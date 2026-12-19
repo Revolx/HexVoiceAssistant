@@ -14,12 +14,31 @@ internal sealed class ModernTextBox : Control, IThemedControl
 {
     private sealed class EditorBox : TextBox, IThemedControl
     {
+        private bool _applyingFill;
+
         public Color ShellFill { get; set; } = Color.Empty;
+
+        /// <summary>
+        /// The editor itself is the shell fill. MainForm's theme traversal assigns every TextBox the card
+        /// surface, so external BackColor writes are ignored once the shell fill is known (otherwise the
+        /// native editor paints a darker rectangle inside the rounded shell).
+        /// </summary>
+        public override Color BackColor
+        {
+            get => base.BackColor;
+            set { if (_applyingFill || ShellFill.IsEmpty) base.BackColor = value; }
+        }
+
+        public void ApplyFill(Color fill)
+        {
+            _applyingFill = true;
+            try { BackColor = fill; } finally { _applyingFill = false; }
+        }
 
         public void ApplyTheme(ThemePalette palette, Color surface)
         {
-            BackColor = ShellFill.IsEmpty ? surface : ShellFill;
             ForeColor = palette.TextPrimary;
+            ApplyFill(ShellFill.IsEmpty ? surface : ShellFill);
         }
     }
 
@@ -145,7 +164,7 @@ internal sealed class ModernTextBox : Control, IThemedControl
         base.OnEnabledChanged(e);
         _editor.Enabled = Enabled;
         _editor.ShellFill = CurrentFill();
-        _editor.BackColor = CurrentFill();
+        _editor.ApplyFill(CurrentFill());
         Invalidate();
     }
 

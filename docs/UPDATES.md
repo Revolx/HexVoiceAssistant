@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.20.0** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.21.0** is the current release. This page explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.20.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.20.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.20.0.0** and ProductVersion **0.20.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.21.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.21.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.21.0.0** and ProductVersion **0.21.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.20.0",
-  "title": "Skydive-inspired polish: custom inputs, instant pages, silky scrolling",
+  "version": "0.21.0",
+  "title": "Commands list and search fields, done properly",
   "changes": [
-    "The microphone source is now a fully themed rounded dropdown, and every text field matches it..."
+    "The Commands list now shows every command inline on the page — the cramped nested scroll box is gone..."
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.20.0 release notes](#0200-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.21.0 release notes](#0210-release-notes).
 
 ### How the app decides what to show
 
@@ -145,9 +145,18 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.21.0 release notes
+
+**0.21.0 — current release**
+
+- **Commands list, done properly:** every command now shows inline in the **Your commands** card; the cramped nested scroll box and its second scrollbar are gone. The page's smooth scrollbar scrolls the list. Rows get a leading glyph, a clearer two-line summary, a soft hover highlight and pill **Edit** / **Remove** actions.
+- **Instant command search:** command rows are built once; typing only filters row visibility (no control rebuild, no disk read per keystroke), updates the count and re-fits the card. Add/edit/remove/restore/corrupt recovery and external file changes still reload.
+- **Designed search fields:** **Search commands** and the command editor's **Search installed apps** now have a leading magnifier, a custom softly tinted placeholder (not the native cue banner), an elevated rounded bar, accent focus ring/glow and a clear × button; Commands also gets a keyboard-shortcut hint.
+- **Unchanged:** settings, commands data, microphone choice, shortcuts, install/update behavior and SmartScreen (still unsigned).
+
 ## 0.20.0 release notes
 
-**0.20.0 — current release**
+**0.20.0 — previous release**
 
 - **Inputs that match the app:** the microphone source is a fully themed rounded dropdown with its own dark popup; Commands search, wake/stop phrases, the command editor fields and the installer path use a matching rounded input shell — no native white borders or arrows.
 - **Instant pages:** clicking a page shows it immediately. Layouts are cached/prepared ahead of time, the transient wrong-width layout and duplicate layout passes are gone, and navigation no longer blocks on a full synchronous repaint. Commands reloads only when its file actually changed.
@@ -187,8 +196,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.20.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.20.1 is offered to a 0.20.0 app; v0.20.0 is not.
+- Confirm the running version on **Updates**. v0.21.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.21.1 is offered to a 0.21.0 app; v0.21.0 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.

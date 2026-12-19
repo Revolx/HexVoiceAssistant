@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.20.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.21.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -36,7 +36,7 @@ For build and test requirements, see [Development](DEVELOPMENT.md).
 ## Install and first run
 
 1. Download the release from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases), or build it yourself with the [publish command](DEVELOPMENT.md#build-test-and-publish). Releases are produced by CI from v* tags; v0.19.0 is the current release and v0.6.0 was the first. Each release includes **`HexVoiceAssistant-<version>.exe`** (a versioned copy so downloads are easy to tell apart), **HexVoiceAssistant.exe** (the canonical name the updater expects), **SHA256SUMS.txt** (both EXE names and the same hash), and **LICENSE**.
-2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.20.0 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
+2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.21.0 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 3. The **license agreement** appears first, including for portable runs. Read it and choose **Agree and continue**, or **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user; the agreement is shown again only if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) is preselected. Use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back, then choose **Install**.
    - Custom folders must be new, empty, or contain only HexVoiceAssistant.exe (a dedicated app folder). Folders with unrelated files are rejected with an inline message and nothing is touched.
@@ -274,8 +274,10 @@ Both "minimise" and "minimize" spellings are accepted. "Cancel", "never mind", o
 
 ### Page, search, and app picker
 
-- Use **Search commands** above the list to filter by phrase, target, alias, or close process. The status line shows how many match, and **Esc** clears the search. Search only filters the view; it never changes the file.
-- Each row shows the phrase/app name, what it opens, extra accepted phrases, and close processes. Use **Edit** or **Remove** on a row, **Add command** to create one, or **Restore defaults** to go back to the nine shipped commands.
+- Use the **Search commands** field above the list to filter by phrase, target, alias, or close process. It is a designed search box (magnifier, soft placeholder, clear × button, **Ctrl+F** to focus); **Esc** also clears it. The status line shows how many match. Search only filters the already-built rows instantly; it never reads or changes the file.
+![Commands search field focused with text, clear button and filter result](images/commands-search.png)
+
+- **All commands are shown inline** in the **Your commands** card — there is no cramped inner scroll box. The page's smooth scrollbar and mouse wheel move through the whole list. Each row has a leading glyph, the phrase/app name, a two-line summary (what it opens, aliases, close processes), and pill **Edit** / **Remove** actions. Use **Add command** to create one or **Restore defaults** to go back to the nine shipped commands.
 - **Add command** / **Edit command** opens the in-app editor. **When I say** is the phrase. **Find an installed app** filters Start Menu shortcuts in the themed list as you type; selecting one fills **Opens** and suggests the close process when it can determine one. In 0.19.0 the picker summarizes the choice as just the app name (for example **Selected: Brave**) rather than showing a shortcut path; the **Opens** field still holds the full target. You can also use **Browse...** for an EXE or shortcut, or type a folder, URL (https://...), or shell target (shell:..., ms-settings:...) directly.
 - **Also accept** adds comma-separated variants. **Close process names** is optional: it enables `Close <phrase>` (with confirmation) and is filled in automatically when an app can be identified.
 - Action words are normalized for you: open Brave, open up Brave, launch Brave, start Brave, run Brave, bring up Brave, fire up Brave, and load Brave are all stored as **Brave** and work with or without the action word. close, quit, exit, and shut down are stripped the same way, so one command can handle both opening and closing when process names are set. Extra phrases are normalized the same way.
@@ -360,6 +362,8 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 ![Themed tray menu with Commands, Settings, updates, and Exit](images/tray-menu.png)
 
 ## Loading screen and window layout
+
+**Commands list and search (0.21.0).** The **Your commands** card now lists every command inline (no cramped inner scroll box): the page's smooth scroll moves through them, rows show a leading glyph, bold name, a clearer what-it-opens summary, hover highlight and pill Edit/Remove buttons. Typing in **Search commands** filters the already-built rows instantly — no rebuilding or disk reads per keystroke. The Commands search and the command editor's **Search installed apps** are designed search fields now: magnifier icon, softly tinted placeholder, rounded elevated bar, accent focus ring and a clear × button (with a keyboard hint on Commands).
 
 **Skydive-inspired polish (0.20.0).** The microphone source is a rounded themed dropdown now, text fields have matching soft input shells (no white native borders), pages open immediately on click, and scrolling glides with the wheel or scrollbar. The whole app uses calmer near-black surfaces, softer borders, pill-shaped actions/navigation and a subtle accent glow; all seven themes were retuned. If you preferred the previous look, the light and named colour themes are still in **Appearance**.
 
