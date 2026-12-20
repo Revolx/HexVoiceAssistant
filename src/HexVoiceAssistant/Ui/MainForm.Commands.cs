@@ -141,6 +141,10 @@ internal sealed partial class MainForm
         AddAutoRow(builtinsLayout, grid);
         page.Controls.Add(builtins);
 
+        // Read-only reference card for the built-in media, volume, power and app phrases. It is not a list of editable
+        // mappings and is never touched by the Your commands search filter.
+        page.Controls.Add(ControlsReferenceCard.Build(_palette));
+
         RefreshCommandsList();
     }
 
