@@ -17,6 +17,8 @@ public static class HexCmdCap {
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
     public static IntPtr FindWindow(int processId, string title) {
@@ -67,6 +69,44 @@ function Save-Shot([string]$name,[IntPtr]$h) { Start-Sleep -Milliseconds 300; $b
 function Read-Config { return (Get-Content -Raw $configPath | ConvertFrom-Json) }
 function Wait-Config([scriptblock]$cond,[int]$seconds=8) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ try { $c=Read-Config; if(& $cond $c){ return $true } } catch {}; Start-Sleep -Milliseconds 150 }; return $false }
 function Count-Apps($c) { $n=0; foreach($p in $c.applications.PSObject.Properties){ $n++ }; return $n }
+# The editor's app picker is a ListBox in List view and a tile grid (both exposed as an accessible List named
+# "Installed apps" with ListItem children) in Compact view. These helpers work with either view.
+function Find-EditorList($window) {
+    $all = Find-AllByName $window "Installed apps"
+    for($i=0; $i -lt $all.Count; $i++){ if($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.List"){ return $all[$i] } }
+    return $null
+}
+function Count-ListItems($list) {
+    if(-not $list){ return 0 }
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
+    return $list.FindAll([System.Windows.Automation.TreeScope]::Children,$cond).Count
+}
+function Visible-ListItemNames($list) {
+    $names = @()
+    if(-not $list){ return $names }
+    $lr = $list.Current.BoundingRectangle
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
+    $items = $list.FindAll([System.Windows.Automation.TreeScope]::Children,$cond)
+    for($i=0; $i -lt $items.Count; $i++){
+        $r = $items[$i].Current.BoundingRectangle
+        if($r.Width -gt 0 -and $r.Height -gt 0 -and $r.Bottom -gt $lr.Top -and $r.Top -lt $lr.Bottom -and $r.Right -gt $lr.Left -and $r.Left -lt $lr.Right){ $names += $items[$i].Current.Name }
+    }
+    return $names
+}
+function Select-EditorApp($window,[string]$name) {
+    $item = Find-ListItem $window $name
+    if(-not $item){ throw ("Editor app item not found: " + $name) }
+    $itemH = [IntPtr]$item.Current.NativeWindowHandle
+    if($itemH -ne [IntPtr]::Zero){
+        # Compact tile: it is its own window, so click its centre (posted messages, no focus change).
+        $r = $item.Current.BoundingRectangle
+        [UiTestNative]::ClickAt($itemH, [int]($r.Left + $r.Width / 2), [int]($r.Top + $r.Height / 2))
+    } else {
+        # ListBox row: click the row in the list's window (existing helper).
+        Select-UiListItem (Find-EditorList $window) $item
+    }
+    Start-Sleep -Milliseconds 650
+}
 try {
     $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
     $mainH = Wait-Window $proc.Id "Hex Voice Assistant" 20
@@ -139,29 +179,82 @@ try {
     Start-Sleep -Milliseconds 700
     Check "Escape clears the command search and restores all rows" ((Get-Value $script:win "Search commands") -eq "" -and ($null -ne (Find-Button $script:win "Edit command Discord")))
 
-    # Add a command using the installed-app search.
+    # Add a command: the editor is its own modal window with a sectioned layout, category chips and a List / Compact
+    # app-picker toggle. The 74 fake apps split into Browsers (Fake Brave), Media (Fake Music, Spotify), Productivity
+    # (Fake Notepad) and Other (70 Zzz Fake App NN) -> 4 category headers in the grouped "All" list.
     Click-Button $script:win "Add command"
     $dlgH = Wait-Window $proc.Id "Add command - Hex Voice Assistant" 8
     Check "Add command opens the in-app editor" ($dlgH -ne [IntPtr]::Zero)
     $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($dlgH)
     Start-Sleep -Milliseconds 700
-    $appsList = Find-AllByName $dlg "Installed apps"
-    $list = $null; for($i=0;$i -lt $appsList.Count;$i++){ if($appsList[$i].Current.ControlType.ProgrammaticName -eq "ControlType.List"){ $list=$appsList[$i] } }
+    Check "editor is a modal window (Commands page disabled while open)" (-not [HexCmdCap]::IsWindowEnabled($mainH))
+    Check "Add dialog has a clear header and NEW COMMAND badge" ($null -ne (Find-Text $dlg "^Add command$") -and (Find-AllByName $dlg "NEW COMMAND").Count -gt 0)
+    $list = Find-EditorList $dlg
     Check "editor shows the installed apps list" ($null -ne $list)
     $fakeBrave = Find-ListItem $dlg "Fake Brave"
     Check "Start Menu app search lists installed apps" ($null -ne $fakeBrave)
-    # Every installed app must be listed when the search is empty: 73 fake Start Menu shortcuts + Spotify from the
-    # fake shell AppsFolder = 74. (The duplicate Store "Fake Music" is deduped in favour of the shortcut.)
-    $childCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
-    $childCount = $list.FindAll([System.Windows.Automation.TreeScope]::Children,$childCond).Count
-    Check "editor lists all 74 installed apps (not capped at 60)" ($childCount -eq 74) ("items=" + $childCount)
+    $childCount = Count-ListItems $list
+    Check "grouped All list shows the 74 installed apps plus 4 category headers" ($childCount -eq 78 -and $null -ne (Find-ListItem $dlg "Browsers") -and $null -ne (Find-ListItem $dlg "Other")) ("items=" + $childCount)
+    Check "app count labels 74 apps" ($null -ne (Find-Text $dlg "^74 apps$"))
+    $catButtons = @("All", "Browsers", "Communication", "Games", "Media", "Productivity", "Utilities", "Other")
+    $missingCats = @(); foreach($c in $catButtons){ if($null -eq (Find-Button $dlg $c)){ $missingCats += $c } }
+    Check "category chips are exposed (All + 7 categories)" ($missingCats.Count -eq 0) ("missing=" + ($missingCats -join ","))
+    Check "List and Compact view toggles are exposed" ($null -ne (Find-Button $dlg "List view") -and $null -ne (Find-Button $dlg "Compact view"))
+
+    # Category filters work in List view; counts and the empty state follow the selected category.
+    Click-Button $dlg "Browsers"; Start-Sleep -Milliseconds 350
+    $list = Find-EditorList $dlg
+    Check "Browsers filter shows only Fake Brave" ((Count-ListItems $list) -eq 1 -and $null -ne (Find-ListItem $dlg "Fake Brave") -and $null -eq (Find-ListItem $dlg "Fake Music")) ("items=" + (Count-ListItems $list))
+    Click-Button $dlg "Media"; Start-Sleep -Milliseconds 350
+    $list = Find-EditorList $dlg
+    Check "Media filter shows Fake Music and Spotify" ((Count-ListItems $list) -eq 2 -and $null -ne (Find-ListItem $dlg "Fake Music") -and $null -ne (Find-ListItem $dlg "Spotify") -and $null -eq (Find-ListItem $dlg "Fake Brave")) ("items=" + (Count-ListItems $list))
+    Check "category count follows the filter" ($null -ne (Find-Text $dlg "^2 apps$"))
+    Click-Button $dlg "Communication"; Start-Sleep -Milliseconds 350
+    $list = Find-EditorList $dlg
+    Check "empty category clears the list and shows 0 apps" ((Count-ListItems $list) -eq 0 -and $null -ne (Find-Text $dlg "^0 apps$")) ("items=" + (Count-ListItems $list))
+    Click-Button $dlg "Media"; Start-Sleep -Milliseconds 300
+    Set-Value $dlg "Search installed apps" "brave"; Start-Sleep -Milliseconds 500
+    Check "search respects the selected category" ((Count-ListItems (Find-EditorList $dlg)) -eq 0 -and $null -eq (Find-ListItem $dlg "Fake Brave") -and $null -ne (Find-Text $dlg "^0 apps$"))
+    Set-Value $dlg "Search installed apps" ""; Start-Sleep -Milliseconds 500
+    Click-Button $dlg "All"; Start-Sleep -Milliseconds 400
+    $list = Find-EditorList $dlg
+    Check "All restores all 74 apps with their category headers" ((Count-ListItems $list) -eq 78) ("items=" + (Count-ListItems $list))
+
+    # Compact view: dense tile grid with the same accessible names, more apps visible at once, selection still fills
+    # the form, and category/search filters keep working in that view too. Compare visible density in the large
+    # "Other" group so the sparse fake groups (1-2 apps separated by section headers) do not hide the grid's 4 columns.
+    Click-Button $dlg "Other"; Start-Sleep -Milliseconds 350
+    $list = Find-EditorList $dlg
+    $listVisibleBefore = @(Visible-ListItemNames $list).Count
+    Click-Button $dlg "Compact view"; Start-Sleep -Milliseconds 900
+    $grid = Find-EditorList $dlg
+    Check "Compact view replaces the list with an icon-tile grid" ($null -ne $grid -and $grid.Current.ControlType.ProgrammaticName -eq "ControlType.List" -and $null -ne (Find-ListItem $dlg "Zzz Fake App 01")) ("grid=" + ($null -ne $grid))
+    $gridVisible = @(Visible-ListItemNames $grid).Count
+    Check "compact grid lists the 70 Other apps as tiles" ((Count-ListItems $grid) -eq 70) ("tiles=" + (Count-ListItems $grid))
+    Check "compact grid shows more apps at once than the list" ($gridVisible -gt $listVisibleBefore) ("listVisible=" + $listVisibleBefore + " compactVisible=" + $gridVisible)
+    Click-Button $dlg "All"; Start-Sleep -Milliseconds 400
+    $grid = Find-EditorList $dlg
+    Check "compact grid lists all 74 apps as tiles" ((Count-ListItems $grid) -eq 74 -and $null -ne (Find-ListItem $dlg "Fake Brave") -and $null -ne (Find-ListItem $dlg "Fake Music")) ("tiles=" + (Count-ListItems $grid))
+    Select-EditorApp $dlg "Fake Brave"
+    $compactTarget = Get-Value $dlg "Open target"
+    Check "selecting a compact tile fills phrase and target" ((Get-Value $dlg "Command phrase") -eq "Fake Brave" -and $compactTarget -and $compactTarget.EndsWith("Fake Brave.lnk")) ("phrase=" + (Get-Value $dlg "Command phrase") + " target=" + $compactTarget)
+    Set-Value $dlg "Command phrase" ""; Set-Value $dlg "Open target" ""; Set-Value $dlg "Close process names" ""
+    Click-Button $dlg "Media"; Start-Sleep -Milliseconds 400
+    Check "category filter works in Compact view" ((Count-ListItems (Find-EditorList $dlg)) -eq 2 -and $null -ne (Find-ListItem $dlg "Spotify") -and $null -eq (Find-ListItem $dlg "Fake Brave"))
+    Set-Value $dlg "Search installed apps" "spotify"; Start-Sleep -Milliseconds 500
+    Check "search works in Compact view with a category" ((Count-ListItems (Find-EditorList $dlg)) -eq 1 -and $null -ne (Find-ListItem $dlg "Spotify"))
+    Set-Value $dlg "Search installed apps" ""; Start-Sleep -Milliseconds 500
+    Click-Button $dlg "All"; Start-Sleep -Milliseconds 400
+    Click-Button $dlg "List view"; Start-Sleep -Milliseconds 700
+    $list = Find-EditorList $dlg
+    Check "switching back to List view restores the grouped list" ((Count-ListItems $list) -eq 78 -and $null -ne (Find-ListItem $dlg "Fake Brave")) ("items=" + (Count-ListItems $list))
 
     # Typing "spotify" must find the Store app even though it has no Start Menu shortcut.
     Set-Value $dlg "Search installed apps" "spotify"
     Start-Sleep -Milliseconds 500
     $spotifyItem = Find-ListItem $dlg "Spotify"
     Check "typing spotify filters to the Store app" ($null -ne $spotifyItem -and $null -eq (Find-ListItem $dlg "Fake Brave") -and $null -eq (Find-ListItem $dlg "Fake Music")) ("spotify=" + ($null -ne $spotifyItem))
-    if($spotifyItem){ Select-UiListItem $list $spotifyItem; Start-Sleep -Milliseconds 700 }
+    if($spotifyItem){ Select-EditorApp $dlg "Spotify"; Start-Sleep -Milliseconds 700 }
     $storeTarget = Get-Value $dlg "Open target"
     Check "picking Spotify fills its shell:AppsFolder launch target" ($storeTarget -eq "shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") ("target=" + $storeTarget)
     $storePhrase = Get-Value $dlg "Command phrase"
@@ -178,13 +271,13 @@ try {
     $dlgClear = Find-Button $dlg "Clear search"
     Check "editor search clear button appears while text is present" ($null -ne $dlgClear)
     if($dlgClear){ Click-Button $dlg "Clear search"; Start-Sleep -Milliseconds 600 }
-    $restoredCount = $list.FindAll([System.Windows.Automation.TreeScope]::Children,$childCond).Count
-    Check "editor search clear empties text and restores all 74 apps" ((Get-Value $dlg "Search installed apps") -eq "" -and ($null -ne (Find-ListItem $dlg "Fake Music")) -and ($restoredCount -eq 74)) ("items=" + $restoredCount)
+    $restoredCount = Count-ListItems (Find-EditorList $dlg)
+    Check "editor search clear empties text and restores all 74 apps and category headers" ((Get-Value $dlg "Search installed apps") -eq "" -and ($null -ne (Find-ListItem $dlg "Fake Music")) -and ($restoredCount -eq 78)) ("items=" + $restoredCount)
     Check "editor search clear button hides again when empty" ($null -eq (Find-Button $dlg "Clear search"))
     Set-Value $dlg "Search installed apps" "brave"
     Start-Sleep -Milliseconds 500
     $fakeBrave = Find-ListItem $dlg "Fake Brave"
-    if($fakeBrave){ Select-UiListItem $list $fakeBrave; Start-Sleep -Milliseconds 700 }
+    if($fakeBrave){ Select-EditorApp $dlg "Fake Brave"; Start-Sleep -Milliseconds 700 }
     $target = Get-Value $dlg "Open target"
     Check "picking an app fills what it opens" ($target -and $target.EndsWith("Fake Brave.lnk")) ("target=" + $target)
     $autoPhrase = Get-Value $dlg "Command phrase"
@@ -203,7 +296,7 @@ try {
     Check "phrase is normalized (open stripped)" ($cfg.applications.PSObject.Properties.Name -contains "fake brave") (($cfg.applications.PSObject.Properties.Name) -join ", ")
     Check "target is the chosen Start Menu shortcut" ($cfg.applications."fake brave" -eq (Join-Path $searchDir "Fake Brave.lnk")) ("target=" + $cfg.applications."fake brave")
     Check "extra phrases are saved" ((@($cfg.aliases."fake brave") -join ",") -eq "my fake brave,fake browser") ((@($cfg.aliases."fake brave")) -join ",")
-    Check "close process is saved" ((@($cfg.processes."fake brave") -join ",") -eq "fakebrave")
+    Check "close process is saved" ((@($cfg.processes."fake brave") -join ",") -eq "fakebrave") ((@($cfg.processes."fake brave")) -join ",")
     Check "default commands are preserved" ((Count-Apps $cfg) -eq 10) ("count=" + (Count-Apps $cfg))
     Start-Sleep -Milliseconds 600
     $row = Find-Button $script:win "Edit command fake brave"
@@ -231,6 +324,39 @@ try {
     Start-Sleep -Milliseconds 600
     Check "Cancel closes the editor" ([HexCmdCap]::FindWindow($proc.Id, "Add command - Hex Voice Assistant") -eq [IntPtr]::Zero)
 
+    # Edit opens its own modal window, never an inline editor on the Commands page. The header names the command.
+    Click-Button $script:win "Edit command fake brave"
+    $dlgH = Wait-Window $proc.Id "Edit command - Hex Voice Assistant" 8
+    Check "Edit opens a separate modal editor window" ($dlgH -ne [IntPtr]::Zero -and -not [HexCmdCap]::IsWindowEnabled($mainH))
+    $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($dlgH)
+    Start-Sleep -Milliseconds 700
+    Check "Edit dialog header names the command being edited" ($null -ne (Find-Text $dlg "Edit command . fake brave"))
+    Check "Edit dialog shows the EDITING COMMAND badge" ((Find-AllByName $dlg "EDITING COMMAND").Count -gt 0)
+    $phraseEdit = Find-Edit $dlg "Command phrase"
+    $phraseRoot = if($phraseEdit){ [HexCmdCap]::GetAncestor([IntPtr]$phraseEdit.Current.NativeWindowHandle, 2) } else { [IntPtr]::Zero }
+    Check "editor fields live in the separate dialog window, not the Commands page" ($phraseRoot -eq $dlgH -and $phraseRoot -ne $mainH) ("root=" + $phraseRoot + " dlg=" + $dlgH)
+    Check "Commands page keeps its row actions under the modal" ($null -ne (Find-Button $script:win "Edit command fake brave"))
+    Check "edit prefills the current phrase" ((Get-Value $dlg "Command phrase") -eq "fake brave") ("phrase=" + (Get-Value $dlg "Command phrase"))
+    Check "edit prefills aliases and close process" ((Get-Value $dlg "Also accept phrases") -eq "my fake brave, fake browser" -and (Get-Value $dlg "Close process names") -eq "fakebrave")
+    Set-Value $dlg "Command phrase" "open cancelled name"
+    Click-Button $dlg "Cancel"; Start-Sleep -Milliseconds 600
+    Check "Cancel closes the edit dialog" ([HexCmdCap]::FindWindow($proc.Id, "Edit command - Hex Voice Assistant") -eq [IntPtr]::Zero)
+    $unchanged = Read-Config
+    Check "Cancel leaves the saved command unchanged" (($unchanged.applications.PSObject.Properties.Name -contains "fake brave") -and -not ($unchanged.applications.PSObject.Properties.Name -contains "cancelled name"))
+    # Escape also cancels without saving.
+    Click-Button $script:win "Edit command fake brave"
+    $dlgH = Wait-Window $proc.Id "Edit command - Hex Voice Assistant" 8
+    $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($dlgH)
+    Start-Sleep -Milliseconds 600
+    Set-Value $dlg "Command phrase" "open escape name"
+    $phraseEdit = Find-Edit $dlg "Command phrase"
+    [HexCmdCap]::PostMessage([IntPtr]$phraseEdit.Current.NativeWindowHandle, 0x0100, [IntPtr]0x1B, [IntPtr]::Zero) | Out-Null
+    Start-Sleep -Milliseconds 700
+    Check "Escape closes the edit dialog" ([HexCmdCap]::FindWindow($proc.Id, "Edit command - Hex Voice Assistant") -eq [IntPtr]::Zero)
+    $unchanged = Read-Config
+    Check "Escape leaves the saved command unchanged" (($unchanged.applications.PSObject.Properties.Name -contains "fake brave") -and -not ($unchanged.applications.PSObject.Properties.Name -contains "escape name"))
+    Check "the Commands page is interactive again after closing the modal" ([HexCmdCap]::IsWindowEnabled($mainH) -and $null -ne (Find-Button $script:win "Edit command fake brave"))
+
     # Edit: rename, keep old phrase as an alias.
     Click-Button $script:win "Edit command fake brave"
     $dlgH = Wait-Window $proc.Id "Edit command - Hex Voice Assistant" 8
@@ -238,7 +364,6 @@ try {
     $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($dlgH)
     Start-Sleep -Milliseconds 700
     Check "edit prefills the current phrase" ((Get-Value $dlg "Command phrase") -eq "fake brave") ("phrase=" + (Get-Value $dlg "Command phrase"))
-    Check "edit prefills aliases and close process" ((Get-Value $dlg "Also accept phrases") -eq "my fake brave, fake browser" -and (Get-Value $dlg "Close process names") -eq "fakebrave")
     Set-Value $dlg "Command phrase" "open my brave"
     Set-Value $dlg "Also accept phrases" "fake brave, my fake brave, fake browser"
     Click-Button $dlg "Save command"
@@ -246,7 +371,7 @@ try {
     Check "editing renames the command and removes the old key" $edited
     $cfg = Read-Config
     Check "old phrase is kept as an alias" ((@($cfg.aliases."my brave") -join ",") -eq "fake brave,my fake brave,fake browser") ((@($cfg.aliases."my brave")) -join ",")
-    Check "close process survives the rename" ((@($cfg.processes."my brave") -join ",") -eq "fakebrave")
+    Check "close process survives the rename" ((@($cfg.processes."my brave") -join ",") -eq "fakebrave") ((@($cfg.processes."my brave")) -join ",")
     Start-Sleep -Milliseconds 600
     Check "renamed row appears" ($null -ne (Find-Button $script:win "Edit command my brave"))
 
