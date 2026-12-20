@@ -724,9 +724,40 @@ public sealed class VoiceAssistantService : IDisposable
         // unrelated app.
         if (action.Kind == VoiceActionKind.Unmatched)
         {
+            // "close <x>" with no configured mapping: resolve the app from running windows/processes.
+            var closeTarget = VoiceCommandParser.GetCloseTarget(transcript);
+            if (!string.IsNullOrEmpty(closeTarget) &&
+                await TryCloseRunningAsync(new[] { closeTarget }, token, Record).ConfigureAwait(false))
+                return;
+
             var fallbackTarget = VoiceCommandParser.GetFallbackOpenTarget(transcript);
             if (!string.IsNullOrEmpty(fallbackTarget))
             {
+                // "open <x>" (and switch to / focus / go to <x>) with no configured mapping: focus an already-running
+                // match instead of launching a duplicate; ambiguous matches must not act.
+                var runningResult = TryFocusRunning(fallbackTarget, null, out var runningName, out var runningDetail);
+                if (runningResult == RunningOpenResult.Focused)
+                {
+                    AppLog.Info("FOCUS_RUNNING " + runningName + " (running) " + runningDetail);
+                    Notify("Switched to " + runningName);
+                    Record("Switched to " + runningName + " (running)", true, runningDetail);
+                    return;
+                }
+                if (runningResult == RunningOpenResult.FocusFailed)
+                {
+                    AppLog.Warn("FOCUS_FAILED " + runningName + " (running) " + runningDetail);
+                    Notify("I found " + runningName + " running but couldn't switch to it.");
+                    Record("Couldn't switch to " + runningName, false, runningDetail);
+                    return;
+                }
+                if (runningResult == RunningOpenResult.Ambiguous)
+                {
+                    AppLog.Warn("FOCUS_AMBIGUOUS " + fallbackTarget + ": " + runningDetail);
+                    Notify("I found more than one running app matching " + fallbackTarget + ". Say the full app name.");
+                    Record("Couldn't tell which running app to switch to", false, runningDetail);
+                    return;
+                }
+
                 var opened = AppLauncher.TryOpenStartMenuApp(fallbackTarget, out var matchedName, out var isStoreApp, out var fallbackError);
                 if (opened && !string.IsNullOrEmpty(matchedName))
                 {
@@ -826,6 +857,25 @@ public sealed class VoiceAssistantService : IDisposable
             case VoiceActionKind.OpenApplication:
                 if (action.App is not null)
                 {
+                    // A mapped app that is already running is focused, not launched again (e.g. "open Spotify").
+                    var requestedOpen = VoiceCommandParser.GetFallbackOpenTarget(transcript);
+                    var runningOpen = TryFocusRunning(requestedOpen, action.App, out var runningName, out var runningDetail);
+                    if (runningOpen == RunningOpenResult.Focused)
+                    {
+                        AppLog.Info("FOCUS_RUNNING " + runningName + " (running) " + runningDetail);
+                        Notify("Switched to " + runningName);
+                        Record("Switched to " + runningName + " (running)", true, runningDetail);
+                        break;
+                    }
+                    if (runningOpen == RunningOpenResult.FocusFailed)
+                    {
+                        AppLog.Warn("FOCUS_FAILED " + runningName + " (running) " + runningDetail);
+                        Notify("I found " + runningName + " running but couldn't switch to it.");
+                        Record("Couldn't switch to " + runningName, false, runningDetail);
+                        break;
+                    }
+                    // None/ambiguous running match for an explicitly mapped app: keep the existing launch path.
+
                     if (AppLauncher.TryOpen(action.App, out var error))
                     {
                         AppLog.Info("OPEN " + action.App.Name);
@@ -843,7 +893,18 @@ public sealed class VoiceAssistantService : IDisposable
 
             case VoiceActionKind.CloseApplication:
                 if (action.App is not null)
+                {
+                    if (action.App.ProcessNames.Count == 0)
+                    {
+                        // A mapped app without close-process names: resolve it from running windows/processes first.
+                        var closeRequested = VoiceCommandParser.GetCloseTarget(transcript);
+                        var names = string.IsNullOrWhiteSpace(closeRequested)
+                            ? new[] { action.App.Name }
+                            : new[] { closeRequested, action.App.Name };
+                        if (await TryCloseRunningAsync(names, token, Record).ConfigureAwait(false)) break;
+                    }
                     await CloseApplicationAsync(action.App, token, Record).ConfigureAwait(false);
+                }
                 break;
 
             default:
@@ -878,6 +939,148 @@ public sealed class VoiceAssistantService : IDisposable
             AppLog.Error("CONFIG_RELOAD_FAILED: " + ex.Message);
             Notify("Your commands could not be reloaded. The previous commands are still active.");
         }
+    }
+
+    private enum RunningOpenResult
+    {
+        None,
+        Focused,
+        FocusFailed,
+        Ambiguous,
+    }
+
+    /// <summary>
+    /// "open/switch to/focus <x>": find an already-running app and switch to its window instead of launching a
+    /// duplicate. For an explicitly mapped app its own name/aliases/process names are also tried (so "open my
+    /// browser" focuses the mapped Brave when it is running). Returns None when nothing unambiguous matched.
+    /// </summary>
+    private static RunningOpenResult TryFocusRunning(string? requested, AppEntry? mapped, out string displayName, out string? detail)
+    {
+        displayName = string.Empty;
+        detail = null;
+        var windows = RunningAppCatalog.Enumerate();
+        if (windows.Count == 0) return RunningOpenResult.None;
+
+        var names = new List<string>();
+        void Add(string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value)) names.Add(value.Trim());
+        }
+        Add(requested);
+        if (mapped is not null)
+        {
+            Add(mapped.Name);
+            foreach (var alias in mapped.Aliases) Add(alias);
+            foreach (var processName in mapped.ProcessNames) Add(RunningAppCatalog.CleanProcessName(processName));
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlyList<string>? ambiguousCandidates = null;
+        foreach (var name in names)
+        {
+            if (!seen.Add(VoiceCommandText.Normalize(name))) continue;
+            var match = RunningAppCatalog.Find(windows, name);
+            if (match.Kind == RunningAppMatchKind.Ambiguous)
+            {
+                ambiguousCandidates ??= (match.Candidates ?? Array.Empty<RunningApp>()).Select(app => app.DisplayName).ToArray();
+                continue;
+            }
+            if (match.Kind != RunningAppMatchKind.Match || match.App is null || match.BestWindow is null) continue;
+
+            var app = match.App;
+            displayName = app.DisplayName;
+            detail = "pid=" + string.Join(",", app.ProcessIds) + "; hwnd=" + match.BestWindow.Hwnd;
+            return RunningAppCatalog.TryFocus(match) ? RunningOpenResult.Focused : RunningOpenResult.FocusFailed;
+        }
+
+        if (ambiguousCandidates is not null)
+        {
+            detail = "candidates=" + string.Join(", ", ambiguousCandidates);
+            return RunningOpenResult.Ambiguous;
+        }
+        return RunningOpenResult.None;
+    }
+
+    /// <summary>
+    /// "close <x>" via running windows/processes (used when no mapped close behavior applies). Confirms with the
+    /// existing dialog, closes only the matched app's process ids, and never a shell/system/own process.
+    /// Returns false when no running app matched (the caller keeps the existing fallback behavior).
+    /// </summary>
+    private async Task<bool> TryCloseRunningAsync(IReadOnlyList<string> requestedNames, CancellationToken token, Action<string, bool, string?> record)
+    {
+        var windows = RunningAppCatalog.Enumerate();
+        if (windows.Count == 0) return false;
+        var requested = requestedNames.FirstOrDefault(name => !string.IsNullOrWhiteSpace(name))?.Trim() ?? string.Empty;
+
+        RunningAppMatch? match = null;
+        RunningAppMatch? ambiguous = null;
+        foreach (var name in requestedNames)
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var result = RunningAppCatalog.Find(windows, name);
+            if (result.Kind == RunningAppMatchKind.Match)
+            {
+                match = result;
+                break;
+            }
+            if (result.Kind == RunningAppMatchKind.Ambiguous) ambiguous ??= result;
+        }
+
+        if (match?.App is null)
+        {
+            if (ambiguous is null) return false;
+            var candidates = string.Join(", ", (ambiguous.Candidates ?? Array.Empty<RunningApp>()).Select(app => app.DisplayName));
+            AppLog.Warn("CLOSE_RUNNING_AMBIGUOUS " + requested + ": " + candidates);
+            Notify("I found more than one running app matching " + requested + ". Say the full app name.");
+            record("Couldn't tell which running app to close", false, candidates);
+            return true;
+        }
+
+        var app = match.App;
+        var displayName = app.DisplayName;
+        var confirmed = false;
+        var confirm = ConfirmCloseRequested;
+        if (confirm is not null)
+        {
+            SetState(AssistantState.Processing, "Waiting for confirmation to close " + displayName + "...");
+            try
+            {
+                confirmed = await confirm(displayName, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("CONFIRM_FAILED: " + ex.Message);
+                confirmed = false;
+            }
+        }
+
+        if (!confirmed)
+        {
+            AppLog.Info("CLOSE_CANCELLED " + displayName);
+            Notify("Kept " + displayName + " open.");
+            record("Kept " + displayName + " open", true, null);
+            return true;
+        }
+
+        token.ThrowIfCancellationRequested();
+        var closed = RunningAppCatalog.Close(app);
+        if (closed > 0)
+        {
+            AppLog.Info("CLOSE_RUNNING " + displayName + " processes=" + closed + " (running)");
+            Notify("Closed " + displayName + ".");
+            record("Closed " + displayName + " (running)", true, closed + (closed == 1 ? " process" : " processes"));
+        }
+        else
+        {
+            AppLog.Warn("CLOSE_RUNNING_FAILED " + displayName);
+            Notify("I found " + displayName + " running but couldn't close it.");
+            record("Couldn't close " + displayName, false, "The matched process could not be closed.");
+        }
+        return true;
     }
 
     private async Task CloseApplicationAsync(AppEntry app, CancellationToken token, Action<string, bool, string?> record)

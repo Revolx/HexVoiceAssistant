@@ -176,35 +176,77 @@ public static class AppLauncher
         if (wanted.Length == 0 || wantedCore.Count == 0) return null;
 
         var startMenuNames = new HashSet<string>(StringComparer.Ordinal);
-        StartMenuApplication? coreMatch = null;
+        var invalidStartMenuNames = new HashSet<string>(StringComparer.Ordinal);
+        var coreCandidates = new List<(string Name, string Shortcut)>();
+        var prefixCandidates = new List<(string Name, string Shortcut, string Normalized)>();
+        StartMenuApplication? exactMatch = null;
+        var hadInvalidExact = false;
         foreach (var shortcut in EnumerateStartMenuShortcuts())
         {
             var shortcutName = Path.GetFileNameWithoutExtension(shortcut);
             var normalized = VoiceCommandText.Normalize(shortcutName);
             if (normalized.Length == 0) continue;
             startMenuNames.Add(normalized);
-            if (normalized == wanted) return new StartMenuApplication(shortcutName, shortcut);
+            if (normalized == wanted)
+            {
+                // Candidate-aware: a stale .lnk whose target is missing must not shadow a valid match. Keep exact-name
+                // preference among valid candidates; only when every exact candidate is invalid fall back to a valid
+                // prefix candidate such as "Roblox Player" for an invalid "Roblox" link.
+                if (IsShortcutCandidateValid(shortcut))
+                {
+                    exactMatch ??= new StartMenuApplication(shortcutName, shortcut);
+                }
+                else
+                {
+                    hadInvalidExact = true;
+                    invalidStartMenuNames.Add(normalized);
+                }
+                continue;
+            }
 
             var shortcutCore = StartMenuCoreWords(normalized);
-            if (coreMatch is null && shortcutCore.Count > 0 && shortcutCore.SequenceEqual(wantedCore))
-                coreMatch = new StartMenuApplication(shortcutName, shortcut);
+            if (shortcutCore.Count > 0 && shortcutCore.SequenceEqual(wantedCore))
+                coreCandidates.Add((shortcutName, shortcut));
+            if (normalized.StartsWith(wanted + " ", StringComparison.Ordinal))
+                prefixCandidates.Add((shortcutName, shortcut, normalized));
         }
+        if (exactMatch is not null) return exactMatch;
 
         // Store/MSIX apps are listed in the shell AppsFolder instead of the Start Menu, so the open fallback also
         // looks there. Exact Start Menu names return above and win over a Store app with the same name; an exact
         // Store name beats a Start Menu core-word match, and a Start Menu core-word match beats a Store core-word
-        // match. A Store name that duplicates a Start Menu shortcut is skipped entirely.
+        // match. A Store name that duplicates a valid Start Menu shortcut is skipped.
+        StartMenuApplication? storeExact = null;
+        StartMenuApplication? storeCoreMatch = null;
         foreach (var storeApp in EnumerateStoreApplications())
         {
             var normalized = VoiceCommandText.Normalize(storeApp.Name);
-            if (normalized.Length == 0 || startMenuNames.Contains(normalized)) continue;
-            if (normalized == wanted) return new StartMenuApplication(storeApp.Name, storeApp.Target, IsStoreApp: true);
+            if (normalized.Length == 0 || (startMenuNames.Contains(normalized) && !invalidStartMenuNames.Contains(normalized))) continue;
+            if (normalized == wanted) storeExact ??= new StartMenuApplication(storeApp.Name, storeApp.Target, IsStoreApp: true);
 
             var storeCore = StartMenuCoreWords(normalized);
-            if (coreMatch is null && storeCore.Count > 0 && storeCore.SequenceEqual(wantedCore))
-                coreMatch = new StartMenuApplication(storeApp.Name, storeApp.Target, IsStoreApp: true);
+            if (storeCoreMatch is null && storeCore.Count > 0 && storeCore.SequenceEqual(wantedCore))
+                storeCoreMatch = new StartMenuApplication(storeApp.Name, storeApp.Target, IsStoreApp: true);
         }
-        return coreMatch;
+        if (storeExact is not null) return storeExact;
+
+        foreach (var core in coreCandidates)
+        {
+            if (IsShortcutCandidateValid(core.Shortcut)) return new StartMenuApplication(core.Name, core.Shortcut);
+        }
+        if (storeCoreMatch is not null) return storeCoreMatch;
+
+        if (hadInvalidExact && prefixCandidates.Count > 0)
+        {
+            // All exact-name shortcuts were stale: prefer the closest valid Start Menu candidate sharing the request
+            // as a whole-word prefix (shortest name first, then enumeration order).
+            var valid = prefixCandidates.Where(candidate => IsShortcutCandidateValid(candidate.Shortcut))
+                .OrderBy(candidate => candidate.Normalized.Length)
+                .ThenBy(candidate => candidate.Normalized, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (valid.Name is not null) return new StartMenuApplication(valid.Name, valid.Shortcut);
+        }
+        return null;
     }
 
     /// <summary>
@@ -393,13 +435,89 @@ public static class AppLauncher
         foreach (var file in EnumerateStartMenuShortcuts())
         {
             var shortcutName = VoiceCommandText.Normalize(Path.GetFileNameWithoutExtension(file));
-            if (wanted.Contains(shortcutName)) return file;
+            if (!wanted.Contains(shortcutName)) continue;
+            if (IsShortcutCandidateValid(file)) return file; // skip a stale shortcut and keep looking
         }
         return null;
     }
 
     private static List<string> StartMenuCoreWords(string normalized) =>
         normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => !StartMenuFillerWords.Contains(word)).ToList();
+
+    internal const string StartMenuShortcutTargetsVariable = "HEXVOICE_START_MENU_SHORTCUT_TARGETS";
+
+    /// <summary>
+    /// Candidate-aware shortcut validity: a .lnk whose resolved target path no longer exists (a stale version
+    /// folder, for example) is skipped so it cannot shadow a valid match. Unresolvable stub/unreadable shortcuts
+    /// keep the legacy behaviour (treated as valid). Tests inject targets with the env fixture.
+    /// </summary>
+    internal static bool IsShortcutCandidateValid(string shortcutPath)
+    {
+        if (!shortcutPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return true;
+        var fixture = Environment.GetEnvironmentVariable(StartMenuShortcutTargetsVariable);
+        string? target;
+        if (fixture is not null)
+        {
+            target = LookupShortcutTargetFixture(fixture, shortcutPath);
+            if (target is null) return true; // fixture does not speak for this shortcut: keep it valid
+        }
+        else
+        {
+            target = TryResolveShortcutTarget(shortcutPath);
+            if (string.IsNullOrWhiteSpace(target)) return true; // unresolved (stub file, unreadable link): do not invalidate
+        }
+        return IsShortcutTargetPresent(target);
+    }
+
+    internal static bool IsShortcutTargetPresent(string? target)
+    {
+        var text = (target ?? string.Empty).Trim().Trim('"');
+        if (text.Length == 0) return true;
+        try { text = Environment.ExpandEnvironmentVariables(text); } catch (ArgumentException) { }
+        if (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            text.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ||
+            text.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase)) return true;
+        if (Directory.Exists(text) || File.Exists(text)) return true;
+        var looksLikePath = text.Contains('\\') || text.Contains('/') || text.Contains('%') || Path.IsPathRooted(text);
+        return !looksLikePath;
+    }
+
+    private static string? LookupShortcutTargetFixture(string fixture, string shortcutPath)
+    {
+        var fileName = Path.GetFileName(shortcutPath);
+        foreach (var entry in fixture.Split(new[] { ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var separator = entry.IndexOf('=');
+            if (separator <= 0 || separator >= entry.Length - 1) continue;
+            var key = entry[..separator].Trim();
+            var value = entry[(separator + 1)..].Trim();
+            if (key.Equals(fileName, StringComparison.OrdinalIgnoreCase) ||
+                key.Equals(shortcutPath, StringComparison.OrdinalIgnoreCase) ||
+                Path.GetFileName(key).Equals(fileName, StringComparison.OrdinalIgnoreCase))
+                return value;
+        }
+        return null;
+    }
+
+    private static string? TryResolveShortcutTarget(string shortcutPath)
+    {
+        try
+        {
+            if (!File.Exists(shortcutPath)) return null;
+            var shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType is null) return null;
+            dynamic? shell = Activator.CreateInstance(shellType);
+            if (shell is null) return null;
+            dynamic shortcut = shell.CreateShortcut(shortcutPath);
+            var target = (shortcut.TargetPath as string) ?? string.Empty;
+            return target.Trim().Length == 0 ? null : target.Trim();
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or MissingMethodException or NotSupportedException or UnauthorizedAccessException or IOException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     private static IEnumerable<string> EnumerateStartMenuShortcuts()
     {
