@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.23.1",
+      "title": "Shortcut fix: push-to-talk and Hex's dictation shortcut stay separate",
+      "changes": [
+        "Push-to-talk and Hex's own dictation shortcut are never set to the same keys. The same-shortcut sync toggle is gone.",
+        "Hex dictation shortcut is now a separate control in Settings: it shows Hex's current shortcut (for example Left Alt) and lets you change it independently. A shortcut that overlaps push-to-talk is rejected in the capture dialog and again at save, so the two cannot share keys; Use Hex default (Left Alt) restores Hex's default in one click.",
+        "The push-to-talk default is now Ctrl + Alt (either Alt key); the old Ctrl + Left Alt default migrates automatically. Pressing a single key in the capture dialog sets Ctrl + that key (K becomes Ctrl + K); F1-F24 alone still work and multi-key chords use the recorder.",
+        "If an existing install still has the same shortcut in both places, Settings shows a conflict warning and you can fix it with Use Hex default (Left Alt) or by choosing another chord; the guard continues to park conflicts while the assistant runs.",
+        "No other app changes; license unchanged; SmartScreen is still unsigned."
+      ]
+    },
+    {
       "version": "0.23.0",
       "title": "Your shortcut, real app icons, your own colours, and a tidier Hands-free page",
       "changes": [

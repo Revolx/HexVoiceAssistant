@@ -4,18 +4,18 @@
 
 [![CI](https://github.com/Revolx/HexVoiceAssistant/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Revolx/HexVoiceAssistant/actions/workflows/ci.yml)
 
-Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Left Alt** to dictate through [Hex](https://anoma.ly/hex),
+Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Alt** to dictate through [Hex](https://anoma.ly/hex),
 and the app turns what you said into an approved action — a built-in command, an app you configured, or an installed Start Menu or Microsoft Store app.
 Optional **Hands-free** mode listens for a wake phrase instead. Push-to-talk is the default; hands-free is strictly opt-in.
 It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package. Release notes and the full version-by-version changelog are kept in the docs: [Changelog and release notes](docs/UPDATES.md#whats-new-and-changelog).
 
-**Current version:** **0.23.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.23.1** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![Hex Voice Assistant main window in the Dark theme](docs/images/main-window.png)
 
 ## What it does
 
-- **Push-to-talk, the default.** Hold your shortcut (default **Ctrl + Left Alt**), speak, then release. There is no wake phrase and capture starts only while the chord is held. Change the chord in **Settings → Push-to-talk shortcut**; optionally also set Hex's own dictation shortcut to the same keys. Hex's CLI handles dictation, and a shortcut guard moves any colliding Hex shortcut out of the way while the assistant runs and restores it on stop.
+- **Push-to-talk, the default.** Hold your shortcut (default **Ctrl + Alt**, either Alt key), speak, then release. There is no wake phrase and capture starts only while the chord is held. Change the chord in **Settings → Push-to-talk shortcut** (a single key means Ctrl + that key; F1–F24 alone and multi-key chords work too). Hex's own dictation shortcut is a **separate** control in the same card — the two are never set to the same keys and overlapping choices are rejected. Hex's CLI handles dictation, and a shortcut guard moves any other colliding Hex shortcut out of the way while the assistant runs and restores it on stop.
 - **Hands-free, opt-in.** Turn it on under **Hands-free** and accept the consent. Say your wake phrase (default "hey computer") at the very start of an utterance,
   finish with the stop phrase or silence grace, and the final post-wake transcript is matched locally. Short wake phrases tolerate letter spacing ("Hey, P.C." for "hey pc"), and a final fallback transcript that drops the wake still runs the command. While listening, Hex's own HUD is hidden and the app's single bubble is the status surface. Requires Hex 3.9.0+ on Windows with a GGUF streaming model.
 - **Commands without JSON.** Search, add, edit, remove, or restore commands on **Commands**. Rows show real application icons (with meaningful symbols for built-in actions), and the editor lists every installed app - Start Menu shortcuts and Microsoft Store apps (Spotify and friends) - with icons, fills targets, and suggests close processes where safe;
@@ -47,16 +47,16 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.23.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
+1. Download **HexVoiceAssistant-0.23.1.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
    each release also includes SHA256SUMS.txt and LICENSE. Or [build it yourself](docs/DEVELOPMENT.md#build-test-and-publish).
 2. Run the EXE and accept the license. On first run, keep the default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) or choose a dedicated custom folder.
    The app installs per-user, creates Desktop and Start Menu shortcuts plus an Installed apps entry, then opens the installed copy.
-3. On **Home**, choose **Start assistant**. For push-to-talk, hold **Ctrl + Left Alt** and speak; release either key to run the command.
+3. On **Home**, choose **Start assistant**. For push-to-talk, hold **Ctrl + Alt** and speak; release a key to run the command.
    For hands-free, first turn on **Hands-free mode** on **Hands-free**, accept its consent dialog, then start the assistant and say your wake phrase at the very start of an utterance.
 4. Keep the app current from **Updates → Check for updates**. You can also enable **Check for updates when this app opens** so verified updates download in the background
    and install when you fully exit, or use **Restart to update** to apply one immediately.
 
-> **SmartScreen:** v0.23.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
+> **SmartScreen:** v0.23.1 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
 > Verify the file's SHA-256 against SHA256SUMS.txt, then choose **More info → Run anyway**. In-app updates avoid the browser prompt; the real fix is trusted code signing.
 > See [Code signing and SmartScreen](docs/CODE_SIGNING.md) and [Troubleshooting](docs/TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 
@@ -73,7 +73,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Privacy in brief
 
-- **Push-to-talk** uses the microphone only while Ctrl + Left Alt is held. **Hands-free** is off by default; enabling it requires consent because Hex keeps the microphone open
+- **Push-to-talk** uses the microphone only while Ctrl + Alt is held. **Hands-free** is off by default; enabling it requires consent because Hex keeps the microphone open
   and processes nearby speech locally, including speech before the wake phrase.
 - The app discards pre-wake speech and never displays, runs, or logs it. It does not write hands-free transcripts to its activity log. **Recent voice commands** on Home live in memory only
   and disappear when the app exits.

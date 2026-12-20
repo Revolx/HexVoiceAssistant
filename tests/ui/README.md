@@ -59,7 +59,7 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `ui_run` | Main window, navigation, consent, start/stop, phrases/grace, settings hints, hands-free/PTT states, clickable Microphone header chip, wide two-column layout |
 | `volume_history_run` | Hands-free fake-API run: wake/command/silence, volume bubble, Start Menu fallback, Home history |
 | `audio_info_run` | "How hands-free handles audio" dialog (Close-only) and consent flow in off/busy/already-on states |
-| `hotkey_guard_run` | Push-to-talk shortcut capture/reset/Settings sync, chosen-chord Hex shortcut guard, temporary rebind, restore, crash-recovery backup, default shortcuts untouched |
+| `hotkey_guard_run` | Push-to-talk capture/reset (Ctrl + Alt default, single-key Ctrl + key, legacy migration), separate Hex dictation shortcut control (read/change/default/overlap rejection), chosen-chord guard, temporary rebind, restore, crash-recovery backup |
 | `scrollbar_run` | Themed page and installed-apps scrollbars (track clicks); all command rows inline, no nested command-list scrollbar, page scroll reveals lower rows and Add command |
 | `custom_theme_run` | Appearance: 8 themes incl. Custom; colour wheel picker (hex, invalid input, keyboard), single/gradient colours, Dark/Light base, persistence after restart, palette pixel checks |
 | `whats_new_run` | What's new summaries after updates, skipped versions, manual reopening, older `LastRunVersion` |

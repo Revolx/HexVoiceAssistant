@@ -112,6 +112,11 @@ switch (command)
             }
             if (settingsSub == "get")
             {
+                if (string.Equals(Environment.GetEnvironmentVariable("HEX_E2E_FAIL_SETTINGS_GET"), "1", StringComparison.Ordinal))
+                {
+                    Console.Error.WriteLine("fake hex: settings get refused (simulated)");
+                    return 1;
+                }
                 var key = cliArgs.Length > 2 ? cliArgs[2] : "";
                 if (!state.ContainsKey(key))
                 {

@@ -12,16 +12,19 @@ public sealed class HexShortcutConflictException : Exception
 }
 
 /// <summary>
-/// Keeps Hex's own dictation shortcuts out of the way of the app's push-to-talk chord (Ctrl + Left Alt by
-/// default, or the shortcut chosen in Settings). Hex and the app use different triggers by design (the app
-/// calls the Hex CLI); if Hex is configured to use the same keys for a dictation shortcut, pressing the app
-/// chord would trigger Hex natively as well. On PTT start any conflicting Hex shortcuts are moved to safe
-/// bindings (a free F-key, or off for optional extras) and restored when the assistant stops. A small backup
-/// file allows recovery if the app exits unexpectedly.
+/// Keeps Hex's own dictation shortcuts out of the way of the app's push-to-talk chord (Ctrl + Alt by default,
+/// or the shortcut chosen in Settings). Hex and the app use different triggers by design (the app calls the
+/// Hex CLI); the Settings page keeps Hex's dictation_hotkey different from push-to-talk, never writing the
+/// same chord to both. If a Hex shortcut still overlaps the app chord (for example after an external edit),
+/// pressing the app chord would trigger Hex natively as well. On PTT start any conflicting Hex shortcuts are
+/// moved to safe bindings (a free F-key, or off for optional extras) and restored when the assistant stops.
+/// A small backup file allows recovery if the app exits unexpectedly.
 /// </summary>
 public static class HexShortcuts
 {
     public const string DictationKey = "dictation_hotkey";
+    /// <summary>Hex's factory dictation shortcut (Left Alt). Used by "Use Hex default (Left Alt)".</summary>
+    public const string DefaultDictationBinding = "left-option";
     public const string RawKey = "raw_dictation_hotkey";
     public const string SecondKey = "second_dictation_hotkey";
     public const string TerminalKey = "terminal_paste_hotkey";
@@ -29,7 +32,7 @@ public static class HexShortcuts
     private static readonly string[] Keys = { DictationKey, RawKey, SecondKey, TerminalKey, PasteLastKey };
     private static readonly string[] SafeDictationCandidates = { "f18", "f19", "f20", "f21", "f22", "f23" };
 
-    /// <summary>True when a Hex shortcut would also fire for the default push-to-talk chord (Ctrl + Left Alt).</summary>
+    /// <summary>True when a Hex shortcut would also fire for the default push-to-talk chord (Ctrl + Alt).</summary>
     public static bool ConflictsWithPushToTalk(string? binding) => ConflictsWithPushToTalk(binding, HotkeyChord.Default);
 
     /// <summary>True when a Hex shortcut would also fire when the chosen push-to-talk chord is pressed.</summary>
@@ -54,6 +57,18 @@ public static class HexShortcuts
             if (bindings.TryGetValue(key, out var binding) && chord.ConflictsWithHexBinding(binding)) conflicts.Add(new HexShortcutConflict(key, binding!, replacement, label));
         }
         return conflicts;
+    }
+
+    /// <summary>
+    /// Reads Hex's current dictation_hotkey through "hex settings get". Returns null only when Hex reports it
+    /// as "none"; throws InvalidOperationException when Hex is missing/refuses/times out so callers can show it.
+    /// </summary>
+    internal static async Task<string?> ReadDictationBindingAsync(HexCli hex, CancellationToken cancellationToken)
+    {
+        var result = await hex.RunAsync(new[] { "settings", "get", DictationKey, "--json" }, TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+        if (result.TimedOut) throw new InvalidOperationException("Hex did not answer while reading its dictation shortcut.");
+        if (result.ExitCode != 0) throw new InvalidOperationException("Could not read Hex's dictation shortcut. " + Describe(result));
+        return ParseHotkey(result.StandardOutput);
     }
 
     internal static async Task<Dictionary<string, string?>> ReadBindingsAsync(HexCli hex, CancellationToken cancellationToken)

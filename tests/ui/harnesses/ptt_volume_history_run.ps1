@@ -64,7 +64,7 @@ try {
     Check "PTT assistant starts listening" $started
     Start-Sleep -Milliseconds 500
 
-    # Hold Ctrl + Left Alt: compact volume bubble should appear for recording, with no large text bubble.
+    # Hold Ctrl + Alt: compact volume bubble should appear for recording, with no large text bubble.
     [PttCap]::keybd_event(0x11,0,0,[UIntPtr]::Zero); [PttCap]::keybd_event(0xA4,0,0,[UIntPtr]::Zero); $keysDown = $true
     $volH = Wait-Window $proc.Id "Voice activity" 6
     Check "compact volume bubble appears while recording push-to-talk" ($volH -ne [IntPtr]::Zero) ("pid=" + $proc.Id)

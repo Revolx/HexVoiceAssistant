@@ -21,6 +21,7 @@ public sealed class HexShortcutGuardTests : IDisposable
     private readonly string? _oldState;
     private readonly string? _oldLog;
     private readonly string? _oldFail;
+    private readonly string? _oldFailGet;
     private readonly HexCli _hex;
 
     public HexShortcutGuardTests()
@@ -34,11 +35,13 @@ public sealed class HexShortcutGuardTests : IDisposable
         _oldState = Environment.GetEnvironmentVariable("HEXVOICE_TEST_CLI_STATE");
         _oldLog = Environment.GetEnvironmentVariable("HEXVOICE_TEST_CLI_LOG");
         _oldFail = Environment.GetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_APPLY");
+        _oldFailGet = Environment.GetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_GET");
 
         Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", _root);
         Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_STATE", _statePath);
         Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_LOG", _logPath);
         Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_APPLY", null);
+        Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_GET", null);
 
         var stubPath = Path.Combine(AppContext.BaseDirectory, StubFileName);
         Assert.True(File.Exists(stubPath), "HexCliStub.exe was not copied next to the tests: " + stubPath);
@@ -51,6 +54,7 @@ public sealed class HexShortcutGuardTests : IDisposable
         Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_STATE", _oldState);
         Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_LOG", _oldLog);
         Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_APPLY", _oldFail);
+        Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_GET", _oldFailGet);
         try { Directory.Delete(_root, recursive: true); } catch { }
     }
 
@@ -210,9 +214,10 @@ public sealed class HexShortcutGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task Guard_WithSyncedDictationBinding_MovesItAsideThenRestoresTheChosenChord()
+    public async Task Guard_WhenHexDictationEqualsChosenChord_MovesItAsideThenRestoresTheChosenChord()
     {
-        // Simulates the optional Hex sync: Hex's dictation_hotkey was set to the chosen chord when idle.
+        // The app never sets Hex's dictation to the same chord; if it is equal anyway (external edit or a 0.23.0
+        // same-chord sync), the guard still parks it while running and restores the chosen chord on stop.
         var chord = HotkeyChord.ParseOrDefault("ctrl+left-alt+space");
         var hexBinding = chord.ToHexBinding();
         Assert.Equal("control+option+space", hexBinding);
@@ -261,7 +266,7 @@ public sealed class HexShortcutGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task ApplySettingsAsync_WritesTheSyncedHexBindingAndReportsRefusal()
+    public async Task ApplySettingsAsync_WritesTheDictationBindingAndReportsRefusal()
     {
         WriteState(Bindings(dictation: "left-option"));
         var chord = HotkeyChord.ParseOrDefault("ctrl+shift+space");
@@ -305,5 +310,69 @@ public sealed class HexShortcutGuardTests : IDisposable
         var f18Conflict = Assert.Single(HexShortcuts.FindConflicts(Bindings(dictation: "f18"), f18));
         Assert.NotEqual("f18", f18Conflict.Replacement);
         Assert.False(f18.ConflictsWithHexBinding(f18Conflict.Replacement));
+    }
+
+    [Fact]
+    public void FindConflicts_DefaultCtrlAlt_ConflictsWithEitherAlt_ButNotHexDefaultLeftAlt()
+    {
+        // Hex's factory default is Left Alt alone: it never collides with the Ctrl + Alt push-to-talk chord.
+        var defaults = Bindings(dictation: "left-option", pasteLast: "control+option+v");
+        Assert.Empty(HexShortcuts.FindConflicts(defaults));
+
+        // Ctrl + Alt (either Alt) collides with any of these modifier-only Ctrl+Alt-equivalent Hex bindings.
+        foreach (var binding in new[] { "control+left-option", "control+right-option", "control+option", "control+left-option+right-option" })
+        {
+            var conflict = Assert.Single(HexShortcuts.FindConflicts(Bindings(dictation: binding)));
+            Assert.Equal(HexShortcuts.DictationKey, conflict.Key);
+            Assert.False(HotkeyChord.Default.ConflictsWithHexBinding(conflict.Replacement));
+        }
+
+        // A Hex chord with an extra key or a different modifier set is not a collision.
+        Assert.Empty(HexShortcuts.FindConflicts(Bindings(dictation: "control+option+v")));
+        Assert.Empty(HexShortcuts.FindConflicts(Bindings(dictation: "control+shift+option")));
+        Assert.Empty(HexShortcuts.FindConflicts(Bindings(dictation: "control+shift")));
+        Assert.Empty(HexShortcuts.FindConflicts(Bindings(dictation: null)));
+    }
+
+    [Fact]
+    public void DefaultPushToTalk_AndHexDefaultDictation_AreDifferent()
+    {
+        // The correction's central rule: the recommended app shortcut and Hex's default dictation must not overlap.
+        Assert.Equal("ctrl+alt", HotkeyChord.Default.Canonical);
+        Assert.Equal("left-option", HexShortcuts.DefaultDictationBinding);
+        Assert.False(HotkeyChord.Default.ConflictsWithHexBinding(HexShortcuts.DefaultDictationBinding));
+        Assert.Equal("Left Alt", HotkeyChord.DescribeHexBinding(HexShortcuts.DefaultDictationBinding));
+
+        // Every candidate Hex shortcut that equals the push-to-talk chord is rejected by the same overlap check.
+        Assert.True(HotkeyChord.Default.ConflictsWithHexBinding("control+option"));
+        Assert.False(HotkeyChord.ParseOrDefault("ctrl+shift+space").ConflictsWithHexBinding("left-option"));
+        Assert.False(HotkeyChord.ParseOrDefault("ctrl+alt+space").ConflictsWithHexBinding("left-option"));
+        Assert.True(HotkeyChord.ParseOrDefault("ctrl+shift+space").ConflictsWithHexBinding("control+shift+space"));
+    }
+
+    [Fact]
+    public async Task ReadDictationBindingAsync_ReadsHexDictationAndReportsUnavailable()
+    {
+        WriteState(Bindings(dictation: "left-option", pasteLast: "control+option+v"));
+        Assert.Equal("left-option", await HexShortcuts.ReadDictationBindingAsync(_hex, CancellationToken.None));
+
+        WriteState(Bindings(dictation: "control+shift+space"));
+        Assert.Equal("control+shift+space", await HexShortcuts.ReadDictationBindingAsync(_hex, CancellationToken.None));
+
+        WriteState(Bindings(dictation: null));
+        Assert.Null(await HexShortcuts.ReadDictationBindingAsync(_hex, CancellationToken.None));
+
+        // Missing dictation_hotkey in Hex's state: "Could not read Hex's dictation shortcut."
+        WriteState(new Dictionary<string, string?>(StringComparer.Ordinal));
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() => HexShortcuts.ReadDictationBindingAsync(_hex, CancellationToken.None));
+        Assert.Contains("Could not read Hex's dictation shortcut", missing.Message);
+        Assert.Contains("missing from state", missing.Message);
+
+        // Hex unavailable / refusing get: same friendly failure (the Settings card shows "Hex unavailable").
+        WriteState(Bindings(dictation: "left-option"));
+        Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_GET", "1");
+        var unavailable = await Assert.ThrowsAsync<InvalidOperationException>(() => HexShortcuts.ReadDictationBindingAsync(_hex, CancellationToken.None));
+        Assert.Contains("Could not read Hex's dictation shortcut", unavailable.Message);
+        Assert.Contains("simulated", unavailable.Message);
     }
 }

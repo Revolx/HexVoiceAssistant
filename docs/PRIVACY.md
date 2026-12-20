@@ -2,13 +2,13 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.23.0**.
+Current version: **0.23.1**.
 
 ## How speech is handled at a glance
 
 | | Push-to-talk (default) | Hands-free (optional, off by default) |
 | --- | --- | --- |
-| Microphone | Used only while you hold Ctrl + Left Alt. Hex handles capture through its CLI. | Hex keeps the microphone open while waiting for the wake phrase and during each capture. |
+| Microphone | Used only while you hold Ctrl + Alt. Hex handles capture through its CLI. | Hex keeps the microphone open while waiting for the wake phrase and during each capture. |
 | Pre-wake speech | Not applicable; there is no wake phrase. | Hex processes nearby speech locally, including speech before the wake phrase. This app discards pre-wake text and does not display, run, or log it. |
 | What the app receives | The dictation transcript from Hex's CLI. | Live partial/final text from Hex's local API. Captions and processing use only post-wake speech. |
 | Activity log | Can record what was heard, unmatched speech, executed actions, and errors. | Records metadata, executed actions, and sanitized errors — not pre-wake, ambient, wake-only, unmatched, or final command transcripts. |
@@ -17,7 +17,7 @@ Current version: **0.23.0**.
 
 ## Push-to-talk (the default)
 
-- The microphone is used only while you hold **Ctrl + Left Alt**. Hex handles dictation through its CLI under Hex's own setup and terms.
+- The microphone is used only while you hold **Ctrl + Alt**. Hex handles dictation through its CLI under Hex's own setup and terms.
 - The activity log can record what was heard, unmatched speech, executed actions, and errors. An unmatched-command notification can include the heard text. Review the log before sharing it.
 - Push-to-talk has no wake phrase and no always-on microphone. A leading "Hey Computer" is ignored if spoken; it never starts capture.
 
@@ -28,7 +28,7 @@ Current version: **0.23.0**.
 - **In hands-free mode, the app does not write what you say to its activity log.** No pre-wake, ambient, wake-only, or unmatched speech and no final command transcript are written to the log. The log records hands-free metadata instead: start/finish/discard events and reasons, executed actions and app names, and sanitized errors. Post-wake speech is shown in the live caption while you speak and may appear briefly in the status while the command is processed, including post-wake speech that later turns out not to match an approved command. That caption is not written to the log, and unmatched-command notifications are generic. In push-to-talk mode the log can still contain transcripts; the two modes are not the same.
 - **Commands run only from the final post-wake transcript.** The wake phrase must be at the very start of the utterance; the app removes the wake phrase and anything from the stop phrase onward, then matches locally. A bare wake phrase runs nothing, and unmatched speech executes nothing.
 - **Hex's own processing, logs, and settings apply.** Hex handles microphone capture and transcription locally. This app checks the live transcript for the wake phrase; Hex's own history, logs, retention, and settings are controlled by Hex, not by this app. This app does not read /audio, read Hex history, or control what Hex stores. Do not assume that Hex keeps no logs or that no audio reaches Hex: while hands-free is open, Hex is receiving and processing microphone audio.
-- **Changes this app makes to Hex settings are narrow and visible.** Choosing a microphone writes Hex's microphone setting through hex settings apply. On push-to-talk start, the shortcut guard temporarily changes only a Hex dictation shortcut that exactly collides with Ctrl + Left Alt and restores it on stop (see [Hex shortcut guard](#hex-shortcut-guard-and-floating-indicators)).
+- **Changes this app makes to Hex settings are narrow and visible.** Choosing a microphone writes Hex's microphone setting through hex settings apply. **Change Hex shortcut** / **Use Hex default (Left Alt)** writes Hex's dictation_hotkey through hex settings apply. On push-to-talk start, the shortcut guard temporarily changes only a Hex dictation shortcut that exactly collides with Ctrl + Alt and restores it on stop (see [Hex shortcut guard](#hex-shortcut-guard-and-floating-indicators)).
 - **Opt-in and control.** Hands-free is off by default and requires the explicit consent dialog before the microphone opens in hands-free mode. Consent is stored in app-settings.json with its version and time, and the app asks again if the consent version changes. **Stop assistant** cancels a capture, closes the microphone, and runs no command. The stop phrase ends only the current capture. Push-to-talk remains the default.
 - **Updates and prior installs.** Updating from v0.9.4 keeps push-to-talk; hands-free remains opt-in.
 
@@ -71,7 +71,7 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 
 ## Hex shortcut guard and floating indicators
 
-**Shortcut guard.** On push-to-talk start, the app reads Hex's dictation, raw dictation, second dictation, terminal dictation, and Paste Last shortcuts through hex settings get. Only when one is exactly Ctrl + Alt does it temporarily apply F18 (or off for optional extras) through hex settings apply. It writes hex-shortcut-backup.json in the data folder (key names and original/temporary shortcut text only) and restores the originals when the assistant stops. Hex's defaults are left untouched, and no keystrokes are logged.
+**Shortcut guard.** On push-to-talk start, the app reads Hex's dictation, raw dictation, second dictation, terminal dictation, and Paste Last shortcuts through hex settings get. Only when one conflicts with the chosen push-to-talk chord does it temporarily apply F18 (or off for optional extras) through hex settings apply. It writes hex-shortcut-backup.json in the data folder (key names and original/temporary shortcut text only) and restores the originals when the assistant stops. Hex's defaults are left untouched, and no keystrokes are logged.
 
 **Floating indicators.** The listening-bar position is saved in app-settings.json. The full status/live-caption bubble and the compact volume wave are click-through, topmost, and never take focus. The full bubble contains only post-wake text; the compact pill contains no text. Both use their own teal/violet palette and are visually separate from Hex's HUD. The compact wave plus push-to-talk level monitoring is described above. See [Using Hex Voice Assistant](USAGE.md#floating-bubble-and-listening-wave) for the six positions and bubble modes.
 
@@ -90,7 +90,7 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 | Installed app | `<chosen folder>\HexVoiceAssistant.exe`; default %LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe |
 | Install location pointer | %LOCALAPPDATA%\HexVoiceAssistant\install-location.txt — records the chosen install folder; created on install, refreshed on update, removed on uninstall. The Installed apps InstallLocation value is a fallback. |
 | App data root | %LOCALAPPDATA%\HexVoiceAssistant — always used for settings, mappings, and logs, even with a custom install folder. Also holds the What's new marker and shortcut backup described below. |
-| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme (including Custom accent colour / gradient / base), startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), push-to-talk shortcut chord and Hex-sync toggle, listening mode, wake/stop phrases, silence grace, floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
+| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme (including Custom accent colour / gradient / base), startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), push-to-talk shortcut chord and Hex dictation shortcut control (not stored; read from Hex), listening mode, wake/stop phrases, silence grace, floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
 | What's new pending-update marker | %LOCALAPPDATA%\HexVoiceAssistant\whats-new-pending.json — written by the update helper with the version it replaced (fromVersion); consumed and removed by the new version on first launch. |
 | What's new release-note summaries | Embedded in the EXE from src\HexVoiceAssistant\config\whats-new.json. No network is needed. |
 | Hex shortcut recovery backup | %LOCALAPPDATA%\HexVoiceAssistant\hex-shortcut-backup.json — only while a colliding Hex shortcut is temporarily adjusted; removed on restore. Contains shortcut key names and original/temporary values, not keystrokes. |
@@ -109,7 +109,7 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 | Hex CLI (managed by Hex) | %APPDATA%\hex\bin\hex.com, or hex.com / hex.exe on PATH. |
 | Hex local API discovery file (managed by Hex; read-only to this app) | %APPDATA%\hex\local-api.json (or under HEX_APPLICATION_SUPPORT_DIR when Hex uses that folder). Holds the loopback port and bearer token; the app never modifies the file or logs the token. |
 
-Nothing in the per-user data folder belongs in the repository. Hex's own settings, history, logs, and models are managed by Hex and are not modified by this app except for the microphone selection described above and the temporary shortcut-guard adjustment. Review the activity log before sharing it, especially if you use push-to-talk.
+Nothing in the per-user data folder belongs in the repository. Hex's own settings, history, logs, and models are managed by Hex and are not modified by this app except for the microphone selection, the Hex dictation shortcut you choose with **Change Hex shortcut** / **Use Hex default (Left Alt)**, and the temporary shortcut-guard adjustment described above. Review the activity log before sharing it, especially if you use push-to-talk.
 
 ## Removing your data
 

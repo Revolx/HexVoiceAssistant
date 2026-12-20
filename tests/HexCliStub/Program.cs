@@ -1,10 +1,11 @@
 using System.Text;
 using System.Text.Json;
 
-// Minimal stand-in for the hex CLI used by unit tests for the shortcut guard and Hex dictation sync.
-// It only implements settings get/apply against a JSON state file named by HEXVOICE_TEST_CLI_STATE.
-// Set HEXVOICE_TEST_CLI_FAIL_APPLY=1 to make settings apply fail. Every call is appended to
-// HEXVOICE_TEST_CLI_LOG when that variable is set. It never talks to a real Hex installation.
+// Minimal stand-in for the hex CLI used by unit tests for the shortcut guard and Hex's separate dictation
+// shortcut. It only implements settings get/apply against a JSON state file named by HEXVOICE_TEST_CLI_STATE.
+// Set HEXVOICE_TEST_CLI_FAIL_APPLY=1 to make settings apply fail, or HEXVOICE_TEST_CLI_FAIL_GET=1 to make
+// settings get fail (Hex unavailable). Every call is appended to HEXVOICE_TEST_CLI_LOG when set. It never
+// talks to a real Hex installation.
 
 var cliArgs = Environment.GetCommandLineArgs().Skip(1).ToArray();
 var statePath = Environment.GetEnvironmentVariable("HEXVOICE_TEST_CLI_STATE");
@@ -63,6 +64,11 @@ if (command != "settings")
 var sub = cliArgs.Length > 1 ? cliArgs[1].ToLowerInvariant() : "";
 if (sub == "get")
 {
+    if (string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_GET"), "1", StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine("HexCliStub: settings get failed (simulated)");
+        return 1;
+    }
     var key = cliArgs.Length > 2 ? cliArgs[2] : "";
     if (!state.TryGetValue(key, out var value))
     {
