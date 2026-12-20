@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.26.0**.
+Current version: **0.27.0**.
 
 ## How speech is handled at a glance
 
@@ -88,6 +88,13 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 
 
 **Floating indicators.** The listening-bar position is saved in app-settings.json. The Hex-style speech bubble and the compact volume wave are click-through, topmost, and never take focus. The speech bubble contains only post-wake text; the compact wave contains no text. Both appear only while a wake-triggered command is Recording/Transcribing/Processing (the compact wave only while Recording); the waiting state shows nothing. Both use the app's own teal/violet palette and are visually separate from Hex's HUD. See [Using Hex Voice Assistant](USAGE.md#floating-bubble-and-listening-wave) for the six positions and bubble modes.
+
+## Voice controls (media, volume, power, screenshot)
+
+- **Media & volume controls are local OS calls.** Saying Play/Pause, Next/Previous/Stop media, Play Spotify (or another app), Volume up/down, Mute/Unmute or Set volume to N% sends standard Windows media keys and changes the Windows default output volume through Core Audio. The app does not record audio for these actions, does not read what is playing, and sends nothing over the network. Notifications/history show results such as **Volume 40%** or **Play Spotify (media)**; the activity log stores the command/action name and resulting level only.
+- **Power actions and screenshots are explicit only.** Sleep, Sign out, Restart and Shut down always wait for your confirmation and use fixed Windows power commands; there is no background or automatic invocation. **Take a screenshot / Screenshot / Capture screen** is the only action that captures screen pixels: it runs only when you say that phrase (no confirmation), saves the **active monitor** to `Pictures\HexVoiceAssistant\Screenshot yyyy-MM-dd HH-mm-ss.png`, announces the path and logs `SCREENSHOT_SAVED`. Screenshots stay local, are never uploaded or sent to Hex, and are not added to Recent voice commands; they may contain anything visible on that screen, so delete files you no longer want. Nothing is captured automatically.
+- **No local AI / no new data flows.** These commands are matched by a local deterministic parser and use Windows APIs; no language model, cloud call, telemetry or new network access is introduced. There is no song recognition or content analysis. The bubble animation uses the same local level stream Hex already provides for the voice meter (no new microphone capture).
+
 
 ## Network and telemetry
 

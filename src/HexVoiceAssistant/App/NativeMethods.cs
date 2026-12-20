@@ -208,6 +208,20 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint SendInput(uint nInputs, Input[] pInputs, int cbSize);
 
+    [DllImport("powrprof.dll", SetLastError = true)]
+    public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
+
+    /// <summary>Sends one standard media key down+up with SendInput (VK_MEDIA_*; no window focus required).</summary>
+    public static bool SendMediaKey(int virtualKey)
+    {
+        var inputs = new[]
+        {
+            new Input { type = InputKeyboard, u = new InputUnion { ki = new KeyboardInput { wVk = (ushort)virtualKey } } },
+            new Input { type = InputKeyboard, u = new InputUnion { ki = new KeyboardInput { wVk = (ushort)virtualKey, dwFlags = KeyEventFKeyUp } } },
+        };
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) == inputs.Length;
+    }
+
     /// <summary>
     /// Swallows an Alt/Windows key-up that already reached the foreground app (its key-down was delivered before
     /// the shortcut chord completed) by tapping an unassigned mask key and replaying only the release as an

@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.26.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.27.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.26.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.26.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.26.0.0** and ProductVersion **0.26.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.27.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.27.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.27.0.0** and ProductVersion **0.27.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.26.0",
-  "title": "Running-app open/close, a proper command editor with app categories, quieter wake hints, and overlays on the right monitor",
+  "version": "0.27.0",
+  "title": "Voice controls for media, volume and power - plus a mic-reactive speech bubble",
   "changes": [
-    "Open and close apps that are already running (switch to the existing window or confirm-close), a rebuilt 960x820 command editor with app categories and a List/Compact picker, near-miss-only wake diagnostics on the Hands-free page, and floating bubbles that follow the active monitor.",
+    "Built-in media controls (play/pause, next/skip, previous, stop, Play Spotify), system volume (up/down 10%, mute/unmute, exact set), confirmed power controls (sleep, sign out, restart, shut down with 5-second countdown and cancel shutdown), a Voice controls card on the Commands page, and a speech bubble animated by live microphone levels - all deterministic, no local AI needed.",
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.26.0 release notes](#0260-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.27.0 release notes](#0270-release-notes).
 
 ### How the app decides what to show
 
@@ -145,8 +145,21 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.27.0 release notes
+
+**0.27.0 — current release**
+
+- **Media and app control — deterministic, no local AI.** Built-in phrases: **Play**, **Resume**, **Pause**, **Play/pause**, **Play music**, **Pause music** → Windows Play/Pause media key; **Next song / Skip song / Skip track / Next**, **Previous song / Previous track / Last song**, **Stop music / Stop media** → Next/Previous/Stop media keys. **Play Spotify** / **Play <app>** (and **Pause Spotify** / **Pause <app>**) resolves the app from commands, a running window, or Start Menu/Store, focuses or launches it, waits for its window, then sends Play/Pause — if the app cannot be resolved/focused or its window is not ready, it says so and **never sends a blind media key**. No song search, no LLM, no network; the phrases are a local regex parser plus standard Windows keys. Play/Pause mapping is via `Commands/SystemCommandParser` + `Services/SystemCommandExecutor`; media key send in `NativeMethods.SendMediaKey`.
+- **System volume.** **Volume up / Turn it up / Louder** = +10%; **Volume down / Turn it down / Quieter** = −10%; **Mute / Unmute**; **Set volume to N%** (0–100 exact, clamped). Uses Core Audio `IAudioEndpointVolume` on the Windows default playback device (real runtime probe: 100% → set 40 → read 40 → restore 100, mute restored). Notifications/history show **Volume 40%** / **Muted** / **Unmuted**; no output device → clear failure notification. Default device only (no per-app mixer).
+- **Power & safety.** **Sleep** (`SetSuspendState`, confirm), **Sign out / Log off** (`shutdown.exe /l`, danger confirm), **Restart** (`/r /t 5`, danger confirm), **Shut down / Turn off PC / Power off** (`/s /t 5`, danger confirm) and **Cancel shutdown / Abort shutdown** (`/a`, no confirm). Every power action except Cancel requires a themed confirmation dialog naming the action and warning that unsaved work may be lost; null/no confirmation means no action. Restart/shut down wait **5 seconds** and say *"Say cancel shutdown to stop it."*; `Cancel shutdown` aborts. Stop assistant during confirmation cancels. `Lock` / Show desktop / Minimize all were already immediate and stay. Fixed `shutdown.exe` arguments, no shell/PowerShell, no local AI. Optional **Take a screenshot / Screenshot / Capture screen** saves the active monitor to `Pictures\HexVoiceAssistant\Screenshot yyyy-MM-dd HH-mm-ss.png` (no confirm, notified path, log `SCREENSHOT_SAVED`). All new commands are parsed before catalog/Start Menu fallback; bare `stop`/`cancel` still cancel, `close X` and `lock` behave as before.
+- **Voice controls discovery card (Commands page).** New read-only themed **Voice controls** card after Built-in commands (accent BUILT IN pill, four labelled groups: Media, Volume, Power, Apps) with accessible phrase chips and notes: `no local AI model is needed and no setup is required … not editable commands`; Play Spotify switches to Spotify and presses play; volume ±10%/exact 0–100; power always asks, 5 s countdown/cancel; Lock immediate; Switch to/Focus/Go to (running), Close asks, Open. Not filtered by command search. Harness commands_run 94 → **105**. Command search/list/Built-in card unchanged.
+- **Mic-reactive speech bubble.** `HandsFreeBubble` no longer draws a fixed sine with only amplitude scaling: new pure `Ui/SpeechBubbleWave.cs` maps the 15-sample smoothed **input level history** to the 31×5 dot plate — newest sample at the centre, older interpolated outward, Opening/Energy/LitWeight from the actual level and envelope; silence is calm/flat, speech opens larger brighter waves; Transcribing/Processing ignore history, keep the calm shimmer sweep. Levels already flow runner → service → MainForm → `SetLevel` (verified end-to-end; no flow change). New 19 pure tests. `speech_bubble_run` 34 → **39** checks: fake-API wake session alternates quiet (−60 dBFS) and loud (−10 dBFS) levels; event-synced captures assert quiet vs loud dot metrics; thresholds are calibrated for suite load: quiet Lit≤190, StdY≤8.6, Spread≤22; loud ≥1.18× lit, StdY+1.5, Spread+6, Ink≥1.1×. Observed ranges: quiet Lit 88–172 / Spread 8–22; loud Lit 212–223 / Spread 30. Compact VolumeBubble unchanged/mic-driven (16/16).
+- **Tests (0.27.0):** unit **1768 → 1911** (+143: system parser/executor 124 + SpeechBubbleWave 19); quiet full suite **608 → 639 checks / 16 harnesses** (`commands_run` 94 → 105, `speech_bubble_run` 34 → 39, new `system_actions_run` 15 extended; rest unchanged: microphone 49, ui_run 76, custom_theme 69, volume_history 16, audio_info 27, hotkey_guard 132, scrollbar 10, whats_new 12, quiet_polish 20, state 22, e2e 28, watchdog 7, running_apps 12). `system_actions_run` uses fake API + `HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1` + a running-app Spotify fixture: volume up, set 30%, mute, next track, play Spotify focus+PlayPause, screenshot, shut-down Cancel then Confirm, cancel shutdown, restart, sleep, sign out; 5 themed confirmation dialogs, dry-run action logs, no real key/power calls. Real Core Audio read/set/restore probe passed; real media keys/power/screenshot paths not executed in tests (dry-run/injected fakes only).
+- **Unchanged:** 0.50 s silence default + migration, near-miss 8 s wake diagnostics, command editor modal/categories/compact picker, running-app open/close + stale Roblox shortcut fix (0.26.0), active-monitor overlays, Hex hand-off hotfix, 0.24.0 endpoint/bubble features, themes/icons/mic monitor, license/fingerprint, SmartScreen unsigned. No local AI model, cloud service, or new network access is added.
+
 ## 0.26.0 release notes
 
+**0.26.0 — previous release**
 **0.26.0 — current release**
 
 - **Open / switch to / focus / go to / close applications that are already running.** `Open <name>` (and `Switch to <name>`, `Focus <name>`, `Go to <name>`) now looks through visible running windows — matching window titles, program names and app/product names, normalized and scored exact > prefix > whole word — and **switches to the existing window** instead of launching a duplicate. No command mapping needed. `Close <name>` can match a running app without a close-process mapping: it uses the normal confirmation dialog and then closes only the matched app's window-owning process(es) (PID-reuse checked; our app, shell/system windows/processes and UWP-hosted windows are excluded; ambiguous or low-score matches are refused). Configured commands and Start Menu launching stay; a mapped **open** checks running matches first. Results read `Switched to … (running)` / `Closed … (running)`; logs `FOCUS_RUNNING` / `CLOSE_RUNNING` with app name only. Harness seam `HEXVOICE_E2E_RUNNING_APPS` sets a deterministic fixture; quiet runs never enumerate the real desktop.
@@ -305,8 +318,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.26.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.26.1 is offered to a 0.26.0 app; v0.26.0 is not.
+- Confirm the running version on **Updates**. v0.27.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.27.1 is offered to a 0.27.0 app; v0.27.0 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.

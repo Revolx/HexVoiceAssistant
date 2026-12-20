@@ -9,7 +9,7 @@ and the app turns what you said into an approved action — a built-in command, 
 Optional **Hands-free** mode listens for a wake phrase instead. Push-to-talk is the default; hands-free is strictly opt-in.
 It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package. Release notes and the full version-by-version changelog are kept in the docs: [Changelog and release notes](docs/UPDATES.md#whats-new-and-changelog).
 
-**Current version:** **0.26.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.27.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![Hex Voice Assistant main window in the Dark theme](docs/images/main-window.png)
 
@@ -21,11 +21,13 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
   validates changes, and saves atomically. Exact Start Menu names such as "Open Brave" work without a mapping; stale shortcuts whose target is missing are skipped. Close requests always ask first.
 - **Apps you are already using.** **Open**/**Switch to**/**Focus**/**Go to** `<app name>` looks through currently open windows and switches to the matching app instead of launching a duplicate; **Close** `<app name>` can match and confirm-close a running app even without a mapping. Window titles, program names and app names are matched locally; shell/system windows and our own app are never touched. Configured commands and Start Menu launching still work.
 - **Microphone choice and listening feedback.** Choose **System default** or a microphone Hex lists, and **Hear yourself back (5s)** with a live dBFS input/playback level monitor, Pause/Resume and Stop, without saving audio. The header **Microphone off/on** chip jumps straight to the Microphone card.
-  The default overlay is a compact Hex-style speech bubble with an animated dot scope and live caption, shown only after the wake phrase triggers a command. The optional **Compact volume bubble** is a 126×30 dotted wave, also shown only while you speak; both sit in any of six screen positions **on the main window's monitor when it is visible — otherwise the foreground window's screen, cursor fallback** — so they appear on the screen you are using even with a full-screen browser holding the foreground on another display. The **Hands-free** page is compact, with wake/stop phrases near the top, a themed silence slider, and side-by-side cards on wide or full-screen windows.
+  The default overlay is a compact Hex-style speech bubble with an animated dot scope and live caption, shown only after the wake phrase triggers a command; its dot scope is driven by the live microphone levels (calm flat dots in silence, larger lit waves when you speak). The optional **Compact volume bubble** is a 126×30 dotted wave, also shown only while you speak; both sit in any of six screen positions **on the main window's monitor when it is visible — otherwise the foreground window's screen, cursor fallback** — so they appear on the screen you are using even with a full-screen browser holding the foreground on another display. The **Hands-free** page is compact, with wake/stop phrases near the top, a themed silence slider, and side-by-side cards on wide or full-screen windows.
 - **Updates that stay out of the way.** One version card holds progress, errors, **Restart to update**, and **What's new** (including skipped versions).
   Verified updates stage in the background and install when you fully exit; there are no update popups. Each release includes a versioned download copy and checksums.
 - **A desktop app that fits in.** Seven ready themes plus a **Custom** theme with a colour wheel, single accent colour or two-colour gradient, a themed tray menu, session-only recent commands on Home, minimize-to-tray, Start with Windows,
   and a per-user install with optional custom folder and uninstall. No administrator rights are needed; **--portable** runs in place.
+
+- **Media, volume and power by voice.** Built-in, deterministic controls need **no local AI model and no setup**: say **Play / Pause / Next song / Skip song / Previous song / Stop music**, **Play Spotify** (or **Play any app** — switches to it and presses play), **Volume up / Volume down / Mute / Unmute / Set volume to 40%**, **Sleep / Sign out / Restart / Shut down (Turn off PC)**, and **Take a screenshot**. Sleep, sign-out, restart and shut-down always ask for confirmation first; restart and shut-down give a 5-second countdown that **Cancel shutdown** aborts. The Commands page has a **Voice controls** card listing all of them.
 
 ### A look at the app
 
@@ -47,7 +49,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.26.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
+1. Download **HexVoiceAssistant-0.27.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
    each release also includes SHA256SUMS.txt and LICENSE. Or [build it yourself](docs/DEVELOPMENT.md#build-test-and-publish).
 2. Run the EXE and accept the license. On first run, keep the default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) or choose a dedicated custom folder.
    The app installs per-user, creates Desktop and Start Menu shortcuts plus an Installed apps entry, then opens the installed copy.
@@ -56,7 +58,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 4. Keep the app current from **Updates → Check for updates**. You can also enable **Check for updates when this app opens** so verified updates download in the background
    and install when you fully exit, or use **Restart to update** to apply one immediately.
 
-> **SmartScreen:** v0.26.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
+> **SmartScreen:** v0.27.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
 > Verify the file's SHA-256 against SHA256SUMS.txt, then choose **More info → Run anyway**. In-app updates avoid the browser prompt; the real fix is trusted code signing.
 > See [Code signing and SmartScreen](docs/CODE_SIGNING.md) and [Troubleshooting](docs/TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 
