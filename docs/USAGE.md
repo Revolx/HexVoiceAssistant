@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.22.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.22.1** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -36,7 +36,7 @@ For build and test requirements, see [Development](DEVELOPMENT.md).
 ## Install and first run
 
 1. Download the release from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases), or build it yourself with the [publish command](DEVELOPMENT.md#build-test-and-publish). Releases are produced by CI from v* tags; v0.19.0 is the current release and v0.6.0 was the first. Each release includes **`HexVoiceAssistant-<version>.exe`** (a versioned copy so downloads are easy to tell apart), **HexVoiceAssistant.exe** (the canonical name the updater expects), **SHA256SUMS.txt** (both EXE names and the same hash), and **LICENSE**.
-2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.22.0 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
+2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.22.1 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 3. The **license agreement** appears first, including for portable runs. Read it and choose **Agree and continue**, or **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user; the agreement is shown again only if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) is preselected. Use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back, then choose **Install**.
    - Custom folders must be new, empty, or contain only HexVoiceAssistant.exe (a dedicated app folder). Folders with unrelated files are rejected with an inline message and nothing is touched.
@@ -371,6 +371,8 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 
 **No button-click flashes (0.21.1).** Clicking **Refresh**, a listening-bar position pill, a silence-grace pill, **Save phrases**, **Check for updates** or other controls no longer re-lays out and repaints the whole page; only the values that changed update, and a re-fit is skipped when the measured heights are unchanged. The Updates card still expands for What's new and download progress, but does not re-lay out the page for status text that fits the same height.
 
+**License scope + changelog in the docs (0.22.1).** The Hex Voice Assistant Noncommercial License 1.0.0 now applies **across the whole project** — source, tests, documentation, release assets and all releases — with no v0.9.0 start date or MIT exception. The LICENSE text changed, so the first launch after updating shows the updated agreement once. The README change logs moved to [Updates and What's new](UPDATES.md#whats-new-and-changelog) and [Releases](RELEASES.md#release-history).
+
 **Monitor, all apps, and working hands-free (0.22.0).** **Hear yourself back (5s)** gained a live Input/Playback level monitor, Pause/Resume and Stop controls. **Add command** now lists every installed app - Start Menu shortcuts plus Microsoft Store apps such as Spotify - with no 60-app cap and working Spotify filtering; **Open Spotify** works by voice without a mapping. Hands-free wake matching tolerates **"Hey, P.C." / "hey p c" / "heypc"** for **"hey pc"**, and a final fallback transcript that drops the wake after live partials woke the session is still accepted; empty finals fall back to the last live caption. Hex's own HUD is hidden while hands-free listens (restored on stop/next launch), and duplicate start/success tray balloons are suppressed while the app bubble shows.
 
 **Commands list and search (0.21.0).** The **Your commands** card now lists every command inline (no cramped inner scroll box): the page's smooth scroll moves through them, rows show a leading glyph, bold name, a clearer what-it-opens summary, hover highlight and pill Edit/Remove buttons. Typing in **Search commands** filters the already-built rows instantly — no rebuilding or disk reads per keystroke. The Commands search and the command editor's **Search installed apps** are designed search fields now: magnifier icon, softly tinted placeholder, rounded elevated bar, accent focus ring and a clear × button (with a keyboard hint on Commands).
@@ -403,31 +405,3 @@ There are two ways to uninstall, and both use the same themed confirmation dialo
 ![Custom uninstall confirmation with the Remove everything toggle off](images/uninstall-dialog.png)
 
 The warning-styled dialog lists what will be removed and has a **Remove everything, including my settings, command mappings, and logs** toggle:
-
-- **Off (default):** removes only the app. Settings, command mappings, logs, and other data stay in %LOCALAPPDATA%\HexVoiceAssistant, so a later reinstall reuses them (including hands-free mode, phrases, silence grace, and consent).
-- **On:** also deletes settings, command mappings, activity logs, and the data folder. The note under the toggle says this cannot be undone.
-
-![Remove everything turned on](images/uninstall-dialog-remove-all.png)
-
-For a custom install folder, the dialog lists that folder and the helper removes it; the Installed apps entry and shortcuts point there too.
-
-<img src="images/uninstall-dialog-custom.png" width="620" alt="Uninstall dialog for a custom install folder, showing the custom path and Remove everything on">
-
-1. Confirming starts a temporary copy of the same EXE in uninstall-helper mode (--uninstall-worker) from %TEMP%\HexVoiceAssistant-uninstall-* and exits the app. If uninstall started from Windows Installed apps while the app was open, the app is asked to close first; it clears any pending update, stops listening, and exits. The helper receives the exact install folder (--install-dir), so custom folders uninstall correctly.
-2. The helper waits for the app to exit, removes the per-user Installed apps registry entry, the install-location pointer, the Desktop, Start Menu, and Startup shortcuts, and the chosen install folder (default or custom). If **Remove everything** is on, it also deletes %LOCALAPPDATA%\HexVoiceAssistant.
-3. If you keep data, a later reinstall reuses your settings, mappings, and logs; the Installed apps entry and shortcuts are recreated at whichever folder you choose on reinstall.
-
-If uninstall fails, the helper shows an error. You can remove the chosen install folder (shown in the dialog and Installed apps entry), the three shortcuts (Desktop, Start Menu, Startup), HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant, %LOCALAPPDATA%\HexVoiceAssistant\install-location.txt, and optionally the data folder manually. If you only ever ran in portable mode, nothing was installed: delete the EXE, and delete %LOCALAPPDATA%\HexVoiceAssistant if you also want to remove settings and logs.
-
-Uninstall removes only this app and, optionally, its data; it does not uninstall Hex or change Hex's settings, history, or logs. For the complete data inventory and removal steps, see [Privacy and microphone](PRIVACY.md#removing-your-data).
-
-## Safety and privacy
-
-- **No shell execution of speech.** Spoken text is never passed to PowerShell, cmd, or another shell interpreter. Transcripts are matched locally; unmatched speech executes nothing.
-- **Closing requires confirmation.** `Close <app>` asks first and terminates only processes mapped under processes for that app. Save your work before confirming.
-- **Restricted mappings.** Targets ending in .ps1, .bat, or .cmd are rejected when mappings load. Everything else launches through the Windows shell as configured; the app is not a sandbox, so only add apps and targets you trust.
-- **No elevation.** The app runs with normal user rights, installs per-user by default, and uses shortcuts rather than services or registry startup entries. The only registry footprint is the per-user HKCU Installed apps entry.
-- **Verified updates.** Updates come only from GitHub Releases for Revolx/HexVoiceAssistant, must be newer, and are SHA-256 and embedded-version verified before running.
-- **Hands-free is opt-in and visible.** It is off by default, requires explicit consent, shows microphone-on state in the app and tray, and runs only the final post-wake transcript. **Stop assistant** cancels a capture and closes the microphone.
-
-For the full privacy and microphone explanation — including pre-wake discard, logs, recent commands, local loopback, and no telemetry — see [Privacy and microphone](PRIVACY.md). For security properties and vulnerability reporting, see [SECURITY.md](../SECURITY.md).

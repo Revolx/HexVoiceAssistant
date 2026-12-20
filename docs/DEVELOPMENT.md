@@ -1,6 +1,6 @@
 # Development
 
-This guide is for contributors building Hex Voice Assistant from source. The current release is **0.22.0**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
+This guide is for contributors building Hex Voice Assistant from source. The current release is **0.22.1**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
 
 ## Prerequisites
 
@@ -61,7 +61,7 @@ HexVoiceAssistant/
 ├─ .github/pull_request_template.md      Pull request summary, testing, and contribution-terms checklist
 ├─ .github/dependabot.yml                Weekly NuGet and GitHub Actions dependency updates
 ├─ README.md                             Short project overview and documentation index
-├─ LICENSE                               Hex Voice Assistant Noncommercial License 1.0.0 (v0.9.0+)
+├─ LICENSE                               Hex Voice Assistant Noncommercial License 1.0.0 (applies across the whole project)
 ├─ CLA.md / CONTRIBUTING.md              Contribution process, DCO sign-off, CLA, tests, and PR checks
 ├─ SECURITY.md                           Security policy and private reporting
 ├─ docs/
@@ -95,7 +95,7 @@ HexVoiceAssistant/
 | AppInfo.cs | Name, repository, URL, executable name, and version helpers. |
 | AppPaths.cs | Data/install roots, shortcuts, registry key, log/config paths, environment overrides. |
 | AppSettings.cs | Settings model (including LastRunVersion) and atomic JSON store. |
-| LicenseText.cs | Embedded license text, version, and acceptance fingerprint. |
+| LicenseText.cs | Embedded license text, version, and acceptance fingerprint. Changing LICENSE changes the fingerprint, so update every quiet-harness `AcceptedLicenseFingerprint` fixture and the license assertions; v0.22.1 fingerprint is `4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1`. |
 | InstallationService.cs | Self-install/custom-folder validation, Installed apps registration, uninstall helpers, shortcuts, running-installed checks. |
 | ShortcutService.cs | .lnk creation/removal for Desktop, Start Menu, and Startup. |
 | SingleInstance.cs | Single instance per data root/session; show existing window; exit for uninstall. |

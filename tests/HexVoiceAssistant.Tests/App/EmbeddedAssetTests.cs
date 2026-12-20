@@ -19,6 +19,7 @@ public class EmbeddedAssetTests
         Assert.Contains("No sale, resale, sublicense, or paid distribution.", text);
         Assert.Contains("No Liability", text);
         Assert.Contains("source-available license, not an OSI-approved open-source license", text);
+        Assert.Contains("entire Hex Voice Assistant project, including its source code, tests, documentation, release assets", text);
         Assert.DoesNotContain("MIT License", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Permission is hereby granted, free of charge", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("PolyForm", text, StringComparison.OrdinalIgnoreCase);
