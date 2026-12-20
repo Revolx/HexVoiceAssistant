@@ -132,6 +132,11 @@ switch (command)
             }
             if (settingsSub == "apply")
             {
+                if (string.Equals(Environment.GetEnvironmentVariable("HEX_E2E_FAIL_SETTINGS_APPLY"), "1", StringComparison.Ordinal))
+                {
+                    Console.Error.WriteLine("fake hex: settings apply refused (simulated)");
+                    return 1;
+                }
                 var file = cliArgs.Length > 2 ? cliArgs[2] : "";
                 if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
                 {

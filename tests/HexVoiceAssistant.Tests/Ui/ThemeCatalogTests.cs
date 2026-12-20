@@ -10,10 +10,11 @@ public class ThemeCatalogTests
     public void Themes_IncludeSystemAndTheNamedPalettes()
     {
         Assert.Equal(
-            new[] { "System", "Light", "Dark", "Midnight", "Ocean", "Forest", "Blossom" },
+            new[] { "System", "Light", "Dark", "Midnight", "Ocean", "Forest", "Blossom", "Custom" },
             ThemeCatalog.Themes.Select(theme => theme.Name).ToArray());
-        Assert.Equal(7, ThemeCatalog.Themes.Count);
+        Assert.Equal(8, ThemeCatalog.Themes.Count);
         Assert.Single(ThemeCatalog.Themes, theme => theme.IsSystem);
+        Assert.Single(ThemeCatalog.Themes, theme => theme.IsCustom);
     }
 
     [Theory]
@@ -22,6 +23,8 @@ public class ThemeCatalogTests
     [InlineData("  MIDNIGHT  ", "Midnight")]
     [InlineData("Dark", "Dark")]
     [InlineData("System", "System")]
+    [InlineData("custom", "Custom")]
+    [InlineData("  CUSTOM  ", "Custom")]
     [InlineData("not-a-theme", "System")]
     [InlineData(null, "System")]
     public void NormalizeName_AcceptsKnownThemesAndFallsBackSafely(string? input, string expected)
@@ -73,8 +76,21 @@ public class ThemeCatalogTests
     [InlineData("Ocean", true)]
     [InlineData("Forest", true)]
     [InlineData("Blossom", true)]
+    [InlineData("Custom", true)]
     public void NamedThemes_ReportExpectedDarkness(string name, bool expectedDark)
     {
         Assert.Equal(expectedDark, ThemeCatalog.Resolve(name, systemPrefersDark: false).IsDark);
+    }
+
+    [Fact]
+    public void Resolve_CustomTheme_IgnoresWindowsPreferenceAndUsesTheDarkDefaultBase()
+    {
+        var lightPreference = ThemeCatalog.Resolve("Custom", systemPrefersDark: false);
+        var darkPreference = ThemeCatalog.Resolve("Custom", systemPrefersDark: true);
+
+        Assert.Equal("Custom", lightPreference.Name);
+        Assert.True(lightPreference.IsDark);
+        Assert.Equal(lightPreference.Accent.ToArgb(), darkPreference.Accent.ToArgb());
+        Assert.Equal(lightPreference.WindowBackground.ToArgb(), darkPreference.WindowBackground.ToArgb());
     }
 }

@@ -111,6 +111,22 @@ function Find-Edit([string]$name) {
     for ($i = 0; $i -lt $all.Count; $i++) { $c = $all[$i]; if ($c.Current.ControlType.ProgrammaticName -eq "ControlType.Edit") { return $c } }
     return $null
 }
+function Find-ByTypeInWindow($window, [string]$name, [string]$type) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.ControlType.ProgrammaticName -eq ("ControlType." + $type)) { return $all[$i] } }
+    return $null
+}
+function Find-Combo([string]$name) { return Find-ByTypeInWindow $script:win $name "ComboBox" }
+function Find-MicChip([string]$status) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        $c = $all[$i]; $n = $c.Current.Name
+        if ($n -like "*Microphone settings*" -and $n -like "*$status*") { return $c }
+    }
+    return $null
+}
 function Save-Shot([string]$name, [IntPtr]$target = [IntPtr]::Zero) { Start-Sleep -Milliseconds 400; if ($target -eq [IntPtr]::Zero) { $target = $hwnd }; $bmp = [HexCap]::Capture($target); $p = Join-Path $OutDir ($name + ".png"); $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); Write-Host ("saved " + $p) }
 function Wait-Window([string]$title, [int]$seconds = 10) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { $f = [HexCap]::FindWindow([int]$proc.Id, $title); if ($f -ne [IntPtr]::Zero) { return $f }; Start-Sleep -Milliseconds 150 }; return [IntPtr]::Zero }
 function Wait-Settings([scriptblock]$condition, [int]$seconds = 6) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { try { $s = Read-Settings; if (& $condition $s) { return $true } } catch {}; Start-Sleep -Milliseconds 150 }; return $false }
@@ -130,6 +146,48 @@ try {
     Invoke-Visible "Hands-free"
     Start-Sleep -Milliseconds 700
     Check "Hands-free title visible" ($null -ne (Find-ByName "Hands-free"))
+
+    # ----- Compact, wake-first Hands-free layout at the 1080x760 single-column size -----
+    $pageBar = Find-ByName "Page scroll"
+    $viewport = $pageBar.Current.BoundingRectangle
+    $wakeBox = Find-Edit "Wake phrase"
+    $stopBox = Find-Edit "Stop phrase"
+    $saveBtn = Find-VisibleInvokable "Save phrases"
+    $micCombo = Find-Combo "Microphone source"
+    $bubbleToggleEarly = Find-CheckBox "Compact volume bubble (less intrusive)"
+    $wakeTop = $wakeBox.Current.BoundingRectangle.Top
+    $micTop = $micCombo.Current.BoundingRectangle.Top
+    $bubbleTop = $bubbleToggleEarly.Current.BoundingRectangle.Top
+    Check "wake phrases are promoted above microphone and floating bubble in the single column" ($wakeTop -lt $micTop -and $wakeTop -lt $bubbleTop) ("wake=" + $wakeTop + " mic=" + $micTop + " bubble=" + $bubbleTop)
+    Check "wake/stop fields and Save phrases are above the fold at 1080x760" ($wakeBox.Current.BoundingRectangle.Top -ge $viewport.Top -and $stopBox.Current.BoundingRectangle.Bottom -le $viewport.Bottom -and $saveBtn.Current.BoundingRectangle.Bottom -le $viewport.Bottom) ("wakeTop=" + $wakeBox.Current.BoundingRectangle.Top + " stopBottom=" + $stopBox.Current.BoundingRectangle.Bottom + " saveBottom=" + $saveBtn.Current.BoundingRectangle.Bottom + " viewport=" + $viewport.Top + ".." + $viewport.Bottom)
+
+    # ----- ONE hands-free mode control: the toggle owns enabling + consent; the audio explanation is Close-only -----
+    $modeToggles = @()
+    $checkCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+    $checkAll = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkCond)
+    for ($i = 0; $i -lt $checkAll.Count; $i++) { if ($checkAll[$i].Current.Name -eq "Hands-free mode (wake phrase required)") { $modeToggles += $checkAll[$i] } }
+    Check "exactly one hands-free mode toggle on the page" ($modeToggles.Count -eq 1) ("count=" + $modeToggles.Count)
+    $turnOnOnPage = @()
+    $turnBtnCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $turnBtnAll = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $turnBtnCond)
+    for ($i = 0; $i -lt $turnBtnAll.Count; $i++) { if ($turnBtnAll[$i].Current.Name -eq "Turn on hands-free") { $turnOnOnPage += $turnBtnAll[$i] } }
+    Check "no duplicate Turn on hands-free action on the page" ($turnOnOnPage.Count -eq 0) ("count=" + $turnOnOnPage.Count)
+
+    $infoBtn = Find-VisibleInvokable "How hands-free handles audio"
+    [HexCap]::PostMessage([IntPtr]$infoBtn.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $infoHandle = Wait-Window "How hands-free handles audio - Hex Voice Assistant" 8
+    Check "audio explanation dialog opens" ($infoHandle -ne [IntPtr]::Zero)
+    if ($infoHandle -ne [IntPtr]::Zero) {
+        $infoWindow = [System.Windows.Automation.AutomationElement]::FromHandle($infoHandle)
+        Start-Sleep -Milliseconds 500
+        Check "audio explanation is informational only (no Turn on hands-free button)" ($null -eq (Find-ByTypeInWindow $infoWindow "Turn on hands-free" "Button"))
+        $infoClose = Find-ByTypeInWindow $infoWindow "Close" "Button"
+        Check "audio explanation has an enabled Close button" ($null -ne $infoClose -and $infoClose.Current.IsEnabled)
+        if ($infoClose) { Invoke-UiControl $infoClose }
+        Start-Sleep -Milliseconds 600
+        Check "audio explanation closes" ([HexCap]::FindWindow([int]$proc.Id, "How hands-free handles audio - Hex Voice Assistant") -eq [IntPtr]::Zero)
+    }
+
     Save-Shot "hands-free-off"
     $modeToggle = Find-CheckBox "Hands-free mode (wake phrase required)"
     Check "mode toggle exists" ($null -ne $modeToggle)
@@ -188,7 +246,8 @@ try {
     while ((Get-Date) -lt $deadline) { if ((Test-Path (Join-Path $root "events.jsonl")) -and (Get-Content -Raw (Join-Path $root "events.jsonl")).Contains("dictation_created")) { $created = $true; break }; Start-Sleep -Milliseconds 200 }
     Check "fake Hex dictation created by Start" $created
     Start-Sleep -Milliseconds 900
-    Check "mic chip shows on" ($null -ne (Find-ByName "Microphone on"))
+    $chipOn = Find-MicChip "Microphone on"
+    Check "mic chip shows on" ($null -ne $chipOn -and $chipOn.Current.Name -like "*Microphone settings*")
     Check "page shows waiting state" ($null -ne (Find-ByName "Microphone on - waiting for wake phrase"))
     Check "caption placeholder present" ($null -ne (Find-ByName "Captions appear after the wake phrase."))
     Start-Sleep -Milliseconds 500
@@ -211,12 +270,50 @@ try {
     Invoke-Visible "Stop assistant" | Out-Null
     Start-Sleep -Milliseconds 1200
     Invoke-Visible "Home" | Out-Null; Start-Sleep -Milliseconds 500
-    Check "mic chip shows off after stop" ($null -ne (Find-ByName "Microphone off"))
+    $chipOff = Find-MicChip "Microphone off"
+    Check "mic chip shows off after stop" ($null -ne $chipOff)
     Check "state stopped after stop" ($null -ne (Find-ByName "Assistant stopped"))
     Start-Sleep -Milliseconds 600
     Check "floating bubble hidden after stop" ([HexCap]::FindWindow([int]$proc.Id, "Hands-free status") -eq [IntPtr]::Zero)
     $ev = Get-Content -Raw (Join-Path $root "events.jsonl")
     Check "active session cancelled on stop" ($ev.Contains('"kind": "cancel"') -or $ev.Contains('"kind":"cancel"')) $ev
+
+    # ----- Header microphone chip is a real shortcut (click from Home) -----
+    Check "header mic chip is a keyboard-focusable button named Microphone settings + status" ($null -ne $chipOff -and $chipOff.Current.ControlType.ProgrammaticName -eq "ControlType.Button" -and $chipOff.Current.IsKeyboardFocusable -and $chipOff.Current.Name -like "Microphone settings*Microphone off") $(if ($chipOff) { $chipOff.Current.Name } else { "missing" })
+    $beforeChip = Read-Settings
+    [HexCap]::PostMessage([IntPtr]$chipOff.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    Start-Sleep -Milliseconds 1200
+    $afterChipCombo = Find-Combo "Microphone source"
+    $afterChipView = (Find-ByName "Page scroll").Current.BoundingRectangle
+    $afterChipRect = $afterChipCombo.Current.BoundingRectangle
+    Check "mic chip click opens Hands-free from Home" ($null -ne (Find-ByName "Wake-phrase commands with live captions."))
+    Check "mic chip click scrolls the Microphone card into view" ($afterChipRect.Top -ge $afterChipView.Top -and $afterChipRect.Bottom -le $afterChipView.Bottom) ("combo=" + $afterChipRect.Top + ".." + $afterChipRect.Bottom + " viewport=" + $afterChipView.Top + ".." + $afterChipView.Bottom)
+    Check "mic chip click focuses the Microphone source combo" ($afterChipCombo.Current.HasKeyboardFocus) ("hasFocus=" + $afterChipCombo.Current.HasKeyboardFocus)
+    $afterChip = Read-Settings
+    $startAfterChip = Find-VisibleInvokable "Start assistant"
+    Check "mic chip shortcut does not disturb assistant state or settings" ((($afterChip | ConvertTo-Json -Compress) -eq ($beforeChip | ConvertTo-Json -Compress)) -and $null -ne $startAfterChip -and $startAfterChip.Current.IsEnabled) ("mode=" + $afterChip.ActivationMode)
+
+    # Keyboard: Enter on the chip from Home and Space from Settings both activate the shortcut.
+    Invoke-Visible "Home" | Out-Null
+    Start-Sleep -Milliseconds 500
+    $chipKey = Find-MicChip "Microphone off"
+    $chipKeyHwnd = [IntPtr]$chipKey.Current.NativeWindowHandle
+    [HexCap]::PostMessage($chipKeyHwnd, 0x0100, [IntPtr]0x0D, [IntPtr]0x001C0001) | Out-Null
+    Start-Sleep -Milliseconds 120
+    [HexCap]::PostMessage($chipKeyHwnd, 0x0101, [IntPtr]0x0D, [IntPtr]0xC01C0001) | Out-Null
+    Start-Sleep -Milliseconds 1100
+    $enterCombo = Find-Combo "Microphone source"
+    Check "Enter on the mic chip opens Hands-free and focuses the source combo" (($null -ne (Find-ByName "Wake-phrase commands with live captions.")) -and $enterCombo.Current.HasKeyboardFocus)
+    Invoke-Visible "Settings" | Out-Null
+    Start-Sleep -Milliseconds 600
+    $chipKey = Find-MicChip "Microphone off"
+    $chipKeyHwnd = [IntPtr]$chipKey.Current.NativeWindowHandle
+    [HexCap]::PostMessage($chipKeyHwnd, 0x0100, [IntPtr]0x20, [IntPtr]0x00390001) | Out-Null
+    Start-Sleep -Milliseconds 120
+    [HexCap]::PostMessage($chipKeyHwnd, 0x0101, [IntPtr]0x20, [IntPtr]0xC0390001) | Out-Null
+    Start-Sleep -Milliseconds 1100
+    $spaceCombo = Find-Combo "Microphone source"
+    Check "Space on the mic chip opens Hands-free from Settings and focuses the source combo" (($null -ne (Find-ByName "Wake-phrase commands with live captions.")) -and $spaceCombo.Current.HasKeyboardFocus)
 
     Invoke-Visible "Updates" | Out-Null; Start-Sleep -Milliseconds 600
     Check "updates hint resets after stop" ($null -ne (Find-ByName "Updates are downloaded from GitHub Releases and verified before they run."))
@@ -263,7 +360,7 @@ try {
     $foundPttHint = $false
     for ($i = 0; $i -lt $all3.Count; $i++) { $n = $all3[$i].Current.Name; if ($n -like "*Hold Ctrl + Left Alt to talk*") { $foundPttHint = $true } }
     Check "PTT hint restored" $foundPttHint
-    Check "mic indicator off in PTT listening" ($null -ne (Find-ByName "Microphone off"))
+    Check "mic indicator off in PTT listening" ($null -ne (Find-MicChip "Microphone off"))
     Check "floating bubble hidden in PTT mode" ([HexCap]::FindWindow([int]$proc.Id, "Hands-free status") -eq [IntPtr]::Zero)
     Save-Shot "home-ptt-waiting"
     Invoke-Visible "Stop assistant" | Out-Null; Start-Sleep -Milliseconds 1200

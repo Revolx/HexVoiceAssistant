@@ -68,88 +68,103 @@ try {
     if($nav){ Invoke-UiControl $nav }
     Start-Sleep -Milliseconds 700
 
-    # A. Hands-free off, assistant stopped: the info dialog button works and leads to consent.
+    $settingsBefore = Read-Settings
+
+    # A. Hands-free off, assistant stopped: the audio explanation is informational only (Close, no mode switch).
     $infoH = Open-Info $proc.Id
     Check "audio info dialog opens" ($infoH -ne [IntPtr]::Zero)
     $info = [System.Windows.Automation.AutomationElement]::FromHandle($infoH)
     Start-Sleep -Milliseconds 500
-    $turnOn = Find-Button $info "Turn on hands-free"
-    Check "info dialog shows Turn on hands-free when mode is off" ($null -ne $turnOn)
-    Check "Turn on hands-free is enabled (not grayed out) when assistant is stopped" ($null -ne $turnOn -and $turnOn.Current.IsEnabled)
+    Check "info dialog has no Turn on hands-free button (the single mode toggle owns enabling)" ($null -eq (Find-Button $info "Turn on hands-free"))
     Check "info dialog explains Hex recording HUD" ($null -ne (Find-Text $info "shows its recording HUD"))
+    $close = Find-Button $info "Close"
+    Check "info dialog offers Close" ($null -ne $close -and $close.Current.IsEnabled)
     Save-Shot "hands-free-audio-info" $infoH
-    if($turnOn){ Post-Click $turnOn }
+    if ($close) { Invoke-UiControl $close }
+    Start-Sleep -Milliseconds 600
+    Check "info dialog closes" ([HexAudioCap]::FindWindow($proc.Id, $infoTitle) -eq [IntPtr]::Zero)
+    $unchanged = Wait-Settings { param($s) $s.ActivationMode -eq "PushToTalk" } 3
+    Check "closing the audio explanation leaves mode and consent untouched" ($unchanged -and -not (Read-Settings).HandsFreeConsentVersion) (Read-Settings | ConvertTo-Json -Compress)
+    Check "no consent prompt appeared from the audio explanation" ([HexAudioCap]::FindWindow($proc.Id, $consentTitle) -eq [IntPtr]::Zero)
+
+    # B. The single mode toggle drives consent: toggle on -> consent dialog -> accept -> mode on.
+    $mode = Find-CheckBox $script:win "Hands-free mode (wake phrase required)"
+    Check "single mode toggle is present" ($null -ne $mode)
+    if ($mode) { Toggle-UiCheckbox $mode }
     $consentH = Wait-Window $proc.Id $consentTitle 8
-    Check "Turn on hands-free opens the consent dialog" ($consentH -ne [IntPtr]::Zero)
-    if($consentH -ne [IntPtr]::Zero){
+    Check "mode toggle opens the consent dialog when consent is needed" ($consentH -ne [IntPtr]::Zero)
+    if ($consentH -ne [IntPtr]::Zero) {
         $consent = [System.Windows.Automation.AutomationElement]::FromHandle($consentH)
         Start-Sleep -Milliseconds 500
         $ct = Find-CheckBox $consent "I understand and want to turn on hands-free"
-        if($ct){ Toggle-UiCheckbox $ct; Start-Sleep -Milliseconds 400 }
+        $acceptEarly = Find-Button $consent "Turn on hands-free"
+        Check "consent dialog accept is disabled until the consent box is checked" ($null -ne $ct -and $null -ne $acceptEarly -and -not $acceptEarly.Current.IsEnabled)
+        if ($ct) { Toggle-UiCheckbox $ct; Start-Sleep -Milliseconds 400 }
         $accept = Find-Button $consent "Turn on hands-free"
-        if($accept -and $accept.Current.IsEnabled){ Invoke-UiControl $accept }
+        if ($accept -and $accept.Current.IsEnabled) { Invoke-UiControl $accept }
         Start-Sleep -Milliseconds 900
     }
     $on = Wait-Settings { param($s) $s.ActivationMode -eq "OpenMic" -and $s.HandsFreeConsentVersion -eq "1" } 8
-    Check "accepting consent turns hands-free on" $on (Read-Settings | ConvertTo-Json -Compress)
+    Check "accepting consent turns hands-free on via the mode toggle" $on (Read-Settings | ConvertTo-Json -Compress)
     Start-Sleep -Milliseconds 600
     $mode = Find-CheckBox $script:win "Hands-free mode (wake phrase required)"
     Check "mode toggle reflects hands-free on" ($null -ne $mode -and $mode.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq "On")
 
-    # B. Hands-free already on: no dead Turn on button in the info dialog.
+    # C. Hands-free already on: the info dialog remains Close-only.
     $infoH = Open-Info $proc.Id
     Check "audio info dialog reopens while hands-free is on" ($infoH -ne [IntPtr]::Zero)
     $info = [System.Windows.Automation.AutomationElement]::FromHandle($infoH)
     Start-Sleep -Milliseconds 500
-    $turnOn = Find-Button $info "Turn on hands-free"
-    Check "Turn on hands-free is hidden when hands-free is already on" ($null -eq $turnOn)
+    Check "no Turn on hands-free action when hands-free is already on" ($null -eq (Find-Button $info "Turn on hands-free"))
     $close = Find-Button $info "Close"
     Check "Close button is enabled in the info dialog" ($null -ne $close -and $close.Current.IsEnabled)
     Save-Shot "hands-free-audio-info-on" $infoH
-    if($close){ Invoke-UiControl $close }
+    if ($close) { Invoke-UiControl $close }
     Start-Sleep -Milliseconds 600
     Check "info dialog closes" ([HexAudioCap]::FindWindow($proc.Id, $infoTitle) -eq [IntPtr]::Zero)
-
-    # C. Consent already current: turn off, then turn on from the info dialog without another consent prompt.
     $mode = Find-CheckBox $script:win "Hands-free mode (wake phrase required)"
-    if($mode){ Toggle-UiCheckbox $mode; Start-Sleep -Milliseconds 600 }
+    Check "the page has one mode toggle and no Turn on hands-free action" ($null -ne $mode -and $null -eq (Find-Button $script:win "Turn on hands-free"))
+
+    # D. Consent already current: toggling off then on must not prompt again; the info dialog never switches mode.
+    if ($mode) { Toggle-UiCheckbox $mode; Start-Sleep -Milliseconds 600 }
     $off = Wait-Settings { param($s) $s.ActivationMode -eq "PushToTalk" } 6
     Check "mode toggle off switches back to push-to-talk" $off (Read-Settings | ConvertTo-Json -Compress)
     $infoH = Open-Info $proc.Id
     $info = [System.Windows.Automation.AutomationElement]::FromHandle($infoH)
     Start-Sleep -Milliseconds 500
-    $turnOn = Find-Button $info "Turn on hands-free"
-    Check "Turn on hands-free is enabled again when mode is off" ($null -ne $turnOn -and $turnOn.Current.IsEnabled)
-    if($turnOn){ Post-Click $turnOn }
+    Check "info dialog has no Turn on hands-free action when consent is already current" ($null -eq (Find-Button $info "Turn on hands-free"))
+    $close = Find-Button $info "Close"
+    if ($close) { Invoke-UiControl $close }
+    Start-Sleep -Milliseconds 600
+    Check "opening and closing the audio explanation leaves the mode off" ((Read-Settings).ActivationMode -eq "PushToTalk") (Read-Settings | ConvertTo-Json -Compress)
+    $mode = Find-CheckBox $script:win "Hands-free mode (wake phrase required)"
+    if ($mode) { Toggle-UiCheckbox $mode; Start-Sleep -Milliseconds 700 }
     $on2 = Wait-Settings { param($s) $s.ActivationMode -eq "OpenMic" } 8
-    Check "Turn on hands-free enables mode directly when consent is current" $on2 (Read-Settings | ConvertTo-Json -Compress)
+    Check "the mode toggle re-enables hands-free when consent is already current" $on2 (Read-Settings | ConvertTo-Json -Compress)
     Start-Sleep -Milliseconds 500
     Check "no consent dialog appears when consent is already current" ([HexAudioCap]::FindWindow($proc.Id, $consentTitle) -eq [IntPtr]::Zero)
-    $log = Get-Content -Raw (Join-Path $data "logs\activity.log") -ErrorAction SilentlyContinue
-    Check "enabling from the info dialog is logged" ($log -match "HANDSFREE_ENABLED_FROM_INFO")
 
-    # D. Push-to-talk running: button is disabled with an explanation, not silently grayed.
+    # E. Push-to-talk running: the explanation stays informational with no mode switching while active.
     $mode = Find-CheckBox $script:win "Hands-free mode (wake phrase required)"
-    if($mode){ Toggle-UiCheckbox $mode; Start-Sleep -Milliseconds 600 }
+    if ($mode) { Toggle-UiCheckbox $mode; Start-Sleep -Milliseconds 600 }
     $off2 = Wait-Settings { param($s) $s.ActivationMode -eq "PushToTalk" } 6
     Check "hands-free off for the PTT check" $off2
     $start = Find-Button $script:win "Start assistant"
-    if($start){ Invoke-UiControl $start }
+    if ($start) { Invoke-UiControl $start }
     $listening = $false; $d=(Get-Date).AddSeconds(10); while((Get-Date) -lt $d){ $log = Get-Content -Raw (Join-Path $data "logs\activity.log") -ErrorAction SilentlyContinue; if($log -match "PTT_START|PTT listening|START"){ $listening=$true; break }; Start-Sleep -Milliseconds 200 }
     Check "assistant starts in push-to-talk" $listening
     Start-Sleep -Milliseconds 500
     $infoH = Open-Info $proc.Id
     $info = [System.Windows.Automation.AutomationElement]::FromHandle($infoH)
     Start-Sleep -Milliseconds 500
-    $turnOn = Find-Button $info "Turn on hands-free"
-    Check "Turn on hands-free is disabled while the assistant is running" ($null -ne $turnOn -and -not $turnOn.Current.IsEnabled)
-    Check "disabled button explains why" ($null -ne (Find-Text $info "Stop the assistant first to turn on hands-free"))
-    Save-Shot "hands-free-audio-info-busy" $infoH
+    Check "while PTT is running the info dialog still offers no Turn on hands-free action" ($null -eq (Find-Button $info "Turn on hands-free"))
     $close = Find-Button $info "Close"
-    if($close){ Invoke-UiControl $close }
+    Check "info dialog Close stays available while the assistant runs" ($null -ne $close -and $close.Current.IsEnabled)
+    Save-Shot "hands-free-audio-info-busy" $infoH
+    if ($close) { Invoke-UiControl $close }
     Start-Sleep -Milliseconds 600
     $stop = Find-Button $script:win "Stop assistant"
-    if($stop -and $stop.Current.IsEnabled){ Invoke-UiControl $stop }
+    if ($stop -and $stop.Current.IsEnabled) { Invoke-UiControl $stop }
     Start-Sleep -Milliseconds 1200
 }
 catch { Check "audio info harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }

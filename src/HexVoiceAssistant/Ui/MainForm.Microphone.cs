@@ -11,6 +11,7 @@ internal sealed partial class MainForm
     }
 
     private readonly ModernComboBox _micSourceCombo = new();
+    private CardPanel? _microphoneCard;
     private readonly ModernButton _micRefreshButton = new() { Text = "Refresh", Kind = ButtonKind.Secondary, Size = new Size(104, 42), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _micTestButton = new() { Text = "Hear yourself back (5s)", Kind = ButtonKind.Secondary, Size = new Size(190, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _micPauseButton = new() { Text = "Pause", Kind = ButtonKind.Secondary, Size = new Size(92, 38), Enabled = false, Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
@@ -31,11 +32,12 @@ internal sealed partial class MainForm
     private List<string> _micDevices = new();
     private CancellationTokenSource? _micTestCts;
 
-    private void BuildMicrophoneCard(ModernScrollPage page)
+    private CardPanel BuildMicrophoneCard()
     {
-        var card = new CardPanel { Height = 326, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var card = new CardPanel { Height = 330, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        _microphoneCard = card;
         var layout = NewCardLayout(card);
-        AddCardTitle(layout, "Microphone", "Choose the microphone Hex uses for both push-to-talk and hands-free, and hear yourself back to check it.");
+        AddCompactCardTitle(layout, "Microphone", "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.");
 
         var sourceLabel = MakeLabel("Microphone source", 9.25F, FontStyle.Bold);
         sourceLabel.Margin = new Padding(0, 2, 0, 3);
@@ -79,14 +81,14 @@ internal sealed partial class MainForm
         testRow.Controls.Add(_micStopButton);
         AddAutoRow(layout, testRow);
 
-        _micTestStatus = MakeLabel("Records up to 5 seconds from the selected source, then plays it back through your default speakers. Pause holds the test; Stop ends it. Nothing is saved or sent. Use headphones; stop the assistant first.", 8.5F, FontStyle.Regular, "muted");
+        _micTestStatus = MakeLabel("Records up to 5 seconds from the selected source and plays it back. Pause holds; Stop ends. Nothing is saved or sent. Use headphones; stop the assistant first.", 8.5F, FontStyle.Regular, "muted");
         _micTestStatus.AutoSize = false;
         _micTestStatus.Dock = DockStyle.Fill;
-        _micTestStatus.Height = 46;
+        _micTestStatus.Height = 34;
         _micTestStatus.Margin = new Padding(0, 0, 0, 0);
         AddAutoRow(layout, _micTestStatus);
 
-        page.Controls.Add(card);
+        return card;
     }
 
     private async Task EnsureMicrophoneLoadedAsync()

@@ -50,17 +50,18 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 
 ## Suites
 
-### Core (default, quiet) — 9 harnesses
+### Core (default, quiet) — 10 harnesses
 
 | Harness | Covers |
 | --- | --- |
-| `commands_run` | Commands page: search, in-app editor, add/edit/remove, restore defaults, corrupt-file recovery |
-| `microphone_run` | Hands-free microphone picker, consent, fake hear-yourself recording/playback, controls disabled while active |
-| `ui_run` | Main window, navigation, consent, start/stop, phrases/grace, settings hints, hands-free and PTT states |
+| `commands_run` | Commands page: search, real app icons + built-in glyph resolution, in-app editor with icon app picker, add/edit/remove, restore defaults, corrupt-file recovery |
+| `microphone_run` | Hands-free microphone picker, consent, fake hear-yourself recording/playback with live dBFS input/playback monitor, Pause/Resume/Stop, controls disabled while active |
+| `ui_run` | Main window, navigation, consent, start/stop, phrases/grace, settings hints, hands-free/PTT states, clickable Microphone header chip, wide two-column layout |
 | `volume_history_run` | Hands-free fake-API run: wake/command/silence, volume bubble, Start Menu fallback, Home history |
-| `audio_info_run` | "How hands-free handles audio" dialog and consent flow in off/busy/already-on states |
-| `hotkey_guard_run` | Hex shortcut guard: temporary rebind, restore, crash-recovery backup, default shortcuts untouched |
+| `audio_info_run` | "How hands-free handles audio" dialog (Close-only) and consent flow in off/busy/already-on states |
+| `hotkey_guard_run` | Push-to-talk shortcut capture/reset/Settings sync, chosen-chord Hex shortcut guard, temporary rebind, restore, crash-recovery backup, default shortcuts untouched |
 | `scrollbar_run` | Themed page and installed-apps scrollbars (track clicks); all command rows inline, no nested command-list scrollbar, page scroll reveals lower rows and Add command |
+| `custom_theme_run` | Appearance: 8 themes incl. Custom; colour wheel picker (hex, invalid input, keyboard), single/gradient colours, Dark/Light base, persistence after restart, palette pixel checks |
 | `whats_new_run` | What's new summaries after updates, skipped versions, manual reopening, older `LastRunVersion` |
 | `quiet_polish_run` | Loading view + hold, quiet window properties (off-screen, no taskbar button, no focus steal), mic preload, Save phrases visible at 980/1080/1920 |
 

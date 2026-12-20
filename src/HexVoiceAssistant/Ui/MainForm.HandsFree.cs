@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace HexVoiceAssistant;
@@ -16,7 +17,9 @@ internal sealed partial class MainForm
     private readonly ModernButton _startupSettingsButton = new() { Text = "Startup settings", Kind = ButtonKind.Link, Size = new Size(112, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly List<ModernButton> _graceButtons = new();
     private readonly List<ModernButton> _overlayPositionButtons = new();
-    private readonly Label _micChip = new() { AutoSize = true, Text = "Microphone off", Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), UseMnemonic = false, Tag = "muted" };
+    private readonly HeaderMicChip _micChip = new();
+    private ToolTip? _micChipTip;
+    private CardGridPanel? _handsFreeCardGrid;
 
     private ModernTextBox _wakePhraseBox = null!;
     private ModernTextBox _stopPhraseBox = null!;
@@ -42,86 +45,175 @@ internal sealed partial class MainForm
 
     private void WireHeaderMicChip(Panel header)
     {
-        _micChip.BackColor = Color.Transparent;
         header.Controls.Add(_micChip);
-        void Position() => _micChip.Location = new Point(Math.Max(0, header.ClientSize.Width - _micChip.Width), 8);
+        void Position() => _micChip.Location = new Point(Math.Max(0, header.ClientSize.Width - _micChip.Width), 7);
         Position();
         header.Resize += (_, _) => Position();
         _micChip.SizeChanged += (_, _) => Position();
+        _micChip.Click += (_, _) => OpenMicrophoneSettingsFromHeader();
+        _micChipTip = new ToolTip { AutoPopDelay = 9000, InitialDelay = 350, ReshowDelay = 120, ShowAlways = true };
+        _micChipTip.SetToolTip(_micChip, "Open microphone settings");
+    }
+
+    /// <summary>
+    /// Header shortcut: the microphone status chip jumps to the Hands-free page, scrolls the Microphone card into
+    /// view and focuses the microphone source picker. It never starts/stops the assistant or changes settings.
+    /// </summary>
+    private void OpenMicrophoneSettingsFromHeader()
+    {
+        if (IsDisposed || _shutdownStarted) return;
+        ShowPage("Hands-free");
+        RevealMicrophoneSettings();
+    }
+
+    private void RevealMicrophoneSettings()
+    {
+        if (IsDisposed || _microphoneCard is null || _micSourceCombo is null) return;
+        if (!_pages.TryGetValue("Hands-free", out var page) || !page.Visible || page.IsDisposed) return;
+        // Top is relative to the parent card grid, not the scrolling page: sum the offsets up to the page so the
+        // "is the card already visible?" test and the scroll target both use viewport coordinates.
+        var cardTop = 0;
+        for (Control? control = _microphoneCard; control is not null && !ReferenceEquals(control, page); control = control.Parent)
+            cardTop += control.Top;
+        var viewport = page.ClientSize.Height;
+        var cardBottom = cardTop + _microphoneCard.Height;
+        if (viewport > 0 && (cardTop < 0 || cardBottom > viewport))
+        {
+            var contentTop = Math.Max(0, cardTop + page.ScrollOffset - 10);
+            page.AnimateScrollTo(contentTop);
+        }
+        if (!_micSourceCombo.IsHandleCreated) _ = _micSourceCombo.Handle;
+        _micSourceCombo.Focus();
     }
 
     private void BuildHandsFreePage()
     {
         var page = CreatePage("Hands-free");
+        var grid = new CardGridPanel { Width = 760 };
+        _handsFreeCardGrid = grid;
 
-        // ----- mode and live status card -----
-        var modeCard = new CardPanel { Height = 390, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        // ----- mode and live status: the compact top section (top-left on wide screens, first in the single column) -----
+        var modeCard = new CardPanel { Height = 300, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var modeLayout = NewCardLayout(modeCard);
-        AddCardTitle(modeLayout, "Hands-free mode", "Listen for a wake phrase while the assistant runs, then run a command. When off, use Ctrl + Left Alt push-to-talk.");
+        AddCompactCardTitle(modeLayout, "Hands-free mode", "Listen for a wake phrase while the assistant runs. When off, use " + PushToTalkDisplay + " push-to-talk.");
 
-        _handsFreeToggle.AccessibleName = "Enable hands-free mode";
+        _handsFreeToggle.AccessibleName = "Hands-free mode (wake phrase required)";
         _handsFreeToggle.CheckedChanged += OnHandsFreeToggleChanged;
-        AddAutoRow(modeLayout, MakeSettingRow("Hands-free mode (wake phrase required)", "The microphone stays open between commands while the assistant is running.", _handsFreeToggle));
+        AddAutoRow(modeLayout, MakeCompactToggleRow("Hands-free mode (wake phrase required)", "Keeps the microphone open between commands while the assistant runs.", _handsFreeToggle));
 
-        _modeHint = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
-        _modeHint.Margin = new Padding(0, 0, 0, 8);
+        _modeHint = MakeLabel(string.Empty, 8.5F, FontStyle.Regular, "muted");
+        _modeHint.AutoSize = false;
+        _modeHint.Dock = DockStyle.Fill;
+        _modeHint.Height = 32;
+        _modeHint.Margin = new Padding(0, 0, 0, 2);
         AddAutoRow(modeLayout, _modeHint);
 
-        var micRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 0, 0), Padding = new Padding(0) };
-        _micStateLabel = MakeLabel("Microphone off", 9.75F, FontStyle.Bold);
-        _micStateLabel.Margin = new Padding(0, 3, 12, 0);
-        _privacyInfoButton.Click += (_, _) => ShowHandsFreeInfo();
-        micRow.Controls.Add(_micStateLabel);
-        micRow.Controls.Add(_privacyInfoButton);
-        AddAutoRow(modeLayout, micRow);
+        _micStateLabel = MakeLabel("Microphone off", 9.25F, FontStyle.Bold);
+        _micStateLabel.Margin = new Padding(0, 2, 0, 0);
+        AddAutoRow(modeLayout, _micStateLabel);
 
-        _micDetailLabel = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _micDetailLabel = MakeLabel(string.Empty, 8.5F, FontStyle.Regular, "muted");
         _micDetailLabel.AutoSize = false;
         _micDetailLabel.Dock = DockStyle.Fill;
-        _micDetailLabel.Height = 34;
-        _micDetailLabel.Margin = new Padding(0, 0, 0, 4);
+        _micDetailLabel.Height = 32;
+        _micDetailLabel.Margin = new Padding(0, 0, 0, 2);
         AddAutoRow(modeLayout, _micDetailLabel);
 
-        var captionTitle = MakeLabel("Live caption", 9F, FontStyle.Bold);
-        captionTitle.Margin = new Padding(0, 4, 0, 2);
-        AddAutoRow(modeLayout, captionTitle);
-        _captionLabel = MakeLabel(string.Empty, 10F, FontStyle.Regular);
+        var captionRow = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 6), Padding = new Padding(0) };
+        captionRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        captionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        captionRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var captionTitle = MakeLabel("Live caption", 8.75F, FontStyle.Bold);
+        captionTitle.Margin = new Padding(0, 3, 12, 0);
+        captionRow.Controls.Add(captionTitle, 0, 0);
+        _captionLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
         _captionLabel.AutoSize = false;
         _captionLabel.Dock = DockStyle.Fill;
-        _captionLabel.Height = 38;
+        _captionLabel.Height = 22;
         _captionLabel.AutoEllipsis = true;
         _captionLabel.AccessibleName = "Live caption";
-        _captionLabel.Margin = new Padding(0, 0, 0, 8);
-        AddAutoRow(modeLayout, _captionLabel);
+        _captionLabel.Margin = new Padding(0);
+        captionRow.Controls.Add(_captionLabel, 1, 0);
+        AddAutoRow(modeLayout, captionRow);
 
         _handsFreeStartButton.Click += async (_, _) => await StartAssistantAsync();
         _handsFreeStopButton.Click += async (_, _) => await StopAssistantAsync();
         AddAutoRow(modeLayout, MakeButtonRow(_handsFreeStartButton, _handsFreeStopButton));
 
-        _signInSummary = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _signInSummary = MakeLabel(string.Empty, 8.5F, FontStyle.Regular, "muted");
         _signInSummary.MaximumSize = new Size(520, 0);
         _startupSettingsButton.Click += (_, _) => ShowPage("Settings");
-        var signInRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 8, 0, 0), Padding = new Padding(0) };
+        var signInRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 4, 0, 0), Padding = new Padding(0) };
         signInRow.Controls.Add(_signInSummary);
         signInRow.Controls.Add(_startupSettingsButton);
         AddAutoRow(modeLayout, signInRow);
-        page.Controls.Add(modeCard);
+        grid.AddCard(modeCard);
+
+        // ----- wake and stop phrases: directly after the mode card so they stay in the top area, above mic/bubble -----
+        var phraseCard = new CardPanel { Height = 250, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var phraseLayout = NewCardLayout(phraseCard);
+        AddCompactCardTitle(phraseLayout, "Wake and stop phrases", "Saved changes apply the next time the assistant starts.");
+
+        var phraseGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0) };
+        phraseGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        phraseGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        phraseGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var wakeField = BuildPhraseField("Wake phrase", "Wake phrase", "Default: hey computer. Say it first in the utterance.", new Padding(0, 0, 8, 0));
+        _wakePhraseBox = wakeField.Box;
+        var stopField = BuildPhraseField("Stop phrase (leave blank to disable)", "Stop phrase", "Default: stop listening. Ends the command and keeps listening for the next wake phrase.", new Padding(8, 0, 0, 0));
+        _stopPhraseBox = stopField.Box;
+        phraseGrid.Controls.Add(wakeField.Panel, 0, 0);
+        phraseGrid.Controls.Add(stopField.Panel, 1, 0);
+        AddAutoRow(phraseLayout, phraseGrid);
+
+        _phraseStatus = MakeLabel("Saved changes apply next time.", 8.5F, FontStyle.Regular, "muted");
+        _phraseStatus.Margin = new Padding(0, 2, 0, 2);
+        AddAutoRow(phraseLayout, _phraseStatus);
+
+        _savePhrasesButton.Click += OnSavePhrasesClicked;
+        _resetPhrasesButton.Click += OnResetPhrasesClicked;
+        AddAutoRow(phraseLayout, MakeButtonRow(_savePhrasesButton, _resetPhrasesButton));
+        grid.AddCard(phraseCard);
+
+        // ----- microphone (built in MainForm.Microphone.cs) -----
+        var microphoneCard = BuildMicrophoneCard();
+        grid.AddCard(microphoneCard);
+
+        // ----- silence grace card -----
+        var graceCard = new CardPanel { Height = 140, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var graceLayout = NewCardLayout(graceCard);
+        AddCompactCardTitle(graceLayout, "Silence grace", "How long Hex waits after you stop speaking before it ends the command.");
+        var graceRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 2, 0, 4), Padding = new Padding(0) };
+        for (var seconds = HandsFreeSettings.MinSilenceGraceSeconds; seconds <= HandsFreeSettings.MaxSilenceGraceSeconds; seconds++)
+        {
+            var value = seconds;
+            var button = new ModernButton { Text = value + " s", Kind = ButtonKind.Secondary, Size = new Size(44, 34), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), Tag = value, Margin = new Padding(0, 0, 6, 0) };
+            button.AccessibleName = value + " seconds";
+            button.Click += (_, _) => OnGraceClicked(value);
+            _graceButtons.Add(button);
+            graceRow.Controls.Add(button);
+        }
+        AddAutoRow(graceLayout, graceRow);
+        var graceHelp = MakeLabel("3-10 seconds. Shorter is snappier; longer gives you room to pause. Applies next time hands-free starts.", 8.5F, FontStyle.Regular, "muted");
+        graceHelp.Margin = new Padding(0, 0, 0, 0);
+        AddAutoRow(graceLayout, graceHelp);
+        grid.AddCard(graceCard);
 
         // ----- floating bubble card -----
-        var bubbleCard = new CardPanel { Height = 352, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var bubbleCard = new CardPanel { Height = 270, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var bubbleLayout = NewCardLayout(bubbleCard);
-        AddCardTitle(bubbleLayout, "Floating bubble", "What appears on screen while voice detection is active.");
-        _volumeBubbleToggle.AccessibleName = "Show compact volume bubble while listening";
+        AddCompactCardTitle(bubbleLayout, "Floating bubble", "What appears on screen while voice detection is active.");
+        _volumeBubbleToggle.AccessibleName = "Compact volume bubble (less intrusive)";
         _volumeBubbleToggle.CheckedChanged += OnVolumeBubbleToggleChanged;
-        AddAutoRow(bubbleLayout, MakeSettingRow("Compact volume bubble (less intrusive)", "Show only a small volume indicator while listening, instead of the larger text bubble. Also appears while recording push-to-talk.", _volumeBubbleToggle));
+        AddAutoRow(bubbleLayout, MakeCompactToggleRow("Compact volume bubble (less intrusive)", "Show a small level bar while listening instead of the larger text bubble. Also used for push-to-talk.", _volumeBubbleToggle));
 
         var positionLabel = MakeLabel("Listening bar position", 9.25F, FontStyle.Bold);
-        positionLabel.Margin = new Padding(0, 6, 0, 2);
+        positionLabel.Margin = new Padding(0, 4, 0, 2);
         AddAutoRow(bubbleLayout, positionLabel);
-        var positionHelp = MakeLabel("Where the compact volume wave bar appears on the primary display. When compact mode is off, the larger hands-free bubble uses the same position.", 8.75F, FontStyle.Regular, "muted");
+        var positionHelp = MakeLabel("Where the wave bar appears. The larger bubble uses the same position.", 8.5F, FontStyle.Regular, "muted");
         positionHelp.AutoSize = false;
         positionHelp.Dock = DockStyle.Fill;
-        positionHelp.Height = 34;
+        positionHelp.Height = 20;
         positionHelp.Margin = new Padding(0, 0, 0, 4);
         AddAutoRow(bubbleLayout, positionHelp);
         var positionGrid = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, RowCount = 2, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0) };
@@ -147,84 +239,103 @@ internal sealed partial class MainForm
             positionGrid.Controls.Add(button, index % 3, index / 3);
         }
         AddAutoRow(bubbleLayout, positionGrid);
-        var positionNote = MakeLabel("While hands-free listens, Hex's own recording HUD is hidden and restored when you stop. Push-to-talk keeps Hex's HUD. Use headphones if the wave bar and Hex's HUD overlap.", 8.25F, FontStyle.Regular, "muted");
+        var positionNote = MakeLabel("Hex's own recording HUD is hidden while hands-free listens and restored after; push-to-talk keeps it.", 8.25F, FontStyle.Regular, "muted");
         positionNote.AutoSize = false;
         positionNote.Dock = DockStyle.Fill;
-        positionNote.Height = 28;
+        positionNote.Height = 20;
         positionNote.Margin = new Padding(0, 0, 0, 0);
         AddAutoRow(bubbleLayout, positionNote);
-        page.Controls.Add(bubbleCard);
+        grid.AddCard(bubbleCard);
 
-        BuildMicrophoneCard(page);
+        // ----- privacy links card (last in the logical order) -----
+        var privacyCard = new CardPanel { Height = 130, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var privacyLayout = NewCardLayout(privacyCard);
+        AddCompactCardTitle(privacyLayout, "Privacy & audio", "Audio is processed locally on this PC. Pre-wake speech is discarded, transcripts are not saved, and the microphone stays open only while hands-free is on and the assistant is running.", 34);
+        _privacyInfoButton.Click += (_, _) => ShowHandsFreeInfo();
+        AddAutoRow(privacyLayout, MakeButtonRow(_privacyInfoButton));
+        grid.AddCard(privacyCard);
 
-        // ----- phrases card -----
-        var phraseCard = new CardPanel { Height = 318, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
-        var phraseLayout = NewCardLayout(phraseCard);
-        AddCardTitle(phraseLayout, "Wake and stop phrases", "Saved changes apply the next time the assistant starts. Say the wake phrase at the very beginning of an utterance.");
+        // The single column keeps the logical reading order (mode, phrases, microphone, silence grace, floating
+        // bubble, privacy). On wide screens the two-column grid packs the short cards together so 1080p fits:
+        // mode | phrases, microphone | floating bubble, silence grace | privacy.
+        grid.SetWideOrder(modeCard, phraseCard, microphoneCard, bubbleCard, graceCard, privacyCard);
 
-        var wakeLabel = MakeLabel("Wake phrase", 9.25F, FontStyle.Bold);
-        wakeLabel.Margin = new Padding(0, 2, 0, 2);
-        AddAutoRow(phraseLayout, wakeLabel);
-        _wakePhraseBox = CreatePhraseBox("Wake phrase", 360);
-        AddAutoRow(phraseLayout, _wakePhraseBox);
-        var wakeHelp = MakeLabel("Default: hey computer. The wake phrase must come first in the utterance.", 8.5F, FontStyle.Regular, "muted");
-        wakeHelp.Margin = new Padding(0, 2, 0, 8);
-        AddAutoRow(phraseLayout, wakeHelp);
-
-        var stopLabel = MakeLabel("Stop phrase (leave blank to disable)", 9.25F, FontStyle.Bold);
-        stopLabel.Margin = new Padding(0, 2, 0, 2);
-        AddAutoRow(phraseLayout, stopLabel);
-        _stopPhraseBox = CreatePhraseBox("Stop phrase", 360);
-        AddAutoRow(phraseLayout, _stopPhraseBox);
-        var stopHelp = MakeLabel("Default: stop listening. Ends the current command immediately; the microphone stays open for the next wake phrase.", 8.5F, FontStyle.Regular, "muted");
-        stopHelp.Margin = new Padding(0, 2, 0, 6);
-        AddAutoRow(phraseLayout, stopHelp);
-
-        _phraseStatus = MakeLabel("Saved changes apply next time.", 8.5F, FontStyle.Regular, "muted");
-        _phraseStatus.Margin = new Padding(0, 0, 0, 4);
-        AddAutoRow(phraseLayout, _phraseStatus);
-
-        _savePhrasesButton.Click += OnSavePhrasesClicked;
-        _resetPhrasesButton.Click += OnResetPhrasesClicked;
-        AddAutoRow(phraseLayout, MakeButtonRow(_savePhrasesButton, _resetPhrasesButton));
-        page.Controls.Add(phraseCard);
-
-        // ----- silence grace card -----
-        var graceCard = new CardPanel { Height = 184, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
-        var graceLayout = NewCardLayout(graceCard);
-        AddCardTitle(graceLayout, "Silence grace", "How long Hex waits after you stop speaking before it ends the command.");
-        var graceRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 2, 0, 6), Padding = new Padding(0) };
-        for (var seconds = HandsFreeSettings.MinSilenceGraceSeconds; seconds <= HandsFreeSettings.MaxSilenceGraceSeconds; seconds++)
-        {
-            var value = seconds;
-            var button = new ModernButton { Text = value + " s", Kind = ButtonKind.Secondary, Size = new Size(44, 34), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), Tag = value, Margin = new Padding(0, 0, 6, 0) };
-            button.AccessibleName = value + " seconds";
-            button.Click += (_, _) => OnGraceClicked(value);
-            _graceButtons.Add(button);
-            graceRow.Controls.Add(button);
-        }
-        AddAutoRow(graceLayout, graceRow);
-        var graceHelp = MakeLabel("3-10 seconds. Shorter is snappier; longer gives you room to pause. Applies next time hands-free starts.", 8.5F, FontStyle.Regular, "muted");
-        graceHelp.Margin = new Padding(0, 0, 0, 4);
-        AddAutoRow(graceLayout, graceHelp);
-        page.Controls.Add(graceCard);
-
-        var footer = MakeLabel("Microphone stays open while hands-free is on. Hex processes audio locally on this PC. Commands run only after your wake phrase. Stop the assistant to close the microphone. A floating bubble shows status and the live caption, or the compact volume bubble when that option is on.", 8.75F, FontStyle.Regular, "muted");
-        footer.AutoSize = false;
-        footer.Dock = DockStyle.Fill;
-        footer.Height = 54;
-        footer.Margin = new Padding(0, 0, 0, 8);
-        page.Controls.Add(footer);
+        page.Controls.Add(grid);
 
         _wakePhraseBox.Text = _settings.WakePhrase;
         _stopPhraseBox.Text = _settings.StopPhrase;
     }
 
-    private ModernTextBox CreatePhraseBox(string accessibleName, int width)
+    private static void AddCompactCardTitle(TableLayoutPanel layout, string title, string description, int descriptionHeight = 20)
+    {
+        var heading = MakeLabel(title, 11F, FontStyle.Bold);
+        heading.Margin = new Padding(0, 0, 0, 1);
+        AddAutoRow(layout, heading);
+
+        var body = MakeLabel(description, 8.75F, FontStyle.Regular, "muted");
+        body.AutoSize = false;
+        body.Dock = DockStyle.Fill;
+        body.Height = descriptionHeight;
+        body.Margin = new Padding(0, 0, 0, 6);
+        AddAutoRow(layout, body);
+    }
+
+    /// <summary>Compact toggle row: title, one wrapping help line and the switch on the right (no duplicate verbose copy).</summary>
+    private static Panel MakeCompactToggleRow(string title, string description, ToggleSwitch toggle)
+    {
+        var panel = new Panel { Height = 54, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 2) };
+        var titleLabel = MakeLabel(title, 9.5F, FontStyle.Bold);
+        titleLabel.Location = new Point(0, 1);
+        var descriptionLabel = MakeLabel(description, 8.5F, FontStyle.Regular, "muted");
+        descriptionLabel.AutoSize = false;
+        descriptionLabel.Location = new Point(0, 22);
+        descriptionLabel.Height = 30;
+        toggle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        toggle.AccessibleName = title;
+        toggle.Location = new Point(Math.Max(0, panel.Width - toggle.Width), 13);
+        panel.Controls.Add(descriptionLabel);
+        panel.Controls.Add(titleLabel);
+        panel.Controls.Add(toggle);
+        panel.Resize += (_, _) =>
+        {
+            toggle.Left = Math.Max(0, panel.ClientSize.Width - toggle.Width);
+            toggle.Top = 13;
+            descriptionLabel.Width = Math.Max(120, panel.ClientSize.Width - toggle.Width - 16);
+        };
+        return panel;
+    }
+
+    private (TableLayoutPanel Panel, ModernTextBox Box) BuildPhraseField(string labelText, string accessibleName, string helpText, Padding margin)
+    {
+        var field = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 3, Dock = DockStyle.Fill, Margin = margin, Padding = new Padding(0) };
+        field.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        field.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        field.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        field.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var label = MakeLabel(labelText, 9.25F, FontStyle.Bold);
+        label.Margin = new Padding(0, 2, 0, 2);
+        field.Controls.Add(label, 0, 0);
+
+        var box = CreatePhraseBox(accessibleName);
+        box.Dock = DockStyle.Fill;
+        box.Margin = new Padding(0, 2, 0, 2);
+        field.Controls.Add(box, 0, 1);
+
+        var help = MakeLabel(helpText, 8.5F, FontStyle.Regular, "muted");
+        help.AutoSize = false;
+        help.Dock = DockStyle.Fill;
+        help.Height = 30;
+        help.Margin = new Padding(0, 2, 0, 0);
+        field.Controls.Add(help, 0, 2);
+        return (field, box);
+    }
+
+    private ModernTextBox CreatePhraseBox(string accessibleName)
     {
         var box = new ModernTextBox
         {
-            Width = width,
+            Width = 360,
             Height = 42,
             MaxLength = 80,
             Font = new Font("Segoe UI", 10F, FontStyle.Regular, GraphicsUnit.Point),
@@ -366,25 +477,11 @@ internal sealed partial class MainForm
 
     private void ShowHandsFreeInfo()
     {
-        var modeSelected = HandsFreeSettings.IsOpenMic(_settings);
-        var state = _currentState;
-        var active = state is AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping;
-        var canTurnOn = !active && !_maintenanceBusy && !_shutdownStarted;
-        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational: true, handsFreeOn: modeSelected, canTurnOn: canTurnOn);
+        // The audio explanation is informational only: enabling hands-free is the single mode toggle's job, and
+        // that toggle owns the consent dialog. There is deliberately no second "Turn on hands-free" action here.
+        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational: true);
         if (!Visible || WindowState == FormWindowState.Minimized) dialog.StartPosition = FormStartPosition.CenterScreen;
-        if (dialog.ShowDialog(this) != DialogResult.OK || modeSelected || !canTurnOn) return;
-
-        // "Turn on hands-free" in the audio explanation leads through the same consent dialog as the mode switch.
-        if (!HandsFreeSettings.IsConsentCurrent(_settings))
-        {
-            if (ShowHandsFreeDialog(informational: false) != DialogResult.OK) return;
-            HandsFreeSettings.AcceptConsent(_settings);
-            AppLog.Info("HANDSFREE_CONSENT_ACCEPTED: version=" + HandsFreeSettings.ConsentVersion);
-        }
-        _settings.ActivationMode = HandsFreeSettings.OpenMic;
-        SaveSettings();
-        AppLog.Info("HANDSFREE_ENABLED_FROM_INFO");
-        RefreshHandsFreeUi();
+        dialog.ShowDialog(this);
     }
 
     private bool EnsureHandsFreeConsentForStart()
@@ -525,7 +622,7 @@ internal sealed partial class MainForm
             else if (state == AssistantState.Recording)
             {
                 micState = "Microphone on - push-to-talk";
-                micDetail = "Release Ctrl + Left Alt to send; Hex handles transcription.";
+                micDetail = "Release " + _pttChord.ReleaseSubject + " to send; Hex handles transcription.";
                 caption = "Push-to-talk is active.";
             }
             else if (state == AssistantState.Error)
@@ -537,7 +634,7 @@ internal sealed partial class MainForm
             else
             {
                 micState = "Microphone off";
-                micDetail = "Hands-free is off. Push-to-talk opens the microphone only while you hold Ctrl + Left Alt.";
+                micDetail = "Hands-free is off. Push-to-talk opens the microphone only while you hold " + PushToTalkDisplay + ".";
                 caption = "Turn on hands-free and start the assistant to see live captions.";
             }
 
@@ -550,12 +647,7 @@ internal sealed partial class MainForm
             _captionLabel.ForeColor = string.Equals(_captionLabel.Tag as string, "accent", StringComparison.Ordinal) ? _palette.Accent : _palette.TextSecondary;
             _signInSummary.Text = BuildSignInSummary(modeSelected, consented);
 
-            _micChip.Text = micOn ? "Microphone on" : "Microphone off";
-            _micChip.Tag = micOn ? "warning" : "muted";
-            _micChip.ForeColor = micOn ? _palette.Warning : _palette.TextSecondary;
-            _micChip.BackColor = Color.Transparent;
-            if (_micChip.Parent is not null)
-                _micChip.Location = new Point(Math.Max(0, _micChip.Parent.ClientSize.Width - _micChip.Width), 8);
+            _micChip.SetStatus(micOn);
             if (_tray is not null)
             {
                 var tip = micOn ? "Hex Voice Assistant - microphone on" : AppInfo.Name;
@@ -771,10 +863,10 @@ internal sealed partial class MainForm
                 return;
             }
 
-            _homeHint.Text = "Hold Ctrl + Left Alt to talk.";
+            _homeHint.Text = PushToTalkHoldHint;
             _homeHint.Tag = "accent";
             _homeHint.ForeColor = _palette.Accent;
-            _howBody.Text = "Hold Ctrl + Left Alt together." + Environment.NewLine + "Speak your command." + Environment.NewLine + "Release either key to send it.";
+            _howBody.Text = PushToTalkHowBody;
             _howNote.Text = "Hex handles transcription. Only approved actions run.";
             return;
         }
@@ -807,5 +899,240 @@ internal sealed partial class MainForm
         }
         _howBody.Text = "Say \"" + wake + "\"." + Environment.NewLine + "Speak your command." + Environment.NewLine + "Pause " + grace + " seconds" + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + ".";
         _howNote.Text = "Microphone stays open while hands-free is on. Pre-wake speech is discarded; commands run only after the wake phrase.";
+    }
+
+    /// <summary>
+    /// Hands-free card grid: one column at normal widths and two columns once the page content reaches the wide
+    /// breakpoint, so full-screen windows show boxes side by side instead of one stretched column. LayoutPageCore
+    /// calls FitToWidth with the same card measuring pass it uses for single cards, which keeps auto-fit heights,
+    /// scrolling, and the page scrollbar in sync.
+    /// </summary>
+    private sealed class CardGridPanel : Panel
+    {
+        private readonly List<CardPanel> _cards = new();
+        private int[]? _wideOrder;
+
+        internal int Columns { get; private set; } = 1;
+        internal int RowCount { get; private set; }
+
+        internal CardGridPanel()
+        {
+            Margin = new Padding(0);
+            Padding = new Padding(0);
+            Tag = "page";
+        }
+
+        internal void AddCard(CardPanel card)
+        {
+            card.Margin = new Padding(0);
+            _cards.Add(card);
+            Controls.Add(card);
+        }
+
+        /// <summary>Controls collection / tab order stays logical; only the two-column visual slots are reordered to balance rows.</summary>
+        internal void SetWideOrder(params CardPanel[] wideCards)
+        {
+            var order = new int[wideCards.Length];
+            for (var i = 0; i < wideCards.Length; i++) order[i] = _cards.IndexOf(wideCards[i]);
+            if (order.Length != _cards.Count || order.Any(index => index < 0)) return;
+            _wideOrder = order;
+        }
+
+        /// <summary>Measures every card at its column width, gives each row the tallest card height and places the cards.</summary>
+        internal int FitToWidth(int width, Func<CardPanel, int, int> measureCard)
+        {
+            var columns = HandsFreeLayout.ColumnsForWidth(width);
+            Columns = columns;
+            var count = _cards.Count;
+            if (count == 0)
+            {
+                Height = 0;
+                RowCount = 0;
+                return 0;
+            }
+            RowCount = (count + columns - 1) / columns;
+            var gridWidth = HandsFreeLayout.GridWidthFor(width);
+            var cellWidth = HandsFreeLayout.ColumnWidthFor(width);
+            // On ultrawide windows the grid stops stretching at the cap and centres itself in the page.
+            var side = HandsFreeLayout.SideMarginFor(width);
+            var margin = new Padding(side, 0, side, 0);
+            if (Margin != margin) Margin = margin;
+            if (Width != gridWidth) Width = gridWidth;
+            var useWideOrder = columns == 2 && _wideOrder is not null && _wideOrder.Length == count;
+            int CardAt(int slot) => useWideOrder ? _wideOrder![slot] : slot;
+            var rowHeights = new int[RowCount];
+            for (var slot = 0; slot < count; slot++)
+            {
+                var card = _cards[CardAt(slot)];
+                if (card.Width != cellWidth) card.Width = cellWidth;
+                var measured = measureCard(card, cellWidth);
+                var row = slot / columns;
+                if (measured > rowHeights[row]) rowHeights[row] = measured;
+            }
+            var top = 0;
+            for (var row = 0; row < RowCount; row++)
+            {
+                for (var column = 0; column < columns; column++)
+                {
+                    var slot = (row * columns) + column;
+                    if (slot >= count) break;
+                    _cards[CardAt(slot)].SetBounds(column * (cellWidth + HandsFreeLayout.CardGap), top, cellWidth, rowHeights[row]);
+                }
+                top += rowHeights[row] + HandsFreeLayout.CardGap;
+            }
+            var height = Math.Max(0, top - HandsFreeLayout.CardGap);
+            if (Height != height) Height = height;
+            return height;
+        }
+    }
+
+    /// <summary>
+    /// Header microphone status chip. It looks like a quiet status pill but is a real push button: click, Enter or
+    /// Space opens Hands-free at the Microphone card. Its UI Automation name is "Microphone settings - Microphone
+    /// off/on", keeping the visible status word so existing status readers still match while announcing the action.
+    /// </summary>
+    private sealed class HeaderMicChip : Button, IThemedControl
+    {
+        private ThemePalette? _palette;
+        private bool _hovered;
+        private bool _pressed;
+        private bool _on;
+
+        public HeaderMicChip()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            UseVisualStyleBackColor = false;
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            Text = "Microphone off";
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point);
+            AccessibleRole = AccessibleRole.PushButton;
+            AccessibleName = "Microphone settings - Microphone off";
+            AccessibleDescription = "Open Hands-free and jump to the Microphone setting.";
+            Height = 30;
+            RecalculateWidth();
+        }
+
+        public void ApplyTheme(ThemePalette palette, Color surface)
+        {
+            _palette = palette;
+            BackColor = surface;
+            Invalidate();
+        }
+
+        internal void SetStatus(bool on)
+        {
+            _on = on;
+            var text = on ? "Microphone on" : "Microphone off";
+            if (!string.Equals(Text, text, StringComparison.Ordinal)) Text = text;
+            AccessibleName = "Microphone settings - " + text;
+            AccessibleDescription = "Open Hands-free and jump to the Microphone setting.";
+            RecalculateWidth();
+            Invalidate();
+        }
+
+        private void RecalculateWidth()
+        {
+            var textWidth = TextRenderer.MeasureText(Text, Font, new Size(10000, Height), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+            var width = Math.Max(112, 12 + 7 + 7 + textWidth + 8 + 10 + 12);
+            if (Width != width) Width = width;
+        }
+
+        protected override void OnTextChanged(EventArgs e)
+        {
+            base.OnTextChanged(e);
+            RecalculateWidth();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                if (Enabled) OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hovered = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hovered = false; _pressed = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _pressed = false; Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var palette = _palette;
+            if (palette is null) { base.OnPaint(e); return; }
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var surface = BackColor;
+            g.Clear(surface);
+
+            var textColor = !Enabled ? palette.DisabledText : _on ? palette.Warning : palette.TextSecondary;
+            var fill = _pressed
+                ? palette.SelectedBackground
+                : _hovered ? palette.HoverBackground : palette.CardBackground;
+            var border = _on
+                ? UiDrawing.Blend(palette.Warning, surface, palette.IsDark ? 0.34 : 0.42)
+                : UiDrawing.Blend(palette.CardBorder, palette.TextSecondary, _hovered ? 0.28f : 0.08f);
+            var radius = (Height - 1f) / 2f;
+            var bounds = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            UiDrawing.FillRounded(g, bounds, fill, radius);
+            UiDrawing.DrawRounded(g, bounds, border, radius, 1f);
+            if (Focused && ShowFocusCues)
+            {
+                var ring = RectangleF.Inflate(bounds, -1.5f, -1.5f);
+                UiDrawing.DrawRounded(g, ring, UiDrawing.Blend(surface, palette.Accent, 0.9f), Math.Max(0f, radius - 1.5f), 1.5f);
+            }
+
+            var dotSize = 7f;
+            var dotX = 12f;
+            var dotY = (Height - dotSize) / 2f;
+            using (var brush = new SolidBrush(_on ? palette.Warning : palette.TextSecondary))
+                g.FillEllipse(brush, dotX, dotY, dotSize, dotSize);
+
+            var textLeft = dotX + dotSize + 7f;
+            var textRect = new RectangleF(textLeft, 0, Width - textLeft - 18f, Height);
+            TextRenderer.DrawText(g, Text, Font, Rectangle.Round(textRect), textColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+
+            // Small chevron hints that the status chip opens the microphone settings.
+            var cx = Width - 14f;
+            var cy = Height / 2f;
+            using var pen = new Pen(UiDrawing.Blend(textColor, surface, 0.25f), 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            g.DrawLines(pen, new[] { new PointF(cx - 2.5f, cy - 3.5f), new PointF(cx + 1.5f, cy), new PointF(cx - 2.5f, cy + 3.5f) });
+        }
+    }
+}
+
+/// <summary>
+/// Pure breakpoint maths for the Hands-free responsive card grid (unit-tested without a window).
+/// The threshold is applied to the page content width (window width minus sidebar, content padding and scrollbar).
+/// </summary>
+internal static class HandsFreeLayout
+{
+    internal const int WideBreakpoint = 1500;
+    internal const int MaxContentWidth = 1720;
+    internal const int CardGap = 16;
+
+    internal static int ColumnsForWidth(int width) => width >= WideBreakpoint ? 2 : 1;
+
+    /// <summary>Content wider than this is centred at the cap instead of stretching cards across an ultrawide window.</summary>
+    internal static int GridWidthFor(int width) => Math.Max(0, Math.Min(width, MaxContentWidth));
+
+    internal static int SideMarginFor(int width) => Math.Max(0, (width - GridWidthFor(width)) / 2);
+
+    internal static int ColumnWidthFor(int width)
+    {
+        var columns = ColumnsForWidth(width);
+        var gridWidth = GridWidthFor(width);
+        return Math.Max(200, (gridWidth - (CardGap * (columns - 1))) / columns);
     }
 }

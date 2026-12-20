@@ -21,20 +21,27 @@ internal sealed class CommandRowPanel : Control, IThemedControl
     private const int RemoveWidth = 84;
     private const int ActionHeight = 32;
 
+    private const float AppIconSize = 30f;
+
     private static readonly Font GlyphFont = new("Segoe UI", 12.5F, FontStyle.Bold, GraphicsUnit.Point);
+    private static readonly Font SymbolFont = new("Segoe MDL2 Assets", 16.5F, FontStyle.Regular, GraphicsUnit.Point);
 
     private readonly Label _nameLabel;
     private readonly Label _detailLabel;
     private readonly ModernButton _editButton;
     private readonly ModernButton _removeButton;
+    private readonly ICommandIconProvider? _icons;
+    private CommandIconVisual? _iconVisual;
+    private bool _iconResolved;
     private ThemePalette? _palette;
     private Color _surface = SystemColors.Control;
     private bool _hovered;
     private bool _showSeparator = true;
 
-    public CommandRowPanel(CommandMapping mapping, ThemePalette palette, Action<CommandMapping> edit, Action<CommandMapping> remove)
+    public CommandRowPanel(CommandMapping mapping, ThemePalette palette, Action<CommandMapping> edit, Action<CommandMapping> remove, ICommandIconProvider? icons = null)
     {
         Mapping = mapping;
+        _icons = icons;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         DoubleBuffered = true;
         Height = RowHeight;
@@ -102,9 +109,27 @@ internal sealed class CommandRowPanel : Control, IThemedControl
         AttachHover(_detailLabel);
         AttachHover(_editButton);
         AttachHover(_removeButton);
+
+        // Without an icon provider (unit tests) resolve the pure glyph/initial choice immediately. With the real
+        // cache, resolution waits until the row is actually shown so the Commands page scan never delays startup.
+        if (icons is null)
+        {
+            _iconVisual = CommandIconVisual.FromChoice(AppIconResolver.Resolve(mapping, null));
+            _iconResolved = true;
+        }
     }
 
     public CommandMapping Mapping { get; }
+
+    /// <summary>Resolved icon for this row (app bitmap, semantic glyph, or initial). Resolving happens at most once.</summary>
+    internal CommandIconVisual IconVisual
+    {
+        get
+        {
+            EnsureIconResolved();
+            return _iconVisual!;
+        }
+    }
 
     public Label NameLabel => _nameLabel;
 
@@ -191,12 +216,54 @@ internal sealed class CommandRowPanel : Control, IThemedControl
         }
 
         var tile = new RectangleF(TileLeft, (Height - TileSize) / 2f, TileSize, TileSize);
+        var icon = IconVisual;
+
+        if (icon.Kind == CommandIconKind.Application && icon.Image is not null)
+        {
+            // A real app icon sits in a quiet, theme-tinted rounded tile so colourful icons stay aligned and readable
+            // on both dark and light surfaces without competing with the accent-tinted glyph tiles.
+            var iconTileFill = UiDrawing.Blend(_surface, palette.TextPrimary, palette.IsDark ? (hovered ? 0.115 : 0.065) : (hovered ? 0.085 : 0.045));
+            UiDrawing.FillRounded(graphics, tile, iconTileFill, 12f);
+            UiDrawing.DrawRounded(graphics, new RectangleF(tile.X + 0.5f, tile.Y + 0.5f, tile.Width - 1f, tile.Height - 1f),
+                UiDrawing.Blend(iconTileFill, palette.TextPrimary, palette.IsDark ? 0.13 : 0.09), 11.5f, 1f);
+            var iconRect = new RectangleF(tile.X + (tile.Width - AppIconSize) / 2f, tile.Y + (tile.Height - AppIconSize) / 2f, AppIconSize, AppIconSize);
+            var previousInterpolation = graphics.InterpolationMode;
+            var previousPixelOffset = graphics.PixelOffsetMode;
+            var previousCompositing = graphics.CompositingQuality;
+            try
+            {
+                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                graphics.CompositingQuality = CompositingQuality.HighQuality;
+                graphics.DrawImage(icon.Image, iconRect);
+            }
+            finally
+            {
+                graphics.InterpolationMode = previousInterpolation;
+                graphics.PixelOffsetMode = previousPixelOffset;
+                graphics.CompositingQuality = previousCompositing;
+            }
+            return;
+        }
+
         var tileFill = UiDrawing.Blend(_surface, palette.Accent, palette.IsDark ? (hovered ? 0.28 : 0.18) : (hovered ? 0.19 : 0.11));
         UiDrawing.FillRounded(graphics, tile, tileFill, 12f);
         UiDrawing.DrawRounded(graphics, new RectangleF(tile.X + 0.5f, tile.Y + 0.5f, tile.Width - 1f, tile.Height - 1f), UiDrawing.Blend(tileFill, palette.Accent, palette.IsDark ? 0.42 : 0.34), 11.5f, 1f);
 
-        var name = Mapping.Name.Trim();
-        var initial = name.Length > 0 ? char.ToUpperInvariant(name[0]).ToString() : "?";
+        if (icon.Kind == CommandIconKind.Glyph)
+        {
+            // Built-in actions get a semantic Segoe MDL2 Assets glyph instead of an arbitrary initial.
+            TextRenderer.DrawText(
+                graphics,
+                AppIconResolver.GlyphCharacter(icon.Glyph).ToString(),
+                SymbolFont,
+                Rectangle.Round(tile),
+                palette.Accent,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            return;
+        }
+
+        var initial = string.IsNullOrEmpty(icon.Initial) ? AppIconResolver.InitialFor(Mapping) : icon.Initial;
         TextRenderer.DrawText(
             graphics,
             initial,
@@ -204,6 +271,15 @@ internal sealed class CommandRowPanel : Control, IThemedControl
             Rectangle.Round(tile),
             palette.Accent,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+    }
+
+    private void EnsureIconResolved()
+    {
+        if (_iconResolved) return;
+        _iconResolved = true;
+        _iconVisual = _icons is not null
+            ? _icons.Resolve(Mapping)
+            : CommandIconVisual.FromChoice(AppIconResolver.Resolve(Mapping, null));
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -221,7 +297,17 @@ internal sealed class CommandRowPanel : Control, IThemedControl
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
-        if (!Visible) SetHovered(false);
+        if (Visible)
+        {
+            // Rows are built while the Commands page is hidden; resolve icons only once the page is actually shown
+            // (the app-index scan and shell icon loads stay off the startup path and still happen just once per row).
+            EnsureIconResolved();
+            Invalidate();
+        }
+        else
+        {
+            SetHovered(false);
+        }
     }
 
     private void AttachHover(Control child)

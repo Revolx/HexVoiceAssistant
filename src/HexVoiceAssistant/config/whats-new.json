@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.23.0",
+      "title": "Your shortcut, real app icons, your own colours, and a tidier Hands-free page",
+      "changes": [
+        "Push-to-talk shortcut is now yours: Settings → Push-to-talk shortcut → Change shortcut captures a new chord (default Ctrl + Left Alt) with Reset to default. Turn on \"Also set Hex's dictation shortcut to this shortcut\" to keep Hex's own shortcut in sync; conflicting Hex shortcuts are still moved aside while the assistant runs and restored on stop.",
+        "Commands show real application icons (Discord, Steam, Chrome, Edge, Notepad, Calculator, VS Code, Task Manager, OP Auto Clicker and more) and meaningful symbols for built-in actions instead of D/E letter tiles. The Add command app picker also shows icons.",
+        "New Custom theme in Appearance: a colour wheel and hex field pick a single accent colour or a two-colour gradient on a Dark or Light base, and the whole app follows it. Ocean, Forest and Blossom remain available.",
+        "The microphone test input meter now uses a dBFS scale so ordinary speech fills the bar (instead of ~2%), and playback uses the same scale. The Hands-free page is tidier: one mode toggle, wake/stop phrases near the top, compact cards, a clickable Microphone off/on header chip that jumps to the Microphone card, and two-column cards on wide or full-screen windows.",
+        "No settings, commands-file, microphone, shortcut or update behavior changes beyond the new options; SmartScreen is still unsigned."
+      ]
+    },
+    {
       "version": "0.22.1",
       "title": "The noncommercial license now covers the whole project; changelog moved to the docs",
       "changes": [

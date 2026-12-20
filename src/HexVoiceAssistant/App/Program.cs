@@ -147,7 +147,7 @@ internal static class Program
             try
             {
                 var installSettings = SettingsStore.Load();
-                var installPalette = ThemeCatalog.Resolve(installSettings.Theme, ThemeCatalog.SystemPrefersDark());
+                var installPalette = ThemeCatalog.Resolve(installSettings);
                 using var optionsDialog = new InstallOptionsDialog(installPalette, AppPaths.DefaultInstallDirectory, AppPaths.DataRoot);
                 if (optionsDialog.ShowDialog() != DialogResult.OK)
                 {
@@ -224,7 +224,7 @@ internal static class Program
         }
 
         var settings = SettingsStore.Load();
-        var palette = ThemeCatalog.Resolve(settings.Theme, ThemeCatalog.SystemPrefersDark());
+        var palette = ThemeCatalog.Resolve(settings);
         using var dialog = new UninstallDialog(palette, installDirectory, AppPaths.DataRoot);
         if (dialog.ShowDialog() != DialogResult.OK) return 0;
 
@@ -263,7 +263,7 @@ internal static class Program
         var settings = SettingsStore.Load();
         if (LicenseText.IsAccepted(settings.AcceptedLicenseFingerprint)) return true;
 
-        var palette = ThemeCatalog.Resolve(settings.Theme, ThemeCatalog.SystemPrefersDark());
+        var palette = ThemeCatalog.Resolve(settings);
         using var dialog = new LicenseConsentDialog(palette);
         if (dialog.ShowDialog() != DialogResult.OK)
         {

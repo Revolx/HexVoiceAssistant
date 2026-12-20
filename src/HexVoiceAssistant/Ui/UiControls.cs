@@ -64,6 +64,7 @@ internal sealed class ModernButton : Button, IThemedControl
         Color? border = null;
         Color? gradientTop = null;
         Color? gradientBottom = null;
+        var gradientMode = LinearGradientMode.Vertical;
         if (!Enabled)
         {
             if (Kind == ButtonKind.Primary)
@@ -90,6 +91,16 @@ internal sealed class ModernButton : Button, IThemedControl
             switch (Kind)
             {
                 case ButtonKind.Primary:
+                    if (palette.HasAccentGradient)
+                    {
+                        // Custom gradient accent: a horizontal blend from the start colour into the chosen end colour.
+                        gradientTop = _pressed ? palette.AccentPressed : _hovered ? palette.AccentHover : palette.Accent;
+                        gradientBottom = _pressed ? palette.AccentGradientPressed : _hovered ? palette.AccentGradientHover : palette.AccentGradient;
+                        gradientMode = LinearGradientMode.Horizontal;
+                        fill = gradientBottom.Value;
+                        text = palette.AccentText;
+                        break;
+                    }
                     // Airy blue wash: lighter at the top, settling into the base accent. No neon, just a soft glassy lift.
                     gradientTop = _pressed
                         ? UiDrawing.Blend(palette.AccentPressed, Color.White, palette.IsDark ? 0.06 : 0.04)
@@ -147,7 +158,7 @@ internal sealed class ModernButton : Button, IThemedControl
         var bounds = new RectangleF(0, 0, Width, Height);
         if (gradientTop is not null && gradientBottom is not null)
         {
-            UiDrawing.FillRoundedGradient(graphics, bounds, gradientTop.Value, gradientBottom.Value, radius);
+            UiDrawing.FillRoundedGradient(graphics, bounds, gradientTop.Value, gradientBottom.Value, radius, gradientMode);
         }
         else
         {
@@ -455,6 +466,7 @@ internal sealed class ThemeCard : Button, IThemedControl
     private Color _surface = SystemColors.Control;
     private bool _hovered;
     private bool _selected;
+    private ThemePalette? _customPreview;
 
     public ThemeCard(ThemeInfo info)
     {
@@ -471,6 +483,13 @@ internal sealed class ThemeCard : Button, IThemedControl
     }
 
     public string ThemeName => _info.Name;
+
+    /// <summary>Live preview palette for the Custom tile, kept in sync with the custom accent settings.</summary>
+    public void SetCustomPreview(ThemePalette palette)
+    {
+        _customPreview = palette;
+        Invalidate();
+    }
 
     public bool IsSelected
     {
@@ -536,7 +555,10 @@ internal sealed class ThemeCard : Button, IThemedControl
             }
             else
             {
-                DrawPreview(graphics, previewRect, ThemeCatalog.Resolve(_info.Name, false));
+                var preview = _info.IsCustom
+                    ? _customPreview ?? ThemeCatalog.Resolve(_info.Name, false)
+                    : ThemeCatalog.Resolve(_info.Name, false);
+                DrawPreview(graphics, previewRect, preview);
             }
         }
         finally
@@ -598,7 +620,10 @@ internal sealed class ThemeCard : Button, IThemedControl
 
         // A tiny accent pill hints at the primary action, echoing the real pill buttons.
         var pill = new RectangleF(card.Right - 23f, card.Bottom - 10f, 15f, 4.5f);
-        UiDrawing.FillRounded(graphics, pill, palette.Accent, 2.25f);
+        if (palette.HasAccentGradient)
+            UiDrawing.FillRoundedGradient(graphics, pill, palette.Accent, palette.AccentGradient, 2.25f, LinearGradientMode.Horizontal);
+        else
+            UiDrawing.FillRounded(graphics, pill, palette.Accent, 2.25f);
     }
 }
 

@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.22.1**.
+Current version: **0.23.0**.
 
 ## How speech is handled at a glance
 
@@ -90,10 +90,11 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 | Installed app | `<chosen folder>\HexVoiceAssistant.exe`; default %LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe |
 | Install location pointer | %LOCALAPPDATA%\HexVoiceAssistant\install-location.txt — records the chosen install folder; created on install, refreshed on update, removed on uninstall. The Installed apps InstallLocation value is a fallback. |
 | App data root | %LOCALAPPDATA%\HexVoiceAssistant — always used for settings, mappings, and logs, even with a custom install folder. Also holds the What's new marker and shortcut backup described below. |
-| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme, startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), listening mode, wake/stop phrases, silence grace, floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
+| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme (including Custom accent colour / gradient / base), startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), push-to-talk shortcut chord and Hex-sync toggle, listening mode, wake/stop phrases, silence grace, floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
 | What's new pending-update marker | %LOCALAPPDATA%\HexVoiceAssistant\whats-new-pending.json — written by the update helper with the version it replaced (fromVersion); consumed and removed by the new version on first launch. |
 | What's new release-note summaries | Embedded in the EXE from src\HexVoiceAssistant\config\whats-new.json. No network is needed. |
 | Hex shortcut recovery backup | %LOCALAPPDATA%\HexVoiceAssistant\hex-shortcut-backup.json — only while a colliding Hex shortcut is temporarily adjusted; removed on restore. Contains shortcut key names and original/temporary values, not keystrokes. |
+| HUD restore marker | %LOCALAPPDATA%\HexVoiceAssistant\hex-hud-restore.txt — only while hands-free has temporarily hidden Hex's own recording HUD; holds your original `indicator_position` value (`top`/`bottom`) and is removed on restore. The next launch restores it if the app was killed mid-session. |
 | Command mappings | %LOCALAPPDATA%\HexVoiceAssistant\applications.json — managed in the app; JSON for reference/advanced recovery. |
 | Default command mappings | src\HexVoiceAssistant\config\applications.json — tracked in Git and embedded in the EXE, not user data. |
 | Activity log | %LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log — rotated to activity.log.1 on startup when it exceeds about 2 MB (2,000,000 bytes). Push-to-talk can record heard/unmatched transcripts; hands-free records metadata, executed actions, and sanitized errors, not the transcript. The live caption is not written to the log. |

@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.22.1**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.23.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -31,7 +31,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.22.1**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.22.1 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.23.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -86,7 +86,7 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Microphone source or hear-yourself test problems
 
-- **The monitor bars:** the test shows an **Input** row while recording and a **Playback** row while playing back. No Input movement means the chosen source is silent, muted, or not picking up your voice (try System default / check Windows privacy). No Playback movement means the playback could not reach the default output device. Pause holds the current point; Resume continues; Stop ends immediately and resets the buttons. If Stop leaves the button disabled for a moment, the audio device is still releasing; it re-enables as the test task ends.
+- **The monitor bars:** the test shows a **Microphone** row while recording and a **Playback** row while playing back; both use a dBFS scale (0.23.0), so ordinary speech fills the bar instead of sitting near 2%. No Input movement means the chosen source is silent, muted, or not picking up your voice (try System default / check Windows privacy). No Playback movement means the playback could not reach the default output device. Pause holds the current point; Resume continues; Stop ends immediately and resets the buttons. If Stop leaves the button disabled for a moment, the audio device is still releasing; it re-enables as the test task ends.
 
 - **The device I want is not in the list:** click **Refresh**; the list comes from hex devices. In 0.19.0 the list preloads in the background at startup; if that load failed, the card shows an error and Refresh retries. If Hex is not running or the CLI is missing, the card shows an error instead. Make sure the device is connected and enabled in Windows Sound settings; **System default** follows Windows' default input.
 - **Changing the source fails:** the card shows Hex's error inline and restores the previous selection. Hex 3.9.0+ is required; the change uses hex settings apply on a temporary JSON file, so it works whether Hex is running or stopped. Stop the assistant before changing it, then start the assistant again if a capture still uses the old source.
@@ -96,21 +96,37 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Nothing happens when you press the keys
 
-- Hold both keys down until the status shows **Recording**; releasing either key ends recording. If Hex returns no speech, the app reports No speech detected.
+- Hold your shortcut down until the status shows **Recording**; release a key in the chord to end recording. If Hex returns no speech, the app reports No speech detected.
 - Check that the assistant status is **Listening** (not Error), that Hex is running (hex status), that the microphone works in Hex, and check the activity log and **Home → Recent voice commands**.
-- Confirm **Push-to-talk** is the selected mode. While **Hands-free** is selected, Ctrl + Left Alt is not polled and does not start a capture. Stop the assistant and turn **Hands-free mode** off to return to push-to-talk.
+- Confirm **Push-to-talk** is the selected mode. While **Hands-free** is selected, the push-to-talk chord is not polled and does not start a capture. Stop the assistant and turn **Hands-free mode** off to return to push-to-talk.
 - With **Compact volume bubble** enabled, the small volume pill appears while you hold the chord; if it never appears, the app did not enter Recording (check the status and Hex).
-- If Hex is hearing the wrong source, use **Hands-free → Microphone** to pick the right one and **Hear yourself back** to verify it.
-- If the status is fine but the chord is not reaching the app, try releasing both keys and pressing them again, and make sure another tool is not intercepting the keyboard chord.
+- If Hex is hearing the wrong source, click the **Microphone off/on** header chip (or use **Hands-free → Microphone**) to go straight to the Microphone card, pick the right source and **Hear yourself back** to verify it.
+- If the status is fine but the chord is not reaching the app, confirm the shortcut in **Settings → Push-to-talk shortcut** (the card shows the active chord), try releasing and pressing it again, and make sure another tool is not intercepting it. Windows reserves most Win-key combinations; prefer Ctrl/Alt/Shift chords or F-keys.
+
+## Push-to-talk shortcut or Hex sync problems
+
+- **Change shortcut is disabled:** stop the assistant first. Shortcut edits are disabled while the assistant is active (or while a Hex sync is in progress); the card shows the reason.
+- **Capture does not accept my keys:** hold at least one modifier (Ctrl, Shift, Alt, Win) plus another key, or press F1–F24 on its own. One modifier alone, or three or more modifiers alone, is not a shortcut. Esc cancels. Ctrl/Shift/Win accept either side; Alt keeps the side you pressed. If the combination is invalid the dialog stays open with an error and **Use shortcut** stays disabled.
+- **The app does not respond to my new shortcut:** changes apply the next time you start the assistant; stop and start it. Confirm the Settings card shows the chord you expect and that **Push-to-talk** (not Hands-free) is selected. The listener polls globally, so another app intercepting the keys (or a reserved Win combination) will prevent it.
+- **Hex shortcut sync failed / Hex was not updated:** when **Also set Hex's dictation shortcut to this shortcut (recommended)** is on, saving the shortcut writes the chosen chord to `dictation_hotkey` through Hex settings and shows either success or an inline error. The app shortcut is still saved even when Hex is unavailable. Check that Hex is installed/running (`hex status`), that its CLI is at `%APPDATA%\hex\bin\hex.com`, then turn the sync toggle off and on (or choose the shortcut again) to retry. Turning sync off does not change Hex's shortcut back.
+- **A conflicting Hex shortcut:** while the assistant runs, any Hex shortcut matching the chosen chord is temporarily parked (F18 or off) and restored on stop; see the activity log lines `HEX_HOTKEY_TEMP_REBIND` / `HEX_HOTKEY_RESTORED`. If the app is killed mid-run, `hex-shortcut-backup.json` lets the next start put it back.
+- **I want Hex's own shortcut to use the same keys when the assistant is stopped:** turn on the sync toggle in the shortcut card. While running, the guard still moves Hex's shortcut aside so both do not capture at once.
+
+## Custom theme or colour picker problems
+
+- **The colour I picked looks slightly different in the app:** the Custom palette nudges accent/ink values only as far as needed to keep text readable (contrast targets on cards, buttons and the hero). The swatch/status line shows the exact hex you chose; buttons and highlights use the readable derived colour.
+- **Gradient toggle does nothing:** a gradient needs two different colours. Turn **Gradient (two colours)** on, then click **Gradient end** and pick a second colour; primary buttons and the hero card paint from primary to gradient end. With it off the accent is a single solid colour.
+- **The custom theme is missing after an update:** custom settings live in app-settings.json (`CustomAccentColor`, `CustomAccentGradientColor`, `CustomAccentGradient`, `CustomThemeBase`). Invalid hex/base values fall back to defaults. Choose Dark or Light in the gallery, or reselect **Custom**, if the stored value was cleared.
+- **The wheel does not take keyboard focus:** the colour wheel is custom-drawn; click it (or Tab to it) and use Left/Right for hue, Up/Down for brightness and Shift+arrows for saturation. The hex field is a normal text box with validation; Enter accepts, Esc cancels.
 
 ## Windows SmartScreen says "Windows protected your PC"
 
-- This is expected for **v0.22.1** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- This is expected for **v0.23.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 - **Avoid the prompt for routine updates:** use **Updates → Check for updates** inside the installed app. The app downloads and SHA-256-verifies the release itself and applies it through the update helper, so there is no browser download and no SmartScreen prompt for the update. This is the recommended path and updates the installed version and file metadata (FileVersion 0.19.0.0, ProductName **Hex Voice Assistant**).
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.22.1.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.23.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.

@@ -138,6 +138,103 @@ internal sealed partial class MainForm
         }
     }
 
+    private async void OnPushToTalkSyncChanged(object? sender, EventArgs e)
+    {
+        if (_suppressSettingEvents) return;
+        var enabled = _pttSyncToggle.Checked;
+        _settings.SyncHexDictationShortcut = enabled;
+        SaveSettings();
+        if (!enabled)
+        {
+            SetPushToTalkStatus("Saved. Hex's dictation shortcut is left unchanged.", "muted");
+            return;
+        }
+        if (_service.IsActive || _pttShortcutBusy) return;
+        await SyncHexDictationAsync(_pttChord, "Saved. Hex's dictation shortcut is now " + _pttChord.Display + ".");
+    }
+
+    private async Task ChangePushToTalkShortcutAsync()
+    {
+        if (_pttShortcutBusy || _service.IsActive || _maintenanceBusy || _shutdownStarted) return;
+        using var dialog = new HotkeyCaptureDialog(_palette, _pttChord);
+        if (!Visible || WindowState == FormWindowState.Minimized) dialog.StartPosition = FormStartPosition.CenterScreen;
+        var result = dialog.ShowDialog(this);
+        if (result != DialogResult.OK || dialog.Chord is null) return;
+        if (dialog.Chord.Canonical == _pttChord.Canonical)
+        {
+            SetPushToTalkStatus("That is already the current shortcut (" + _pttChord.Display + ").", "muted");
+            return;
+        }
+        await ApplyPushToTalkChordAsync(dialog.Chord);
+    }
+
+    private async Task ResetPushToTalkShortcutAsync()
+    {
+        if (_pttShortcutBusy || _service.IsActive || _maintenanceBusy || _shutdownStarted) return;
+        if (_pttChord.IsDefault)
+        {
+            SetPushToTalkStatus("Already using the default shortcut, " + HotkeyChord.Default.Display + ".", "muted");
+            return;
+        }
+        await ApplyPushToTalkChordAsync(HotkeyChord.Default);
+    }
+
+    /// <summary>Saves the chosen shortcut (and, when opted in, writes the same keys to Hex's dictation shortcut).</summary>
+    private async Task ApplyPushToTalkChordAsync(HotkeyChord chord)
+    {
+        _pttChord = chord;
+        _settings.PushToTalkShortcut = chord.Canonical;
+        SaveSettings();
+        AppLog.Info("PTT_SHORTCUT_SAVED: " + chord.Canonical + "; syncHex=" + (_settings.SyncHexDictationShortcut ? "true" : "false"));
+        UpdatePushToTalkUi(_service.IsActive);
+        RefreshHandsFreeUi();
+        if (_historyEmpty is not null) _historyEmpty.Text = BuildHistoryEmptyText();
+        if (!_settings.SyncHexDictationShortcut)
+        {
+            SetPushToTalkStatus("Saved. The assistant will use " + chord.Display + " the next time you start it.", "success");
+            return;
+        }
+        await SyncHexDictationAsync(chord, "Saved. Hex's dictation shortcut is now " + chord.Display + ", and the assistant will use it the next time you start it.");
+    }
+
+    /// <summary>
+    /// Writes the chosen chord to Hex's dictation_hotkey through hex settings apply. The app-side setting is
+    /// already saved before this runs; every failure (missing CLI, refused shortcut, timeout) is reported inline
+    /// as "saved here, but Hex was not updated" and never reverted or thrown.
+    /// </summary>
+    private async Task SyncHexDictationAsync(HotkeyChord chord, string successMessage)
+    {
+        _pttShortcutBusy = true;
+        UpdatePushToTalkUi(_service.IsActive);
+        SetPushToTalkStatus("Updating Hex's dictation shortcut...", "muted");
+        try
+        {
+            var hex = HexCli.Locate();
+            if (hex is null)
+            {
+                AppLog.Warn("HEX_DICTATION_SYNC_SKIPPED: Hex CLI not found.");
+                SetPushToTalkStatus("Shortcut saved here, but Hex's CLI was not found, so Hex's dictation shortcut was not changed. Install Hex or make sure hex.com is on PATH, then choose the shortcut again.", "danger");
+                return;
+            }
+            var values = new Dictionary<string, string?> { [HexShortcuts.DictationKey] = chord.ToHexBinding() };
+            await HexShortcutGuard.ApplySettingsAsync(hex, values, CancellationToken.None);
+            AppLog.Info("HEX_DICTATION_SYNCED: " + chord.ToHexBinding());
+            SetPushToTalkStatus(successMessage, "success");
+        }
+        catch (Exception ex)
+        {
+            var detail = (ex.Message ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+            if (detail.Length > 220) detail = detail[..217] + "...";
+            AppLog.Warn("HEX_DICTATION_SYNC_FAILED: " + detail);
+            SetPushToTalkStatus("Shortcut saved here, but Hex's dictation shortcut could not be updated: " + detail, "danger");
+        }
+        finally
+        {
+            _pttShortcutBusy = false;
+            UpdatePushToTalkUi(_service.IsActive);
+        }
+    }
+
     private void OnServiceStatusChanged(AssistantStatus status)
     {
         PostToUi(() => ApplyEngineStatus(status));
@@ -282,6 +379,7 @@ internal sealed partial class MainForm
         _updateOnLaunchToggle.Enabled = installed && canChangeSettings;
         _minimizeToggle.Enabled = canChangeSettings;
         _startToggle.Enabled = canChangeSettings;
+        UpdatePushToTalkUi(active);
         UpdateMaintenanceHints(active);
         UpdateStatusColor();
         RefreshHandsFreeUi();
