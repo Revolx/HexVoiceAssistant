@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.25.0",
+      "title": "Faster automatic hands-free ending (0.50 s default) and wake diagnostics",
+      "changes": [
+        "Hands-free commands end even sooner: the default silence grace is now 0.50 s (was 0.75 s). The 0.25-10 s slider is unchanged, and installs still on the old 0.75 s default move to 0.50 s once; other values are kept. Stop phrase and the 30-second limit are unchanged.",
+        "Wake diagnostics: if speech is heard while waiting for the wake phrase but does not start with it, Hands-free shows a privacy-safe note - e.g. Heard speech, but it did not start with the wake phrase \"test\". Say it first, then your command. (08:18:54) - plus the same in Home status. It clears on the next wake or stop and never shows or logs what was said before the wake phrase.",
+        "When the wake phrase is heard, a brief Wake phrase heard at HH:mm:ss. confirmation appears for a few seconds, replacing any wake-failure note. Results are shown in the morning time format HH:mm:ss.",
+        "Short wake-phrase tip: a single short word such as test or hey now shows a tip under Wake phrase suggesting a distinctive two-word phrase (ordinary speech is more likely to match a short one). Saving is never blocked; two-word phrases such as hey computer show no tip.",
+        "No adaptive early-finish path: Hex live partials do not reliably mark end of utterance, so the 0.50 s default + slider is the tuning. No other changes; license unchanged; SmartScreen unsigned."
+      ]
+    },
+    {
       "version": "0.24.1",
       "title": "Hex shortcut hand-off reliability: release recovery, hook re-arm, lone-Alt safety",
       "changes": [

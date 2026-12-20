@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.24.1**.
+Current version: **0.25.0**.
 
 ## How speech is handled at a glance
 
@@ -44,6 +44,11 @@ While hands-free is waiting for the wake phrase or capturing a command, the micr
 - Windows also shows its own microphone-in-use indicator.
 
 When the capture ends, Hex transcribes and the app processes the command; the microphone indicator is off during those steps, the speech bubble shows **Transcribing...** / **Command: ...** and fades out when listening re-arms, and the compact wave (when enabled) hides as soon as recording ends. The speech bubble shows only post-wake text, never pre-wake speech; the compact wave has no text. Stop the assistant to close the microphone and return the indicator, tooltip, and overlays to their normal state.
+
+## Wake diagnostics
+
+The Hands-free page and Home status can show small wake diagnostics in the UI: a no-wake notice (for about 10 s) after speech was heard but did not start with the wake phrase, and a short "wake phrase heard" confirmation (about 4 s) after a successful wake. These contain only the outcome, your configured wake phrase and the local time — **never any pre-wake speech or caption text** — and are **not written to the activity log**, history, settings or disk. They live in memory only and are cleared on the next wake/recording/stop or when they expire. The normal activity log keeps metadata-only lines such as `HANDSFREE_DISCARDED: reason=no-wake`.
+
 
 ## Recent voice commands on Home
 
@@ -93,7 +98,7 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 | Installed app | `<chosen folder>\HexVoiceAssistant.exe`; default %LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe |
 | Install location pointer | %LOCALAPPDATA%\HexVoiceAssistant\install-location.txt — records the chosen install folder; created on install, refreshed on update, removed on uninstall. The Installed apps InstallLocation value is a fallback. |
 | App data root | %LOCALAPPDATA%\HexVoiceAssistant — always used for settings, mappings, and logs, even with a custom install folder. Also holds the What's new marker and shortcut backup described below. |
-| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme (including Custom accent colour / gradient / base), startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), push-to-talk shortcut chord and Hex dictation shortcut control (not stored; read from Hex), listening mode, wake/stop phrases, `SilenceGraceMilliseconds` (silence grace slider value; the old `SilenceGraceSeconds` key is ignored), floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
+| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme (including Custom accent colour / gradient / base), startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), push-to-talk shortcut chord and Hex dictation shortcut control (not stored; read from Hex), listening mode, wake/stop phrases, `SilenceGraceMilliseconds` (silence grace slider value, default 500; an old 750 ms default from 0.24.x is migrated once to 500 when LastRunVersion predates 0.25.0; the old `SilenceGraceSeconds` key is ignored), floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
 | What's new pending-update marker | %LOCALAPPDATA%\HexVoiceAssistant\whats-new-pending.json — written by the update helper with the version it replaced (fromVersion); consumed and removed by the new version on first launch. |
 | What's new release-note summaries | Embedded in the EXE from src\HexVoiceAssistant\config\whats-new.json. No network is needed. |
 | Hex shortcut recovery backup | %LOCALAPPDATA%\HexVoiceAssistant\hex-shortcut-backup.json — only while a colliding Hex shortcut is temporarily adjusted; removed on restore. Contains shortcut key names and original/temporary values, not keystrokes. |

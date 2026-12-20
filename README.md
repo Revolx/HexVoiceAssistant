@@ -9,14 +9,14 @@ and the app turns what you said into an approved action — a built-in command, 
 Optional **Hands-free** mode listens for a wake phrase instead. Push-to-talk is the default; hands-free is strictly opt-in.
 It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package. Release notes and the full version-by-version changelog are kept in the docs: [Changelog and release notes](docs/UPDATES.md#whats-new-and-changelog).
 
-**Current version:** **0.24.1** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.25.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![Hex Voice Assistant main window in the Dark theme](docs/images/main-window.png)
 
 ## What it does
 
 - **Push-to-talk, the default.** Hold your shortcut (default **Ctrl + Alt**, either Alt key), speak, then release. There is no wake phrase and capture starts only while the chord is held. Change the chord in **Settings → Push-to-talk shortcut** (a single key means Ctrl + that key; F1–F24 alone and multi-key chords work too). Hex's own dictation shortcut is a **separate** control in the same card — the two are never set to the same keys and overlapping choices are rejected. Hex's CLI handles dictation, and a shortcut guard moves any other colliding Hex shortcut out of the way while the assistant runs and restores it on stop.
-- **Hands-free, opt-in.** Turn it on under **Hands-free** and accept the consent. Say your wake phrase (default "hey computer") at the very start of an utterance, say your command, then simply stop: commands end **automatically** after a short 0.75 s pause (the **Silence grace** slider goes from 0.25 s to 10 s if it ever cuts you off), or immediately with the stop phrase. The final post-wake transcript is matched locally. Short wake phrases tolerate letter spacing ("Hey, P.C." for "hey pc"), and a final fallback transcript that drops the wake still runs the command. Waiting for the wake phrase shows **nothing** on screen; once triggered, a compact Hex-style speech bubble (animated dot scope + live caption) fades in and out. **Hex's own dictation shortcut still works while Hands-free is on** — it pauses hands-free, lets Hex dictate and paste, then resumes. A modifier-only Hex shortcut (default Left Alt) starts only after a short held-alone pause, so Alt+Tab, Alt+F4 and menus pass through; a missed release is recovered from the physical keys or Hex going idle. Requires Hex 3.9.0+ on Windows with a GGUF streaming model.
+- **Hands-free, opt-in.** Turn it on under **Hands-free** and accept the consent. Say your wake phrase (default "hey computer") at the very start of an utterance, say your command, then simply stop: commands end **automatically** after a short 0.50 s pause (the **Silence grace** slider goes from 0.25 s to 10 s if it ever cuts you off), or immediately with the stop phrase. The final post-wake transcript is matched locally. Short wake phrases tolerate letter spacing ("Hey, P.C." for "hey pc"), and a final fallback transcript that drops the wake still runs the command. Waiting for the wake phrase shows nothing on screen; if speech did not start with it, a short privacy-safe diagnostic names the wake phrase and time (never the pre-wake words), and a one-word wake phrase shows a tip. Once triggered, a compact Hex-style speech bubble (animated dot scope + live caption) fades in and out. **Hex's own dictation shortcut still works while Hands-free is on** — it pauses hands-free, lets Hex dictate and paste, then resumes. A modifier-only Hex shortcut (default Left Alt) starts only after a short held-alone pause, so Alt+Tab, Alt+F4 and menus pass through; a missed release is recovered from the physical keys or Hex going idle. Requires Hex 3.9.0+ on Windows with a GGUF streaming model.
 - **Commands without JSON.** Search, add, edit, remove, or restore commands on **Commands**. Rows show real application icons (with meaningful symbols for built-in actions), and the editor lists every installed app - Start Menu shortcuts and Microsoft Store apps (Spotify and friends) - with icons, fills targets, and suggests close processes where safe;
   validates changes, and saves atomically. Exact Start Menu names such as "Open Brave" work without a mapping; close requests always ask first.
 - **Microphone choice and listening feedback.** Choose **System default** or a microphone Hex lists, and **Hear yourself back (5s)** with a live dBFS input/playback level monitor, Pause/Resume and Stop, without saving audio. The header **Microphone off/on** chip jumps straight to the Microphone card.
@@ -46,7 +46,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.24.1.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
+1. Download **HexVoiceAssistant-0.25.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
    each release also includes SHA256SUMS.txt and LICENSE. Or [build it yourself](docs/DEVELOPMENT.md#build-test-and-publish).
 2. Run the EXE and accept the license. On first run, keep the default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) or choose a dedicated custom folder.
    The app installs per-user, creates Desktop and Start Menu shortcuts plus an Installed apps entry, then opens the installed copy.
@@ -55,7 +55,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 4. Keep the app current from **Updates → Check for updates**. You can also enable **Check for updates when this app opens** so verified updates download in the background
    and install when you fully exit, or use **Restart to update** to apply one immediately.
 
-> **SmartScreen:** v0.24.1 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
+> **SmartScreen:** v0.25.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
 > Verify the file's SHA-256 against SHA256SUMS.txt, then choose **More info → Run anyway**. In-app updates avoid the browser prompt; the real fix is trusted code signing.
 > See [Code signing and SmartScreen](docs/CODE_SIGNING.md) and [Troubleshooting](docs/TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 
