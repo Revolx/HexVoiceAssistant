@@ -96,6 +96,7 @@ $catalog = @(
     [pscustomobject]@{ Name = "state_run"; Tier = "extended"; Type = "ps1"; File = "state_run.ps1"; What = "Assistant lifecycle against the fake API: stale consent, PTT, unavailable" },
     [pscustomobject]@{ Name = "e2e_run"; Tier = "extended"; Type = "py"; File = "e2e_run.py"; What = "Hands-free end-to-end wake/command/silence/stop scenarios via the fake API" },
     [pscustomobject]@{ Name = "watchdog_run"; Tier = "extended"; Type = "py"; File = "watchdog_run.py"; What = "Stalled-model partial watchdog error handling" },
+    [pscustomobject]@{ Name = "update_check_run"; Tier = "extended"; Type = "ps1"; File = "update_check_run.ps1"; What = "Installed-mode update check while hands-free is active against a loopback 404 feed: enabled button, up to date, recheck, listening undisturbed" },
     [pscustomobject]@{ Name = "running_apps_run"; Tier = "extended"; Type = "ps1"; File = "running_apps_run.ps1"; What = "Running-app focus/close via injected fixture: open/switch focus, confirm close of a harmless process, history" },
     [pscustomobject]@{ Name = "system_actions_run"; Tier = "extended"; Type = "ps1"; File = "system_actions_run.ps1"; What = "Built-in media/volume/system controls in dry-run: media keys, exact volume, themed confirm/cancel, shutdown/cancel/restart/sleep/sign-out, play Spotify focus, history" },
     [pscustomobject]@{ Name = "ptt_volume_history_run"; Tier = "interactive"; Type = "ps1"; File = "ptt_volume_history_run.ps1"; What = "Push-to-talk Ctrl+Alt hotkey + volume history (injects global keys)" },

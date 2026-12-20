@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -117,6 +118,10 @@ internal sealed partial class MainForm : Form
     private LoadingView? _loadingView;
     private readonly Stopwatch _loadingClock = new();
     private bool _interfaceReady;
+    // Startup only: the window and all children are composed off-screen while the loading view is showing and
+    // during the swap to the workspace, so the first visible frame is the painted loading screen (never the
+    // default white client) and the reveal can never show a half-painted UI.
+    private bool _startupComposited;
 
     public MainForm(VoiceAssistantService service, CommandLineOptions options)
     {
@@ -162,7 +167,11 @@ internal sealed partial class MainForm : Form
         // Normal launches paint the loading view first and build the workspace behind it (so the first frame
         // never shows unthemed text boxes or scrollbars). Tests and tray autostarts build synchronously.
         if (UiTestMode.SkipLoading || _startMinimized) InitializeInterfaceCore();
-        else ShowLoadingView();
+        else
+        {
+            _startupComposited = true;
+            ShowLoadingView();
+        }
     }
 
     protected override bool ShowWithoutActivation => UiTestMode.Quiet || base.ShowWithoutActivation;
@@ -172,6 +181,7 @@ internal sealed partial class MainForm : Form
         get
         {
             var cp = base.CreateParams;
+            if (_startupComposited) cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED: paint bottom-to-top into one buffer
             return UiTestMode.ApplyNoActivate(cp);
         }
     }
@@ -228,6 +238,79 @@ internal sealed partial class MainForm : Form
         view.Dispose();
     }
 
+    /// <summary>
+    /// Atomically swaps the loading view for the built workspace. With WS_EX_COMPOSITED active the window and all
+    /// children are painted bottom-to-top into one buffer; we additionally freeze redraw, remove the loading view,
+    /// invalidate the whole tree, repaint everything synchronously (RedrawWindow RDW_UPDATENOW | RDW_ALLCHILDREN)
+    /// and only then release redraw and drop the temporary composited style. The first frame of the real UI is
+    /// therefore the complete, themed workspace - never the old half-painted skeleton or a white flash.
+    /// </summary>
+    private void RevealBuiltInterface()
+    {
+        if (IsDisposed) return;
+        var handle = Handle;
+        if (_loadingView is not null)
+        {
+            // Freeze redraw so nothing reaches the screen between removing the loading view and the full repaint.
+            try { StartupRevealNative.SendMessage(handle, 0x000B /* WM_SETREDRAW */, IntPtr.Zero, IntPtr.Zero); } catch { }
+            try
+            {
+                _loadingView.BringToFront();
+                RemoveLoadingView();
+                Invalidate(true);
+                foreach (Control child in Controls) child.Invalidate(true);
+            }
+            finally
+            {
+                try { StartupRevealNative.SendMessage(handle, 0x000B, new IntPtr(1), IntPtr.Zero); } catch { }
+            }
+        }
+        // Repaint the form and every child in this UI-thread turn, before any other layout work can interleave.
+        try
+        {
+            StartupRevealNative.RedrawWindow(handle, IntPtr.Zero, IntPtr.Zero,
+                0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0400); // INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW | FRAME
+        }
+        catch { }
+        if (_startupComposited)
+        {
+            _startupComposited = false;
+            try { StartupRevealNative.DropComposited(handle); } catch { }
+            Refresh();
+        }
+    }
+
+    /// <summary>Win32 helpers used only by the startup loading → workspace swap.</summary>
+    private static class StartupRevealNative
+    {
+        [DllImport("user32.dll")]
+        internal static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool RedrawWindow(IntPtr hWnd, IntPtr updateRect, IntPtr updateRegion, uint flags);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int index);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+        private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+        internal static void DropComposited(IntPtr hWnd)
+        {
+            const int GwlExStyle = -20;
+            var ex = GetWindowLongPtr(hWnd, GwlExStyle).ToInt64();
+            if ((ex & 0x02000000L) == 0) return;
+            SetWindowLongPtr(hWnd, GwlExStyle, new IntPtr(ex & ~0x02000000L));
+            // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+            SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
+        }
+    }
+
     private async Task BuildInterfaceWithLoadingAsync()
     {
         try
@@ -238,10 +321,14 @@ internal sealed partial class MainForm : Form
             if (IsDisposed) return;
             MaybeCaptureUiForTest("loading");
             InitializeInterfaceCore();
-            if (_loadingView is not null) _loadingView.BringToFront();
-            RemoveLoadingView();
-            Refresh();
+            // Hidden-page prelayout is expensive (the Hands-free page alone measured ~420 ms). Do not let it
+            // start until the built UI has been revealed and painted its first frame.
+            _prelayoutTimer?.Stop();
+            _prelayoutQueue.Clear();
+            RevealBuiltInterface();
             RunPostShowStartup();
+            // Warm the hidden pages once the first real frame is on screen (after this paint turn).
+            BeginInvoke(new Action(() => { if (!IsDisposed && _interfaceReady) SchedulePagePrelayout(); }));
         }
         catch (Exception ex)
         {

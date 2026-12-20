@@ -442,6 +442,11 @@ internal sealed partial class MainForm
         var canStart = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted && !_micTestRecording && !_micTestPlaying;
         var canStop = active && state != AssistantState.Stopping && !_shutdownStarted;
         var canMaintain = !active && !_maintenanceBusy && !_updateFlowRunning && installed && !_shutdownStarted;
+        // Checking for updates never touches the microphone or the assistant, so it is allowed while the assistant
+        // is active (hands-free users should be able to re-check any time, including when up to date). Only a
+        // staged "Restart to update" still needs the assistant stopped; uninstall keeps using canMaintain.
+        var canCheckUpdates = installed && !_maintenanceBusy && !_updateFlowRunning && !_shutdownStarted
+            && (_pendingUpdatePath is null || !active);
         var canChangeSettings = !_maintenanceBusy && !_shutdownStarted;
 
         var updateDownloading = _updatePanelState == UpdatePanelState.Downloading;
@@ -449,14 +454,14 @@ internal sealed partial class MainForm
         _trayUpdateItem.Text = _pendingUpdatePath is not null ? "Restart to update" : "Check for updates";
         _startButton.Enabled = canStart;
         _stopButton.Enabled = canStop;
-        _checkUpdatesButton.Enabled = canMaintain;
+        _checkUpdatesButton.Enabled = canCheckUpdates;
         _uninstallButton.Enabled = canMaintain;
         _addCommandButton.Enabled = !_commandsLoadFailed && !_maintenanceBusy && !_shutdownStarted;
         _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _openLogsButton.Enabled = !_shutdownStarted;
         _trayStartItem.Enabled = canStart;
         _trayStopItem.Enabled = canStop;
-        _trayUpdateItem.Enabled = canMaintain;
+        _trayUpdateItem.Enabled = canCheckUpdates;
         _startWithWindowsToggle.Enabled = installed && canChangeSettings;
         _updateOnLaunchToggle.Enabled = installed && canChangeSettings;
         _minimizeToggle.Enabled = canChangeSettings;
@@ -471,11 +476,11 @@ internal sealed partial class MainForm
     {
         if (_updatesNote is null || _advancedNote is null) return;
 
-        _updatesNote.Text = active
-            ? "Stop the assistant to check for updates. Updates are downloaded from GitHub Releases and verified before they run."
-            : "Updates are downloaded from GitHub Releases and verified before they run.";
-        _updatesNote.Tag = active ? "warning" : "muted";
-        _updatesNote.ForeColor = active ? _palette.Warning : _palette.TextSecondary;
+        // Update checks work while the assistant is running (they never stop or interrupt listening), so the
+        // note no longer asks the user to stop first. Uninstall still requires stopping (see _advancedNote).
+        _updatesNote.Text = "You can check for updates while the assistant is running. Updates are downloaded from GitHub Releases and verified before they run.";
+        _updatesNote.Tag = "muted";
+        _updatesNote.ForeColor = _palette.TextSecondary;
 
         _advancedNote.Text = active
             ? "Stop the assistant to uninstall it. Uninstalling asks whether to also remove your settings, logs, and command mappings."
