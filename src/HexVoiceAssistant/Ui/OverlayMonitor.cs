@@ -52,6 +52,20 @@ internal static class OverlayMonitor
     public static bool IsUsableRect(Rectangle rect) => rect.Width > 0 && rect.Height > 0;
 
     /// <summary>
+    /// Live overlay rule: the assistant's own main window decides first while it is visible (the bubble belongs
+    /// with the window the user is using; a full-screen browser on another monitor may hold the OS foreground even
+    /// while the app and cursor are on a second screen). Once the main window is minimized/hidden, fall back to the
+    /// foreground-window → cursor → primary order of <see cref="Choose"/>.
+    /// </summary>
+    public static OverlayScreen ChoosePreferred(IReadOnlyList<OverlayScreen>? screens, Rectangle? mainWindow, Rectangle? foregroundWindow, Point? cursor)
+    {
+        if (screens is null || screens.Count == 0) return DefaultScreen();
+        if (mainWindow is { } main && IsUsableRect(main) && FindScreenForRect(screens, main) is { } byMain)
+            return byMain;
+        return Choose(screens, foregroundWindow, cursor, null);
+    }
+
+    /// <summary>
     /// Pure monitor choice. <paramref name="foregroundWindow"/> and <paramref name="fallbackWindow"/> are screen-space
     /// rectangles; callers pass null for the foreground when it is the shell/desktop or otherwise unusable.
     /// </summary>
@@ -125,7 +139,7 @@ internal static class OverlayMonitor
 
     // ----- live screen / window selection -----
 
-    /// <summary>Resolves the active monitor from the current foreground window, cursor, main window and primary screen.</summary>
+    /// <summary>Resolves the overlay monitor: main app window when visible, else foreground window → cursor → primary.</summary>
     public static OverlayScreen ActiveScreen(Form? exclude = null)
     {
         OverlayScreen[] screens;
@@ -145,7 +159,7 @@ internal static class OverlayMonitor
         }
         if (screens.Length == 0) return DefaultScreen();
 
-        return Choose(screens, TryForegroundWindowRect(), TryCursorPosition(), TryMainWindowRect(exclude));
+        return ChoosePreferred(screens, TryMainWindowRect(exclude), TryForegroundWindowRect(), TryCursorPosition());
     }
 
     /// <summary>

@@ -57,7 +57,7 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `commands_run` | Commands page: search, real app icons + built-in glyph resolution; modal Add/Edit command editor (sectioned layout, header naming the command, category chips + grouped All sections, List/Compact icon-tile app picker, Cancel/Escape, owner-monitor centering); add/edit/remove, restore defaults, corrupt-file recovery |
 | `microphone_run` | Hands-free microphone picker, consent, fake hear-yourself recording/playback with live dBFS input/playback monitor, Pause/Resume/Stop, controls disabled while active |
 | `ui_run` | Main window, navigation, consent, start/stop, phrases/grace slider (UIA RangeValue + keyboard steps; 500 ms default), short-wake tip (visible for `test`, absent for two-word, reset clears), settings hints, hands-free/PTT states (no overlay while waiting), clickable Microphone header chip, wide two-column layout |
-| `speech_bubble_run` | Triggered Hex-style speech bubble + wake diagnostics: first a no-wake session (`hello there`) then delayed wake (`test`); diagnostics in Home/Hands-free UI with HH:mm:ss, no pre-wake text in UIA/log, short-wake tip visible, wake confirmation replaces failure, notices clear; hidden while waiting, compact 460×46 capsule appears after wake, dot-scope animation between frames, off-screen, fades/hides, command ran, no compact wave in default mode |
+| `speech_bubble_run` | Triggered Hex-style speech bubble + 0.26 wake diagnostics (3 sessions): ambient `hello there` → discarded/log-only with no diagnostic on Home or Hands-free; near-miss `tests hello there` (wake `test`) → Hands-free-only diagnostic with HH:mm:ss, Home stays normal, no pre-wake text in UIA/log, replaced by wake confirmation; wake `test open example app` → hidden while waiting, compact 460×46 capsule, dot-scope animation between frames, off-screen, fades/hides, command ran, no compact wave in default mode; short-wake tip visible and notices clear |
 | `volume_history_run` | Hands-free fake-API run: wake/command/silence, compact wave only while triggered (hidden while waiting; speech bubble absent in compact mode), Start Menu fallback, Home history |
 | `audio_info_run` | "How hands-free handles audio" dialog (Close-only) and consent flow in off/busy/already-on states |
 | `hotkey_guard_run` | Push-to-talk capture/reset (Ctrl + Alt default, single-key Ctrl + key, legacy migration), separate Hex dictation shortcut control (read/change/default/overlap rejection), chosen-chord guard, temporary rebind, restore, crash-recovery backup |
@@ -73,6 +73,7 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `state_run` (PS) | Assistant lifecycle against the fake API: stale consent, PTT default, unavailable local API |
 | `e2e_run.py` | Hands-free end-to-end wake/command/silence/stop scenarios, marker execution, log privacy checks |
 | `watchdog_run.py` | Stalled-model partial watchdog error, single error and cancel |
+| `running_apps_run` (PS) | Running-app support via deterministic `HEXVOICE_E2E_RUNNING_APPS` fixture + harmless ping helper: `open` focuses the existing window, `switch to` alias, `close` asks and closes the matched app, no duplicate launch/Start Menu fallback, Home history/log checks |
 
 ### Interactive / VM only — never in the default core suite
 

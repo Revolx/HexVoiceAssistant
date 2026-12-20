@@ -294,6 +294,37 @@ public class OverlayMonitorTests
         }
     }
 
+    // ----- 0.26.0 live rule: main app window's monitor first, then foreground → cursor → primary -----
+
+    [Fact]
+    public void ChoosePreferred_VisibleMainWindowOnRight_WinsOverForegroundOnLeft()
+    {
+        // Live probe finding: a full-screen Chrome window on the LEFT primary can hold the OS foreground while the
+        // main app window (and cursor) are on the RIGHT; the bubble belongs with the app window the user opened.
+        var chromeLeft = new Rectangle(-8, -8, 2576, 1408);
+        Assert.Equal(Right, OverlayMonitor.ChoosePreferred(Dual(), RightWindow, chromeLeft, new Point(3000, 300)));
+        Assert.Equal(Right, OverlayMonitor.ChoosePreferred(Dual(), RightWindow, LeftWindow, new Point(300, 300)));
+    }
+
+    [Fact]
+    public void ChoosePreferred_NoVisibleMainWindow_UsesForegroundThenCursor()
+    {
+        Assert.Equal(Left, OverlayMonitor.ChoosePreferred(Dual(), null, LeftWindow, new Point(3000, 300)));
+        Assert.Equal(Right, OverlayMonitor.ChoosePreferred(Dual(), null, null, new Point(3000, 300)));
+        Assert.Equal(Left, OverlayMonitor.ChoosePreferred(Dual(), null, null, new Point(300, 300)));
+    }
+
+    [Fact]
+    public void ChoosePreferred_InvalidMainWindowOrSingleMonitor_FallsBackSafely()
+    {
+        var zero = new Rectangle(0, 0, 0, 0);
+        var offScreen = new Rectangle(-9000, 100, 500, 500);
+        Assert.Equal(Left, OverlayMonitor.ChoosePreferred(Dual(), zero, LeftWindow, new Point(3000, 300)));
+        Assert.Equal(Left, OverlayMonitor.ChoosePreferred(Dual(), offScreen, LeftWindow, new Point(3000, 300)));
+        Assert.Equal(Left, OverlayMonitor.ChoosePreferred(new[] { Left }, RightWindow, null, null));
+        Assert.Equal(OverlayMonitor.ChoosePreferred(null, RightWindow, LeftWindow, null).Bounds, OverlayMonitor.ChoosePreferred(Array.Empty<OverlayScreen>(), null, null, null).Bounds);
+    }
+
     // ----- light runtime smoke tests for the Win32 wrappers (never assert which monitor is active) -----
 
     [Fact]

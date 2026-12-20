@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.25.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.26.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.25.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.25.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.25.0.0** and ProductVersion **0.25.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.26.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.26.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.26.0.0** and ProductVersion **0.26.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.25.0",
-  "title": "Faster automatic hands-free ending (0.50 s default) and wake diagnostics",
+  "version": "0.26.0",
+  "title": "Running-app open/close, a proper command editor with app categories, quieter wake hints, and overlays on the right monitor",
   "changes": [
-    "Hands-free ends automatically after 0.50 s now (was 0.75 s; default only, slider unchanged). A privacy-safe wake diagnostic says when speech was heard but did not start with the wake phrase, a brief confirmation says when the wake phrase was heard, and a short one-word wake phrase shows a tip.",
+    "Open and close apps that are already running (switch to the existing window or confirm-close), a rebuilt 960x820 command editor with app categories and a List/Compact picker, near-miss-only wake diagnostics on the Hands-free page, and floating bubbles that follow the active monitor.",
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.25.0 release notes](#0250-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.26.0 release notes](#0260-release-notes).
 
 ### How the app decides what to show
 
@@ -145,8 +145,21 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.26.0 release notes
+
+**0.26.0 — current release**
+
+- **Open / switch to / focus / go to / close applications that are already running.** `Open <name>` (and `Switch to <name>`, `Focus <name>`, `Go to <name>`) now looks through visible running windows — matching window titles, program names and app/product names, normalized and scored exact > prefix > whole word — and **switches to the existing window** instead of launching a duplicate. No command mapping needed. `Close <name>` can match a running app without a close-process mapping: it uses the normal confirmation dialog and then closes only the matched app's window-owning process(es) (PID-reuse checked; our app, shell/system windows/processes and UWP-hosted windows are excluded; ambiguous or low-score matches are refused). Configured commands and Start Menu launching stay; a mapped **open** checks running matches first. Results read `Switched to … (running)` / `Closed … (running)`; logs `FOCUS_RUNNING` / `CLOSE_RUNNING` with app name only. Harness seam `HEXVOICE_E2E_RUNNING_APPS` sets a deterministic fixture; quiet runs never enumerate the real desktop.
+- **Start Menu stale-shortcut fix (your "Open Roblox" failure).** The log showed `APP_OPEN_FAILED Roblox … Roblox.lnk … The operation was canceled by the user`: the top-level shortcut pointed at an old, missing Roblox version while the valid `Roblox\Roblox Player.lnk` existed. Shortcut selection is now candidate-aware: a `.lnk` whose resolved target file is missing is skipped; valid exact matches (or a valid same-name-family shortcut such as Roblox Player) win. Running Roblox is now focused instead of launched. Tests include `HEXVOICE_START_MENU_SHORTCUT_TARGETS`.
+- **Command editor: a real separate modal, redesigned, with app categories and a compact view.** **Edit** opens a **960×820 modal window** centred on the owner window's **current monitor** (header with app icon, `EDITING COMMAND` / `NEW COMMAND` badge, accent strip, two section cards, footer "Nothing changes until you choose Save command", owner disabled, topmost+foreground). The Commands page is never edited inline; Cancel/Esc leaves the file untouched. The app picker is now 192px tall with **category chips** — All, Browsers, Communication, Games, Media, Productivity, Utilities, Other (conservative name/alias/target classifier; unknown → Other) — grouped category headers with counts, and a **List / Compact** toggle: Compact is a 4-column icon tile grid showing about twice as many apps as List. Search + category + view combine; category filter wins before fuzzy ranking; keyboard navigation, tooltips, accessible List/ListItem names and existing selection behaviour are preserved. A `CommandAppListBox` owns the new `CommandAppTileGrid`; list icon/selection behavior and the 60-app cap removal stay.
+- **Wake diagnostics no longer nag while you are just listening.** The v0.25 no-wake notice appeared for every ambient discard and replaced Home status. Now `HandsFreeDiagnostics.LooksLikeWakeAttempt` gates it: only a plausible **near miss** of the wake phrase (first word equals the wake word or is a ≥3-char prefix, or within edit distance 1/2 for short/long words, or a one-edit multi-word opening; e.g. `ref …`/`red …` for **rev**, `tests …` for **test**) shows the notice — for **8 s** (was 10 s) and **only in the Hands-free page mode hint**. Ordinary ambient speech stays log-only (`HANDSFREE_DISCARDED: reason=no-wake` unchanged, metadata only) and shows nothing. **Home status is never replaced** by a wake diagnostic (removed entirely); `Wake phrase heard at HH:mm:ss.` (4 s) is Hands-free-only too. Text and privacy are unchanged: configured wake phrase + local time only, never pre-wake words, in memory only, not logged; clear rules unchanged.
+- **Floating bubble/wave now follows the active monitor.** Root cause of the "I can't see the bubble when talking": both overlays used `Screen.PrimaryScreen`. Your live layout has primary LEFT (0,0,2560,1440) and secondary RIGHT (2560,-5,2560,1440); your app window was at x=3300-4380 on the right, while the bubble was at (24,24)-(484,70) on the left. New `OverlayMonitor` chooses the **main app window's monitor while it is visible**, then the foreground window's monitor (shell/desktop/unknown → cursor → primary), recomputes on every show/update, keeps all six corners relative to that monitor's working area (24px margin, DPI scaled), re-asserts topmost without activating, and re-fits on DPI change. A visible multi-monitor probe on this desktop (app window on RIGHT, cursor right, a full-screen Chrome window on LEFT holding the foreground) then placed the bubble at (4636,1317) on the RIGHT monitor; the first foreground-only rule had still put it on the left Chrome screen, so the live probe drove this app-window-first priority. Fixes HandsFreeBubble, VolumeBubble, and the test-only tray-preview clamp; no focus stealing. New overlay-monitor tests (+35 cases) cover the right-monitor root case, negative Top, shell/cursor fallbacks, corners, clamping and 96/120/144 DPI.
+- **Tests (0.26.0):** unit **1629 → 1768** (+139: running-app catalog/matching/fixture/shortcut-validity 20, app categories 50, wake near-miss/runner 34, overlay-monitor 35). Quiet full suite **558 → 608 checks / 15 harnesses** (`commands_run` 64 → 94, `speech_bubble_run` 26 → 34, new `running_apps_run` 12; other harnesses unchanged: microphone 49, ui_run 76, custom_theme 69, volume_history 16, audio_info 27, hotkey_guard 132, scrollbar 10, whats_new 12, quiet_polish 20, state 22, e2e 28, watchdog 7). Real non-quiet editor probes confirmed the dialog opens as its own modal on DISPLAY2 (owner disabled), centered on the owner monitor; Cancel/Esc unchanged; Save renames. The bubble fix is unit-tested for the exact reported layout and will be confirmed with a visible probe.
+- **Unchanged:** 0.50 s silence default/migration, short-wake tip (still a Hands-free-page label), Hex hand-off hotfix (0.24.1), 0.24.0 endpoint/bubble features, themes, icons, microphone monitor, license/fingerprint, SmartScreen unsigned. No adaptive early finish.
+
 ## 0.25.0 release notes
 
+**0.25.0 — previous release**
 **0.25.0 — current release**
 
 - **Faster automatic ending: default silence grace is now 0.50 s** (was 0.75 s). The 0.25–10 s slider (250 ms steps), stop phrase, 30 s limit and wake/stop logic are unchanged. On the first 0.25.0 launch, installs that still had the old 0.75 s default move to 500 ms once (`SETTINGS_MIGRATED`); values the user changed (250, 500, 1000, 7000, 10000, …) are kept. A user who deliberately picked 750 ms also moves to 500 ms because it cannot be told apart from the old default. New installs start at 500 ms.
@@ -292,8 +305,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.25.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.25.1 is offered to a 0.25.0 app; v0.25.0 is not.
+- Confirm the running version on **Updates**. v0.26.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.26.1 is offered to a 0.26.0 app; v0.26.0 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.
