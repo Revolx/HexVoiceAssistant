@@ -226,6 +226,104 @@ public static class RunningAppCatalog
         return targetPid != 0 && foregroundPid == targetPid;
     }
 
+    /// <summary>Outcome of a "minimize/hide &lt;app&gt;" lookup + window minimize.</summary>
+    public enum RunningAppMinimizeOutcome
+    {
+        Minimized,
+        Failed,
+        Ambiguous,
+        NotRunning,
+    }
+
+    public sealed record RunningAppMinimizeResult(
+        RunningAppMinimizeOutcome Outcome,
+        RunningApp? App = null,
+        RunningAppWindow? BestWindow = null,
+        string? Detail = null,
+        IReadOnlyList<string>? Candidates = null);
+
+    /// <summary>
+    /// Resolves "minimize/hide &lt;app&gt;" against the running windows (request, then mapped name/aliases/process
+    /// names) and minimizes the best matching visible top-level window. No launch, no confirmation. Ambiguous
+    /// matches do nothing; shell/system/own-app windows are already excluded by Find. The window operation is
+    /// injectable so tests never touch real windows.
+    /// </summary>
+    public static RunningAppMinimizeResult MinimizeForRequests(
+        IReadOnlyList<RunningAppWindow> windows,
+        IEnumerable<string?> requestedNames,
+        Func<long, bool>? minimizeWindow = null)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        RunningAppMatch? ambiguous = null;
+        foreach (var name in requestedNames)
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            if (!seen.Add(VoiceCommandText.Normalize(name))) continue;
+            var match = Find(windows, name);
+            if (match.Kind == RunningAppMatchKind.Match)
+            {
+                var ok = TryMinimize(match, minimizeWindow);
+                var detail = match.App is null || match.BestWindow is null
+                    ? null
+                    : "pid=" + string.Join(",", match.App.ProcessIds) + "; hwnd=" + match.BestWindow.Hwnd;
+                return new RunningAppMinimizeResult(
+                    ok ? RunningAppMinimizeOutcome.Minimized : RunningAppMinimizeOutcome.Failed,
+                    match.App,
+                    match.BestWindow,
+                    ok ? detail : "Windows did not minimize the window.");
+            }
+            if (match.Kind == RunningAppMatchKind.Ambiguous) ambiguous ??= match;
+        }
+        if (ambiguous is not null)
+        {
+            return new RunningAppMinimizeResult(
+                RunningAppMinimizeOutcome.Ambiguous,
+                Candidates: (ambiguous.Candidates ?? Array.Empty<RunningApp>()).Select(app => app.DisplayName).ToArray());
+        }
+        return new RunningAppMinimizeResult(RunningAppMinimizeOutcome.NotRunning);
+    }
+
+    /// <summary>Minimizes a matched window; injectable window op for tests, otherwise the real ShowWindow path.</summary>
+    public static bool TryMinimize(RunningAppMatch match, Func<long, bool>? minimizeWindow = null)
+    {
+        if (match.Kind != RunningAppMatchKind.Match || match.BestWindow is null) return false;
+        var minimize = minimizeWindow ?? MinimizeWindow;
+        try
+        {
+            return minimize(match.BestWindow.Hwnd);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Minimizes a visible top-level window (SW_MINIMIZE) and verifies IsIconic. Already-minimized counts as
+    /// success. Falls back to ShowWindowAsync if the synchronous call did not make the window iconic.
+    /// </summary>
+    public static bool MinimizeWindow(long hwnd)
+    {
+        var handle = new IntPtr(hwnd);
+        if (hwnd == 0 || !NativeMethods.IsWindow(handle)) return false;
+        if (NativeMethods.IsIconic(handle)) return true;
+        try
+        {
+            NativeMethods.ShowWindow(handle, NativeMethods.SwMinimize);
+            for (var attempt = 0; attempt < 20; attempt++)
+            {
+                if (NativeMethods.IsIconic(handle)) return true;
+                if (attempt == 3) NativeMethods.ShowWindowAsync(handle, NativeMethods.SwMinimize);
+                Thread.Sleep(20);
+            }
+            return NativeMethods.IsIconic(handle);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Closes only the matched app's process ids (never the shell/system or this app). With an injected kill/metadata
     /// delegate this is pure/testable; by default it re-reads the process name before killing to avoid PID reuse.

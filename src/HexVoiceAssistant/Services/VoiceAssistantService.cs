@@ -824,6 +824,10 @@ public sealed class VoiceAssistantService : IDisposable
                 });
                 break;
 
+            case VoiceActionKind.MinimizeApplication:
+                MinimizeNamedApplication(action, Record);
+                break;
+
             case VoiceActionKind.LockComputer:
                 RunAction("ACTION LOCK", "Locked the computer", null, () =>
                 {
@@ -950,6 +954,57 @@ public sealed class VoiceAssistantService : IDisposable
             record,
             SetState);
         await executor.ExecuteAsync(command, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// "minimize/minimise/hide <app>": minimize the best visible running window for a catalog-mapped or merely
+    /// running app. No launch, no confirmation; ambiguous/not-running/minimize-error are clear handled failures.
+    /// </summary>
+    private void MinimizeNamedApplication(VoiceAction action, Action<string, bool, string?> record)
+    {
+        var target = (action.Target ?? action.App?.Name ?? string.Empty).Trim();
+        var names = new List<string?>();
+        if (target.Length > 0) names.Add(target);
+        if (action.App is not null)
+        {
+            names.Add(action.App.Name);
+            names.AddRange(action.App.Aliases);
+            names.AddRange(action.App.ProcessNames.Select(RunningAppCatalog.CleanProcessName));
+        }
+
+        var result = RunningAppCatalog.MinimizeForRequests(RunningAppCatalog.Enumerate(), names);
+        switch (result.Outcome)
+        {
+            case RunningAppCatalog.RunningAppMinimizeOutcome.Minimized:
+            {
+                var name = result.App?.DisplayName ?? target;
+                AppLog.Info("MINIMIZE_RUNNING " + name + " (running) " + result.Detail);
+                Notify("Minimized " + name + ".");
+                record("Minimized " + name + " (running)", true, result.Detail);
+                break;
+            }
+            case RunningAppCatalog.RunningAppMinimizeOutcome.Ambiguous:
+            {
+                var candidates = string.Join(", ", result.Candidates ?? Array.Empty<string>());
+                AppLog.Warn("MINIMIZE_AMBIGUOUS " + target + ": " + candidates);
+                Notify("I found more than one running app matching " + target + ". Say the full app name.");
+                record("Couldn't tell which running app to minimize", false, candidates);
+                break;
+            }
+            case RunningAppCatalog.RunningAppMinimizeOutcome.Failed:
+            {
+                var name = result.App?.DisplayName ?? target;
+                AppLog.Warn("MINIMIZE_FAILED " + name + ": " + result.Detail);
+                Notify("I found " + name + " but couldn't minimize it.");
+                record("Couldn't minimize " + name, false, result.Detail);
+                break;
+            }
+            default:
+                AppLog.Info("MINIMIZE_NOT_RUNNING " + target);
+                Notify(target + " doesn't appear to be running.");
+                record("Couldn't minimize " + target, false, "No matching running window was found.");
+                break;
+        }
     }
 
     private void ReloadConfigIfChanged()
