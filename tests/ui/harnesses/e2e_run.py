@@ -79,7 +79,7 @@ settings = {
     "AcceptedLicenseVersion": "1.0.0",
     "AcceptedLicenseFingerprint": "4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1",
     "LicenseAcceptedAtUtc": "2026-12-18T00:00:00+00:00",
-    "ActivationMode": "OpenMic", "WakePhrase": "hey pc", "StopPhrase": "stop listening", "SilenceGraceSeconds": 2,
+    "ActivationMode": "OpenMic", "WakePhrase": "hey pc", "StopPhrase": "stop listening", "SilenceGraceMilliseconds": 2000,
     "HandsFreeConsentVersion": "1", "HandsFreeConsentAcceptedAtUtc": "2026-12-18T00:00:00+00:00"
 }
 with open(os.path.join(DATA, "app-settings.json"), "w", encoding="utf-8") as f: json.dump(settings, f, indent=2)
@@ -178,6 +178,8 @@ try:
     cli = read_jsonl(CLI_LOG)
     check("no CLI dictation started in hands-free", not any("dictation" in " ".join(map(str, c.get("args", []))) for c in cli), cli)
     check("CLI status checked", any("status" in " ".join(map(str, c.get("args", []))) for c in cli), cli)
+    # The handoff hook is gated off in quiet/fake-Hex runs: no global keyboard hook, no ARM/STARTED logs.
+    check("hands-free Hex shortcut handoff is skipped in fake-Hex runs", "HEX_SHORTCUT_HANDOFF_SKIPPED: reason=test-environment" in logtext and "HEX_SHORTCUT_HANDOFF_ARMED" not in logtext, [l for l in logtext.splitlines() if "HEX_SHORTCUT_HANDOFF" in l])
     # graceful close
     # Quiet mode has ShowInTaskbar=false, so taskkill /PID does not reach the window: post WM_CLOSE ourselves.
     wm_close_sent = close_main_window(proc.pid)

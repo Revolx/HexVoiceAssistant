@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -5,10 +6,22 @@ using System.Windows.Forms;
 
 namespace HexVoiceAssistant;
 
+/// <summary>Which moment of a triggered hands-free command the speech bubble is showing.</summary>
+internal enum SpeechBubblePhase
+{
+    Recording,
+    Transcribing,
+    Processing,
+}
+
 /// <summary>
-/// Small always-on-top, click-through status bubble shown while hands-free mode is active.
-/// It never activates or takes focus. Pre-wake text never reaches this type; callers only pass
-/// post-wake captions or command text.
+/// Compact, click-through, always-on-top Hex-style speech bubble shown only while a hands-free
+/// command has actually been triggered (after the wake phrase), through Recording, Transcribing
+/// and Processing. Passive listening shows no bubble at all: the old permanent status panel is gone.
+/// The left side is a field of dots lit by two braided oscilloscope traces that follow the voice
+/// (a small CPU dot-scope in the spirit of Hex's recording HUD); the right side is the live caption
+/// or state. It fades and slides in on trigger and fades out when the command is handed over or the
+/// assistant stops. It never activates or takes focus.
 /// </summary>
 internal sealed class HandsFreeBubble : Form
 {
@@ -20,11 +33,29 @@ internal sealed class HandsFreeBubble : Form
     private const int WsExTransparent = 0x00000020;
     private const int WsExTopMost = 0x00000008;
 
-    private string _title = string.Empty;
-    private string _detail = string.Empty;
-    private string? _caption;
-    private Color _accent = ListeningAccent;
+    private const int LogicalWidth = 460;
+    private const int LogicalHeight = 46;
+    private const int DotColumns = 31;
+    private const int DotRows = 5;
+    private const int HistorySamples = 15;
+
+    private readonly System.Windows.Forms.Timer _frame = new() { Interval = 33 };
+    private readonly Stopwatch _clock = new();
+    private readonly double[] _history = new double[HistorySamples];
+
+    private string _text = string.Empty;
+    private SpeechBubblePhase _phase = SpeechBubblePhase.Recording;
+    private Color _accent = CapturingAccent;
+    private Color _fromAccent = CapturingAccent;
+    private Color _toAccent = CapturingAccent;
+    private double _accentMix = 1d;
     private string _position = OverlayPosition.Default;
+    private Point _anchor;
+    private double _targetLevel;
+    private double _shownLevel;
+    private double _opacity;
+    private long _hideAt;
+    private bool _hiding;
 
     public HandsFreeBubble()
     {
@@ -34,15 +65,27 @@ internal sealed class HandsFreeBubble : Form
         StartPosition = FormStartPosition.Manual;
         TopMost = true;
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(460, 92);
-        BackColor = Color.FromArgb(22, 25, 35);
+        ClientSize = new Size(LogicalWidth, LogicalHeight);
+        BackColor = Color.FromArgb(18, 21, 29);
         DoubleBuffered = true;
+        Opacity = 0.01;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         AccessibleName = "Hands-free status";
         AccessibleRole = AccessibleRole.StatusBar;
+        _frame.Tick += (_, _) => Animate();
     }
 
     protected override bool ShowWithoutActivation => true;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _frame.Stop();
+            _frame.Dispose();
+        }
+        base.Dispose(disposing);
+    }
 
     protected override CreateParams CreateParams
     {
@@ -56,33 +99,74 @@ internal sealed class HandsFreeBubble : Form
 
     private float PixelScale => Math.Max(1f, DeviceDpi / 96f);
 
-    /// <summary>Updates and shows the bubble. The caller must be on the UI thread.</summary>
-    public void ShowState(string title, string detail, string? caption, Color accent)
+    /// <summary>
+    /// Shows or updates the bubble with the current triggered-state text. Caller must be on the UI thread.
+    /// </summary>
+    public void ShowSpeech(string text, SpeechBubblePhase phase, Color accent)
     {
-        _title = title;
-        _detail = detail;
-        _caption = caption;
+        _text = text?.Trim() ?? string.Empty;
+        _phase = phase;
+        if (accent != _toAccent)
+        {
+            _fromAccent = _accent;
+            _toAccent = accent;
+            _accentMix = 0d;
+        }
         _accent = accent;
+
         var s = PixelScale;
-        var width = (int)Math.Round(460 * s);
-        var height = (int)Math.Round((string.IsNullOrWhiteSpace(caption) ? 92 : 128) * s);
+        var width = (int)Math.Round(LogicalWidth * s);
+        var height = (int)Math.Round(LogicalHeight * s);
         if (ClientSize.Width != width || ClientSize.Height != height)
         {
             ClientSize = new Size(width, height);
             ApplyRegion();
         }
-        PositionOnScreen(s);
-        AccessibleDescription = title + ". " + detail + (string.IsNullOrWhiteSpace(caption) ? string.Empty : ". " + caption);
-        if (!Visible) Show();
-        else
+        _anchor = ComputeLocation(s);
+        AccessibleDescription = _text;
+        if (!Visible)
         {
+            Array.Clear(_history, 0, _history.Length);
+            _shownLevel = _targetLevel;
+            _hiding = false;
+            _opacity = 0.01;
+            _clock.Restart();
+            Location = _anchor;
+            Opacity = _opacity;
+            Show();
             TopMost = true;
-            Invalidate();
         }
+        else if (_hiding)
+        {
+            _hiding = false;
+        }
+        if (!_frame.Enabled) _frame.Start();
+        Invalidate();
     }
 
+    /// <summary>Updates the live input level without changing the bubble text.</summary>
+    public void SetLevel(double level) => _targetLevel = Math.Clamp(level, 0d, 1d);
+
+    /// <summary>Fades the bubble out; a later ShowSpeech cancels the fade.</summary>
     public void HideBubble()
     {
+        if (!Visible)
+        {
+            _frame.Stop();
+            return;
+        }
+        if (_hiding) return;
+        _hiding = true;
+        _hideAt = _clock.ElapsedMilliseconds;
+        if (!_frame.Enabled) _frame.Start();
+    }
+
+    /// <summary>Hides immediately (used on shutdown).</summary>
+    public void HideNow()
+    {
+        _frame.Stop();
+        _hiding = false;
+        Opacity = 0.01;
         if (Visible) Hide();
     }
 
@@ -94,45 +178,90 @@ internal sealed class HandsFreeBubble : Form
         Invalidate();
     }
 
-    /// <summary>Updates the preferred screen position (safe while hidden or visible).</summary>
-    public void SetPosition(string? position)
+    private void Animate()
     {
-        _position = OverlayPosition.Normalize(position);
-        if (IsHandleCreated) PositionOnScreen(PixelScale);
+        var now = _clock.ElapsedMilliseconds;
+        if (_hiding)
+        {
+            var t = Math.Clamp((now - _hideAt) / 120d, 0d, 1d);
+            _opacity = 0.01 + (0.99 * (1d - t));
+            Opacity = _opacity;
+            if (t >= 1d)
+            {
+                _frame.Stop();
+                _hiding = false;
+                if (Visible) Hide();
+                Opacity = 0.01;
+                return;
+            }
+            Invalidate();
+            return;
+        }
+
+        var appear = Math.Clamp(now / 170d, 0d, 1d);
+        var eased = 1d - Math.Pow(1d - appear, 3d);
+        _opacity = 0.01 + (0.99 * eased);
+        Opacity = _opacity;
+        UpdateLocation(eased);
+
+        var smoothing = _targetLevel > _shownLevel ? 0.6 : 0.2;
+        _shownLevel += (_targetLevel - _shownLevel) * smoothing;
+        if (Math.Abs(_targetLevel - _shownLevel) < 0.003) _shownLevel = _targetLevel;
+        for (var i = HistorySamples - 1; i > 0; i--) _history[i] = _history[i - 1];
+        _history[0] = _shownLevel;
+
+        // Smoothly blend the accent (teal listening/capturing -> violet processing if ever needed).
+        if (_accentMix < 1d)
+        {
+            _accentMix = Math.Min(1d, _accentMix + 0.16d);
+            _accent = Blend(_fromAccent, _toAccent, _accentMix);
+        }
+        Invalidate();
     }
 
-    private void PositionOnScreen(float s)
+    private void UpdateLocation(double eased)
     {
-        // Quiet tests must not put a topmost bubble on the user's desktop; keep it with the off-screen test window.
         if (UiTestMode.Quiet)
         {
             Location = UiTestMode.Offscreen;
             return;
         }
+        // A small slide-up as it appears, settling exactly on the user's chosen anchor.
+        var slide = (int)Math.Round((1d - eased) * 8d * PixelScale);
+        var target = new Point(_anchor.X, _anchor.Y + slide);
+        if (Location != target) Location = target;
+    }
+
+    /// <summary>Updates the preferred screen position (safe while hidden or visible).</summary>
+    public void SetPosition(string? position)
+    {
+        _position = OverlayPosition.Normalize(position);
+        _anchor = ComputeLocation(PixelScale);
+        if (IsHandleCreated && Visible && !_hiding && !UiTestMode.Quiet) Location = _anchor;
+    }
+
+    private Point ComputeLocation(float s)
+    {
+        if (UiTestMode.Quiet) return UiTestMode.Offscreen;
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-        Location = OverlayPosition.Compute(area, Size, s, _position);
+        return OverlayPosition.Compute(area, Size, s, _position);
+    }
+
+    private void PositionOnScreen(float s)
+    {
+        _anchor = ComputeLocation(s);
+        if (UiTestMode.Quiet) { Location = UiTestMode.Offscreen; return; }
+        if (!_hiding) Location = _anchor;
     }
 
     private void ApplyRegion()
     {
         if (Width <= 0 || Height <= 0) return;
-        var radius = (int)Math.Round(16 * PixelScale);
-        using var path = RoundedPath(new RectangleF(0, 0, Width, Height), radius);
+        var radius = Height / 2f;
+        using var path = UiDrawing.RoundedRect(new RectangleF(0, 0, Width, Height), radius);
         var old = Region;
         Region = new Region(path);
         old?.Dispose();
-    }
-
-    private static GraphicsPath RoundedPath(RectangleF rect, float radius)
-    {
-        var path = new GraphicsPath();
-        var r = Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2f);
-        path.AddArc(rect.X, rect.Y, r * 2f, r * 2f, 180f, 90f);
-        path.AddArc(rect.Right - r * 2f, rect.Y, r * 2f, r * 2f, 270f, 90f);
-        path.AddArc(rect.Right - r * 2f, rect.Bottom - r * 2f, r * 2f, r * 2f, 0f, 90f);
-        path.AddArc(rect.X, rect.Bottom - r * 2f, r * 2f, r * 2f, 90f, 90f);
-        path.CloseFigure();
-        return path;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -141,33 +270,99 @@ internal sealed class HandsFreeBubble : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         var s = PixelScale;
-        float left = 18f * s;
-        float right = Width - 18f * s;
+        var w = Width;
+        var h = Height;
 
-        using (var background = new SolidBrush(Color.FromArgb(22, 25, 35)))
-            g.FillRectangle(background, ClientRectangle);
-        using (var borderPath = RoundedPath(new RectangleF(0.75f * s, 0.75f * s, Width - 1.5f * s, Height - 1.5f * s), 16f * s))
-        using (var border = new Pen(Color.FromArgb(155, _accent), 1.5f * s))
-            g.DrawPath(border, borderPath);
+        using (var background = new SolidBrush(Color.FromArgb(18, 21, 29)))
+        using (var shell = UiDrawing.RoundedRect(new RectangleF(0, 0, w, h), h / 2f))
+            g.FillPath(background, shell);
+        using (var border = new Pen(Color.FromArgb(138, _accent), 1.25f * s))
+        using (var shell = UiDrawing.RoundedRect(new RectangleF(0.7f * s, 0.7f * s, w - 1.4f * s, h - 1.4f * s), (h - 1.4f * s) / 2f))
+            g.DrawPath(border, shell);
 
-        using var headerFont = new Font("Segoe UI", 8.25F, FontStyle.Bold, GraphicsUnit.Point);
-        using var titleFont = new Font("Segoe UI", 11.5F, FontStyle.Bold, GraphicsUnit.Point);
-        using var detailFont = new Font("Segoe UI", 8.75F, FontStyle.Regular, GraphicsUnit.Point);
-        using var captionFont = new Font("Segoe UI", 10.25F, FontStyle.Regular, GraphicsUnit.Point);
-        using var titleBrush = new SolidBrush(Color.FromArgb(248, 250, 252));
-        using var mutedBrush = new SolidBrush(Color.FromArgb(203, 213, 225));
-        using var accentBrush = new SolidBrush(_accent);
-        using var headerFormat = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center };
+        var plateLeft = 15f * s;
+        var plateWidth = 106f * s;
+        DrawDotScope(g, new RectangleF(plateLeft, 0f, plateWidth, h), s);
 
-        g.FillEllipse(accentBrush, left, 16f * s, 9f * s, 9f * s);
-        g.DrawString("HANDS-FREE", headerFont, accentBrush, left + 16f * s, 12.5f * s, headerFormat);
-        g.DrawString(_title, titleFont, titleBrush, new RectangleF(left, 29f * s, right - left, 25f * s), headerFormat);
-        g.DrawString(_detail, detailFont, mutedBrush, new RectangleF(left, 56f * s, right - left, 18f * s), headerFormat);
+        // A soft hairline separator between the dot scope and the live caption.
+        using (var divider = new Pen(Color.FromArgb(42, _accent), 1f * s))
+            g.DrawLine(divider, plateLeft + plateWidth + 8f * s, 13f * s, plateLeft + plateWidth + 8f * s, h - 13f * s);
 
-        if (!string.IsNullOrWhiteSpace(_caption))
+        var textLeft = plateLeft + plateWidth + 20f * s;
+        var textRight = w - 17f * s;
+        using var font = new Font("Segoe UI", 10.5F, FontStyle.Regular, GraphicsUnit.Point);
+        using var textBrush = new SolidBrush(Color.FromArgb(244, 247, 252));
+        using var format = new StringFormat
         {
-            g.FillRectangle(accentBrush, left, 86f * s, 2.5f * s, 18f * s);
-            g.DrawString(_caption, captionFont, accentBrush, new RectangleF(left + 10f * s, 83f * s, right - left - 10f * s, 24f * s), headerFormat);
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap,
+            LineAlignment = StringAlignment.Center,
+            Alignment = StringAlignment.Near,
+        };
+        var text = string.IsNullOrEmpty(_text) ? "Listening..." : _text;
+        g.DrawString(text, font, textBrush, new RectangleF(textLeft, 0f, Math.Max(1f, textRight - textLeft), h), format);
+    }
+
+    /// <summary>
+    /// Draws the small "dot scope": a field of dim dots with two braided oscilloscope traces whose
+    /// amplitude follows the smoothed input level plus the recent level history. During processing
+    /// the traces calm down and a bright shimmer sweeps across, so the bubble visibly changes
+    /// state without changing its capsule silhouette (the way Hex's HUD morphs between states).
+    /// </summary>
+    private void DrawDotScope(Graphics g, RectangleF area, float s)
+    {
+        var t = (float)_clock.Elapsed.TotalSeconds;
+        var mid = (DotRows - 1) / 2f;
+        var spacingX = (area.Width - (10f * s)) / (DotColumns - 1);
+        var spacingY = (area.Height - (17f * s)) / (DotRows - 1);
+        var startX = area.Left + (5f * s);
+        var startY = area.Top + (8.5f * s);
+        var amplitude = 0.55f + ((float)_shownLevel * 1.65f);
+        var recording = _phase == SpeechBubblePhase.Recording;
+        if (!recording) amplitude = 0.42f + ((float)_shownLevel * 0.35f);
+        var shimmerCenter = recording ? float.NaN : (float)(((t * 0.62) % 1.4) - 0.7); // sweeps left->right
+        var dotSize = 2.1f * s;
+
+        for (var c = 0; c < DotColumns; c++)
+        {
+            var u = ((c / (float)(DotColumns - 1)) * 2f) - 1f; // -1..1
+            var envelope = MathF.Exp(-(u * u) * 1.15f);
+            var env = Math.Clamp(0.28f + (0.72f * envelope), 0.1f, 1f);
+            var phaseShift = u * 3.25f;
+            var y1 = mid + (MathF.Sin((t * 5.3f) + phaseShift) * amplitude * env);
+            var y2 = mid + (MathF.Sin((t * -4.15f) + phaseShift + 1.75f) * amplitude * env);
+            // Recent level history feeds the newest side of the plate (mirrors the old wave).
+            var sampleIndex = Math.Clamp((int)MathF.Round(Math.Abs(u) * (HistorySamples - 1)), 0, HistorySamples - 1);
+            var history = (float)_history[sampleIndex];
+            var shimmer = 0f;
+            if (!float.IsNaN(shimmerCenter))
+            {
+                var d = (u * 0.82f) - shimmerCenter;
+                shimmer = MathF.Exp(-(d * d) / 0.018f);
+            }
+
+            for (var r = 0; r < DotRows; r++)
+            {
+                var dy1 = MathF.Abs(r - y1);
+                var dy2 = MathF.Abs(r - y2);
+                var lit = MathF.Max(MathF.Exp(-(dy1 * dy1) / 0.72f), MathF.Exp(-(dy2 * dy2) / 0.72f));
+                lit = Math.Clamp((lit * (0.72f + (0.38f * env))) + (shimmer * 0.85f) + (history * 0.1f), 0f, 1f);
+                var alpha = (int)Math.Clamp(36f + (219f * lit), 26f, 255f);
+                var colour = Blend(_accent, Color.FromArgb(245, 248, 255), Math.Clamp(lit * 0.62f, 0f, 1f));
+                var x = startX + (c * spacingX);
+                var y = startY + (r * spacingY);
+                using var brush = new SolidBrush(Color.FromArgb(alpha, colour));
+                g.FillEllipse(brush, x - (dotSize / 2f), y - (dotSize / 2f), dotSize, dotSize);
+            }
         }
+    }
+
+    private static Color Blend(Color a, Color b, double t)
+    {
+        t = Math.Clamp(t, 0d, 1d);
+        return Color.FromArgb(
+            (int)Math.Round(a.R + ((b.R - a.R) * t)),
+            (int)Math.Round(a.G + ((b.G - a.G) * t)),
+            (int)Math.Round(a.B + ((b.B - a.B) * t)));
     }
 }

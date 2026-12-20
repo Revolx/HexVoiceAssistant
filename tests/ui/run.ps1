@@ -86,6 +86,7 @@ $catalog = @(
     [pscustomobject]@{ Name = "microphone_run"; Tier = "core"; Type = "ps1"; File = "microphone_run.ps1"; What = "Hands-free microphone picker, consent, and fake hear-yourself test" },
     [pscustomobject]@{ Name = "ui_run"; Tier = "core"; Type = "ps1"; File = "ui_run.ps1"; What = "Main window, navigation, consent, start/stop, phrases, settings" },
     [pscustomobject]@{ Name = "custom_theme_run"; Tier = "core"; Type = "ps1"; File = "custom_theme_run.ps1"; What = "Custom accent theme: colour wheel picker, single/gradient colours, dark/light base, persistence" },
+[pscustomobject]@{ Name = "speech_bubble_run"; Tier = "core"; Type = "ps1"; File = "speech_bubble_run.ps1"; What = "Hex-style triggered speech bubble: hidden while waiting, animated dot scope only during wake/command, fades when done" },
     [pscustomobject]@{ Name = "volume_history_run"; Tier = "core"; Type = "ps1"; File = "volume_history_run.ps1"; What = "Hands-free fake-API run: volume history and mapped command execution" },
     [pscustomobject]@{ Name = "audio_info_run"; Tier = "core"; Type = "ps1"; File = "audio_info_run.ps1"; What = "How hands-free handles audio dialog and consent flow" },
     [pscustomobject]@{ Name = "hotkey_guard_run"; Tier = "core"; Type = "ps1"; File = "hotkey_guard_run.ps1"; What = "Hex shortcut guard: temporary rebind, restore, crash recovery" },

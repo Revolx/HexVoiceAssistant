@@ -45,6 +45,7 @@ public sealed class VoiceAssistantService : IDisposable
     private string? _pttMicrophoneDevice;
     private volatile bool _recording;
     private bool _handsFreeRun;
+    private HandsFreeHexShortcutListener? _hexShortcutListener;
     private AssistantState _state = AssistantState.Stopped;
     private bool _disposed;
 
@@ -100,15 +101,9 @@ public sealed class VoiceAssistantService : IDisposable
                     if (!HandsFreeSettings.IsConsentCurrent(settings))
                         throw new AssistantStartException("Hands-free needs consent. Open the Hands-free page to review and enable it.");
 
-                    var client = new HexLocalApiClient();
-                    try
+                    using (var probeClient = new HexLocalApiClient())
                     {
-                        await HandsFreeRunner.ProbeAsync(client, token).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        client.Dispose();
-                        throw;
+                        await HandsFreeRunner.ProbeAsync(probeClient, token).ConfigureAwait(false);
                     }
 
                     var options = HandsFreeRunner.OptionsFromSettings(settings);
@@ -126,16 +121,13 @@ public sealed class VoiceAssistantService : IDisposable
                     var hexCliForHud = _hex;
                     if (hexCliForHud is not null) await _hudGuard.HideAsync(hexCliForHud, token).ConfigureAwait(false);
 
-                    var runner = new HandsFreeRunner(
-                        options,
-                        client,
-                        SetState,
-                        (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
-                        Notify,
-                        ReportInputLevel);
+                    // Real hands-free runs watch Hex's own dictation shortcut so it keeps working while our
+                    // local-API service session would otherwise make Hex ignore it (see RunHandsFreeAsync).
+                    // Quiet/fake-Hex environments never install the global hook.
+                    _hexShortcutListener = await TryCreateHandsFreeShortcutListenerAsync(token).ConfigureAwait(false);
                     _handsFreeRun = true;
                     SetState(AssistantState.Starting, "Starting hands-free...");
-                    _runTask = Task.Run(() => runner.RunAsync(token), CancellationToken.None);
+                    _runTask = Task.Run(() => RunHandsFreeAsync(options, token), CancellationToken.None);
                     _ = RestoreHudWhenRunEndsAsync(_runTask);
                     AppLog.Info("Hands-free mode starting. Wake phrase configured in settings.");
                 }
@@ -153,6 +145,7 @@ public sealed class VoiceAssistantService : IDisposable
                 _runTask = null;
                 _runCts = null;
                 _handsFreeRun = false;
+                DisposeHexShortcutListener();
                 await _hudGuard.RestoreAsync().ConfigureAwait(false);
                 await RestoreShortcutsAsync().ConfigureAwait(false);
                 cts.Dispose();
@@ -163,6 +156,7 @@ public sealed class VoiceAssistantService : IDisposable
                 _runTask = null;
                 _runCts = null;
                 _handsFreeRun = false;
+                DisposeHexShortcutListener();
                 await _hudGuard.RestoreAsync().ConfigureAwait(false);
                 await RestoreShortcutsAsync().ConfigureAwait(false);
                 cts.Dispose();
@@ -213,6 +207,7 @@ public sealed class VoiceAssistantService : IDisposable
                 catch (Exception ex) { AppLog.Error("LISTENER_SHUTDOWN_ERROR: " + ex.Message); }
             }
 
+            DisposeHexShortcutListener();
             _recording = false;
             if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
             _handsFreeRun = false;
@@ -238,6 +233,7 @@ public sealed class VoiceAssistantService : IDisposable
         _runCts?.Dispose();
         _runCts = null;
         StopPushToTalkLevelMonitor();
+        DisposeHexShortcutListener();
         try { _hudGuard.RestoreAsync().GetAwaiter().GetResult(); } catch (Exception) { }
         _lifecycle.Dispose();
         GC.SuppressFinalize(this);
@@ -259,6 +255,7 @@ public sealed class VoiceAssistantService : IDisposable
         _runTask = null;
         _runCts?.Dispose();
         _runCts = null;
+        DisposeHexShortcutListener();
         _recording = false;
         if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
         _handsFreeRun = false;
@@ -271,6 +268,150 @@ public sealed class VoiceAssistantService : IDisposable
         try { await runTask.ConfigureAwait(false); }
         catch (Exception) { }
         await _hudGuard.RestoreAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Reads Hex's dictation_hotkey + shortcut_mode and installs the hands-free handoff hook (real runs only).</summary>
+    private async Task<HandsFreeHexShortcutListener?> TryCreateHandsFreeShortcutListenerAsync(CancellationToken token)
+    {
+        if (!HandsFreeHexShortcutListener.CanInstallHook())
+        {
+            AppLog.Info("HEX_SHORTCUT_HANDOFF_SKIPPED: reason=test-environment");
+            return null;
+        }
+        try
+        {
+            var hex = _hex;
+            if (hex is null) return null;
+            var bindingText = await HexShortcuts.ReadDictationBindingAsync(hex, token).ConfigureAwait(false);
+            if (!HexShortcutBinding.TryParse(bindingText, out var binding) || binding is null || !binding.IsHookCompatible)
+            {
+                AppLog.Info("HEX_SHORTCUT_HANDOFF_SKIPPED: reason=unsupported-binding; binding=" + (bindingText ?? "none"));
+                return null;
+            }
+            var modeText = await HexShortcuts.ReadShortcutModeAsync(hex, token).ConfigureAwait(false);
+            var mode = string.Equals(modeText, "toggle", StringComparison.OrdinalIgnoreCase) ? HexShortcutMode.Toggle : HexShortcutMode.Hold;
+            var listener = new HandsFreeHexShortcutListener(binding, mode, installHook: true);
+            if (!listener.Start())
+            {
+                listener.Dispose();
+                AppLog.Warn("HEX_SHORTCUT_HANDOFF_SKIPPED: reason=hook-install-failed");
+                return null;
+            }
+            AppLog.Info("HEX_SHORTCUT_HANDOFF_ARMED: mode=" + (mode == HexShortcutMode.Toggle ? "toggle" : "hold") + "; binding=" + binding.Display);
+            return listener;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("HEX_SHORTCUT_HANDOFF_SKIPPED: reason=read-failed; " + ex.Message);
+            return null;
+        }
+    }
+
+    private HandsFreeHexHandoff CreateHexHandoff(HandsFreeHexShortcutListener listener)
+    {
+        // The hook was only armed when _hex exists; the handoff acts on Hex's own dictation (native paste).
+        var actions = new HexCliDictationHandoffActions(_hex!);
+        return new HandsFreeHexHandoff(
+            actions,
+            listener,
+            listener.Binding.Display,
+            _ => _hudGuard.RestoreAsync(),
+            cancellationToken => _hudGuard.HideAsync(_hex, cancellationToken),
+            SetState,
+            Notify);
+    }
+
+    private void DisposeHexShortcutListener()
+    {
+        var listener = _hexShortcutListener;
+        _hexShortcutListener = null;
+        if (listener is null) return;
+        try { listener.Dispose(); }
+        catch (Exception ex) { AppLog.Warn("HEX_SHORTCUT_HOOK_DISPOSE_FAILED: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// Hands-free orchestration loop. Each cycle runs HandsFreeRunner against a fresh local-API client until the
+    /// run ends (error/stop) or the Hex-shortcut hook signals Start. On Start the cycle is cancelled and awaited
+    /// (so Hex's service-based dictation session is released and Hex no longer ignores its own shortcut), the
+    /// Hex dictation handoff runs (Hex records/transcribes/pastes natively), then a new hands-free cycle starts
+    /// automatically. The user's mode/settings are never changed.
+    /// </summary>
+    private async Task RunHandsFreeAsync(HandsFreeOptions options, CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var listener = _hexShortcutListener;
+                using var cycleCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var cycleToken = cycleCts.Token;
+                var client = new HexLocalApiClient();
+                var runner = new HandsFreeRunner(
+                    options,
+                    client,
+                    SetState,
+                    (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
+                    Notify,
+                    ReportInputLevel);
+                var runnerTask = Task.Run(() => runner.RunAsync(cycleToken), CancellationToken.None);
+                try
+                {
+                    if (listener is null || !listener.IsHookActive)
+                    {
+                        await runnerTask.ConfigureAwait(false);
+                        break;
+                    }
+
+                    var triggerTask = listener.WaitForTriggerAsync(token);
+                    var winner = await Task.WhenAny(runnerTask, triggerTask).ConfigureAwait(false);
+                    if (winner == runnerTask)
+                    {
+                        await runnerTask.ConfigureAwait(false);
+                        break;
+                    }
+
+                    var trigger = await triggerTask.ConfigureAwait(false);
+                    if (trigger != HexShortcutTrigger.Start)
+                    {
+                        cycleCts.Cancel();
+                        await runnerTask.ConfigureAwait(false);
+                        continue;
+                    }
+
+                    AppLog.Info("HEX_SHORTCUT_HANDOFF_PAUSE: cancelling hands-free session for Hex dictation.");
+                    // Listening (not Recording/Processing) hides the app's own speech bubble while we pause.
+                    SetState(AssistantState.Listening, "Switching to Hex dictation...");
+                    cycleCts.Cancel();
+                    await runnerTask.ConfigureAwait(false);
+                    if (token.IsCancellationRequested) break;
+
+                    var handoff = CreateHexHandoff(listener);
+                    await handoff.RunAsync(token).ConfigureAwait(false);
+                    listener.CompleteHandoff();
+                    if (token.IsCancellationRequested) break;
+                    // Loop: a fresh HexLocalApiClient/HandsFreeRunner restarts hands-free automatically.
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
+                finally
+                {
+                    cycleCts.Cancel();
+                    try { await runnerTask.ConfigureAwait(false); }
+                    catch (Exception) { }
+                }
+            }
+        }
+        finally
+        {
+            DisposeHexShortcutListener();
+        }
     }
 
     private async Task PreparePushToTalkShortcutsAsync(CancellationToken token)

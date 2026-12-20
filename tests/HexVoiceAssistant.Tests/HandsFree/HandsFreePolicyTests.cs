@@ -594,6 +594,42 @@ public class HandsFreePolicyTests
     }
 
     [Fact]
+    public void Tick_Awake_DefaultAutoEndpoint_FinishesAfter750MillisecondsOfSilence()
+    {
+        var policy = CreateAwake(Options(silenceSeconds: 0.75));
+
+        Assert.Equal(NoAction(), policy.Tick(Ms(749)));
+        Assert.True(policy.IsAwake);
+
+        var action = policy.Tick(Ms(750));
+
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), action);
+        Assert.False(policy.IsAwake);
+    }
+
+    [Fact]
+    public void DefaultOptionsFromSettings_ProduceA750MillisecondSilenceGraceThatEndsCommandsAutomatically()
+    {
+        var options = HandsFreeRunner.OptionsFromSettings(new AppSettings());
+        Assert.Equal(750, options.SilenceGrace.TotalMilliseconds);
+
+        var policy = CreateAwake(options);
+        Assert.Equal(NoAction(), policy.Tick(Ms(749)));
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(750)));
+        Assert.False(policy.IsAwake);
+    }
+
+    [Fact]
+    public void Tick_Awake_MaximumSliderEndpoint_StillWaitsTenSecondsBeforeAutoFinishing()
+    {
+        var options = HandsFreeRunner.OptionsFromSettings(new AppSettings { SilenceGraceMilliseconds = 10000 });
+        var policy = CreateAwake(options);
+
+        Assert.Equal(NoAction(), policy.Tick(Ms(9999)));
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(10000)));
+    }
+
+    [Fact]
     public void Tick_Awake_PartialChangeResetsSilenceTimer()
     {
         var policy = CreateAwake();

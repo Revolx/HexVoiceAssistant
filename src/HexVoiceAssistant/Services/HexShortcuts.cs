@@ -71,6 +71,81 @@ public static class HexShortcuts
         return ParseHotkey(result.StandardOutput);
     }
 
+
+    /// <summary>Reads Hex's shortcut_mode choice ("hold" or "toggle"); unknown/failure defaults to "hold".</summary>
+    internal static async Task<string> ReadShortcutModeAsync(HexCli hex, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await hex.RunAsync(new[] { "settings", "get", "shortcut_mode", "--json" }, TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+            if (result.TimedOut || result.ExitCode != 0) return "hold";
+            return ParseSettingValue(result.StandardOutput, "shortcut_mode") ?? "hold";
+        }
+        catch (HexCliException)
+        {
+            return "hold";
+        }
+    }
+
+    /// <summary>Extracts one setting's string value from a "hex settings get" reply (JSON or plain text).</summary>
+    internal static string? ParseSettingValue(string? output, string key)
+    {
+        var text = (output ?? string.Empty).Trim();
+        if (text.Length == 0) return null;
+        if (text.StartsWith("{", StringComparison.Ordinal))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(text);
+                if (document.RootElement.TryGetProperty("settings", out var settings) && settings.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var entry in settings.EnumerateArray())
+                    {
+                        if (!entry.TryGetProperty("key", out var name) || name.ValueKind != JsonValueKind.String) continue;
+                        if (!string.Equals(name.GetString(), key, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!entry.TryGetProperty("value", out var value) || value.ValueKind != JsonValueKind.String) return null;
+                        var setting = value.GetString();
+                        return string.IsNullOrWhiteSpace(setting) || setting.Trim().Equals("none", StringComparison.OrdinalIgnoreCase) ? null : setting.Trim();
+                    }
+                }
+                return null;
+            }
+            catch (JsonException)
+            {
+                // fall through to the plain-text form
+            }
+        }
+        return text.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : text;
+    }
+
+    /// <summary>
+    /// True when "hex status --json" reports capture.state=idle and pending_jobs=0 (Hex is not recording or
+    /// transcribing anything). Used to wait for Hex's native dictation to finish selecting/pasting after stop.
+    /// </summary>
+    internal static bool TryParseCaptureIdle(string? json, out bool idle)
+    {
+        idle = false;
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (!root.TryGetProperty("capture", out var capture) || capture.ValueKind != JsonValueKind.Object) return false;
+            if (!capture.TryGetProperty("state", out var state) || state.ValueKind != JsonValueKind.String) return false;
+            var text = state.GetString();
+            if (text is null) return false;
+            var pending = 0;
+            if (capture.TryGetProperty("pending_jobs", out var pendingElement) && pendingElement.ValueKind == JsonValueKind.Number) pendingElement.TryGetInt32(out pending);
+            idle = string.Equals(text, "idle", StringComparison.OrdinalIgnoreCase) && pending == 0;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     internal static async Task<Dictionary<string, string?>> ReadBindingsAsync(HexCli hex, CancellationToken cancellationToken)
     {
         var bindings = new Dictionary<string, string?>(StringComparer.Ordinal);

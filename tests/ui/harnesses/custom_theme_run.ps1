@@ -56,7 +56,7 @@ $drawDir = Join-Path $root "drawshots"
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $OutDir, $drawDir | Out-Null
 $settingsPath = Join-Path $data "app-settings.json"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$initial = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceSeconds=5; CustomAccentColor="#7C5CFF"; CustomAccentGradientColor="#FF6FB5"; CustomAccentGradient=$false; CustomThemeBase="Dark" }
+$initial = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceMilliseconds=5000; CustomAccentColor="#7C5CFF"; CustomAccentGradientColor="#FF6FB5"; CustomAccentGradient=$false; CustomThemeBase="Dark" }
 [System.IO.File]::WriteAllText($settingsPath, ($initial | ConvertTo-Json), $utf8)
 $env:HEXVOICE_DATA_ROOT = $data
 $env:HEXVOICE_INSTALL_ROOT = Join-Path $root "install"

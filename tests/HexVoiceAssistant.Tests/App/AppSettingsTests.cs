@@ -48,7 +48,7 @@ public class AppSettingsTests
         Assert.Equal("PushToTalk", settings.ActivationMode);
         Assert.Equal("hey computer", settings.WakePhrase);
         Assert.Equal("stop listening", settings.StopPhrase);
-        Assert.Equal(5, settings.SilenceGraceSeconds);
+        Assert.Equal(750, settings.SilenceGraceMilliseconds);
         Assert.Null(settings.HandsFreeConsentVersion);
         Assert.Null(settings.HandsFreeConsentAcceptedAtUtc);
     }
@@ -96,7 +96,7 @@ public class AppSettingsTests
             ActivationMode = "OpenMic",
             WakePhrase = "Hey Computer",
             StopPhrase = "Stop Listening Now",
-            SilenceGraceSeconds = 8,
+            SilenceGraceMilliseconds = 8000,
             HandsFreeConsentVersion = "1",
             HandsFreeConsentAcceptedAtUtc = new DateTimeOffset(2026, 12, 18, 5, 30, 0, TimeSpan.Zero),
         };
@@ -108,10 +108,26 @@ public class AppSettingsTests
         Assert.Equal(original.ActivationMode, loaded!.ActivationMode);
         Assert.Equal(original.WakePhrase, loaded.WakePhrase);
         Assert.Equal(original.StopPhrase, loaded.StopPhrase);
-        Assert.Equal(original.SilenceGraceSeconds, loaded.SilenceGraceSeconds);
+        Assert.Equal(original.SilenceGraceMilliseconds, loaded.SilenceGraceMilliseconds);
         Assert.Equal(original.HandsFreeConsentVersion, loaded.HandsFreeConsentVersion);
         Assert.Equal(original.HandsFreeConsentAcceptedAtUtc, loaded.HandsFreeConsentAcceptedAtUtc);
         Assert.True(HandsFreeSettings.IsConsentCurrent(loaded));
+    }
+
+    [Fact]
+    public void LegacySilenceGraceSeconds_IsIgnored_AndTheAutomaticDefaultApplies()
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>(
+            "{\"SilenceGraceSeconds\":7,\"Theme\":\"Dark\"}",
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(settings);
+        Assert.Equal(750, settings!.SilenceGraceMilliseconds);
+        Assert.Equal("Dark", settings.Theme);
+        // The old key is never written back; only the millisecond field exists in the new format.
+        var json = JsonSerializer.Serialize(settings);
+        Assert.DoesNotContain("SilenceGraceSeconds", json);
+        Assert.Contains("\"SilenceGraceMilliseconds\":750", json);
     }
 
     [Fact]
@@ -135,7 +151,7 @@ public class AppSettingsTests
             Assert.Equal("PushToTalk", loaded.ActivationMode);
             Assert.Equal("hey computer", loaded.WakePhrase);
             Assert.Equal("stop listening", loaded.StopPhrase);
-            Assert.Equal(5, loaded.SilenceGraceSeconds);
+            Assert.Equal(750, loaded.SilenceGraceMilliseconds);
             Assert.Null(loaded.HandsFreeConsentVersion);
             Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
             Assert.False(HandsFreeSettings.IsConsentCurrent(loaded));
@@ -156,7 +172,7 @@ public class AppSettingsTests
             Assert.Equal("PushToTalk", loaded.ActivationMode);
             Assert.Equal("hey computer", loaded.WakePhrase);
             Assert.Equal("stop listening", loaded.StopPhrase);
-            Assert.Equal(5, loaded.SilenceGraceSeconds);
+            Assert.Equal(750, loaded.SilenceGraceMilliseconds);
             Assert.Null(loaded.HandsFreeConsentVersion);
             Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
         });
@@ -175,7 +191,7 @@ public class AppSettingsTests
                   "ActivationMode": "  openmic  ",
                   "WakePhrase": "  Hey    Computer  ",
                   "StopPhrase": "   ",
-                  "SilenceGraceSeconds": 99,
+                  "SilenceGraceMilliseconds": 99,
                   "HandsFreeConsentVersion": "1",
                   "HandsFreeConsentAcceptedAtUtc": "2026-12-18T05:00:00+00:00"
                 }
@@ -186,7 +202,7 @@ public class AppSettingsTests
             Assert.Equal("OpenMic", loaded.ActivationMode);
             Assert.Equal("Hey Computer", loaded.WakePhrase);
             Assert.Equal("", loaded.StopPhrase);
-            Assert.Equal(10, loaded.SilenceGraceSeconds);
+            Assert.Equal(250, loaded.SilenceGraceMilliseconds);
             Assert.Equal("1", loaded.HandsFreeConsentVersion);
             Assert.Equal(new DateTimeOffset(2026, 12, 18, 5, 0, 0, TimeSpan.Zero), loaded.HandsFreeConsentAcceptedAtUtc);
             Assert.True(HandsFreeSettings.IsConsentCurrent(loaded));
@@ -210,7 +226,7 @@ public class AppSettingsTests
                   "ActivationMode": "AlwaysListening",
                   "WakePhrase": "  Jarvis\t wake  ",
                   "StopPhrase": "  stop   now ",
-                  "SilenceGraceSeconds": 1,
+                  "SilenceGraceMilliseconds": 1,
                   "StartWithWindows": true,
                   "MinimizeToTray": false
                 }
@@ -222,7 +238,7 @@ public class AppSettingsTests
             Assert.False(HandsFreeSettings.IsOpenMic(loaded));
             Assert.Equal("Jarvis wake", loaded.WakePhrase);
             Assert.Equal("stop now", loaded.StopPhrase);
-            Assert.Equal(3, loaded.SilenceGraceSeconds);
+            Assert.Equal(250, loaded.SilenceGraceMilliseconds);
             Assert.True(loaded.StartWithWindows);
             Assert.False(loaded.MinimizeToTray);
             Assert.Equal("System", loaded.Theme);
@@ -268,7 +284,7 @@ public class AppSettingsTests
                 ActivationMode = "  openmic ",
                 WakePhrase = "  Hey    Computer ",
                 StopPhrase = "  stop   listening  ",
-                SilenceGraceSeconds = 0,
+                SilenceGraceMilliseconds = 0,
                 HandsFreeConsentVersion = "1",
                 HandsFreeConsentAcceptedAtUtc = new DateTimeOffset(2026, 12, 18, 5, 0, 0, TimeSpan.Zero),
             };
@@ -278,7 +294,7 @@ public class AppSettingsTests
             Assert.Equal("OpenMic", settings.ActivationMode);
             Assert.Equal("Hey Computer", settings.WakePhrase);
             Assert.Equal("stop listening", settings.StopPhrase);
-            Assert.Equal(3, settings.SilenceGraceSeconds);
+            Assert.Equal(250, settings.SilenceGraceMilliseconds);
 
             var json = File.ReadAllText(Path.Combine(root, SettingsFileName));
             using var document = JsonDocument.Parse(json);
@@ -286,7 +302,8 @@ public class AppSettingsTests
             Assert.Equal("OpenMic", rootElement.GetProperty("ActivationMode").GetString());
             Assert.Equal("Hey Computer", rootElement.GetProperty("WakePhrase").GetString());
             Assert.Equal("stop listening", rootElement.GetProperty("StopPhrase").GetString());
-            Assert.Equal(3, rootElement.GetProperty("SilenceGraceSeconds").GetInt32());
+            Assert.Equal(250, rootElement.GetProperty("SilenceGraceMilliseconds").GetInt32());
+            Assert.False(rootElement.TryGetProperty("SilenceGraceSeconds", out _));
             Assert.Equal("1", rootElement.GetProperty("HandsFreeConsentVersion").GetString());
             Assert.Equal("Dark", rootElement.GetProperty("Theme").GetString());
             Assert.True(rootElement.GetProperty("StartWithWindows").GetBoolean());
@@ -296,7 +313,7 @@ public class AppSettingsTests
             Assert.Equal("OpenMic", loaded.ActivationMode);
             Assert.Equal("Hey Computer", loaded.WakePhrase);
             Assert.Equal("stop listening", loaded.StopPhrase);
-            Assert.Equal(3, loaded.SilenceGraceSeconds);
+            Assert.Equal(250, loaded.SilenceGraceMilliseconds);
             Assert.True(HandsFreeSettings.IsConsentCurrent(loaded));
             Assert.Equal("Dark", loaded.Theme);
             Assert.False(loaded.MinimizeToTray);
@@ -316,7 +333,7 @@ public class AppSettingsTests
                 ActivationMode = HandsFreeSettings.OpenMic,
                 WakePhrase = "hey hex",
                 StopPhrase = "",
-                SilenceGraceSeconds = 7,
+                SilenceGraceMilliseconds = 7000,
             };
             HandsFreeSettings.AcceptConsent(settings);
             var acceptedAt = settings.HandsFreeConsentAcceptedAtUtc;
@@ -330,7 +347,7 @@ public class AppSettingsTests
             Assert.True(HandsFreeSettings.IsOpenMic(loaded));
             Assert.Equal("hey hex", loaded.WakePhrase);
             Assert.Equal("", loaded.StopPhrase);
-            Assert.Equal(7, loaded.SilenceGraceSeconds);
+            Assert.Equal(7000, loaded.SilenceGraceMilliseconds);
 
             HandsFreeSettings.ClearConsent(loaded);
             SettingsStore.Save(loaded);
@@ -342,7 +359,7 @@ public class AppSettingsTests
             Assert.Equal("OpenMic", cleared.ActivationMode);
             Assert.Equal("hey hex", cleared.WakePhrase);
             Assert.Equal("", cleared.StopPhrase);
-            Assert.Equal(7, cleared.SilenceGraceSeconds);
+            Assert.Equal(7000, cleared.SilenceGraceMilliseconds);
         });
     }
 
@@ -351,7 +368,7 @@ public class AppSettingsTests
     [InlineData("")]
     [InlineData("null")]
     [InlineData("[]")]
-    [InlineData("{\"SilenceGraceSeconds\":\"five\",\"Theme\":\"Dark\"}")]
+    [InlineData("{\"SilenceGraceMilliseconds\":\"five\",\"Theme\":\"Dark\"}")]
     public void Load_InvalidJson_ReturnsDefaultsWithoutThrowing(string json)
     {
         WithTempDataRoot(root =>
@@ -368,7 +385,7 @@ public class AppSettingsTests
             Assert.Equal("PushToTalk", loaded.ActivationMode);
             Assert.Equal("hey computer", loaded.WakePhrase);
             Assert.Equal("stop listening", loaded.StopPhrase);
-            Assert.Equal(5, loaded.SilenceGraceSeconds);
+            Assert.Equal(750, loaded.SilenceGraceMilliseconds);
             Assert.Null(loaded.HandsFreeConsentVersion);
             Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
 

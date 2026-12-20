@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.23.1**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.24.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -31,7 +31,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.23.1**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.23.1 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.24.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -116,6 +116,15 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - **An older 0.23.0 install left both on the same chord:** Settings shows a conflict warning. Choose **Use Hex default (Left Alt)** or change one shortcut; nothing is rewritten automatically. Until you fix it, the guard still temporarily parks Hex's conflicting shortcut while the assistant runs and restores it on stop (activity log lines `HEX_HOTKEY_TEMP_REBIND` / `HEX_HOTKEY_RESTORED`; `hex-shortcut-backup.json` recovers after an unexpected exit).
 
 
+## Hands-free ending, speech bubble, and Hex shortcut problems
+
+- **A command waits too long, or cuts me off (0.24.0 changed this):** commands now end automatically after **0.75 s** of silence by default (the old 3–10 s preset buttons are gone). Drag the **Silence grace** slider in the Hands-free card to adjust from **0.25 s to 10 s** in 250 ms steps — raise it if a pause in your sentence ends the command early, lower it for an even quicker response. The value saves immediately, shows as e.g. `1.25 s`, and applies at the next assistant start. Old `SilenceGraceSeconds` values are ignored; the new default is used after updating. Saying the stop phrase still ends the capture immediately, and 30 seconds is still the maximum capture length.
+- **No bubble while hands-free is waiting — expected:** the old permanent status panel is gone. The Hex-style speech bubble (or the compact wave, if enabled) appears **only after the wake phrase triggers a command**, then fades out when the command finishes. If you say the wake phrase and nothing appears, check the wake-caption state on the Hands-free page, the microphone, and that Hex is running. `speech_bubble_run` and `volume_history_run` cover the triggered/compact cases; `ui_run` checks that both are hidden while waiting.
+- **The speech bubble looks like dots plus text, not a notification:** the left side is an animated dot scope driven by your voice (and a shimmer while transcribing/running); the right is the live post-wake caption. It has no title/header row and no permanent hint copy. It is always dark/accented on purpose so it stays readable over any app; **Listening bar position** sets its corner. Only one bubble exists: waiting, stopped, and error states show none.
+- **Hex's own dictation shortcut does nothing while Hands-free is on:** first check the shortcut is actually bound (`hex settings get dictation_hotkey`; default **Left Alt** / `left-option`). In 0.24.0 real runs install a hand-off hook while hands-free listens; quiet/fake-Hex runs and invalid/unbindable bindings log `HEX_SHORTCUT_HANDOFF_SKIPPED` and do nothing. Check the activity log for `HEX_SHORTCUT_HANDOFF_ARMED`, `_PAUSE`, `_STARTED`, `_STOPPED`, `_FAILED`, `_RESUMED`, `_CANCELLED`. The shortcut is read when hands-free starts — stop and start the assistant after changing it. A bare typing key (e.g. `k`, Space, `;`) is deliberately not used for hand-off; use an F-key, a modifier-only chord or a modifier+key chord. Chords whose trigger key is pressed before its modifiers, or extra keys joined mid-chord, are not matched. If `HEX_SHORTCUT_HANDOFF_FAILED` appears, the error is shown inline/tray and hands-free stays on — check `hex status`, then try again or stop/start the assistant.
+- **How the Hex hand-off should feel:** in **Hold** mode hold the Hex shortcut while you speak and release to finish; in **Toggle** mode press once to start and again to finish. Hex's own recording HUD appears for the duration (restored by the hand-off), Hex transcribes and pastes the text itself, then Hands-free resumes automatically. Default Left Alt is swallowed by the hook so no menu opens. Only the trigger key is swallowed for chords; Ctrl/Shift modifiers can still reach the foreground app, and leaked Alt/Win presses are masked where Windows allows. In an elevated foreground window Windows may refuse the masking input, so a menu could still open. **Stop assistant** during the hand-off cancels Hex dictation and stops hands-free; if Hex is already transcribing, that paste may still finish. Unrelated keys typed during the hand-off are not intercepted.
+- **Hex shortcut still blocked by CLI/other tools:** while our hands-free session is active, Hex itself refuses its own shortcut and CLI `dictation start` (this is Hex's documented service-capture behaviour). The 0.24.0 shortcut hand-off is the supported way to dictate with Hex during Hands-free; you no longer need to stop Hands-free first. The app never changes Hex's shortcuts for this.
+
 ## Custom theme or colour picker problems
 
 - **The colour I picked looks slightly different in the app:** the Custom palette nudges accent/ink values only as far as needed to keep text readable (contrast targets on cards, buttons and the hero). The swatch/status line shows the exact hex you chose; buttons and highlights use the readable derived colour.
@@ -125,12 +134,12 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Windows SmartScreen says "Windows protected your PC"
 
-- This is expected for **v0.23.1** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- This is expected for **v0.24.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 - **Avoid the prompt for routine updates:** use **Updates → Check for updates** inside the installed app. The app downloads and SHA-256-verifies the release itself and applies it through the update helper, so there is no browser download and no SmartScreen prompt for the update. This is the recommended path and updates the installed version and file metadata (FileVersion 0.19.0.0, ProductName **Hex Voice Assistant**).
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.23.1.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.24.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.

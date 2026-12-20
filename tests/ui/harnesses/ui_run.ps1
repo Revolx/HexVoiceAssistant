@@ -64,7 +64,7 @@ $env:HEX_E2E_MARKER = Join-Path $root "marker.jsonl"
 Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue
 Remove-Item Env:HEX_APPLICATION_SUPPORT_DIR -ErrorAction SilentlyContinue
 $settingsPath = Join-Path $data "app-settings.json"
-$initial = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceSeconds=5 }
+$initial = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceMilliseconds=750 }
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($settingsPath, ($initial | ConvertTo-Json), $utf8NoBom)
 $scenarioPath = Join-Path $root "scenario.json"
@@ -127,6 +127,21 @@ function Find-MicChip([string]$status) {
     }
     return $null
 }
+function Find-Slider([string]$name) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        $c = $all[$i]
+        try { $c.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern) | Out-Null; return $c } catch {}
+    }
+    return $null
+}
+function Send-SliderKey([IntPtr]$handle, [int]$vk) {
+    [HexCap]::PostMessage($handle, 0x0100, [IntPtr]$vk, [IntPtr]0x00010001) | Out-Null
+    Start-Sleep -Milliseconds 70
+    [HexCap]::PostMessage($handle, 0x0101, [IntPtr]$vk, [IntPtr]0xC0010001) | Out-Null
+    Start-Sleep -Milliseconds 180
+}
 function Save-Shot([string]$name, [IntPtr]$target = [IntPtr]::Zero) { Start-Sleep -Milliseconds 400; if ($target -eq [IntPtr]::Zero) { $target = $hwnd }; $bmp = [HexCap]::Capture($target); $p = Join-Path $OutDir ($name + ".png"); $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); Write-Host ("saved " + $p) }
 function Wait-Window([string]$title, [int]$seconds = 10) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { $f = [HexCap]::FindWindow([int]$proc.Id, $title); if ($f -ne [IntPtr]::Zero) { return $f }; Start-Sleep -Milliseconds 150 }; return [IntPtr]::Zero }
 function Wait-Settings([scriptblock]$condition, [int]$seconds = 6) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { try { $s = Read-Settings; if (& $condition $s) { return $true } } catch {}; Start-Sleep -Milliseconds 150 }; return $false }
@@ -160,6 +175,17 @@ try {
     $bubbleTop = $bubbleToggleEarly.Current.BoundingRectangle.Top
     Check "wake phrases are promoted above microphone and floating bubble in the single column" ($wakeTop -lt $micTop -and $wakeTop -lt $bubbleTop) ("wake=" + $wakeTop + " mic=" + $micTop + " bubble=" + $bubbleTop)
     Check "wake/stop fields and Save phrases are above the fold at 1080x760" ($wakeBox.Current.BoundingRectangle.Top -ge $viewport.Top -and $stopBox.Current.BoundingRectangle.Bottom -le $viewport.Bottom -and $saveBtn.Current.BoundingRectangle.Bottom -le $viewport.Bottom) ("wakeTop=" + $wakeBox.Current.BoundingRectangle.Top + " stopBottom=" + $stopBox.Current.BoundingRectangle.Bottom + " saveBottom=" + $saveBtn.Current.BoundingRectangle.Bottom + " viewport=" + $viewport.Top + ".." + $viewport.Bottom)
+
+    # ----- Auto endpoint: the old 3-10 s preset buttons are replaced by a themed slider (250-10000 ms, 250 ms step) -----
+    $graceSlider = Find-Slider "Silence grace"
+    Check "silence grace is a UIA Slider named Silence grace (not preset buttons)" ($null -ne $graceSlider -and $graceSlider.Current.ControlType.ProgrammaticName -eq "ControlType.Slider")
+    Check "old 3-10 s grace preset buttons are gone" ($null -eq (Find-VisibleInvokable "7 seconds"))
+    if ($graceSlider) {
+        $graceRange = $graceSlider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Check "slider defaults to the automatic 750 ms endpoint with a 250-10000 ms range" ($graceRange.Current.Value -eq 750 -and $graceRange.Current.Minimum -eq 250 -and $graceRange.Current.Maximum -eq 10000) ("value=" + $graceRange.Current.Value + " min=" + $graceRange.Current.Minimum + " max=" + $graceRange.Current.Maximum)
+        Check "slider keyboard steps are 250 ms and 1 s" ($graceRange.Current.SmallChange -eq 250 -and $graceRange.Current.LargeChange -eq 1000) ("small=" + $graceRange.Current.SmallChange + " large=" + $graceRange.Current.LargeChange)
+        Check "slider shows the current value (0.75 s) and range hint (0.25 s - 10 s)" (($null -ne (Find-ByName "0.75 s")) -and ($null -ne (Find-ByName "0.25 s - 10 s")))
+    }
 
     # ----- ONE hands-free mode control: the toggle owns enabling + consent; the audio explanation is Close-only -----
     $modeToggles = @()
@@ -251,9 +277,11 @@ try {
     Check "page shows waiting state" ($null -ne (Find-ByName "Microphone on - waiting for wake phrase"))
     Check "caption placeholder present" ($null -ne (Find-ByName "Captions appear after the wake phrase."))
     Start-Sleep -Milliseconds 500
+    # 0.24.0: nothing is shown while hands-free is merely waiting for the wake phrase. The Hex-style speech
+    # bubble (or compact wave) appears only once a command is triggered; speech_bubble_run covers that state.
     $bubbleH = [HexCap]::FindWindow([int]$proc.Id, "Hands-free status")
-    Check "floating bubble visible while waiting" ($bubbleH -ne [IntPtr]::Zero)
-    if ($bubbleH -ne [IntPtr]::Zero) { $bubbleRect = [HexCap]::Rect($bubbleH); Check "quiet floating bubble is placed off-screen" ($bubbleRect -like "-3200,40 *") $bubbleRect; Save-Shot "hands-free-bubble-waiting" $bubbleH }
+    Check "speech bubble hidden while waiting for the wake phrase" ($bubbleH -eq [IntPtr]::Zero)
+    Check "compact wave hidden while waiting for the wake phrase" ([HexCap]::FindWindow([int]$proc.Id, "Voice activity") -eq [IntPtr]::Zero)
     Save-Shot "hands-free-waiting"
     Invoke-Visible "Home" | Out-Null; Start-Sleep -Milliseconds 600; Save-Shot "home-hands-free-waiting"
 
@@ -330,11 +358,44 @@ try {
     Invoke-Visible "Save phrases" | Out-Null
     $s = Wait-Settings { param($x) $x.WakePhrase -eq "hey jarvis" -and $x.StopPhrase -eq "stop now" }
     Check "phrase edits saved" $s (Read-Settings | ConvertTo-Json -Compress)
-    Invoke-Visible "7 seconds" | Out-Null
-    $s = Wait-Settings { param($x) $x.SilenceGraceSeconds -eq 7 }
-    Check "grace button saves 7" $s (Read-Settings | ConvertTo-Json -Compress)
+    # ----- Silence grace slider: UIA RangeValue sets 7 s (7000 ms) and saves immediately -----
+    $graceSlider = Find-Slider "Silence grace"
+    Check "grace slider is present before editing" ($null -ne $graceSlider)
+    if ($graceSlider) {
+        $graceRange = $graceSlider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $graceRange.SetValue(7000)
+        $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 7000 }
+        Check "slider RangeValue 7000 saves 7 s of silence grace immediately" $s (Read-Settings | ConvertTo-Json -Compress)
+        Start-Sleep -Milliseconds 300
+        Check "slider value label follows the setting (7 s)" ($null -ne (Find-ByName "7 s"))
+        # Keyboard: Left/Right = +/-250 ms, PageUp/PageDown = +/-1 s, Home/End = min/max.
+        $sliderHandle = [IntPtr]$graceSlider.Current.NativeWindowHandle
+        Send-SliderKey $sliderHandle 0x27
+        $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 7250 }
+        Check "slider Right arrow adds 250 ms" $s (Read-Settings | ConvertTo-Json -Compress)
+        Send-SliderKey $sliderHandle 0x25
+        $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 7000 }
+        Check "slider Left arrow subtracts 250 ms" $s (Read-Settings | ConvertTo-Json -Compress)
+        Send-SliderKey $sliderHandle 0x22
+        $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 8000 }
+        Check "slider PageDown adds 1 s" $s (Read-Settings | ConvertTo-Json -Compress)
+        Send-SliderKey $sliderHandle 0x21
+        $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 7000 }
+        Check "slider PageUp subtracts 1 s" $s (Read-Settings | ConvertTo-Json -Compress)
+        Send-SliderKey $sliderHandle 0x23
+        $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 10000 }
+        Check "slider End reaches the 10 s maximum" $s (Read-Settings | ConvertTo-Json -Compress)
+        Send-SliderKey $sliderHandle 0x24
+        $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 250 }
+        Check "slider Home reaches the 0.25 s minimum" $s (Read-Settings | ConvertTo-Json -Compress)
+        # Leave the persisted value at 7 s for the Reset defaults check below.
+        $graceRange = (Find-Slider "Silence grace").GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $graceRange.SetValue(7000)
+        $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 7000 }
+        Check "slider can be set back to 7 s" $s (Read-Settings | ConvertTo-Json -Compress)
+    }
     Invoke-Visible "Reset defaults" | Out-Null
-    $s = Wait-Settings { param($x) $x.WakePhrase -eq "hey computer" -and $x.StopPhrase -eq "stop listening" -and $x.SilenceGraceSeconds -eq 7 }
+    $s = Wait-Settings { param($x) $x.WakePhrase -eq "hey computer" -and $x.StopPhrase -eq "stop listening" -and $x.SilenceGraceMilliseconds -eq 7000 }
     Check "reset restores phrase defaults, keeps grace" $s (Read-Settings | ConvertTo-Json -Compress)
     Invoke-Visible "Home" | Out-Null; Start-Sleep -Milliseconds 600
     $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)

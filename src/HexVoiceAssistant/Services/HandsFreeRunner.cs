@@ -42,7 +42,7 @@ internal sealed class HandsFreeRunner
         new(
             settings.WakePhrase,
             settings.StopPhrase,
-            TimeSpan.FromSeconds(HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceSeconds)),
+            TimeSpan.FromMilliseconds(HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceMilliseconds)),
             ResetGrace,
             MaxUtterance: MaxUtterance);
 

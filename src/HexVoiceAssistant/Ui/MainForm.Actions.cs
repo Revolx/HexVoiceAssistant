@@ -682,7 +682,7 @@ internal sealed partial class MainForm
         _resetPhrasesButton.Enabled = false;
         _wakePhraseBox.Enabled = false;
         _stopPhraseBox.Enabled = false;
-        foreach (var graceButton in _graceButtons) graceButton.Enabled = false;
+        _silenceGraceSlider.Enabled = false;
         _trayStartItem.Enabled = false;
         _trayStopItem.Enabled = false;
         _trayUpdateItem.Enabled = false;

@@ -11,8 +11,13 @@ public static class HandsFreeSettings
     public const string ConsentVersion = "1";
     public const string DefaultWakePhrase = "hey computer";
     public const string DefaultStopPhrase = "stop listening";
-    public const int MinSilenceGraceSeconds = 3;
-    public const int MaxSilenceGraceSeconds = 10;
+
+    // Auto-endpoint: how long Hex waits after speech stops before finishing the current command. The default
+    // (750 ms) ends commands automatically; the slider lets people who get cut off raise it up to 10 s.
+    public const int MinSilenceGraceMilliseconds = 250;
+    public const int MaxSilenceGraceMilliseconds = 10000;
+    public const int DefaultSilenceGraceMilliseconds = 750;
+    public const int SilenceGraceStepMilliseconds = 250;
 
     public static string NormalizeMode(string? mode) =>
         string.Equals(mode?.Trim(), OpenMic, StringComparison.OrdinalIgnoreCase) ? OpenMic : PushToTalk;
@@ -31,8 +36,20 @@ public static class HandsFreeSettings
         return VoiceCommandText.Normalize(collapsed).Length == 0 ? string.Empty : collapsed;
     }
 
-    public static int NormalizeSilenceGrace(int seconds) =>
-        Math.Clamp(seconds, MinSilenceGraceSeconds, MaxSilenceGraceSeconds);
+    /// <summary>Clamps to 250-10000 ms and snaps to the 250 ms slider step (min + n * step).</summary>
+    public static int NormalizeSilenceGrace(int milliseconds)
+    {
+        var clamped = Math.Clamp(milliseconds, MinSilenceGraceMilliseconds, MaxSilenceGraceMilliseconds);
+        var steps = (int)Math.Round((clamped - MinSilenceGraceMilliseconds) / (double)SilenceGraceStepMilliseconds, MidpointRounding.AwayFromZero);
+        return Math.Clamp(MinSilenceGraceMilliseconds + (steps * SilenceGraceStepMilliseconds), MinSilenceGraceMilliseconds, MaxSilenceGraceMilliseconds);
+    }
+
+    /// <summary>Formats a silence-grace value for UI copy, for example "0.75 s", "1.5 s" or "7 s".</summary>
+    public static string FormatSilenceGrace(int milliseconds)
+    {
+        var normalized = NormalizeSilenceGrace(milliseconds);
+        return (normalized / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " s";
+    }
 
     public static bool IsConsentCurrent(AppSettings settings) =>
         string.Equals(settings.HandsFreeConsentVersion, ConsentVersion, StringComparison.Ordinal);
