@@ -358,7 +358,7 @@ try {
     Check "PTT mode starts listening" ($null -ne (Find-ByName "Assistant listening"))
     $all3 = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     $foundPttHint = $false
-    for ($i = 0; $i -lt $all3.Count; $i++) { $n = $all3[$i].Current.Name; if ($n -like "*Hold Ctrl + Left Alt to talk*") { $foundPttHint = $true } }
+    for ($i = 0; $i -lt $all3.Count; $i++) { $n = $all3[$i].Current.Name; if ($n -like "*Hold Ctrl + Alt to talk*") { $foundPttHint = $true } }
     Check "PTT hint restored" $foundPttHint
     Check "mic indicator off in PTT listening" ($null -ne (Find-MicChip "Microphone off"))
     Check "floating bubble hidden in PTT mode" ([HexCap]::FindWindow([int]$proc.Id, "Hands-free status") -eq [IntPtr]::Zero)

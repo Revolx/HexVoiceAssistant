@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.23.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.23.1** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.23.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.23.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.23.0.0** and ProductVersion **0.23.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.23.1 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.23.1.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.23.0.0** and ProductVersion **0.23.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.23.0",
-  "title": "Your shortcut, real app icons, your own colours, and a tidier Hands-free page",
+  "version": "0.23.1",
+  "title": "Shortcut fix: push-to-talk and Hex's dictation shortcut stay separate",
   "changes": [
-    "Push-to-talk shortcut is now yours: Settings → Push-to-talk shortcut → Change shortcut captures a new chord..."
+    "Push-to-talk and Hex's own dictation shortcut are never set to the same keys. Hex's shortcut is a separate control, conflicting chords are rejected, and the default push-to-talk chord is Ctrl + Alt.",
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.23.0 release notes](#0230-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.23.1 release notes](#0231-release-notes).
 
 ### How the app decides what to show
 
@@ -145,8 +145,19 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.23.1 release notes
+
+**0.23.1 — current release**
+
+- **Shortcut correction: push-to-talk and Hex's dictation shortcut are never the same keys.** The 0.23.0 "also set Hex's dictation shortcut to this shortcut" sync toggle and same-chord sync are removed. Push-to-talk and Hex's own dictation shortcut are now two separate controls in **Settings → Push-to-talk shortcut**, and a chord that overlaps the other is rejected while capturing (dialog stays open with an explanation) and again at save time. The app never writes Hex's dictation shortcut to the push-to-talk chord.
+- **Hex dictation shortcut control.** The card shows Hex's current `dictation_hotkey` (for example Left Alt, Hex's default) and its raw value, read via `hex settings get` when Settings opens and after actions; a read failure shows **Hex unavailable** and the reason. **Change Hex shortcut** opens the same recorder and writes only Hex's `dictation_hotkey` through Hex settings; **Use Hex default (Left Alt)** writes `left-option` in one click. If Hex rejects an update the error is inline. While the assistant runs, the guard still temporarily parks any conflicting Hex shortcut and restores it on stop.
+- **Default is Ctrl + Alt; a single key means Ctrl + that key.** The recommended push-to-talk default is now **Ctrl + Alt** (either Alt key, either Ctrl). A stored 0.23.0 default `ctrl+left-alt` migrates automatically to `ctrl+alt`; Reset to default uses it and every hint/status follows the active chord. In the capture dialog, pressing one non-modifier key alone sets **Ctrl + that key** (K → Ctrl + K, Space → Ctrl + Space); F1–F24 alone still work; modifier + key chords are captured as before; **Ctrl + Alt** is the only modifier-only shortcut. The accept button reads **Set shortcut**.
+- **Upgrading from 0.23.0 with the same chord in both places:** nothing is rewritten automatically. Settings shows a conflict warning; choose **Use Hex default (Left Alt)** or change one of the chords. The shortcut guard already parks the conflicting Hex shortcut while the assistant runs and restores it on stop. If you turned the old sync toggle off, Hex keeps whatever shortcut it had; set it separately here or in Hex.
+- **Unchanged:** real app icons, Custom colour/gradient theme, dBFS mic meter, Hands-free layout and mic chip, license terms (fingerprint unchanged) and update mechanics. SmartScreen is still unsigned.
+
 ## 0.23.0 release notes
 
+**0.23.0 — previous release**
 **0.23.0 — current release**
 
 - **Custom push-to-talk shortcut + Hex sync:** Settings now has a **Push-to-talk shortcut** card. **Change shortcut** opens an on-theme capture dialog (hold at least one modifier + another key, or an F1–F24 key; Esc cancels); **Reset to default** restores Ctrl + Left Alt. The chosen chord is used by the PTT listener and all hints/status text. **Also set Hex's dictation shortcut to this shortcut (recommended)** is opt-in (default off): when enabled, saving writes the same chord to Hex's `dictation_hotkey` (e.g. `control+left-option`, `control+shift+space`, `f8`) through Hex settings, with inline success/error. The shortcut guard detects conflicts against the chosen chord and parks Hex's shortcut temporarily while running, restoring it on stop. Default behavior is unchanged.
@@ -244,8 +255,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.23.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.23.1 is offered to a 0.23.0 app; v0.23.0 is not.
+- Confirm the running version on **Updates**. v0.23.1 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.23.2 is offered to a 0.23.1 app; v0.23.1 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.

@@ -4,9 +4,10 @@ using System.Windows.Forms;
 namespace HexVoiceAssistant;
 
 /// <summary>
-/// Modal shortcut recorder for push-to-talk. Press a chord (at least one modifier plus another key, or a lone
-/// F1-F24 key) and release: the chord is accepted on the key press. Esc cancels. Ctrl + Left Alt can also be
-/// re-recorded by holding it and releasing both keys.
+/// Modal shortcut recorder used for push-to-talk and for Hex's separate dictation shortcut. Press a chord
+/// (modifiers plus a key) and it is accepted on the key press; a single non-modifier key on its own becomes
+/// Ctrl + that key (F1-F24 stay alone). Esc cancels. Ctrl + Alt can be re-recorded by holding and releasing both
+/// keys and the optional conflict check can reject a candidate with an inline warning without closing.
 /// </summary>
 internal sealed class HotkeyCaptureDialog : Form
 {
@@ -20,9 +21,10 @@ internal sealed class HotkeyCaptureDialog : Form
     private const int VkMenu = 0x12;
     private const int VkEscape = 0x1B;
 
-    private const string DefaultHint = "Hold at least one modifier plus another key, or press F1-F24 on its own. Ctrl + Left Alt is the default.";
+    private const string DefaultHint = "Press a key on its own to set Ctrl + that key. Hold modifiers with a key, or press F1-F24 alone.";
 
     private readonly ThemePalette _palette;
+    private readonly Func<HotkeyChord, string?>? _conflictCheck;
     private readonly Label _previewLabel;
     private readonly Label _hintLabel;
     private readonly ModernButton _useButton;
@@ -32,10 +34,11 @@ internal sealed class HotkeyCaptureDialog : Form
     private HotkeyChord? _modifierOnlyCandidate;
     private bool _completed;
 
-    public HotkeyCaptureDialog(ThemePalette palette, HotkeyChord current)
+    public HotkeyCaptureDialog(ThemePalette palette, string currentDisplay, string heading = "Change push-to-talk shortcut", Func<HotkeyChord, string?>? conflictCheck = null)
     {
         _palette = palette;
-        Text = "Change push-to-talk shortcut - " + AppInfo.Name;
+        _conflictCheck = conflictCheck;
+        Text = heading + " - " + AppInfo.Name;
         Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterParent;
@@ -54,11 +57,11 @@ internal sealed class HotkeyCaptureDialog : Form
         BackColor = palette.CardBackground;
         ForeColor = palette.TextPrimary;
         KeyPreview = true;
-        ClientSize = new Size(520, 348);
+        ClientSize = new Size(520, 360);
 
-        var heading = new Label
+        var headingLabel = new Label
         {
-            Text = "Change push-to-talk shortcut",
+            Text = heading,
             AutoSize = true,
             Font = new Font("Segoe UI", 14F, FontStyle.Bold),
             ForeColor = palette.TextPrimary,
@@ -68,7 +71,7 @@ internal sealed class HotkeyCaptureDialog : Form
         };
         var intro = new Label
         {
-            Text = "Current shortcut: " + current.Display + ". Press the keys you want to hold to talk, or press Esc to cancel.",
+            Text = "Current shortcut: " + currentDisplay + ". Press the keys you want to set, or press Esc to cancel.",
             AutoSize = false,
             Size = new Size(472, 36),
             Font = new Font("Segoe UI", 9F, FontStyle.Regular),
@@ -102,32 +105,32 @@ internal sealed class HotkeyCaptureDialog : Form
         {
             Text = DefaultHint,
             AutoSize = false,
-            Size = new Size(472, 42),
+            Size = new Size(472, 58),
             Font = new Font("Segoe UI", 9F, FontStyle.Regular),
             ForeColor = palette.TextSecondary,
             UseMnemonic = false,
             BackColor = palette.CardBackground,
-            Location = new Point(24, 182),
+            Location = new Point(24, 180),
         };
         var note = new Label
         {
-            Text = "Ctrl and Shift work from either side; Alt keeps the side you press. F1-F24 can be pressed on their own.",
+            Text = "A single key sets Ctrl + that key. Ctrl and Shift work from either side; Alt keeps the side you press.",
             AutoSize = false,
             Size = new Size(472, 32),
             Font = new Font("Segoe UI", 8.5F, FontStyle.Regular),
             ForeColor = palette.TextSecondary,
             UseMnemonic = false,
             BackColor = palette.CardBackground,
-            Location = new Point(24, 226),
+            Location = new Point(24, 242),
         };
 
         _useButton = new ModernButton
         {
-            Text = "Use shortcut",
+            Text = "Set shortcut",
             Kind = ButtonKind.Primary,
             Size = new Size(140, 36),
             Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
-            Location = new Point(520 - 24 - 140, 288),
+            Location = new Point(520 - 24 - 140, 300),
             Enabled = false,
         };
         _cancelButton = new ModernButton
@@ -136,17 +139,17 @@ internal sealed class HotkeyCaptureDialog : Form
             Kind = ButtonKind.Secondary,
             Size = new Size(100, 36),
             Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
-            Location = new Point(520 - 24 - 140 - 10 - 100, 288),
+            Location = new Point(520 - 24 - 140 - 10 - 100, 300),
         };
         _useButton.ApplyTheme(palette, palette.CardBackground);
         _cancelButton.ApplyTheme(palette, palette.CardBackground);
         _useButton.Click += (_, _) => { if (_candidate is not null) Accept(_candidate); };
         _cancelButton.Click += (_, _) => CancelCapture();
-        _useButton.AccessibleName = "Use shortcut";
+        _useButton.AccessibleName = "Set shortcut";
         _cancelButton.AccessibleName = "Cancel shortcut capture";
         CancelButton = _cancelButton;
 
-        Controls.Add(heading);
+        Controls.Add(headingLabel);
         Controls.Add(intro);
         Controls.Add(previewPanel);
         Controls.Add(_hintLabel);
@@ -242,6 +245,7 @@ internal sealed class HotkeyCaptureDialog : Form
         var modifiers = HeldModifiers(out var controlSide, out var altSide, out var shiftSide, out var winSide);
         if (HotkeyChord.TryCreate(modifiers, controlSide, altSide, shiftSide, winSide, virtualKey, out var chord, out var error) && chord is not null)
         {
+            // A bare letter/number/other key is promoted to Ctrl + that key inside HotkeyChord; F1-F24 stay alone.
             Accept(chord);
             return;
         }
@@ -253,7 +257,7 @@ internal sealed class HotkeyCaptureDialog : Form
             ? keyName
             : HotkeyChord.FormatModifiers(modifiers, controlSide, altSide, shiftSide, winSide) + " + " + keyName;
         _previewLabel.ForeColor = _palette.Warning;
-        SetHint(error ?? "That key can't be used for push-to-talk.", "warning");
+        SetHint(error ?? "That key can't be used for a shortcut.", "warning");
     }
 
     private void HandleKeyUp(int virtualKey)
@@ -315,7 +319,7 @@ internal sealed class HotkeyCaptureDialog : Form
         _useButton.Enabled = false;
         _previewLabel.Text = HotkeyChord.FormatModifiers(modifiers, controlSide, altSide, shiftSide, winSide) + " + ...";
         _previewLabel.ForeColor = _palette.TextPrimary;
-        SetHint("Add another key. Hold a modifier plus a key, or press F1-F24 on its own.", "muted");
+        SetHint("Add another key, or press F1-F24 alone. Ctrl + Alt is the only modifier-only shortcut.", "muted");
     }
 
     private HotkeyModifiers HeldModifiers(out HotkeySide controlSide, out HotkeySide altSide, out HotkeySide shiftSide, out HotkeySide winSide)
@@ -398,6 +402,18 @@ internal sealed class HotkeyCaptureDialog : Form
     private void Accept(HotkeyChord chord)
     {
         if (_completed) return;
+        var conflict = _conflictCheck?.Invoke(chord);
+        if (!string.IsNullOrEmpty(conflict))
+        {
+            // Rejected inline: stay open so the user can pick a different shortcut straight away.
+            _candidate = null;
+            _modifierOnlyCandidate = null;
+            _useButton.Enabled = false;
+            _previewLabel.Text = chord.Display;
+            _previewLabel.ForeColor = _palette.Warning;
+            SetHint(conflict, "warning");
+            return;
+        }
         _completed = true;
         Chord = chord;
         DialogResult = DialogResult.OK;

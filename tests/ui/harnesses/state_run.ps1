@@ -97,7 +97,7 @@ try {
     Check "ptt-default: local API not called" ($r2.calls.Count -eq 0) ($r2.calls | ConvertTo-Json -Compress)
     Check "ptt-default: CLI status called" (@($r2.cli | Where-Object { ($_.args -join " ") -match "status" }).Count -gt 0) ($r2.cli | ConvertTo-Json -Compress)
     Check "ptt-default: PTT listening logged" ($r2.log.Contains("Assistant started. Push-to-talk")) $r2.log
-    Check "ptt-default: UI shows listening and PTT hint" ($r2.names -like "*Assistant listening*" -and $r2.names -like "*Hold Ctrl + Left Alt to talk*") ($r2.names.Substring(0, [Math]::Min(600, $r2.names.Length)))
+    Check "ptt-default: UI shows listening and PTT hint" ($r2.names -like "*Assistant listening*" -and $r2.names -like "*Hold Ctrl + Alt to talk*") ($r2.names.Substring(0, [Math]::Min(600, $r2.names.Length)))
     Check "ptt-default: mic indicator off" ($r2.names -like "*Microphone off*" -and -not ($r2.names -like "*Microphone on*")) ($r2.names.Substring(0, [Math]::Min(400, $r2.names.Length)))
     Check "ptt-default: no hands-free logs" (-not $r2.log.Contains("HANDSFREE_STARTED")) $r2.log
 

@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.23.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.23.1**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -31,7 +31,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.23.0**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.23.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.23.1 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -79,9 +79,9 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Duplicate dictation or double captures
 
-- Hex 3.9.0's default Left Alt hold is cancelled when Ctrl joins, which is why the assistant's Ctrl + Left Alt recording normally survives without a native paste. The app checks Hex's dictation, raw, second, terminal, and Paste Last shortcuts on every push-to-talk start and temporarily moves any exact **Ctrl + Alt** collision out of the way (F18, or off for optional extras), restoring it on stop.
-- If you still see duplicate captures, check the activity log for HEX_HOTKEY_TEMP_REBIND, HEX_HOTKEY_RESTORED, or HEX_HOTKEY_RESTORE_FAILED. Make sure the assistant was stopped cleanly (stopping restores the shortcut; the backup can recover after an unexpected exit), and rebind Hex's own shortcut away from Ctrl + Alt — for example, hex settings set dictation_hotkey f18. none is not valid for the required dictation shortcut.
-- Pressing Hex's shortcut directly runs Hex's own dictation and paste, not this app. Use Ctrl + Left Alt for Hex Voice Assistant.
+- Hex 3.9.0's default **Left Alt** hold is cancelled when Ctrl joins, which is why the recommended **Ctrl + Alt** push-to-talk recording normally survives without a native paste. The app checks Hex's dictation, raw, second, terminal, and Paste Last shortcuts on every push-to-talk start and temporarily moves any collision with the chosen chord out of the way (F18, or off for optional extras), restoring it on stop.
+- If you still see duplicate captures, check the activity log for HEX_HOTKEY_TEMP_REBIND, HEX_HOTKEY_RESTORED, or HEX_HOTKEY_RESTORE_FAILED. Make sure the assistant was stopped cleanly (stopping restores the shortcut; the backup can recover after an unexpected exit), and make Hex's own shortcut different from push-to-talk — the Settings card blocks overlapping choices. For example, keep Hex at its default Left Alt while push-to-talk uses Ctrl + Alt, or use `hex settings set dictation_hotkey f18` for Hex. none is not valid for the required dictation shortcut.
+- Pressing Hex's shortcut directly runs Hex's own dictation and paste, not this app. Use your push-to-talk chord (default Ctrl + Alt) for Hex Voice Assistant.
 - If a single phrase triggers two actions, check **Commands** for duplicate phrases or aliases; the editor normally rejects them.
 
 ## Microphone source or hear-yourself test problems
@@ -103,14 +103,18 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - If Hex is hearing the wrong source, click the **Microphone off/on** header chip (or use **Hands-free → Microphone**) to go straight to the Microphone card, pick the right source and **Hear yourself back** to verify it.
 - If the status is fine but the chord is not reaching the app, confirm the shortcut in **Settings → Push-to-talk shortcut** (the card shows the active chord), try releasing and pressing it again, and make sure another tool is not intercepting it. Windows reserves most Win-key combinations; prefer Ctrl/Alt/Shift chords or F-keys.
 
-## Push-to-talk shortcut or Hex sync problems
+## Push-to-talk or Hex dictation shortcut problems
 
-- **Change shortcut is disabled:** stop the assistant first. Shortcut edits are disabled while the assistant is active (or while a Hex sync is in progress); the card shows the reason.
-- **Capture does not accept my keys:** hold at least one modifier (Ctrl, Shift, Alt, Win) plus another key, or press F1–F24 on its own. One modifier alone, or three or more modifiers alone, is not a shortcut. Esc cancels. Ctrl/Shift/Win accept either side; Alt keeps the side you pressed. If the combination is invalid the dialog stays open with an error and **Use shortcut** stays disabled.
+- **Change shortcut is disabled:** stop the assistant first. All shortcut buttons and the Hex shortcut control are disabled while the assistant is active (or while a shortcut operation is busy); the card shows the reason.
+- **Capture does not accept my keys:** press a single key on its own to set **Ctrl + that key** (K becomes Ctrl + K, 5 becomes Ctrl + 5, Space becomes Ctrl + Space). Hold one or more modifiers (Ctrl, Shift, Alt, Win) plus a key for other chords, or press **F1–F24** alone. One modifier alone (other than Ctrl + Alt) is not a shortcut. Ctrl/Shift/Win accept either side; Alt keeps the side for explicit side chords. Esc cancels. Invalid combinations keep the dialog open with a hint and disable **Set shortcut**.
+- **The default changed:** push-to-talk now defaults to **Ctrl + Alt** (either Alt). An older saved **Ctrl + Left Alt** default migrates to Ctrl + Alt automatically when the app loads. Ctrl + Alt is the only modifier-only shortcut; **Reset to default** restores it.
 - **The app does not respond to my new shortcut:** changes apply the next time you start the assistant; stop and start it. Confirm the Settings card shows the chord you expect and that **Push-to-talk** (not Hands-free) is selected. The listener polls globally, so another app intercepting the keys (or a reserved Win combination) will prevent it.
-- **Hex shortcut sync failed / Hex was not updated:** when **Also set Hex's dictation shortcut to this shortcut (recommended)** is on, saving the shortcut writes the chosen chord to `dictation_hotkey` through Hex settings and shows either success or an inline error. The app shortcut is still saved even when Hex is unavailable. Check that Hex is installed/running (`hex status`), that its CLI is at `%APPDATA%\hex\bin\hex.com`, then turn the sync toggle off and on (or choose the shortcut again) to retry. Turning sync off does not change Hex's shortcut back.
-- **A conflicting Hex shortcut:** while the assistant runs, any Hex shortcut matching the chosen chord is temporarily parked (F18 or off) and restored on stop; see the activity log lines `HEX_HOTKEY_TEMP_REBIND` / `HEX_HOTKEY_RESTORED`. If the app is killed mid-run, `hex-shortcut-backup.json` lets the next start put it back.
-- **I want Hex's own shortcut to use the same keys when the assistant is stopped:** turn on the sync toggle in the shortcut card. While running, the guard still moves Hex's shortcut aside so both do not capture at once.
+- **“That shortcut conflicts with Hex's current dictation shortcut …”:** push-to-talk and Hex's dictation shortcut may never share keys. Pick a different push-to-talk chord, or change Hex's shortcut first with **Change Hex shortcut** (or **Use Hex default (Left Alt)**). The same rule applies in reverse: choosing a Hex shortcut that overlaps push-to-talk is refused in the dialog.
+- **Hex dictation shortcut shows “Hex unavailable”:** the card could not read Hex's `dictation_hotkey` (missing CLI, Hex not running/installed, or a settings read error). The reason is shown beneath. Check `hex status` and that the CLI is at `%APPDATA%\hex\bin\hex.com`; the push-to-talk shortcut can still be changed. Reopen Settings or press the Hex shortcut button again to retry the read.
+- **Changing Hex's shortcut failed:** the card shows the Hex error inline and leaves your previous Hex shortcut in place. Check `hex status`, then try **Change Hex shortcut** again or use **Use Hex default (Left Alt)**. If Hex's CLI is missing, the message says so; the app shortcut is unaffected.
+- **I want Hex's dictation shortcut changed:** use **Change Hex shortcut** (single key → Ctrl + key; modifier+key chords; F1–F24) or **Use Hex default (Left Alt)**. This writes only Hex's `dictation_hotkey` (for example `control+k`, `control+shift+space`, `f8`), never push-to-talk. Hex's current value is read when Settings opens.
+- **An older 0.23.0 install left both on the same chord:** Settings shows a conflict warning. Choose **Use Hex default (Left Alt)** or change one shortcut; nothing is rewritten automatically. Until you fix it, the guard still temporarily parks Hex's conflicting shortcut while the assistant runs and restores it on stop (activity log lines `HEX_HOTKEY_TEMP_REBIND` / `HEX_HOTKEY_RESTORED`; `hex-shortcut-backup.json` recovers after an unexpected exit).
+
 
 ## Custom theme or colour picker problems
 
@@ -121,12 +125,12 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 
 ## Windows SmartScreen says "Windows protected your PC"
 
-- This is expected for **v0.23.0** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+- This is expected for **v0.23.1** (and earlier): releases are not code-signed yet, so Windows labels the publisher Unknown and SmartScreen warns for new downloads — including the versioned HexVoiceAssistant-0.19.0.exe. A versioned filename does not change the signature. It does not mean the file is malicious, but always verify it. Download only from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 - **Avoid the prompt for routine updates:** use **Updates → Check for updates** inside the installed app. The app downloads and SHA-256-verifies the release itself and applies it through the update helper, so there is no browser download and no SmartScreen prompt for the update. This is the recommended path and updates the installed version and file metadata (FileVersion 0.19.0.0, ProductName **Hex Voice Assistant**).
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.23.0.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.23.1.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.

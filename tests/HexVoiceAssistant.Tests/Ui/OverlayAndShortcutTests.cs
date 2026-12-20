@@ -68,13 +68,14 @@ public class OverlayAndShortcutTests
     [InlineData("option", false)]
     [InlineData("left-option+v", false)]
     [InlineData("control+shift+option", false)]
-    [InlineData("control+right-option", false)]
+    [InlineData("control+left-option+right-option", true)]
+    [InlineData("control+right-option", true)]
     [InlineData("control+option+v", false)]
     [InlineData("f18", false)]
     [InlineData("none", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
-    public void HexShortcuts_DetectsOnlyExactCtrlAltCollisions(string? binding, bool conflict)
+    public void HexShortcuts_DefaultCtrlAltDetectsEitherAltCollisions(string? binding, bool conflict)
     {
         Assert.Equal(conflict, HexShortcuts.ConflictsWithPushToTalk(binding));
     }

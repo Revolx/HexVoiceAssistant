@@ -23,13 +23,14 @@ public enum HotkeySide
 
 /// <summary>
 /// A push-to-talk shortcut: one or more modifier keys (optionally side-specific) plus one other key,
-/// or a single F1-F24 key with no modifier. The factory default is Ctrl (either side) + Left Alt.
+/// or a single F1-F24 key with no modifier. The factory default is Ctrl + Alt (either Alt).
+/// A single non-modifier key on its own means Ctrl + that key (Hex-style entry), except F1-F24, which stay alone.
 /// Parsing is case-insensitive and tolerant of whitespace; the canonical persisted form is lower-case
-/// and looks like ctrl+left-alt, ctrl+shift+space or f8.
+/// and looks like ctrl+alt, ctrl+shift+space or f8.
 /// </summary>
 public sealed class HotkeyChord : IEquatable<HotkeyChord>
 {
-    public const string DefaultCanonical = "ctrl+left-alt";
+    public const string DefaultCanonical = "ctrl+alt";
 
     public const int VkLControl = 0xA2;
     public const int VkRControl = 0xA3;
@@ -64,7 +65,7 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
         Default = ParseInternal(DefaultCanonical) ?? throw new InvalidOperationException("The default push-to-talk chord is invalid: " + DefaultCanonical);
     }
 
-    /// <summary>Ctrl (either side) + Left Alt, the push-to-talk shortcut used before custom shortcuts existed.</summary>
+    /// <summary>Ctrl + Alt (either side of both modifiers), the recommended push-to-talk shortcut.</summary>
     public static HotkeyChord Default { get; }
 
     private HotkeyChord(HotkeyModifiers modifiers, HotkeySide controlSide, HotkeySide altSide, HotkeySide shiftSide, HotkeySide winSide, int keyVirtualKey, string keyToken, string keyDisplay)
@@ -93,10 +94,10 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
     public string KeyDisplay { get; }
     public bool HasKey => KeyVirtualKey != 0;
 
-    /// <summary>The canonical string saved in settings, for example ctrl+left-alt.</summary>
+    /// <summary>The canonical string saved in settings, for example ctrl+alt.</summary>
     public string Canonical { get; }
 
-    /// <summary>Friendly text for the UI, for example Ctrl + Left Alt.</summary>
+    /// <summary>Friendly text for the UI, for example Ctrl + Alt.</summary>
     public string Display { get; }
 
     public bool IsDefault => string.Equals(Canonical, DefaultCanonical, StringComparison.Ordinal);
@@ -138,7 +139,7 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
         return false;
     }
 
-    /// <summary>Friendly text for a set of modifiers (for the capture preview), e.g. "Ctrl + Left Alt".</summary>
+    /// <summary>Friendly text for a set of modifiers (for the capture preview), e.g. "Ctrl + Left Shift".</summary>
     public static string FormatModifiers(HotkeyModifiers modifiers, HotkeySide controlSide, HotkeySide altSide, HotkeySide shiftSide, HotkeySide winSide)
     {
         var parts = new List<string>();
@@ -169,11 +170,24 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
         {
             if (!KeyByVirtualKey.TryGetValue(keyVirtualKey, out var key))
             {
-                error = "That key can't be used for push-to-talk. Try a letter, number, F-key, or a common key.";
+                error = "That key can't be used for a shortcut. Try a letter, number, F-key, or a common key.";
                 return false;
             }
             keyToken = key.Token;
             keyDisplay = key.Display;
+        }
+
+        // Hex-style single-key entry: a non-modifier key on its own (other than F1-F24) sets Ctrl + that key.
+        if (keyVirtualKey != 0 && modifiers == HotkeyModifiers.None && !IsFunctionKey(keyVirtualKey))
+        {
+            modifiers = HotkeyModifiers.Control;
+            controlSide = HotkeySide.Any;
+        }
+        // Ctrl + Alt is the one modifier-only shortcut; it always means either Alt (the old left-only default migrates).
+        if (keyVirtualKey == 0 && modifiers == (HotkeyModifiers.Control | HotkeyModifiers.Alt))
+        {
+            controlSide = HotkeySide.Any;
+            altSide = HotkeySide.Any;
         }
 
         var validation = DescribeInvalidCombination(modifiers, keyVirtualKey);
@@ -201,6 +215,14 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
         if ((Modifiers & HotkeyModifiers.Win) != 0) parts.Add(HasKey ? "command" : SideToken(WinSide) + "command");
         if (HasKey) parts.Add(KeyToken);
         return string.Join("+", parts);
+    }
+
+    /// <summary>Friendly text for a Hex shortcut binding, for example "Left Alt" or "Ctrl + Shift + Space".</summary>
+    public static string DescribeHexBinding(string? hexBinding)
+    {
+        var text = (hexBinding ?? string.Empty).Trim();
+        if (text.Length == 0 || text.Equals("none", StringComparison.OrdinalIgnoreCase)) return "Off";
+        return HexBindingPattern.TryParse(text, out var pattern) ? pattern.Display : text;
     }
 
     /// <summary>
@@ -279,6 +301,20 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
             return null;
         }
 
+        // Hex-style single-key entry: "k" and "5" mean Ctrl + K / Ctrl + 5; F1-F24 still stand alone.
+        if (keyVirtualKey != 0 && modifiers == HotkeyModifiers.None && !IsFunctionKey(keyVirtualKey))
+        {
+            modifiers = HotkeyModifiers.Control;
+            control = HotkeySide.Any;
+        }
+        if (keyVirtualKey == 0)
+        {
+            // Ctrl + Alt is the only modifier-only shortcut. Collapse all of its side variants to either side:
+            // the 0.23.0 default "ctrl+left-alt" migrates to the new recommended "ctrl+alt".
+            control = HotkeySide.Any;
+            alt = HotkeySide.Any;
+        }
+
         if (DescribeInvalidCombination(modifiers, keyVirtualKey) is not null) return null;
 
         return new HotkeyChord(
@@ -303,14 +339,11 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
     {
         if (keyVirtualKey == 0)
         {
-            // The one modifier-only shortcut allowed is the historical default family: Ctrl (any) + Alt
-            // (any side or Left). It is kept so the documented factory default and existing settings keep working.
+            // Ctrl + Alt is the one modifier-only shortcut allowed (the default). Everything else needs a key or
+            // an F1-F24 key on its own. A bare non-modifier key is promoted to Ctrl + key before validation.
             if (modifiers == (HotkeyModifiers.Control | HotkeyModifiers.Alt)) return null;
-            return "Add another key. Hold a modifier plus a key, or press F1-F24 on its own. Ctrl + Left Alt is the only modifier-only shortcut.";
+            return "Add another key. Press a key on its own to set Ctrl + that key, hold modifiers with a key, or press F1-F24 alone. Ctrl + Alt is the only modifier-only shortcut.";
         }
-
-        if (modifiers == HotkeyModifiers.None && !IsFunctionKey(keyVirtualKey))
-            return "Hold at least one modifier with that key, or press F1-F24 on its own.";
 
         return null;
     }
@@ -470,11 +503,47 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
             _shift = shift;
             _win = win;
             KeyVirtualKey = keyVirtualKey;
+            Display = BuildDisplay(modifiers, control, alt, shift, win, keyVirtualKey);
         }
 
         public bool IsValid { get; }
         public HotkeyModifiers Modifiers { get; }
         public int KeyVirtualKey { get; }
+
+        /// <summary>Friendly text for this binding, e.g. "Left Alt", "Ctrl + Alt" or "Ctrl + Shift + Space".</summary>
+        public string Display { get; }
+
+        private static string BuildDisplay(HotkeyModifiers modifiers, SideState control, SideState alt, SideState shift, SideState win, int keyVirtualKey)
+        {
+            var parts = new List<string>();
+            AppendModifier(parts, modifiers, HotkeyModifiers.Control, control, "Ctrl");
+            AppendModifier(parts, modifiers, HotkeyModifiers.Shift, shift, "Shift");
+            AppendModifier(parts, modifiers, HotkeyModifiers.Alt, alt, "Alt");
+            AppendModifier(parts, modifiers, HotkeyModifiers.Win, win, "Win");
+            if (keyVirtualKey != 0 && KeyByVirtualKey.TryGetValue(keyVirtualKey, out var key)) parts.Add(key.Display);
+            return string.Join(" + ", parts);
+        }
+
+        private static void AppendModifier(List<string> parts, HotkeyModifiers modifiers, HotkeyModifiers flag, SideState side, string name)
+        {
+            if ((modifiers & flag) == 0) return;
+            switch (side)
+            {
+                case SideState.Left:
+                    parts.Add("Left " + name);
+                    break;
+                case SideState.Right:
+                    parts.Add("Right " + name);
+                    break;
+                case SideState.Both:
+                    parts.Add("Left " + name);
+                    parts.Add("Right " + name);
+                    break;
+                default:
+                    parts.Add(name);
+                    break;
+            }
+        }
 
         public static bool TryParse(string? binding, out HexBindingPattern pattern)
         {

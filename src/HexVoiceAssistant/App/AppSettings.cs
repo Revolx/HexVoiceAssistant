@@ -25,10 +25,11 @@ public sealed class AppSettings
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
     public bool CompactVolumeBubble { get; set; } = false;
     public string FloatingBubblePosition { get; set; } = OverlayPosition.Default;
-    // Push-to-talk chord in canonical form (for example "ctrl+left-alt" or "ctrl+shift+space").
+    // Push-to-talk chord in canonical form (for example "ctrl+alt" or "ctrl+shift+space"). Hex's own
+    // dictation_hotkey is deliberately NOT stored or synced here: it is managed separately in Settings and
+    // must never be set to the same chord as push-to-talk. (0.23.0's SyncHexDictationShortcut is gone; old
+    // JSON that still contains it is simply ignored on load.)
     public string PushToTalkShortcut { get; set; } = HotkeyChord.DefaultCanonical;
-    // Opt-in: also write the chosen chord to Hex's own dictation_hotkey when the shortcut is saved.
-    public bool SyncHexDictationShortcut { get; set; } = false;
     public string? LastRunVersion { get; set; }
 }
 

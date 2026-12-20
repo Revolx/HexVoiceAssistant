@@ -40,7 +40,7 @@ internal sealed partial class MainForm
         header.Controls.Add(_clearHistoryButton, 1, 0);
         AddAutoRow(layout, header);
 
-        _historyEmpty = MakeLabel("No voice commands yet. Hold Ctrl + Left Alt and speak, or use hands-free — what was heard and what happened will appear here.", 9.25F, FontStyle.Regular, "muted");
+        _historyEmpty = MakeLabel("No voice commands yet. Hold Ctrl + Alt and speak, or use hands-free — what was heard and what happened will appear here.", 9.25F, FontStyle.Regular, "muted");
         _historyEmpty.AutoSize = false;
         _historyEmpty.Dock = DockStyle.Fill;
         _historyEmpty.Height = 40;
