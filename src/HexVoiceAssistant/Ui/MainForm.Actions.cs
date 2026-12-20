@@ -43,6 +43,42 @@ internal sealed partial class MainForm
         return await completion.Task.ConfigureAwait(false);
     }
 
+    /// <summary>Themed confirmation for sleep / sign out / restart / shut down (ConfirmActionDialog).</summary>
+    public async Task<bool> ConfirmSystemActionAsync(SystemConfirmation confirmation, CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (IsDisposed)
+        {
+            completion.TrySetResult(false);
+            return await completion.Task.ConfigureAwait(false);
+        }
+
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed)
+                {
+                    completion.TrySetResult(false);
+                    return;
+                }
+
+                using var dialog = new ConfirmActionDialog(
+                    _palette, confirmation.Title, confirmation.Message, confirmation.ConfirmLabel, confirmation.Danger);
+                var result = Visible && WindowState != FormWindowState.Minimized
+                    ? dialog.ShowDialog(this)
+                    : dialog.ShowDialog();
+                completion.TrySetResult(result == DialogResult.OK);
+            }));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            completion.TrySetResult(false);
+        }
+
+        return await completion.Task.ConfigureAwait(false);
+    }
+
     public void ShowFromTray()
     {
         if (IsDisposed || _exitRequested || _shutdownStarted) return;
@@ -76,6 +112,7 @@ internal sealed partial class MainForm
         _service.InputLevelChanged += OnServiceInputLevelChanged;
         _service.WakeDiagnostic += OnServiceWakeDiagnostic;
         _service.ConfirmCloseRequested = ConfirmCloseAsync;
+        _service.ConfirmSystemActionRequested = ConfirmSystemActionAsync;
     }
 
     private void OnMinimizeToTrayChanged(object? sender, EventArgs e)
@@ -721,6 +758,7 @@ internal sealed partial class MainForm
                 _service.InputLevelChanged -= OnServiceInputLevelChanged;
                 _service.WakeDiagnostic -= OnServiceWakeDiagnostic;
                 _service.ConfirmCloseRequested = null;
+                _service.ConfirmSystemActionRequested = null;
             }
             catch
             {

@@ -74,6 +74,7 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `e2e_run.py` | Hands-free end-to-end wake/command/silence/stop scenarios, marker execution, log privacy checks |
 | `watchdog_run.py` | Stalled-model partial watchdog error, single error and cancel |
 | `running_apps_run` (PS) | Running-app support via deterministic `HEXVOICE_E2E_RUNNING_APPS` fixture + harmless ping helper: `open` focuses the existing window, `switch to` alias, `close` asks and closes the matched app, no duplicate launch/Start Menu fallback, Home history/log checks |
+| `system_actions_run` (PS) | Built-in deterministic media/volume/system controls with `HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1` + a running-app Spotify fixture: volume up / exact set 30 / mute, next track, play Spotify focus + PlayPause, screenshot, shut-down dialog Cancel then Confirm, cancel shutdown, restart / sleep / sign-out confirmations, dry-run/action logs and Home history (no real keys, volume or power calls) |
 
 ### Interactive / VM only — never in the default core suite
 

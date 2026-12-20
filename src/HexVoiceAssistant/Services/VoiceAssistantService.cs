@@ -58,6 +58,9 @@ public sealed class VoiceAssistantService : IDisposable
 
     public Func<string, CancellationToken, Task<bool>>? ConfirmCloseRequested { get; set; }
 
+    /// <summary>Themed confirmation for sleep / sign out / restart / shut down. Null means "do not perform".</summary>
+    public Func<SystemConfirmation, CancellationToken, Task<bool>>? ConfirmSystemActionRequested { get; set; }
+
     public AssistantState State
     {
         get
@@ -718,6 +721,15 @@ public sealed class VoiceAssistantService : IDisposable
             }
         }
 
+        // Built-in system/media/power controls are deterministic OS controls (no LLM, no network). They run before
+        // the catalog and Start Menu fallbacks so the new phrases win over Unmatched; bare "stop"/"cancel",
+        // "close X" and "lock" are intentionally not matched here and keep their existing paths.
+        if (SystemCommandParser.TryParse(transcript, out var systemCommand) && systemCommand is not null)
+        {
+            await ExecuteSystemCommandAsync(systemCommand, token, Record).ConfigureAwait(false);
+            return;
+        }
+
         // Fallback for "open <app>" when the app is not in applications.json: launch an installed app by its
         // exact Start Menu shortcut name (filler words such as "browser" ignored). Close requests and arbitrary
         // phrases never reach this path, and there is no fuzzy fallback, so a stray utterance cannot open an
@@ -922,6 +934,22 @@ public sealed class VoiceAssistantService : IDisposable
                 }
                 break;
         }
+    }
+
+    /// <summary>Runs one built-in system/media/power command via the injectable executor (dry-run seam included).</summary>
+    private async Task ExecuteSystemCommandAsync(SystemCommand command, CancellationToken token, Action<string, bool, string?> record)
+    {
+        var executor = new SystemCommandExecutor(
+            new SystemActions(),
+            SystemCommandExecutor.IsDryRunRequested(),
+            _catalog,
+            ConfirmSystemActionRequested,
+            AppLog.Info,
+            AppLog.Warn,
+            Notify,
+            record,
+            SetState);
+        await executor.ExecuteAsync(command, token).ConfigureAwait(false);
     }
 
     private void ReloadConfigIfChanged()
