@@ -35,8 +35,6 @@ internal sealed class HandsFreeBubble : Form
 
     private const int LogicalWidth = 460;
     private const int LogicalHeight = 46;
-    private const int DotColumns = 31;
-    private const int DotRows = 5;
     private const int HistorySamples = 15;
 
     private readonly System.Windows.Forms.Timer _frame = new() { Interval = 33 };
@@ -327,52 +325,35 @@ internal sealed class HandsFreeBubble : Form
     }
 
     /// <summary>
-    /// Draws the small "dot scope": a field of dim dots with two braided oscilloscope traces whose
-    /// amplitude follows the smoothed input level plus the recent level history. During processing
-    /// the traces calm down and a bright shimmer sweeps across, so the bubble visibly changes
-    /// state without changing its capsule silhouette (the way Hex's HUD morphs between states).
+    /// Draws the small "dot scope": a field of dim dots lit by two braided traces. During Recording the traces'
+    /// opening, braid swing and lit weight follow the recent mic-level history (SpeechBubbleWave maps the newest
+    /// level to the centre column and older samples outward), so loud speech opens the waves and lights more rows
+    /// while silence settles to a calm middle line. During Transcribing/Processing the history is ignored: the
+    /// braid rests and a bright shimmer sweeps across, changing state without changing the capsule silhouette.
     /// </summary>
     private void DrawDotScope(Graphics g, RectangleF area, float s)
     {
         var t = (float)_clock.Elapsed.TotalSeconds;
-        var mid = (DotRows - 1) / 2f;
-        var spacingX = (area.Width - (10f * s)) / (DotColumns - 1);
-        var spacingY = (area.Height - (17f * s)) / (DotRows - 1);
+        var spacingX = (area.Width - (10f * s)) / (SpeechBubbleWave.Columns - 1);
+        var spacingY = (area.Height - (17f * s)) / (SpeechBubbleWave.Rows - 1);
         var startX = area.Left + (5f * s);
         var startY = area.Top + (8.5f * s);
-        var amplitude = 0.55f + ((float)_shownLevel * 1.65f);
         var recording = _phase == SpeechBubblePhase.Recording;
-        if (!recording) amplitude = 0.42f + ((float)_shownLevel * 0.35f);
-        var shimmerCenter = recording ? float.NaN : (float)(((t * 0.62) % 1.4) - 0.7); // sweeps left->right
+        var shimmerCenter = recording ? 0d : SpeechBubbleWave.ShimmerCenter(t); // sweeps left->right
         var dotSize = 2.1f * s;
 
-        for (var c = 0; c < DotColumns; c++)
+        for (var c = 0; c < SpeechBubbleWave.Columns; c++)
         {
-            var u = ((c / (float)(DotColumns - 1)) * 2f) - 1f; // -1..1
-            var envelope = MathF.Exp(-(u * u) * 1.15f);
-            var env = Math.Clamp(0.28f + (0.72f * envelope), 0.1f, 1f);
-            var phaseShift = u * 3.25f;
-            var y1 = mid + (MathF.Sin((t * 5.3f) + phaseShift) * amplitude * env);
-            var y2 = mid + (MathF.Sin((t * -4.15f) + phaseShift + 1.75f) * amplitude * env);
-            // Recent level history feeds the newest side of the plate (mirrors the old wave).
-            var sampleIndex = Math.Clamp((int)MathF.Round(Math.Abs(u) * (HistorySamples - 1)), 0, HistorySamples - 1);
-            var history = (float)_history[sampleIndex];
-            var shimmer = 0f;
-            if (!float.IsNaN(shimmerCenter))
-            {
-                var d = (u * 0.82f) - shimmerCenter;
-                shimmer = MathF.Exp(-(d * d) / 0.018f);
-            }
+            var column = SpeechBubbleWave.MapColumn(_history, c, t, recording);
+            var u = SpeechBubbleWave.NormalizedPosition(c);
+            var shimmer = recording ? 0d : SpeechBubbleWave.ShimmerWeight(u, shimmerCenter);
+            var x = startX + (c * spacingX);
 
-            for (var r = 0; r < DotRows; r++)
+            for (var r = 0; r < SpeechBubbleWave.Rows; r++)
             {
-                var dy1 = MathF.Abs(r - y1);
-                var dy2 = MathF.Abs(r - y2);
-                var lit = MathF.Max(MathF.Exp(-(dy1 * dy1) / 0.72f), MathF.Exp(-(dy2 * dy2) / 0.72f));
-                lit = Math.Clamp((lit * (0.72f + (0.38f * env))) + (shimmer * 0.85f) + (history * 0.1f), 0f, 1f);
+                var lit = SpeechBubbleWave.LitWeight(column, r, shimmer);
                 var alpha = (int)Math.Clamp(36f + (219f * lit), 26f, 255f);
                 var colour = Blend(_accent, Color.FromArgb(245, 248, 255), Math.Clamp(lit * 0.62f, 0f, 1f));
-                var x = startX + (c * spacingX);
                 var y = startY + (r * spacingY);
                 using var brush = new SolidBrush(Color.FromArgb(alpha, colour));
                 g.FillEllipse(brush, x - (dotSize / 2f), y - (dotSize / 2f), dotSize, dotSize);
