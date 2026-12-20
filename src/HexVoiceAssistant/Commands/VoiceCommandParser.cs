@@ -35,7 +35,7 @@ public static class VoiceCommandParser
     private static readonly Regex TaskManagerRegex = new(@"^(?:open )?(?:task manager|taskmanager)$", RegexOptions.Compiled);
     private static readonly Regex SettingsRegex = new(@"^(?:open )?(?:settings|windows settings)$", RegexOptions.Compiled);
     private static readonly Regex CloseRegex = new(@"^(?:close|quit|exit|shut down)\s+(.+)$", RegexOptions.Compiled);
-    private static readonly Regex LaunchRegex = new(@"^(?:open(?:\s+up)?|launch|start|run|bring up|fire up|load)\s+(.+)$", RegexOptions.Compiled);
+    private static readonly Regex LaunchRegex = new(@"^(?:open(?:\s+up)?|launch|start|run|bring up|fire up|load|switch to|focus on|focus|go to)\s+(.+)$", RegexOptions.Compiled);
 
     /// <summary>
     /// Returns the app name from an "open ..." (or bare app-name) request, for the Start Menu fallback used when
@@ -51,6 +51,20 @@ public static class VoiceCommandParser
             ? VoiceCommandText.CleanRequestedTarget(match.Groups[1].Value)
             : VoiceCommandText.CleanRequestedTarget(text);
         return requested.Length == 0 ? null : requested;
+    }
+
+    /// <summary>
+    /// Returns the app name from a "close ..." request (null when the transcript is not a close request). Used for
+    /// the running-app fallback when no configured close mapping matches (or the mapping has no process names).
+    /// </summary>
+    public static string? GetCloseTarget(string? transcript)
+    {
+        var text = VoiceCommandText.PrepareCommandText(transcript);
+        if (text.Length == 0) return null;
+        var match = CloseRegex.Match(text);
+        if (!match.Success) return null;
+        var target = VoiceCommandText.CleanRequestedTarget(match.Groups[1].Value);
+        return target.Length == 0 ? null : target;
     }
 
     public static VoiceAction Parse(string? transcript, AppCatalog catalog)
