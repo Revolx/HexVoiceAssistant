@@ -43,12 +43,12 @@ internal sealed partial class MainForm
     private Label _wakeTipLabel = null!;
 
     // Transient, privacy-safe wake feedback (outcome + time only). Set from the runner's diagnostic event and
-    // cleared by its expiry timer or by the next wake/recording/stop.
+    // cleared by its expiry timer or by the next wake/recording/stop. Shown ONLY in the Hands-free page's status
+    // line: Home status stays the normal listening/recording status (never hijacked by wake diagnostics).
     private string? _wakeDiagnosticText;
     private bool _wakeDiagnosticPositive;
     private DateTimeOffset _wakeDiagnosticExpiresAtUtc;
     private System.Windows.Forms.Timer? _wakeDiagnosticTimer;
-    private bool _homeWakeDiagnosticShown;
 
     private bool _handsFreeUiSyncing;
     private string? _homeLayoutSignature;
@@ -565,8 +565,8 @@ internal sealed partial class MainForm
                         : "Off. Push-to-talk works while the assistant is running.";
             if (TryGetWakeDiagnostic(out var wakeDiagnosticText, out var wakeDiagnosticPositive))
             {
-                // Transient, privacy-safe wake feedback (outcome + local time only) takes over the status line
-                // until it expires or the next wake/recording/stop clears it.
+                // Transient, privacy-safe wake feedback (outcome + local time only) takes over the Hands-free
+                // status line only - never Home's status - until it expires or the next wake/recording/stop clears it.
                 modeHintText = wakeDiagnosticText;
                 _modeHint.Tag = wakeDiagnosticPositive ? "success" : "warning";
                 _modeHint.ForeColor = wakeDiagnosticPositive ? _palette.Success : _palette.Warning;
@@ -684,7 +684,6 @@ internal sealed partial class MainForm
             }
 
             UpdateHomeHandsFreeCopy(openMic, modeSelected, state, wake, stop, graceMilliseconds);
-            ApplyWakeDiagnosticToHome(openMic);
             UpdateHandsFreeBubble(openMic, state, wake, stop, (int)Math.Round(graceMilliseconds / 1000.0, MidpointRounding.AwayFromZero));
 
             // State refreshes happen on every button click/status tick. Most of them only change text that
@@ -869,7 +868,8 @@ internal sealed partial class MainForm
 
     /// <summary>
     /// Shows a transient, privacy-safe wake diagnostic (outcome + local time only; never pre-wake transcript text)
-    /// and (re)starts its expiry timer.
+    /// in the Hands-free page's status line and (re)starts its expiry timer. Home is deliberately not touched:
+    /// wake diagnostics never overwrite Home's normal status/detail message.
     /// </summary>
     private void ApplyWakeDiagnostic(HandsFreeWakeDiagnostic diagnostic)
     {
@@ -931,28 +931,6 @@ internal sealed partial class MainForm
         text = string.Empty;
         positive = false;
         return false;
-    }
-
-    /// <summary>
-    /// Mirrors the active wake diagnostic into Home's wrapping status detail and restores the normal status
-    /// message once it clears.
-    /// </summary>
-    private void ApplyWakeDiagnosticToHome(bool openMic)
-    {
-        if (_detailLabel is null) return;
-        if (openMic && TryGetWakeDiagnostic(out var text, out var positive))
-        {
-            _homeWakeDiagnosticShown = true;
-            if (!string.Equals(_detailLabel.Text, text, StringComparison.Ordinal)) _detailLabel.Text = text;
-            _detailLabel.Tag = positive ? "success" : "warning";
-            _detailLabel.ForeColor = positive ? _palette.Success : _palette.Warning;
-            return;
-        }
-        if (!_homeWakeDiagnosticShown) return;
-        _homeWakeDiagnosticShown = false;
-        _detailLabel.Text = _lastStatusMessage;
-        _detailLabel.Tag = "muted";
-        _detailLabel.ForeColor = _palette.TextSecondary;
     }
 
     private void UpdateHomeHandsFreeCopy(bool openMic, bool modeSelected, AssistantState state, string wake, string stop, int graceMilliseconds)
