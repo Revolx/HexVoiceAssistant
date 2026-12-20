@@ -45,7 +45,25 @@ internal sealed partial class MainForm : Form
     private readonly ToggleSwitch _updateOnLaunchToggle = new();
     private readonly ToggleSwitch _startWithWindowsToggle = new();
 
+    // Push-to-talk shortcut card (Settings).
+    private readonly ModernButton _pttChangeButton = new() { Text = "Change shortcut", Kind = ButtonKind.Secondary, Size = new Size(150, 36), Margin = new Padding(0, 0, 8, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _pttResetButton = new() { Text = "Reset to default", Kind = ButtonKind.Link, Size = new Size(136, 36), Margin = new Padding(0), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ToggleSwitch _pttSyncToggle = new();
+    private Label _pttChordLabel = null!;
+    private Label _pttStatus = null!;
+    private Label _pttNote = null!;
+    private HotkeyChord _pttChord = HotkeyChord.Default;
+    private bool _pttShortcutBusy;
+
     private readonly List<ThemeCard> _themeCards = new();
+    private ThemeCard? _customThemeCard;
+    private ColorSwatchButton _primarySwatch = null!;
+    private ColorSwatchButton _gradientSwatch = null!;
+    private ToggleSwitch _gradientToggle = null!;
+    private ToggleSwitch _lightBaseToggle = null!;
+    private ModernButton _applyCustomButton = null!;
+    private Label _customStatus = null!;
+    private bool _syncingCustomControls;
     private readonly Dictionary<string, ModernScrollPage> _pages = new();
 
     private Panel _sidebar = null!;
@@ -96,8 +114,9 @@ internal sealed partial class MainForm : Form
         _startMinimized = options.StartMinimized;
         _portable = options.Mode == AppMode.Portable;
         _settings = SettingsStore.Load();
+        _pttChord = HotkeyChord.ParseOrDefault(_settings.PushToTalkShortcut);
         InitializeWhatsNew();
-        _palette = ThemeCatalog.Resolve(_settings.Theme, ThemeCatalog.SystemPrefersDark());
+        _palette = ThemeCatalog.Resolve(_settings);
 
         try { AppPaths.EnsureDataDirectories(); }
         catch (Exception ex) { AppLog.Warn("DATA_DIRECTORY_FAILED: " + ex.Message); }
@@ -465,19 +484,9 @@ internal sealed partial class MainForm : Form
                     foreach (Control child in page.Controls)
                     {
                         if (!child.Visible) continue;
-                        var targetHeight = child.Height;
-                        if (child is CardPanel { AutoFitHeight: true } card)
-                        {
-                            var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
-                            if (layout is not null)
-                            {
-                                layout.PerformLayout();
-                                var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
-                                var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
-                                targetHeight = Math.Max(64, preferred + card.Padding.Vertical + 2);
-                            }
-                        }
-                        if (targetHeight != child.Height)
+                        var previousHeight = child.Height;
+                        var targetHeight = MeasurePageChildForLayout(child, width);
+                        if (targetHeight != previousHeight)
                         {
                             sameGeometry = false;
                             break;
@@ -506,16 +515,18 @@ internal sealed partial class MainForm : Form
 
                         // Cards fit their own content instead of using fixed heights: help text that wraps at narrow
                         // widths, larger fonts, and full-screen widths can no longer clip buttons such as Save phrases.
+                        // The Hands-free card grid uses the same measuring pass for its cards, then picks one or two
+                        // columns from the content width (wide windows show cards side by side).
                         foreach (Control child in page.Controls)
                         {
-                            if (!child.Visible || child is not CardPanel { AutoFitHeight: true } card) continue;
-                            var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
-                            if (layout is null) continue;
-                            layout.PerformLayout();
-                            card.PerformLayout();
-                            var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
-                            var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
-                            var cardHeight = Math.Max(64, preferred + card.Padding.Vertical + 2);
+                            if (!child.Visible) continue;
+                            if (child is CardGridPanel grid)
+                            {
+                                grid.FitToWidth(width, MeasureAutoFitCard);
+                                continue;
+                            }
+                            if (child is not CardPanel { AutoFitHeight: true } card) continue;
+                            var cardHeight = MeasureAutoFitCard(card, width);
                             if (card.Height != cardHeight) card.Height = cardHeight;
                         }
                         page.PerformLayout();
@@ -552,6 +563,29 @@ internal sealed partial class MainForm : Form
         {
             _layoutInProgress = false;
         }
+    }
+
+    /// <summary>
+    /// Measures one top-level page child at <paramref name="width"/>: auto-fit cards fit their content, the responsive
+    /// Hands-free card grid measures/repositions its cards and returns its own height, other children keep theirs.
+    /// </summary>
+    private static int MeasurePageChildForLayout(Control child, int width)
+    {
+        if (child is CardGridPanel grid) return grid.FitToWidth(width, MeasureAutoFitCard);
+        if (child is CardPanel { AutoFitHeight: true } card) return MeasureAutoFitCard(card, width);
+        return child.Height;
+    }
+
+    /// <summary>Content height for one auto-fit card at the given outer width (the shared card measuring pass).</summary>
+    private static int MeasureAutoFitCard(CardPanel card, int width)
+    {
+        var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
+        if (layout is null) return card.Height;
+        layout.PerformLayout();
+        card.PerformLayout();
+        var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
+        var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
+        return Math.Max(64, preferred + card.Padding.Vertical + 2);
     }
 
     private PageLayoutCache GetPageLayoutCache(ModernScrollPage page)
@@ -839,7 +873,7 @@ internal sealed partial class MainForm : Form
         statusRow.Controls.Add(_statusLabel);
         left.Controls.Add(statusRow, 0, 0);
         left.Controls.Add(_detailLabel, 0, 1);
-        _homeHint = MakeLabel("Hold Ctrl + Left Alt to talk.", 9.25F, FontStyle.Bold, "accent");
+        _homeHint = MakeLabel(PushToTalkHoldHint, 9.25F, FontStyle.Bold, "accent");
         _homeHint.AutoSize = false;
         _homeHint.Height = 20;
         _homeHint.Dock = DockStyle.Fill;
@@ -867,7 +901,7 @@ internal sealed partial class MainForm : Form
         var howTitle = MakeLabel("How it works", 11.5F, FontStyle.Bold);
         howTitle.Margin = new Padding(0, 0, 0, 8);
         AddAutoRow(howLayout, howTitle);
-        _howBody = MakeLabel("Hold Ctrl + Left Alt together.\nSpeak your command.\nRelease either key to send it.", 9.25F, FontStyle.Regular);
+        _howBody = MakeLabel(PushToTalkHowBody, 9.25F, FontStyle.Regular);
         _howBody.Margin = new Padding(0, 0, 0, 10);
         AddAutoRow(howLayout, _howBody);
         _howNote = MakeLabel("Hex handles transcription. Only approved actions run.", 8.75F, FontStyle.Regular, "muted");
@@ -891,6 +925,7 @@ internal sealed partial class MainForm : Form
         page.Controls.Add(bottom);
 
         BuildHistoryCard(page);
+        if (_historyEmpty is not null) _historyEmpty.Text = BuildHistoryEmptyText();
     }
 
     private void BuildAppearancePage()
@@ -906,15 +941,145 @@ internal sealed partial class MainForm : Form
             var card = new ThemeCard(info) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 14, 14) };
             card.Click += (_, _) => SelectTheme(card.ThemeName);
             _themeCards.Add(card);
+            if (info.IsCustom) _customThemeCard = card;
             grid.Controls.Add(card, index % 4, index / 4);
             index++;
         }
         page.Controls.Add(grid);
 
+        // Custom accent editor: its own card under the gallery so the picker, gradient and base choices stay discoverable.
+        var customCard = new CardPanel { Padding = new Padding(24), Margin = new Padding(0, 0, 0, 12), AccessibleName = "Custom colours" };
+        var customLayout = NewCardLayout(customCard);
+        AddCardTitle(customLayout, "Custom colours", "Pick one accent colour, or blend two as a gradient. Changes save as you go.");
+
+        var swatchRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 0, 12), Padding = new Padding(0) };
+        var primaryLabel = MakeLabel("Primary colour", 9.25F, FontStyle.Bold);
+        primaryLabel.Margin = new Padding(0, 10, 8, 0);
+        _primarySwatch = new ColorSwatchButton { Size = new Size(150, 36), Margin = new Padding(0, 0, 22, 0), AccessibleName = "Primary colour" };
+        _primarySwatch.Click += (_, _) => EditCustomColor(gradientEnd: false);
+        var gradientLabel = MakeLabel("Gradient end", 9.25F, FontStyle.Bold);
+        gradientLabel.Margin = new Padding(0, 10, 8, 0);
+        _gradientSwatch = new ColorSwatchButton { Size = new Size(150, 36), Margin = new Padding(0), AccessibleName = "Gradient end" };
+        _gradientSwatch.Click += (_, _) => EditCustomColor(gradientEnd: true);
+        swatchRow.Controls.Add(primaryLabel);
+        swatchRow.Controls.Add(_primarySwatch);
+        swatchRow.Controls.Add(gradientLabel);
+        swatchRow.Controls.Add(_gradientSwatch);
+        AddAutoRow(customLayout, swatchRow);
+
+        var optionsRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 12), Padding = new Padding(0) };
+        _gradientToggle = new ToggleSwitch { AccessibleName = "Gradient (two colours)", Margin = new Padding(0, 1, 8, 0) };
+        _gradientToggle.CheckedChanged += OnCustomOptionChanged;
+        var gradientToggleLabel = MakeLabel("Gradient (two colours)", 9.25F, FontStyle.Bold);
+        gradientToggleLabel.Margin = new Padding(0, 5, 26, 0);
+        _lightBaseToggle = new ToggleSwitch { AccessibleName = "Light base", Margin = new Padding(0, 1, 8, 0) };
+        _lightBaseToggle.CheckedChanged += OnCustomOptionChanged;
+        var lightBaseLabel = MakeLabel("Light base", 9.25F, FontStyle.Bold);
+        lightBaseLabel.Margin = new Padding(0, 5, 10, 0);
+        var lightBaseHint = MakeLabel("Off keeps the dark surfaces above.", 8.75F, FontStyle.Regular, "muted");
+        lightBaseHint.Margin = new Padding(0, 7, 0, 0);
+        optionsRow.Controls.Add(_gradientToggle);
+        optionsRow.Controls.Add(gradientToggleLabel);
+        optionsRow.Controls.Add(_lightBaseToggle);
+        optionsRow.Controls.Add(lightBaseLabel);
+        optionsRow.Controls.Add(lightBaseHint);
+        AddAutoRow(customLayout, optionsRow);
+
+        var actionsRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0), Padding = new Padding(0) };
+        _applyCustomButton = new ModernButton { Text = "Apply custom theme", Kind = ButtonKind.Primary, Size = new Size(176, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 14, 4), AccessibleName = "Apply custom theme" };
+        _applyCustomButton.Click += (_, _) => ApplyCustomTheme();
+        _customStatus = MakeLabel(string.Empty, 9F, FontStyle.Regular, "muted");
+        _customStatus.AutoSize = true;
+        _customStatus.MaximumSize = new Size(420, 0);
+        _customStatus.Margin = new Padding(0, 10, 0, 4);
+        _customStatus.UseMnemonic = false;
+        actionsRow.Controls.Add(_applyCustomButton);
+        actionsRow.Controls.Add(_customStatus);
+        AddAutoRow(customLayout, actionsRow);
+        page.Controls.Add(customCard);
+
         var note = MakeLabel("Themes apply immediately and are saved for this Windows user.", 9F, FontStyle.Regular, "muted");
         note.AutoSize = false;
         note.Height = 36;
         page.Controls.Add(note);
+    }
+
+    private bool IsCustomTheme => string.Equals(_settings.Theme, ThemeCatalog.CustomThemeName, StringComparison.OrdinalIgnoreCase);
+
+    private void ApplyCustomTheme()
+    {
+        _settings.Theme = ThemeCatalog.CustomThemeName;
+        SaveSettings();
+        ApplyTheme();
+    }
+
+    private void EditCustomColor(bool gradientEnd)
+    {
+        if (gradientEnd && !_settings.CustomAccentGradient) return;
+        var currentHex = gradientEnd ? _settings.CustomAccentGradientColor : _settings.CustomAccentColor;
+        var fallbackHex = gradientEnd ? ThemeColor.DefaultGradientEndHex : ThemeColor.DefaultAccentHex;
+        var initial = ThemeColor.ParseHex(currentHex, fallbackHex);
+        using var dialog = new ColorPickerDialog(_palette, gradientEnd ? "Gradient end colour" : "Primary colour", initial);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        var hex = ThemeColor.ToHex(dialog.SelectedColor);
+        if (gradientEnd) _settings.CustomAccentGradientColor = hex;
+        else _settings.CustomAccentColor = hex;
+        SaveSettings();
+        if (IsCustomTheme) ApplyTheme();
+        else UpdateCustomControls();
+    }
+
+    private void OnCustomOptionChanged(object? sender, EventArgs e)
+    {
+        if (_syncingCustomControls) return;
+        _settings.CustomAccentGradient = _gradientToggle.Checked;
+        _settings.CustomThemeBase = _lightBaseToggle.Checked ? "Light" : "Dark";
+        SaveSettings();
+        if (IsCustomTheme) ApplyTheme();
+        else UpdateCustomControls();
+    }
+
+    /// <summary>Refreshes the custom accent card from settings: swatch colours/names, toggles, status and tile preview.</summary>
+    private void UpdateCustomControls()
+    {
+        if (_primarySwatch is null || _primarySwatch.IsDisposed) return;
+        _syncingCustomControls = true;
+        try
+        {
+            var primaryHex = ThemeColor.NormalizeHex(_settings.CustomAccentColor, ThemeColor.DefaultAccentHex);
+            var gradientHex = ThemeColor.NormalizeHex(_settings.CustomAccentGradientColor, ThemeColor.DefaultGradientEndHex);
+            var gradientOn = _settings.CustomAccentGradient;
+            var baseName = ThemeCatalog.NormalizeCustomBase(_settings.CustomThemeBase);
+
+            _primarySwatch.SwatchColor = ThemeColor.ParseHex(primaryHex, ThemeColor.DefaultAccentHex);
+            _primarySwatch.ShowGradient = false;
+            _primarySwatch.Text = primaryHex;
+            _primarySwatch.AccessibleName = "Primary colour " + primaryHex;
+            _primarySwatch.AccessibleDescription = "Current primary accent colour. Opens the colour picker.";
+
+            _gradientSwatch.SwatchColor = ThemeColor.ParseHex(gradientHex, ThemeColor.DefaultGradientEndHex);
+            _gradientSwatch.ShowGradient = false;
+            _gradientSwatch.Text = gradientHex;
+            _gradientSwatch.AccessibleName = "Gradient end " + gradientHex;
+            _gradientSwatch.AccessibleDescription = "Second colour used when the gradient accent is on. Opens the colour picker.";
+            _gradientSwatch.Enabled = gradientOn;
+
+            _gradientToggle.Checked = gradientOn;
+            _lightBaseToggle.Checked = string.Equals(baseName, "Light", StringComparison.OrdinalIgnoreCase);
+
+            var active = IsCustomTheme;
+            var mode = gradientOn ? "gradient " + primaryHex + " to " + gradientHex : "single colour " + primaryHex;
+            _customStatus.Text = active
+                ? "Active: " + baseName + " base, " + mode + "."
+                : "Not applied yet. Choose Apply custom theme to use these colours.";
+            _customStatus.ForeColor = active ? _palette.Accent : _palette.TextSecondary;
+
+            _customThemeCard?.SetCustomPreview(ThemeCatalog.ResolveCustom(_settings));
+        }
+        finally
+        {
+            _syncingCustomControls = false;
+        }
     }
 
     private void BuildUpdatesPage()
@@ -989,6 +1154,60 @@ internal sealed partial class MainForm : Form
         AddAutoRow(behaviorLayout, rows);
         page.Controls.Add(behavior);
 
+        var shortcut = new CardPanel { Height = 330, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        shortcut.AccessibleName = "Push-to-talk shortcut";
+        var shortcutLayout = NewCardLayout(shortcut);
+        AddCardTitle(shortcutLayout, "Push-to-talk shortcut", "Choose the keys you hold to talk when Hands-free mode is off. Changes apply the next time you start the assistant.");
+
+        var chordRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 6), Padding = new Padding(0) };
+        chordRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        chordRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        chordRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var chordText = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0), Padding = new Padding(0), Anchor = AnchorStyles.Left | AnchorStyles.Top };
+        chordText.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        chordText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        chordText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var chordCaption = MakeLabel("Current shortcut", 8.75F, FontStyle.Regular, "muted");
+        _pttChordLabel = MakeLabel(_pttChord.Display, 14F, FontStyle.Bold, "accent");
+        _pttChordLabel.Margin = new Padding(0, 2, 0, 0);
+        _pttChordLabel.AccessibleDescription = "The push-to-talk shortcut currently saved.";
+        chordText.Controls.Add(chordCaption, 0, 0);
+        chordText.Controls.Add(_pttChordLabel, 0, 1);
+        var chordButtons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Anchor = AnchorStyles.Right | AnchorStyles.Top, Margin = new Padding(12, 10, 0, 0), Padding = new Padding(0) };
+        chordButtons.Controls.Add(_pttChangeButton);
+        chordButtons.Controls.Add(_pttResetButton);
+        chordRow.Controls.Add(chordText, 0, 0);
+        chordRow.Controls.Add(chordButtons, 1, 0);
+        AddAutoRow(shortcutLayout, chordRow);
+
+        _pttSyncToggle.Checked = _settings.SyncHexDictationShortcut;
+        _pttSyncToggle.CheckedChanged += OnPushToTalkSyncChanged;
+        AddAutoRow(shortcutLayout, MakeSettingRow(
+            "Also set Hex's dictation shortcut to this shortcut (recommended)",
+            "When you save a shortcut, also set Hex's own dictation shortcut to the same keys. The shortcut guard still moves it aside while the assistant runs and restores it when you stop.",
+            _pttSyncToggle));
+
+        _pttStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _pttStatus.AutoSize = true;
+        _pttStatus.MaximumSize = new Size(620, 0);
+        _pttStatus.Margin = new Padding(0, 8, 0, 2);
+        _pttStatus.UseMnemonic = false;
+        AddAutoRow(shortcutLayout, _pttStatus);
+
+        _pttNote = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _pttNote.AutoSize = true;
+        _pttNote.MaximumSize = new Size(620, 0);
+        _pttNote.Margin = new Padding(0, 0, 0, 0);
+        _pttNote.UseMnemonic = false;
+        AddAutoRow(shortcutLayout, _pttNote);
+
+        _pttChangeButton.Click += async (_, _) => await ChangePushToTalkShortcutAsync();
+        _pttResetButton.Click += async (_, _) => await ResetPushToTalkShortcutAsync();
+        SetPushToTalkStatus(
+            _pttChord.IsDefault ? "Using the default shortcut." : "Custom shortcut saved.",
+            "muted");
+        page.Controls.Add(shortcut);
+
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var advancedLayout = NewCardLayout(advanced);
         AddCardTitle(advancedLayout, "Advanced", "Troubleshoot the assistant or remove it from this Windows account.");
@@ -1002,6 +1221,57 @@ internal sealed partial class MainForm : Form
         _uninstallButton.Click += async (_, _) => await UninstallAsync();
         AddAutoRow(advancedLayout, MakeButtonRow(_openLogsButton, _uninstallButton));
         page.Controls.Add(advanced);
+    }
+
+    private string PushToTalkDisplay => _pttChord.Display;
+
+    private string PushToTalkHoldHint => "Hold " + _pttChord.Display + " to talk.";
+
+    private string PushToTalkHowBody
+    {
+        get
+        {
+            var together = _pttChord.KeyCount > 1 ? " together" : string.Empty;
+            return "Hold " + _pttChord.Display + together + "." + Environment.NewLine + "Speak your command." + Environment.NewLine + "Release " + _pttChord.ReleaseSubject + " to send it.";
+        }
+    }
+
+    private string BuildHistoryEmptyText() =>
+        "No voice commands yet. Hold " + _pttChord.Display + " and speak, or use hands-free — what was heard and what happened will appear here.";
+
+    /// <summary>Refreshes the shortcut card's chord, buttons and active-mode note (edit controls are off while active).</summary>
+    private void UpdatePushToTalkUi(bool active)
+    {
+        if (_pttChordLabel is null) return;
+        var canEdit = !active && !_maintenanceBusy && !_shutdownStarted && !_pttShortcutBusy;
+        _pttChordLabel.Text = _pttChord.Display;
+        _pttChangeButton.Enabled = canEdit;
+        _pttResetButton.Enabled = canEdit && !_pttChord.IsDefault;
+        _pttSyncToggle.Enabled = canEdit;
+        if (_pttNote is not null)
+        {
+            _pttNote.Text = active
+                ? "Stop the assistant to change the push-to-talk shortcut."
+                : "Used in push-to-talk mode. Shortcut changes apply the next time you start the assistant.";
+            _pttNote.Tag = active ? "warning" : "muted";
+            _pttNote.ForeColor = active ? _palette.Warning : _palette.TextSecondary;
+        }
+    }
+
+    private void SetPushToTalkStatus(string text, string tag = "muted")
+    {
+        if (_pttStatus is null || IsDisposed) return;
+        _pttStatus.Text = text;
+        _pttStatus.Tag = tag;
+        _pttStatus.ForeColor = tag switch
+        {
+            "success" => _palette.Success,
+            "warning" => _palette.Warning,
+            "danger" => _palette.Danger,
+            "accent" => _palette.Accent,
+            _ => _palette.TextSecondary,
+        };
+        RelayoutCurrentPage();
     }
 
     private void ShowPage(string pageName)
@@ -1125,12 +1395,13 @@ internal sealed partial class MainForm : Form
 
     private void ApplyTheme()
     {
-        _palette = ThemeCatalog.Resolve(_settings.Theme, ThemeCatalog.SystemPrefersDark());
+        _palette = ThemeCatalog.Resolve(_settings);
         BackColor = _palette.WindowBackground;
         ForeColor = _palette.TextPrimary;
         ApplyTrayMenuTheme();
         ApplyThemeToControl(this, _palette);
         UpdateThemeSelection();
+        UpdateCustomControls();
         UpdateStatusColor();
         if (_whatsNewPanel is not null && _whatsNewEntries.Count > 0 && _whatsNewExpanded) RebuildWhatsNewPanel();
         RelayoutUpdateCard();

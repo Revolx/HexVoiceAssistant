@@ -26,7 +26,7 @@ public sealed class HexCli
 {
     public string ExecutablePath { get; }
 
-    private HexCli(string executablePath)
+    internal HexCli(string executablePath)
     {
         ExecutablePath = executablePath;
     }

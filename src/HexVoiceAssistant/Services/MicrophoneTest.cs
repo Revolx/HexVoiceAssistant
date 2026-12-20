@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -49,7 +50,7 @@ public static class MicrophoneTest
     internal const int AvgBytesPerSec = SampleRate * BlockAlign;
     internal const uint WaveMapper = unchecked((uint)-1);
     private const int MaxSecondsLimit = 15;
-    internal const double FakeRecordingSeconds = 3.0;
+    internal const double FakeRecordingSeconds = 4.5;
 
     public static bool IsFake => string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_MIC_TEST_FAKE"), "1", StringComparison.Ordinal);
 
@@ -112,8 +113,10 @@ public static class MicrophoneTest
         for (var i = 0; i < samples; i++)
         {
             var t = i / (double)SampleRate;
-            // ComputeLevel scales RMS by 5, so a sine at level/3.5355 reports roughly `level`.
-            var amplitude = FakeInputLevel(t) * 0.28284 * short.MaxValue;
+            // Encode the fake envelope on the same dBFS display curve the real capture uses, so the playback
+            // meter reports the same percentages as the recording meter for the same tone.
+            var dbfs = InputDisplayFloorDb + (InputDisplayRangeDb * FakeInputLevel(t));
+            var amplitude = 32767d * Math.Pow(10d, dbfs / 20d);
             var sample = (short)Math.Round(Math.Sin(2 * Math.PI * 220 * t) * amplitude);
             pcm[i * 2] = (byte)(sample & 0xFF);
             pcm[(i * 2) + 1] = (byte)((sample >> 8) & 0xFF);
@@ -121,8 +124,31 @@ public static class MicrophoneTest
         return pcm;
     }
 
+    // The old linear RMS gain (x5) put ordinary speech at ~2% while playback looked loud at 60-80%. A dBFS curve
+    // is what a level meter should use: quiet room noise sits near the bottom, normal speech fills the middle and
+    // peaks approach the top. Both the live input and playback meters use this same display mapping.
+    internal const double InputDisplayFloorDb = -64d;
+    internal const double InputDisplayRangeDb = 50d;
+
+    /// <summary>dBFS display level (0..1) for a PCM window: -64 dBFS is 0% and -14 dBFS or louder is 100%.</summary>
+    internal static double ComputeDisplayLevel(ReadOnlySpan<byte> pcm)
+    {
+        var samples = pcm.Length / 2;
+        if (samples <= 0) return 0d;
+        double sum = 0;
+        for (var i = 0; i < samples; i++)
+        {
+            var sample = BinaryPrimitives.ReadInt16LittleEndian(pcm.Slice(i * 2, 2));
+            sum += (double)sample * sample;
+        }
+        var rms = Math.Sqrt(sum / samples);
+        if (rms < 0.5d) return 0d;
+        var dbfs = 20d * Math.Log10(rms / 32768d);
+        return Math.Clamp((dbfs - InputDisplayFloorDb) / InputDisplayRangeDb, 0d, 1d);
+    }
+
     /// <summary>
-    /// RMS display level of the 100 ms window around the playback playhead, so the playback meter reflects what
+    /// Display level of the 100 ms window around the playback playhead, so the playback meter reflects what
     /// is being heard right now. Positions outside the recording are clamped to the nearest window.
     /// </summary>
     internal static double ComputePlaybackLevel(ReadOnlySpan<byte> pcm, double positionSeconds)
@@ -134,7 +160,7 @@ public static class MicrophoneTest
         var start = Math.Clamp(positionBytes - (windowBytes / 2), 0, Math.Max(0, pcm.Length - windowBytes));
         var length = Math.Min(windowBytes, pcm.Length - start);
         length -= length % BlockAlign;
-        return length < BlockAlign ? 0d : MicrophoneLevelMonitor.ComputeLevel(pcm.Slice(start, length));
+        return length < BlockAlign ? 0d : ComputeDisplayLevel(pcm.Slice(start, length));
     }
 
     internal static byte[] BuildWav(byte[] pcm)
@@ -617,7 +643,7 @@ public sealed class MicrophoneTestSession : IDisposable
                         Marshal.Copy(header.lpData, chunk, 0, length);
                         _pcm.Write(chunk, 0, length);
                         _capturedBytes += length;
-                        _level = MicrophoneLevelMonitor.ComputeLevel(chunk);
+                        _level = MicrophoneTest.ComputeDisplayLevel(chunk);
                     }
                     if (!_stopping)
                     {

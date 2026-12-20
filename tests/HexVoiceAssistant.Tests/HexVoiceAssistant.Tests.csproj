@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\HexVoiceAssistant\HexVoiceAssistant.csproj" />
+    <ProjectReference Include="..\HexCliStub\HexCliStub.csproj" />
   </ItemGroup>
 
 </Project>

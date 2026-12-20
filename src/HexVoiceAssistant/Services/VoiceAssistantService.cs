@@ -39,6 +39,7 @@ public sealed class VoiceAssistantService : IDisposable
     private AppCatalog? _catalog;
     private ConfigFileChangeTracker? _configTracker;
     private HexShortcutGuard? _shortcutGuard;
+    private HotkeyChord _pushToTalkChord = HotkeyChord.Default;
     private readonly HexIndicatorGuard _hudGuard = new();
     private MicrophoneLevelMonitor? _levelMonitor;
     private string? _pttMicrophoneDevice;
@@ -93,6 +94,7 @@ public sealed class VoiceAssistantService : IDisposable
                 token.ThrowIfCancellationRequested();
 
                 var settings = SettingsStore.Load();
+                _pushToTalkChord = HotkeyChord.ParseOrDefault(settings.PushToTalkShortcut);
                 if (HandsFreeSettings.IsOpenMic(settings))
                 {
                     if (!HandsFreeSettings.IsConsentCurrent(settings))
@@ -142,8 +144,8 @@ public sealed class VoiceAssistantService : IDisposable
                     _handsFreeRun = false;
                     await PreparePushToTalkShortcutsAsync(token).ConfigureAwait(false);
                     _runTask = Task.Run(() => PollLoopAsync(token), CancellationToken.None);
-                    SetState(AssistantState.Listening, "Listening - hold Ctrl + Left Alt to speak.");
-                    AppLog.Info("Assistant started. Push-to-talk: hold Ctrl + Left Alt.");
+                    SetState(AssistantState.Listening, "Listening - hold " + _pushToTalkChord.Display + " to speak.");
+                    AppLog.Info("Assistant started. Push-to-talk: hold " + _pushToTalkChord.Display + ".");
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -289,7 +291,7 @@ public sealed class VoiceAssistantService : IDisposable
             AppLog.Warn("PTT_MIC_READ_FAILED: " + ex.Message);
             _pttMicrophoneDevice = null;
         }
-        var guard = new HexShortcutGuard(hex);
+        var guard = new HexShortcutGuard(hex, _pushToTalkChord);
         try
         {
             await guard.ApplyAsync(token).ConfigureAwait(false);
@@ -313,7 +315,7 @@ public sealed class VoiceAssistantService : IDisposable
         {
             var detail = string.Join("; ", guard.Conflicts.Select(conflict => conflict.Label + " (" + conflict.Binding + ") -> " + (conflict.Replacement ?? "off")));
             AppLog.Info("HEX_SHORTCUTS_ADJUSTED: " + detail);
-            Notify("Hex's shortcut overlapped Ctrl + Left Alt, so it was adjusted while the assistant runs; it will be restored when you stop.");
+            Notify("Hex's shortcut overlapped " + _pushToTalkChord.Display + ", so it was adjusted while the assistant runs; it will be restored when you stop.");
         }
     }
 
@@ -389,11 +391,12 @@ public sealed class VoiceAssistantService : IDisposable
     private async Task PollLoopAsync(CancellationToken token)
     {
         var wasChordHeld = false;
+        var chord = _pushToTalkChord;
         try
         {
             while (!token.IsCancellationRequested)
             {
-                var chordHeld = IsChordHeld();
+                var chordHeld = chord.IsHeld(IsVirtualKeyDown);
                 if (chordHeld && !wasChordHeld && !_recording)
                 {
                     await TryStartRecordingAsync(token).ConfigureAwait(false);
@@ -419,12 +422,7 @@ public sealed class VoiceAssistantService : IDisposable
         }
     }
 
-    private static bool IsChordHeld()
-    {
-        var ctrl = (NativeMethods.GetAsyncKeyState(NativeMethods.VkControl) & 0x8000) != 0;
-        var leftAlt = (NativeMethods.GetAsyncKeyState(NativeMethods.VkLMenu) & 0x8000) != 0;
-        return ctrl && leftAlt;
-    }
+    private static bool IsVirtualKeyDown(int virtualKey) => (NativeMethods.GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 
     private async Task TryStartRecordingAsync(CancellationToken token)
     {
@@ -438,7 +436,7 @@ public sealed class VoiceAssistantService : IDisposable
             {
                 _recording = true;
                 StartPushToTalkLevelMonitor();
-                SetState(AssistantState.Recording, "Recording - release either key to transcribe.");
+                SetState(AssistantState.Recording, "Recording - release " + _pushToTalkChord.ReleaseSubject + " to transcribe.");
                 AppLog.Info("DICTATION_START");
                 PlayTone();
             }
@@ -497,7 +495,7 @@ public sealed class VoiceAssistantService : IDisposable
         if (result.ExitCode == 4)
         {
             AppLog.Info("NO_SPEECH");
-            SetState(AssistantState.Listening, "No speech detected - hold the keys and speak a little longer.");
+            SetState(AssistantState.Listening, "No speech detected - hold " + _pushToTalkChord.Display + " and speak a little longer.");
             return;
         }
         if (result.ExitCode != 0)
@@ -534,7 +532,7 @@ public sealed class VoiceAssistantService : IDisposable
         }
 
         if (!token.IsCancellationRequested)
-            SetState(AssistantState.Listening, "Listening - hold Ctrl + Left Alt to speak.");
+            SetState(AssistantState.Listening, "Listening - hold " + _pushToTalkChord.Display + " to speak.");
     }
 
     private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token, bool handsFree = false)

@@ -3,7 +3,7 @@ using Microsoft.Win32;
 
 namespace HexVoiceAssistant;
 
-public sealed record ThemeInfo(string Name, string Description, bool IsSystem = false);
+public sealed record ThemeInfo(string Name, string Description, bool IsSystem = false, bool IsCustom = false);
 
 public sealed class ThemePalette
 {
@@ -32,6 +32,14 @@ public sealed class ThemePalette
     public required Color SecondaryButtonText { get; init; }
     public required Color SwitchOff { get; init; }
     public required Color DisabledText { get; init; }
+
+    /// <summary>True for the custom accent theme when two chosen colours are blended across fills.</summary>
+    public bool HasAccentGradient { get; init; }
+
+    /// <summary>End colour of the custom accent gradient (unused on the named palettes and single-colour mode).</summary>
+    public Color AccentGradient { get; init; }
+    public Color AccentGradientHover { get; init; }
+    public Color AccentGradientPressed { get; init; }
 }
 
 public static class ThemeCatalog
@@ -47,6 +55,7 @@ public static class ThemeCatalog
         new ThemeInfo("Ocean", "Cool teal glow"),
         new ThemeInfo("Forest", "Calm woodland green"),
         new ThemeInfo("Blossom", "Warm rose and plum"),
+        new ThemeInfo("Custom", "Your colour, single or gradient", IsCustom: true),
     };
 
     private static readonly ThemePalette LightPalette = new()
@@ -231,7 +240,19 @@ public static class ThemeCatalog
         return match?.Name ?? "System";
     }
 
-    public static ThemePalette Resolve(string? name, bool systemPrefersDark)
+    public const string CustomThemeName = "Custom";
+    public const string DefaultCustomBase = "Dark";
+
+    /// <summary>Normalises the custom theme base selection to "Dark" or "Light" (anything else is Dark).</summary>
+    public static string NormalizeCustomBase(string? baseName) =>
+        string.Equals(baseName?.Trim(), "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark";
+
+    public static ThemePalette Resolve(string? name, bool systemPrefersDark) => Resolve(name, systemPrefersDark, settings: null);
+
+    /// <summary>Resolves the theme stored in settings, including the user's custom accent colours/base.</summary>
+    public static ThemePalette Resolve(AppSettings settings) => Resolve(settings.Theme, SystemPrefersDark(), settings);
+
+    public static ThemePalette Resolve(string? name, bool systemPrefersDark, AppSettings? settings)
     {
         return NormalizeName(name) switch
         {
@@ -241,8 +262,141 @@ public static class ThemeCatalog
             "Ocean" => OceanPalette,
             "Forest" => ForestPalette,
             "Blossom" => BlossomPalette,
+            "Custom" => ResolveCustom(settings),
             _ => systemPrefersDark ? DarkPalette : LightPalette,
         };
+    }
+
+    /// <summary>
+    /// Resolves the stored custom accent settings into a readable palette. Missing or invalid values fall back
+    /// to the safe defaults, so a hand-edited settings file can never break the custom theme.
+    /// </summary>
+    public static ThemePalette ResolveCustom(AppSettings? settings)
+    {
+        var accentHex = ThemeColor.NormalizeHex(settings?.CustomAccentColor, ThemeColor.DefaultAccentHex);
+        var gradientHex = ThemeColor.NormalizeHex(settings?.CustomAccentGradientColor, ThemeColor.DefaultGradientEndHex);
+        var gradient = settings?.CustomAccentGradient ?? false;
+        var lightBase = string.Equals(NormalizeCustomBase(settings?.CustomThemeBase), "Light", StringComparison.OrdinalIgnoreCase);
+        return BuildCustomPalette(accentHex, gradientHex, gradient, lightBase);
+    }
+
+    /// <summary>Builds the full custom ThemePalette from hex accent strings, a gradient flag and a base choice.</summary>
+    public static ThemePalette BuildCustomPalette(string accentHex, string gradientHex, bool useGradient, bool lightBase)
+    {
+        var accent = ThemeColor.ParseHex(accentHex, ThemeColor.DefaultAccentHex);
+        var gradientEnd = ThemeColor.ParseHex(gradientHex, ThemeColor.DefaultGradientEndHex);
+        return BuildCustomPalette(accent, gradientEnd, useGradient, lightBase);
+    }
+
+    /// <summary>
+    /// Derives a complete readable palette from the Light or Dark base surfaces plus the chosen accent(s):
+    /// accent/hover/pressed keep their contrast against the surfaces and the chosen text ink, and hero, selected,
+    /// hover and border tints are blended gently enough that primary/secondary text stays legible.
+    /// </summary>
+    public static ThemePalette BuildCustomPalette(Color accent, Color gradientEnd, bool useGradient, bool lightBase)
+    {
+        var basePalette = lightBase ? LightPalette : DarkPalette;
+        var isDark = basePalette.IsDark;
+
+        // The accent doubles as link/icon text on card surfaces, so keep it readable against the page and card
+        // backgrounds (and the Home hero, where accent-tagged hints sit). Chosen colours that already pass are
+        // never changed; only the narrow band where neither white nor dark ink reaches 4.5:1 is nudged.
+        Color MakeReadable(Color value)
+        {
+            value = ThemeColor.EnsureContrast(value, basePalette.CardBackground, 4.5d);
+            value = ThemeColor.EnsureContrast(value, basePalette.WindowBackground, 4.5d);
+            return ThemeColor.EnsureContrast(value, basePalette.HeroBackground, 4.0d);
+        }
+
+        var readableAccent = MakeReadable(accent);
+        var accentInk = ThemeColor.ChooseInk(readableAccent);
+        if (ThemeColor.ContrastRatio(readableAccent, accentInk) < 4.5d)
+        {
+            readableAccent = MakeReadable(ThemeColor.EnsureContrast(readableAccent, accentInk, 4.5d));
+            accentInk = ThemeColor.ChooseInk(readableAccent);
+        }
+
+        // A gradient end is a fill colour, not body text: keep the chosen end unless it would make the shared
+        // button ink unreadable, in which case pull it just far enough towards safety.
+        var gradient = readableAccent;
+        if (useGradient)
+        {
+            gradient = gradientEnd;
+            if (ThemeColor.ContrastRatio(gradient, accentInk) < 4.5d)
+                gradient = ThemeColor.EnsureContrast(gradient, accentInk, 4.5d);
+        }
+
+        Color hover = isDark ? ThemeColor.Blend(readableAccent, Color.White, 0.16d) : ThemeColor.Blend(readableAccent, Color.Black, 0.10d);
+        Color pressed = isDark ? ThemeColor.Blend(readableAccent, Color.Black, 0.10d) : ThemeColor.Blend(readableAccent, Color.Black, 0.20d);
+        hover = KeepReadable(hover, accentInk, basePalette.CardBackground, 4.5d);
+        pressed = KeepReadable(pressed, accentInk, basePalette.CardBackground, 4.5d);
+
+        Color gradientHover = hover;
+        Color gradientPressed = pressed;
+        if (useGradient)
+        {
+            gradientHover = isDark ? ThemeColor.Blend(gradient, Color.White, 0.14d) : ThemeColor.Blend(gradient, Color.Black, 0.08d);
+            gradientPressed = isDark ? ThemeColor.Blend(gradient, Color.Black, 0.08d) : ThemeColor.Blend(gradient, Color.Black, 0.18d);
+            gradientHover = ThemeColor.EnsureContrast(gradientHover, accentInk, 4.5d);
+            gradientPressed = ThemeColor.EnsureContrast(gradientPressed, accentInk, 4.5d);
+        }
+
+        var accentMid = useGradient ? ThemeColor.Blend(readableAccent, gradient, 0.5d) : readableAccent;
+
+        var sidebarBackground = TintReadable(basePalette.SidebarBackground, readableAccent, isDark ? 0.035d : 0.02d, basePalette.TextSecondary, 7.0d);
+        var cardBorder = ThemeColor.Blend(basePalette.CardBorder, accentMid, isDark ? 0.18d : 0.16d);
+        var heroBackground = TintReadable(basePalette.HeroBackground, accentMid, isDark ? 0.10d : 0.08d, basePalette.TextSecondary, 6.0d);
+        var heroBorder = ThemeColor.Blend(basePalette.HeroBorder, accentMid, isDark ? 0.38d : 0.32d);
+        // Hover and selected rows carry both primary and secondary copy, so cap the tint against the quieter ink.
+        var hoverBackground = TintReadable(basePalette.HoverBackground, accentMid, isDark ? 0.12d : 0.06d, basePalette.TextSecondary, 4.5d);
+        var selectedBackground = TintReadable(basePalette.SelectedBackground, accentMid, isDark ? 0.32d : 0.22d, basePalette.TextSecondary, 4.5d);
+        var divider = ThemeColor.Blend(basePalette.Divider, accentMid, 0.10d);
+        var secondaryBackground = TintReadable(basePalette.SecondaryButtonBackground, accentMid, isDark ? 0.06d : 0.03d, basePalette.SecondaryButtonText, 7.0d);
+        var secondaryHover = TintReadable(basePalette.SecondaryButtonHover, accentMid, isDark ? 0.09d : 0.05d, basePalette.SecondaryButtonText, 7.0d);
+
+        return new ThemePalette
+        {
+            Name = CustomThemeName,
+            IsDark = isDark,
+            WindowBackground = basePalette.WindowBackground,
+            SidebarBackground = sidebarBackground,
+            CardBackground = basePalette.CardBackground,
+            CardBorder = cardBorder,
+            TextPrimary = basePalette.TextPrimary,
+            TextSecondary = basePalette.TextSecondary,
+            Accent = readableAccent,
+            AccentHover = hover,
+            AccentPressed = pressed,
+            AccentText = accentInk,
+            HeroBackground = heroBackground,
+            HeroBorder = heroBorder,
+            HoverBackground = hoverBackground,
+            SelectedBackground = selectedBackground,
+            Success = basePalette.Success,
+            Warning = basePalette.Warning,
+            Danger = basePalette.Danger,
+            Divider = divider,
+            SecondaryButtonBackground = secondaryBackground,
+            SecondaryButtonHover = secondaryHover,
+            SecondaryButtonText = basePalette.SecondaryButtonText,
+            SwitchOff = basePalette.SwitchOff,
+            DisabledText = basePalette.DisabledText,
+            HasAccentGradient = useGradient,
+            AccentGradient = gradient,
+            AccentGradientHover = gradientHover,
+            AccentGradientPressed = gradientPressed,
+        };
+    }
+
+    private static Color KeepReadable(Color color, Color text, Color surface, double minContrast)
+    {
+        color = ThemeColor.EnsureContrast(color, text, minContrast);
+        return ThemeColor.EnsureContrast(color, surface, minContrast);
+    }
+
+    private static Color TintReadable(Color surface, Color accent, double amount, Color foreground, double minContrast)
+    {
+        return ThemeColor.Blend(surface, accent, ThemeColor.MaxSafeBlendAmount(surface, accent, amount, foreground, minContrast));
     }
 
     public static bool SystemPrefersDark()

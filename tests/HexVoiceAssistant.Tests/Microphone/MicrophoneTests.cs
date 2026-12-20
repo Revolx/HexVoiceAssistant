@@ -108,9 +108,37 @@ public class MicrophoneTests
         Buffer.BlockCopy(loud, 0, pcm, silence.Length, loud.Length);
 
         Assert.Equal(0d, MicrophoneTest.ComputePlaybackLevel(pcm, 0.1));
-        Assert.InRange(MicrophoneTest.ComputePlaybackLevel(pcm, 0.75), 0.90, 0.93);
-        Assert.InRange(MicrophoneTest.ComputePlaybackLevel(pcm, 100.0), 0.90, 0.93); // clamped to the final window
+        Assert.InRange(MicrophoneTest.ComputePlaybackLevel(pcm, 0.75), 0.97, 1.0);
+        Assert.InRange(MicrophoneTest.ComputePlaybackLevel(pcm, 100.0), 0.97, 1.0); // clamped to the final window
         Assert.Equal(0d, MicrophoneTest.ComputePlaybackLevel(Array.Empty<byte>(), 0));
+    }
+
+    [Fact]
+    public void ComputeDisplayLevel_UsesADbCurveSoQuietSpeechIsVisible()
+    {
+        // ~2% on the old linear x5 scale was ~-48 dBFS. The dBFS meter shows it around a third of the bar, while
+        // normal speech (-35..-25 dBFS) fills the middle and peaks reach the top. Playback uses the same curve.
+        Assert.Equal(0d, MicrophoneTest.ComputeDisplayLevel(Array.Empty<byte>()));
+        Assert.Equal(0d, MicrophoneTest.ComputeDisplayLevel(new byte[200]));
+        var quiet = MicrophoneTest.ComputeDisplayLevel(TestPcm(130, 160)); // -48 dBFS RMS
+        Assert.InRange(quiet, 0.28, 0.38);
+        var speech = MicrophoneTest.ComputeDisplayLevel(TestPcm(740, 160)); // -33 dBFS RMS
+        Assert.InRange(speech, 0.58, 0.68);
+        var loud = MicrophoneTest.ComputeDisplayLevel(TestPcm(3650, 160)); // -19 dBFS RMS
+        Assert.InRange(loud, 0.88, 0.94);
+        Assert.Equal(1d, MicrophoneTest.ComputeDisplayLevel(TestPcm(short.MaxValue, 160)));
+    }
+
+    [Fact]
+    public void FakeInputAndPlaybackMetersMatchForTheSameTone()
+    {
+        var pcm = MicrophoneTest.BuildFakePcm(0.5);
+        foreach (var t in new[] { 0.05, 0.2, 0.35, 0.45 })
+        {
+            var expected = MicrophoneTest.FakeInputLevel(t);
+            var playback = MicrophoneTest.ComputePlaybackLevel(pcm, t);
+            Assert.InRange(Math.Abs(playback - expected), 0d, 0.10);
+        }
     }
 
     [Fact]

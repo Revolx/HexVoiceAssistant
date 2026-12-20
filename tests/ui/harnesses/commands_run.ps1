@@ -33,6 +33,8 @@ $Exe = $UiApp
 $FakeHex = $UiFakeHex
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $root = Join-Path $UiRunRoot ("commands-" + $stamp)
+$iconTrace = Join-Path $root "icons.tsv"
+$uiShotDir = Join-Path $root "ui-shots"
 $data = Join-Path $root "data"
 $searchDir = Join-Path $root "startmenu-search"
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $searchDir, $OutDir | Out-Null
@@ -47,7 +49,7 @@ $settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$fals
 $settingsPath = Join-Path $data "app-settings.json"
 [System.IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json), $utf8)
 $configPath = Join-Path $data "applications.json"
-$env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_START_MENU_SEARCH_DIRS=$searchDir; $env:HEXVOICE_APPS_FOLDER_ENTRIES=$fakeAppsFolder; $env:HEXVOICE_HEX_PATH=$FakeHex; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_SETTINGS_STATE=(Join-Path $root "hex-state.json"); Remove-Item Env:HEXVOICE_HEX_API_CONFIG -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_MIC_TEST_FAKE -ErrorAction SilentlyContinue
+$env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_START_MENU_SEARCH_DIRS=$searchDir; $env:HEXVOICE_APPS_FOLDER_ENTRIES=$fakeAppsFolder; $env:HEXVOICE_HEX_PATH=$FakeHex; $env:HEXVOICE_ICON_TRACE=$iconTrace; $env:HEXVOICE_E2E_SHOT_DIR=$uiShotDir; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_SETTINGS_STATE=(Join-Path $root "hex-state.json"); Remove-Item Env:HEXVOICE_HEX_API_CONFIG -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_MIC_TEST_FAKE -ErrorAction SilentlyContinue
 $proc = $null; $script:win = $null
 $results = New-Object System.Collections.ArrayList
 function Check([string]$n,[bool]$c,$d="") { [void]$results.Add(@{n=$n;ok=$c;d=$d}); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
@@ -83,7 +85,34 @@ try {
     Check "default rows show Edit and Remove actions" ($null -ne (Find-Button $script:win "Edit command Discord") -and $null -ne (Find-Button $script:win "Remove command Discord"))
     $add = Find-Button $script:win "Add command"
     Check "Add command is enabled" ($null -ne $add -and $add.Current.IsEnabled)
-    Save-Shot "commands-page" $mainH
+    # Icon evidence: each row records its resolved visual (real app icon, semantic glyph or initial fallback). The trace
+    # comes from the app's read-only icon cache (HEXVOICE_ICON_TRACE), so passing this check never depends on which apps
+    # happen to be installed on the test machine — the trace lines themselves show the real outcome for this machine.
+    $iconLines = @()
+    $iconDeadline = (Get-Date).AddSeconds(12)
+    while((Get-Date) -lt $iconDeadline){
+        if(Test-Path $iconTrace){ $iconLines = @(Get-Content $iconTrace | Where-Object { $_.Trim().Length -gt 0 }); if($iconLines.Count -ge 9){ break } }
+        Start-Sleep -Milliseconds 150
+    }
+    Check "all 9 default rows resolve an icon visual" ($iconLines.Count -eq 9) ("lines=" + $iconLines.Count)
+    $appIcons = @($iconLines | Where-Object { $_ -match "`tApplication`t" }).Count
+    $glyphIcons = @($iconLines | Where-Object { $_ -match "`tGlyph`t" }).Count
+    $initialIcons = @($iconLines | Where-Object { $_ -match "`tInitial`t" }).Count
+    $wellFormed = @($iconLines | Where-Object { $p = $_ -split "`t"; $p.Count -ge 3 -and $p[0].Trim().Length -gt 0 -and $p[1] -in @("Application","Glyph","Initial") -and $p[2].Trim().Length -gt 0 }).Count
+    Check "icon trace entries are well formed" (($wellFormed -eq 9) -and (($appIcons + $glyphIcons + $initialIcons) -eq 9)) ("app=" + $appIcons + " glyph=" + $glyphIcons + " initial=" + $initialIcons)
+    foreach($iconLine in $iconLines){ Write-Host ("   icon: " + $iconLine) }
+    # PrintWindow can come back blank for this offscreen page, so prefer the app's own DrawToBitmap capture (written
+    # after its first paint, which also forces the icon tiles to resolve); fall back to the old capture if absent.
+    $pageShot = Join-Path $uiShotDir "page-commands.png"
+    $shotDeadline = (Get-Date).AddSeconds(8)
+    while(-not (Test-Path $pageShot) -and (Get-Date) -lt $shotDeadline){ Start-Sleep -Milliseconds 150 }
+    if(Test-Path $pageShot){
+        $cleanShot = Join-Path $OutDir "commands-page.png"
+        Copy-Item -Force $pageShot $cleanShot
+        Write-Host ("saved " + $cleanShot + " (in-app render)")
+    } else {
+        Save-Shot "commands-page" $mainH
+    }
 
     # Command search filters the list without touching the file.
     Set-Value $script:win "Search commands" "chrome"

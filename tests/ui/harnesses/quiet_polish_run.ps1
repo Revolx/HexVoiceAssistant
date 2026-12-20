@@ -87,17 +87,54 @@ try {
         $ok = $false; $detail = ""
         if($save -and $silence){ $sb=$save.Current.BoundingRectangle; $st=$silence.Current.BoundingRectangle; $ok = ($sb.Height -ge 30 -and $sb.Width -ge 100 -and $sb.Bottom -le ($st.Top + 1)); $detail = "save=$($sb.Width)x$($sb.Height) bottom=$($sb.Bottom) silenceTop=$($st.Top)" } else { $detail = "save=" + ($null -ne $save) + " silence=" + ($null -ne $silence) }
         Check ("Save phrases is fully visible at " + $size[0] + "x" + $size[1]) $ok $detail
+        if ($size[0] -eq 1080) {
+            $bar1080 = Find-ByName $win "Page scroll"
+            $vb1080 = $bar1080.Current.BoundingRectangle
+            $wakeLabel1080 = Find-Text $win "Wake phrase"
+            $wr1080 = $wakeLabel1080.Current.BoundingRectangle
+            $saveBottom1080 = $save.Current.BoundingRectangle.Bottom
+            $stopLabel1080 = Find-Text $win "Stop phrase (leave blank to disable)"
+            Check "1080x760: wake/stop phrases and Save phrases are above the fold without scrolling" ($wr1080.Top -ge $vb1080.Top -and $stopLabel1080.Current.BoundingRectangle.Top -ge $vb1080.Top -and $saveBottom1080 -le $vb1080.Bottom) ("wakeTop=" + $wr1080.Top + " saveBottom=" + $saveBottom1080 + " viewport=" + $vb1080.Top + ".." + $vb1080.Bottom)
+        }
     }
+
+    # ----- Wide layout (1920x1080): cards go side by side in two columns and the whole page fits -----
+    $modeHead = Find-Text $win "Hands-free mode"
+    $wakeHead = Find-Text $win "Wake and stop phrases"
+    $micHead = Find-Text $win "Microphone"
+    $bubbleHead = Find-Text $win "Floating bubble"
+    $graceHead = Find-Text $win "Silence grace"
+    $privacyHead = Find-Text $win "Privacy & audio"
+    $mr = $modeHead.Current.BoundingRectangle; $wr = $wakeHead.Current.BoundingRectangle
+    $mir = $micHead.Current.BoundingRectangle; $br = $bubbleHead.Current.BoundingRectangle
+    $gr = $graceHead.Current.BoundingRectangle; $prh = $privacyHead.Current.BoundingRectangle
+    Check "wide layout (1920x1080) puts mode and wake phrases side by side in two columns" ($wr.Left -gt ($mr.Right + 200) -and [Math]::Abs($wr.Top - $mr.Top) -le 8) ("mode=" + $mr.Left + "," + $mr.Top + " wake=" + $wr.Left + "," + $wr.Top)
+    Check "wide layout pairs microphone with floating bubble and silence grace with privacy" ($br.Left -gt ($mir.Right + 200) -and [Math]::Abs($br.Top - $mir.Top) -le 8 -and $prh.Left -gt ($gr.Right + 200) -and [Math]::Abs($prh.Top - $gr.Top) -le 8) ("mic=" + $mir.Left + "," + $mir.Top + " bubble=" + $br.Left + "," + $br.Top + " grace=" + $gr.Left + "," + $gr.Top + " privacy=" + $prh.Left + "," + $prh.Top)
+    Check "wide layout keeps wake phrases above microphone and bubble" ($wr.Top -lt $mir.Top -and $wr.Top -lt $br.Top) ("wakeTop=" + $wr.Top + " micTop=" + $mir.Top + " bubbleTop=" + $br.Top)
+    $widePrivLink = Find-Button $win "How hands-free handles audio"
+    $wideBar = Find-ByName $win "Page scroll"
+    $wb = $wideBar.Current.BoundingRectangle
+    $wpl = $widePrivLink.Current.BoundingRectangle
+    Check "wide layout fits the whole Hands-free page inside 1920x1080 without scrolling" ($wpl.Top -ge $wb.Top -and $wpl.Bottom -le $wb.Bottom) ("privacyBottom=" + $wpl.Bottom + " viewport=" + $wb.Top + ".." + $wb.Bottom)
+    $approxContent = [int]($wpl.Bottom + 18 - $wb.Top)
+    Check "wide layout content height is compact (< 940 px)" ($approxContent -lt 940) ("approxContentHeight=" + $approxContent)
+
     Click-Button $win "Home"; Click-Button $win "Hands-free"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-hands-free.png") (Join-Path $shotDir "hands-free-1920.png") -Force -ErrorAction SilentlyContinue
     [QuietCap]::MoveWindow($hwnd, -3200, 40, 1080, 760, $true) | Out-Null
     Start-Sleep -Milliseconds 600
     Click-Button $win "Home"; Click-Button $win "Hands-free"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-hands-free.png") (Join-Path $shotDir "hands-free-1080.png") -Force -ErrorAction SilentlyContinue
+    $mode1080 = (Find-Text $win "Hands-free mode").Current.BoundingRectangle
+    $wake1080 = (Find-Text $win "Wake and stop phrases").Current.BoundingRectangle
+    $mic1080 = (Find-Text $win "Microphone").Current.BoundingRectangle
+    $bubble1080 = (Find-Text $win "Floating bubble").Current.BoundingRectangle
+    Check "1080x760 keeps the single-column order: mode, wake phrases, microphone, floating bubble" ([Math]::Abs($wake1080.Left - $mode1080.Left) -le 2 -and $wake1080.Top -gt $mode1080.Top -and $mic1080.Top -gt $wake1080.Top -and $bubble1080.Top -gt $mic1080.Top) ("mode=" + $mode1080.Top + " wake=" + $wake1080.Top + " mic=" + $mic1080.Top + " bubble=" + $bubble1080.Top)
     [QuietCap]::MoveWindow($hwnd, -3200, 40, 980, 680, $true) | Out-Null
     Start-Sleep -Milliseconds 600
     Click-Button $win "Home"; Click-Button $win "Hands-free"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-hands-free.png") (Join-Path $shotDir "hands-free-980.png") -Force -ErrorAction SilentlyContinue
+    Check "980x680 keeps wake phrases ahead of microphone" ((Find-Text $win "Wake and stop phrases").Current.BoundingRectangle.Top -lt (Find-Text $win "Microphone").Current.BoundingRectangle.Top)
     Click-Button $win "Commands"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-commands.png") (Join-Path $shotDir "commands-980.png") -Force -ErrorAction SilentlyContinue
     Click-Button $win "Updates"; Start-Sleep -Milliseconds 900

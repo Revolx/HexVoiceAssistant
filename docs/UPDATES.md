@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.22.1** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.23.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.22.1 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.22.1.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.22.1.0** and ProductVersion **0.22.1**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.23.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.23.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.23.0.0** and ProductVersion **0.23.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.22.1",
-  "title": "The noncommercial license now covers the whole project; changelog moved to the docs",
+  "version": "0.23.0",
+  "title": "Your shortcut, real app icons, your own colours, and a tidier Hands-free page",
   "changes": [
-    "The Hex Voice Assistant Noncommercial License 1.0.0 now applies across the whole project..."
+    "Push-to-talk shortcut is now yours: Settings → Push-to-talk shortcut → Change shortcut captures a new chord..."
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.22.1 release notes](#0221-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.23.0 release notes](#0230-release-notes).
 
 ### How the app decides what to show
 
@@ -145,9 +145,20 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.23.0 release notes
+
+**0.23.0 — current release**
+
+- **Custom push-to-talk shortcut + Hex sync:** Settings now has a **Push-to-talk shortcut** card. **Change shortcut** opens an on-theme capture dialog (hold at least one modifier + another key, or an F1–F24 key; Esc cancels); **Reset to default** restores Ctrl + Left Alt. The chosen chord is used by the PTT listener and all hints/status text. **Also set Hex's dictation shortcut to this shortcut (recommended)** is opt-in (default off): when enabled, saving writes the same chord to Hex's `dictation_hotkey` (e.g. `control+left-option`, `control+shift+space`, `f8`) through Hex settings, with inline success/error. The shortcut guard detects conflicts against the chosen chord and parks Hex's shortcut temporarily while running, restoring it on stop. Default behavior is unchanged.
+- **Real app icons + semantic command symbols:** Commands rows show actual application icons (Discord, Steam, Chrome, Edge, Notepad, Calculator, VS Code, Task Manager, OP Auto Clicker and other Start Menu/Store/EXE apps) inside the soft rounded tile; built-in actions use meaningful MDL2 glyphs and unknown commands keep an initial fallback. The Add command app picker also shows app icons. Icons are cached once and GDI handles are disposed (probe: flat 43 GDI objects across repeated resolves).
+- **Custom theme (colour wheel / gradient):** Appearance has an eighth **Custom** tile. A colour wheel (hue ring + saturation/value square, arrow keys, hex field, live preview) picks a primary accent and, with **Gradient (two colours)** on, a second accent; choose a Dark or Light base. The whole app follows the derived readable palette; gradient mode paints primary buttons and the hero wash/gradient. Settings: `Theme="Custom"`, `CustomAccentColor`, `CustomAccentGradientColor`, `CustomAccentGradient`, `CustomThemeBase`. Ocean, Forest and Blossom remain.
+- **Microphone input meter dBFS scaling:** the microphone test meter now maps PCM RMS on a dBFS curve (−64 dBFS = 0%, −14 dBFS = 100%) for both live input and playback, so ordinary speech fills the bar instead of sitting at ~2%; playback is calibrated to the same scale (and the fake test tone matches the recording envelope).
+- **Hands-free page tidy-up:** one mode toggle (the duplicate **Turn on hands-free** action in the informational audio dialog was removed; consent flow is unchanged), **Wake and stop phrases** promoted to the top beside the mode card, compact cards/padding, and the header **Microphone off/on** chip is now a real button (tooltip, keyboard focus) that navigates to Hands-free, scrolls the Microphone card into view and focuses the microphone source. On wide/full-screen windows cards flow into two columns (content capped at 1720px, centred); at 1080×760 it stays a single compact column; 1920×1080 shows everything without scrolling. Existing commands/scrollbars/themes unchanged.
+- **Unchanged:** license terms (0.22.1 wording), settings formats (new optional fields default safely), update mechanics, SmartScreen (unsigned).
+
 ## 0.22.1 release notes
 
-**0.22.1 — current release**
+**0.22.1 — previous release**
 
 - **License scope:** the Hex Voice Assistant Noncommercial License 1.0.0 now applies across the whole project — source code, tests, documentation, release assets, and all releases and distributions — not just from v0.9.0. The MIT exception for v0.8.0 and earlier was removed from the project docs, and the LICENSE itself now says it covers the entire project.
 - **License agreement on update:** because the license text changed (new fingerprint `d1b3679a…`), the first launch after updating shows the updated agreement once and asks you to accept it again. Settings, commands, microphone choice, shortcuts, and history are untouched.
@@ -233,8 +244,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.22.1 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.22.2 is offered to a 0.22.1 app; v0.22.1 is not.
+- Confirm the running version on **Updates**. v0.23.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.23.1 is offered to a 0.23.0 app; v0.23.0 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.

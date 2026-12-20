@@ -12,11 +12,12 @@ public sealed class HexShortcutConflictException : Exception
 }
 
 /// <summary>
-/// Keeps Hex's own dictation shortcuts out of the way of the app's Ctrl + Left Alt push-to-talk chord.
-/// Hex and the app use different triggers by design (the app calls the Hex CLI); if Hex is configured to use
-/// Ctrl + Alt for a dictation shortcut, pressing the app chord would trigger Hex natively as well. On PTT start
-/// any conflicting Hex shortcuts are moved to safe bindings (F18, or off for optional extras) and restored when
-/// the assistant stops. A small backup file allows recovery if the app exits unexpectedly.
+/// Keeps Hex's own dictation shortcuts out of the way of the app's push-to-talk chord (Ctrl + Left Alt by
+/// default, or the shortcut chosen in Settings). Hex and the app use different triggers by design (the app
+/// calls the Hex CLI); if Hex is configured to use the same keys for a dictation shortcut, pressing the app
+/// chord would trigger Hex natively as well. On PTT start any conflicting Hex shortcuts are moved to safe
+/// bindings (a free F-key, or off for optional extras) and restored when the assistant stops. A small backup
+/// file allows recovery if the app exits unexpectedly.
 /// </summary>
 public static class HexShortcuts
 {
@@ -28,53 +29,20 @@ public static class HexShortcuts
     private static readonly string[] Keys = { DictationKey, RawKey, SecondKey, TerminalKey, PasteLastKey };
     private static readonly string[] SafeDictationCandidates = { "f18", "f19", "f20", "f21", "f22", "f23" };
 
-    /// <summary>True when a Hex shortcut is exactly Ctrl + Alt (left Alt), which is the app's push-to-talk chord.</summary>
-    public static bool ConflictsWithPushToTalk(string? binding)
-    {
-        var text = (binding ?? string.Empty).Trim();
-        if (text.Length == 0 || text.Equals("none", StringComparison.OrdinalIgnoreCase)) return false;
-        var ctrl = false;
-        var alt = false;
-        foreach (var raw in text.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            switch (raw.ToLowerInvariant())
-            {
-                case "ctrl":
-                case "control":
-                case "left-control":
-                case "right-control":
-                    ctrl = true;
-                    break;
-                case "option":
-                case "alt":
-                case "left-option":
-                case "left-alt":
-                    alt = true;
-                    break;
-                case "right-option":
-                case "right-alt":
-                case "shift":
-                case "left-shift":
-                case "right-shift":
-                case "command":
-                case "cmd":
-                case "win":
-                case "windows":
-                case "super":
-                case "meta":
-                    return false; // our chord does not satisfy this binding
-                default:
-                    return false; // needs another key (for example Ctrl+Alt+V)
-            }
-        }
-        return ctrl && alt;
-    }
+    /// <summary>True when a Hex shortcut would also fire for the default push-to-talk chord (Ctrl + Left Alt).</summary>
+    public static bool ConflictsWithPushToTalk(string? binding) => ConflictsWithPushToTalk(binding, HotkeyChord.Default);
 
-    public static IReadOnlyList<HexShortcutConflict> FindConflicts(IReadOnlyDictionary<string, string?> bindings)
+    /// <summary>True when a Hex shortcut would also fire when the chosen push-to-talk chord is pressed.</summary>
+    public static bool ConflictsWithPushToTalk(string? binding, HotkeyChord chord) => chord.ConflictsWithHexBinding(binding);
+
+    public static IReadOnlyList<HexShortcutConflict> FindConflicts(IReadOnlyDictionary<string, string?> bindings) =>
+        FindConflicts(bindings, HotkeyChord.Default);
+
+    public static IReadOnlyList<HexShortcutConflict> FindConflicts(IReadOnlyDictionary<string, string?> bindings, HotkeyChord chord)
     {
         var conflicts = new List<HexShortcutConflict>();
-        if (!bindings.TryGetValue(DictationKey, out var dictation) || !ConflictsWithPushToTalk(dictation)) dictation = null;
-        if (dictation is not null) conflicts.Add(new HexShortcutConflict(DictationKey, dictation, ChooseSafeDictation(bindings), "Hex's dictation shortcut"));
+        if (!bindings.TryGetValue(DictationKey, out var dictation) || !chord.ConflictsWithHexBinding(dictation)) dictation = null;
+        if (dictation is not null) conflicts.Add(new HexShortcutConflict(DictationKey, dictation, ChooseSafeDictation(bindings, chord), "Hex's dictation shortcut"));
         foreach (var (key, label, replacement) in new[]
         {
             (RawKey, "Hex's raw dictation shortcut", (string?)null),
@@ -83,7 +51,7 @@ public static class HexShortcuts
             (PasteLastKey, "Hex's Paste Last shortcut", (string?)null),
         })
         {
-            if (bindings.TryGetValue(key, out var binding) && ConflictsWithPushToTalk(binding)) conflicts.Add(new HexShortcutConflict(key, binding!, replacement, label));
+            if (bindings.TryGetValue(key, out var binding) && chord.ConflictsWithHexBinding(binding)) conflicts.Add(new HexShortcutConflict(key, binding!, replacement, label));
         }
         return conflicts;
     }
@@ -140,12 +108,18 @@ public static class HexShortcuts
         return string.Equals(text, "none", StringComparison.OrdinalIgnoreCase) ? null : text;
     }
 
-    private static string ChooseSafeDictation(IReadOnlyDictionary<string, string?> bindings)
+    internal static string ChooseSafeDictation(IReadOnlyDictionary<string, string?> bindings, HotkeyChord chord)
     {
         var used = bindings.Values.Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var candidate in SafeDictationCandidates)
         {
-            if (!used.Contains(candidate)) return candidate;
+            if (used.Contains(candidate)) continue;
+            if (chord.ConflictsWithHexBinding(candidate)) continue;
+            return candidate;
+        }
+        foreach (var candidate in SafeDictationCandidates)
+        {
+            if (!chord.ConflictsWithHexBinding(candidate)) return candidate;
         }
         return SafeDictationCandidates[0];
     }
@@ -164,22 +138,28 @@ public sealed class HexShortcutGuard
     private sealed record BackupEntry(string? Original, string? Temporary);
 
     private readonly HexCli _hex;
+    private readonly HotkeyChord _pushToTalkChord;
     private Dictionary<string, string?> _originals = new(StringComparer.Ordinal);
     private bool _applied;
 
     public IReadOnlyList<HexShortcutConflict> Conflicts { get; private set; } = Array.Empty<HexShortcutConflict>();
     public bool Applied => _applied;
 
-    public HexShortcutGuard(HexCli hex)
+    public HexShortcutGuard(HexCli hex) : this(hex, HotkeyChord.Default)
+    {
+    }
+
+    public HexShortcutGuard(HexCli hex, HotkeyChord? pushToTalkChord)
     {
         _hex = hex;
+        _pushToTalkChord = pushToTalkChord ?? HotkeyChord.Default;
     }
 
     public async Task ApplyAsync(CancellationToken cancellationToken)
     {
         await RecoverStaleAsync(_hex, cancellationToken).ConfigureAwait(false);
         var bindings = await HexShortcuts.ReadBindingsAsync(_hex, cancellationToken).ConfigureAwait(false);
-        var conflicts = HexShortcuts.FindConflicts(bindings);
+        var conflicts = HexShortcuts.FindConflicts(bindings, _pushToTalkChord);
         if (conflicts.Count == 0) return;
 
         var backup = conflicts.ToDictionary(
@@ -196,7 +176,10 @@ public sealed class HexShortcutGuard
         {
             TryDeleteBackup();
             if (ex is OperationCanceledException) throw;
-            throw new HexShortcutConflictException("Hex's dictation shortcut collides with Ctrl + Left Alt and could not be adjusted automatically. Set Hex's dictation shortcut to F18 (or Left Alt) in Hex, then try again. " + ex.Message, ex);
+            var safe = HexShortcuts.ChooseSafeDictation(bindings, _pushToTalkChord).ToUpperInvariant();
+            throw new HexShortcutConflictException(
+                "Hex's dictation shortcut collides with " + _pushToTalkChord.Display + " and could not be adjusted automatically. Set Hex's dictation shortcut to " + safe +
+                " (or any shortcut other than " + _pushToTalkChord.Display + ") in Hex, then try again. " + ex.Message, ex);
         }
 
         _originals = backup.ToDictionary(entry => entry.Key, entry => entry.Value.Original, StringComparer.Ordinal);

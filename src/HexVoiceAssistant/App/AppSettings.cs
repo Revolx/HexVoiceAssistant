@@ -5,6 +5,11 @@ namespace HexVoiceAssistant;
 public sealed class AppSettings
 {
     public string Theme { get; set; } = "System";
+    // Custom accent theme: canonical #RRGGBB strings, a gradient flag and the base palette ("Dark" or "Light").
+    public string CustomAccentColor { get; set; } = ThemeColor.DefaultAccentHex;
+    public string CustomAccentGradientColor { get; set; } = ThemeColor.DefaultGradientEndHex;
+    public bool CustomAccentGradient { get; set; } = false;
+    public string CustomThemeBase { get; set; } = ThemeCatalog.DefaultCustomBase;
     public bool MinimizeToTray { get; set; } = true;
     public bool StartAssistantOnLaunch { get; set; } = false;
     public bool CheckForUpdatesOnLaunch { get; set; } = true;
@@ -20,6 +25,10 @@ public sealed class AppSettings
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
     public bool CompactVolumeBubble { get; set; } = false;
     public string FloatingBubblePosition { get; set; } = OverlayPosition.Default;
+    // Push-to-talk chord in canonical form (for example "ctrl+left-alt" or "ctrl+shift+space").
+    public string PushToTalkShortcut { get; set; } = HotkeyChord.DefaultCanonical;
+    // Opt-in: also write the chosen chord to Hex's own dictation_hotkey when the shortcut is saved.
+    public bool SyncHexDictationShortcut { get; set; } = false;
     public string? LastRunVersion { get; set; }
 }
 
@@ -56,18 +65,35 @@ public static class SettingsStore
         Directory.CreateDirectory(AppPaths.DataRoot);
         var json = JsonSerializer.Serialize(settings, JsonOptions);
         var temp = AppPaths.SettingsPath + ".tmp";
-        File.WriteAllText(temp, json);
-        File.Move(temp, AppPaths.SettingsPath, overwrite: true);
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.WriteAllText(temp, json);
+                File.Move(temp, AppPaths.SettingsPath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException)
+            {
+                // A reader (antivirus, a test polling the file) can briefly hold the destination open and make the
+                // atomic replace fail. Retry a few times with a short backoff so a transient lock does not lose the save.
+                Thread.Sleep(30 * (attempt + 1));
+            }
+        }
     }
 
     private static void Normalize(AppSettings settings)
     {
         settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
+        settings.CustomAccentColor = ThemeColor.NormalizeHex(settings.CustomAccentColor, ThemeColor.DefaultAccentHex);
+        settings.CustomAccentGradientColor = ThemeColor.NormalizeHex(settings.CustomAccentGradientColor, ThemeColor.DefaultGradientEndHex);
+        settings.CustomThemeBase = ThemeCatalog.NormalizeCustomBase(settings.CustomThemeBase);
         settings.ActivationMode = HandsFreeSettings.NormalizeMode(settings.ActivationMode);
         settings.WakePhrase = HandsFreeSettings.NormalizeWakePhrase(settings.WakePhrase);
         settings.StopPhrase = HandsFreeSettings.NormalizeStopPhrase(settings.StopPhrase);
         settings.SilenceGraceSeconds = HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceSeconds);
         settings.FloatingBubblePosition = OverlayPosition.Normalize(settings.FloatingBubblePosition);
+        settings.PushToTalkShortcut = HotkeyChord.Normalize(settings.PushToTalkShortcut);
     }
 
 }

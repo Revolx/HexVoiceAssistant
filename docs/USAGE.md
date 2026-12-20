@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.22.1** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.23.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -36,7 +36,7 @@ For build and test requirements, see [Development](DEVELOPMENT.md).
 ## Install and first run
 
 1. Download the release from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases), or build it yourself with the [publish command](DEVELOPMENT.md#build-test-and-publish). Releases are produced by CI from v* tags; v0.19.0 is the current release and v0.6.0 was the first. Each release includes **`HexVoiceAssistant-<version>.exe`** (a versioned copy so downloads are easy to tell apart), **HexVoiceAssistant.exe** (the canonical name the updater expects), **SHA256SUMS.txt** (both EXE names and the same hash), and **LICENSE**.
-2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.22.1 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
+2. Put the EXE anywhere convenient and double-click it. **Windows SmartScreen may show "Windows protected your PC" with Publisher: Unknown publisher** because v0.23.0 is not code-signed; a versioned filename does not change that. Verify the file against SHA256SUMS.txt and then choose **More info → Run anyway**. The app's own update path avoids the browser prompt. See [Code signing and SmartScreen](CODE_SIGNING.md) and [Troubleshooting](TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 3. The **license agreement** appears first, including for portable runs. Read it and choose **Agree and continue**, or **Decline and exit** to close without installing or starting anything. Acceptance is saved for the current Windows user; the agreement is shown again only if the license text changes.
 4. After you agree, the first normal launch shows an **install location** dialog. The default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) is preselected. Use **Browse...** or type a full path to choose a custom folder, or **Use default folder** to switch back, then choose **Install**.
    - Custom folders must be new, empty, or contain only HexVoiceAssistant.exe (a dedicated app folder). Folders with unrelated files are rejected with an inline message and nothing is touched.
@@ -108,9 +108,9 @@ Uninstall is deliberately tucked into **Settings → Advanced**, not the main sc
 **Push-to-talk is the default.** It has no wake phrase: capture starts only while you hold the chord.
 
 1. Open the app with **Push-to-talk** selected. If **Start listening when this app opens** is on, listening starts when the app opens; otherwise choose **Start assistant**.
-2. Hold **Ctrl + Left Alt** together (either key can be pressed first). The status changes to **Recording**.
+2. Hold your push-to-talk shortcut together (default **Ctrl + Left Alt**; either key can be pressed first). The status changes to **Recording**.
 3. Speak while holding the keys.
-4. Release either key. The app shows **Transcribing**, then matches and runs the command. The status returns to **Listening**. The transcript and result appear in **Recent voice commands** on **Home**.
+4. Release a key in the chord. The app shows **Transcribing**, then matches and runs the command. The status returns to **Listening**. The transcript and result appear in **Recent voice commands** on **Home**.
 
 The **Home** page also has **How it works**, **Try saying**, and **Recent voice commands** cards. The recent-commands card keeps up to 20 entries for the current app session and shows the latest 5, with time, mode, what was heard, and the result (for example **Opened Brave (Start Menu)** or **No matching command** with a hint). It is in memory only; see [Privacy and microphone](PRIVACY.md#recent-voice-commands-on-home).
 
@@ -122,7 +122,15 @@ The **Home** page also has **How it works**, **Try saying**, and **Recent voice 
 
 **Closing requires confirmation.** For **`Close <app>`**, the app asks before terminating anything. Nothing is closed unless you confirm. Closing terminates the running processes mapped to that app, so save your work first.
 
-**Hex shortcut overlap and the automatic guard.** With Hex 3.9.0 defaults, Left Alt in hold mode is cancelled when Ctrl joins, so the assistant records once. If you have changed Hex's dictation, raw/second/terminal dictation, or Paste Last shortcut to exactly **Ctrl + Alt**, pressing Ctrl + Left Alt would otherwise tell Hex to record as well. On push-to-talk start, the app checks those shortcuts. A colliding shortcut is temporarily moved to **F18** (optional extras and Paste Last are switched **off**) while the assistant runs, and the original values are restored when you stop. The adjustment and restoration are logged (HEX_HOTKEY_TEMP_REBIND, HEX_HOTKEY_RESTORED), and a tray balloon notes it. A small hex-shortcut-backup.json in the data folder lets the next start recover after an unexpected exit. Hex's defaults do not collide and are never changed. The app's own trigger stays Ctrl + Left Alt; pressing Hex's shortcut directly runs Hex, not this app.
+**Hex shortcut overlap and the automatic guard.** With Hex 3.9.0 defaults, Left Alt in hold mode is cancelled when Ctrl joins, so the assistant records once. If Hex's dictation, raw/second/terminal dictation, or Paste Last shortcut is set to the same chord as your push-to-talk shortcut, pressing it would otherwise tell Hex to record as well. On push-to-talk start, the app checks those shortcuts. A colliding shortcut is temporarily moved to **F18** (optional extras and Paste Last are switched **off**) while the assistant runs, and the original values are restored when you stop. The adjustment and restoration are logged (HEX_HOTKEY_TEMP_REBIND, HEX_HOTKEY_RESTORED), and a tray balloon notes it. A small hex-shortcut-backup.json in the data folder lets the next start recover after an unexpected exit. Hex's defaults do not collide and are never changed. The app's own trigger is the shortcut chosen in Settings; pressing Hex's shortcut while the assistant is stopped runs Hex, not this app.
+
+### Push-to-talk shortcut and Hex sync
+
+Open **Settings → Push-to-talk shortcut**. The card shows the current chord (default **Ctrl + Left Alt**). **Change shortcut** opens a capture dialog: press the keys you want to hold to talk — at least one modifier (Ctrl, Shift, Alt, Win) plus another key, or an F1–F24 key on its own. Esc cancels. Ctrl/Shift/Win accept either side; Alt keeps the left/right side you pressed. **Use shortcut** is available once the combination is valid, and **Reset to default** restores Ctrl + Left Alt. Hints and status messages across the app use the chosen chord. Changes apply the next time you start the assistant and are disabled while it is running.
+
+![Settings: Push-to-talk shortcut card with Change shortcut and the Hex sync toggle](images/push-to-talk-shortcut.png)
+
+**Also set Hex's dictation shortcut to this shortcut (recommended)** is an opt-in toggle in the same card (default off). When enabled, saving a shortcut or turning the toggle on writes the same keys to Hex's own `dictation_hotkey` (for example `control+left-option`, `control+shift+space`, or `f8`) and reports success or an inline error. If Hex is unavailable, the app shortcut is still saved and you can retry by choosing it again. While the assistant runs, the guard parks that shortcut temporarily and restores it to the chosen chord on stop. Turning the toggle off leaves Hex's shortcut as it currently is.
 
 **No wake phrase in push-to-talk.** A leading "Hey Computer", "Okay Computer", or "Computer" is ignored if you happen to say it, but it never starts capture. For wake-phrase listening, use optional hands-free mode.
 
@@ -170,6 +178,12 @@ Hands-free is an optional open-microphone mode for Windows. It is **off by defau
 
 Wake and stop phrases are saved with **Save phrases**. The mode switch, silence grace, compact volume bubble toggle, and listening bar position save immediately. The mode, phrase, silence, microphone source, and microphone-test controls are disabled while the assistant is active; stop the assistant to change or test them. The compact volume bubble toggle and listening bar position remain available while active and apply immediately. The new mode, phrases, and silence grace take effect the next time the assistant starts. Microphone changes are written to Hex immediately and apply to the next capture.
 
+### Hands-free page layout and the microphone shortcut
+
+The **Hands-free** page is arranged so the important controls come first: **Hands-free mode** (one toggle — the old duplicate **Turn on hands-free** button inside the audio-information dialog is gone; the first-run consent dialog is unchanged) and **Wake and stop phrases** sit side by side at the top, followed by **Microphone**, **Silence grace**, **Floating bubble**, and a **Privacy & audio** card with the audio-information link.
+
+The **Microphone off** / **Microphone on** chip in the header is now a shortcut: click it (or Tab to it and press Enter/Space) from any page to open **Hands-free**, scroll the **Microphone** card into view and focus the microphone source. On wide/full-screen windows the cards flow into **two columns** and the content is capped at 1720 px and centred, so fields and text do not stretch across the whole screen; at 1080×760 it stays one compact column. 1920×1080 shows the whole page without scrolling.
+
 ### Auto-start at sign-in
 
 Auto-start uses the existing **Settings** toggles, not a separate hands-free startup option:
@@ -198,7 +212,7 @@ The **Microphone** card on **Hands-free** changes the microphone Hex uses and te
 ![Microphone source dropdown open with the current device checked](images/microphone-popup.png)
 
 - **Microphone source** lists **System default** plus every microphone hex devices reports, with the current Hex setting preselected. A configured device that is unplugged is kept and marked *not currently detected*. **Refresh** re-reads devices and the setting. Choosing a device writes Hex's microphone setting through hex settings apply; Hex still handles microphone capture for push-to-talk and hands-free. If Hex or the assistant is running, the change applies to the next capture; if a capture still uses the old source, stop and start the assistant. Hex 3.9.0+ is required.
-- **Hear yourself back (5s)** shows a compact **live level monitor** with two rows: **Input** while the microphone is recording and **Playback** while it is playing back. While recording it shows the live input level and elapsed time; during playback it shows the playback level and time. **Pause** (then **Resume**) and **Stop** buttons control both recording and playback: pausing holds the current point, resuming continues, and Stop ends the test immediately and resets the controls. The monitor also reports state, percent levels and completion in real text for screen readers. The recording is held in memory only — it is not saved to disk, logged, sent anywhere, or shared with Hex. Use headphones to avoid feedback. Inline errors still cover a busy device, unplugged microphone, or no audio.
+- **Hear yourself back (5s)** shows a compact **live level monitor** with two rows: **Microphone** while recording and **Playback** while playing back. The meters use a **dBFS scale** (−64 dBFS = 0%, −14 dBFS = 100%) for both live input and playback, so ordinary speech fills the bar instead of sitting near 2%, and the playback meter uses the same scale. While recording it shows the live input level and elapsed time; during playback it shows the playback level and time. **Pause** (then **Resume**) and **Stop** buttons control both recording and playback: pausing holds the current point, resuming continues, and Stop ends the test immediately and resets the controls. The monitor also reports state, percent levels and completion in real text for screen readers. The recording is held in memory only — it is not saved to disk, logged, sent anywhere, or shared with Hex. Use headphones to avoid feedback. Inline errors still cover a busy device, unplugged microphone, or no audio.
 - Stop the assistant before changing the source or testing; both controls are disabled while it is active so the test and Hex do not fight over the device.
 
 ![Recording a microphone test with live input and playback levels](images/microphone-recording.png)
@@ -242,9 +256,15 @@ Both bubbles use their own teal/violet palette rather than the app theme so they
 
 ## Appearance
 
-Choose from seven themes in the **Appearance** gallery: **System** (follows the Windows app theme), **Light**, **Dark**, **Midnight**, **Ocean**, **Forest**, and **Blossom**. Selecting a theme applies and saves it immediately for the current Windows user. The sidebar, cards, headings, buttons, fields, menus, and scrollbars all follow the active theme. Native Windows file/folder pickers remain standard OS dialogs.
+Choose from the seven ready themes in the **Appearance** gallery: **System** (follows the Windows app theme), **Light**, **Dark**, **Midnight**, **Ocean**, **Forest**, and **Blossom** — or choose the eighth, **Custom**. Selecting a theme applies and saves it immediately for the current Windows user. The sidebar, cards, headings, buttons, fields, menus, and scrollbars all follow the active theme. Native Windows file/folder pickers remain standard OS dialogs.
 
-![Appearance page showing the seven-theme gallery](images/themes.png)
+**Custom colour or gradient.** Choose **Custom** in the gallery to open the Custom colours card below it. **Primary colour** and **Gradient end** are swatch buttons that open the on-theme colour picker: a hue ring plus saturation/brightness square (mouse and arrow keys), a hex field, and a live preview. Turn on **Gradient (two colours)** to use both colours — primary buttons and the hero card paint a gradient from the primary to the gradient-end colour; leave it off for a single solid accent colour. **Light base** chooses Light instead of Dark surfaces. **Apply custom theme** applies and saves immediately (edits also save as you go). The palette is derived for readability: accent text switches between white and dark ink as needed, hover/pressed states and tinted borders follow the chosen colours, and named themes are unchanged.
+
+![Appearance page with the Custom theme using a primary-to-gradient accent](images/custom-theme.png)
+
+![Colour picker dialog: hue ring, saturation/brightness square, hex field and live preview](images/custom-theme-picker.png)
+
+![Appearance page showing the theme gallery including the Custom theme](images/themes.png)
 
 **Themed scrollbars.** Page scrolling, the **Commands** list, and the installed-apps list use a slim rounded accent scrollbar on a faint track instead of the white native scrollbar. The native scrollbar is hidden, while track clicks, thumb drag, mouse wheel, and keyboard scrolling still work. The microphone-source dropdown, installed-apps list, and tray menu share the same rounded, accent-focused visual language; the microphone dropdown keeps native ComboBox accessibility.
 
@@ -252,7 +272,7 @@ Choose from seven themes in the **Appearance** gallery: **System** (follows the 
 
 The **Commands** page is the built-in editor for your command mappings. You do not need to open or edit applications.json for normal use.
 
-![Commands page with command rows and Add command / Restore defaults](images/commands-page.png)
+![Commands page with real app icons on each row](images/commands-page.png)
 
 ### Matching and example commands
 
@@ -281,12 +301,12 @@ Both "minimise" and "minimize" spellings are accepted. "Cancel", "never mind", o
 - Use the **Search commands** field above the list to filter by phrase, target, alias, or close process. It is a designed search box (magnifier, soft placeholder, clear × button, **Ctrl+F** to focus); **Esc** also clears it. The status line shows how many match. Search only filters the already-built rows instantly; it never reads or changes the file.
 ![Commands search field focused with text, clear button and filter result](images/commands-search.png)
 
-- **All commands are shown inline** in the **Your commands** card — there is no cramped inner scroll box. The page's smooth scrollbar and mouse wheel move through the whole list. Each row has a leading glyph, the phrase/app name, a two-line summary (what it opens, aliases, close processes), and pill **Edit** / **Remove** actions. Use **Add command** to create one or **Restore defaults** to go back to the nine shipped commands.
+- **All commands are shown inline** in the **Your commands** card — there is no cramped inner scroll box. The page's smooth scrollbar and mouse wheel move through the whole list. Each row has a leading **real app icon** (or a meaningful symbol for a built-in action; an initial only when no icon can be found), the phrase/app name, a two-line summary (what it opens, aliases, close processes), and pill **Edit** / **Remove** actions. Use **Add command** to create one or **Restore defaults** to go back to the nine shipped commands. The Add command app picker rows also show app icons.
 - **Add command** / **Edit command** opens the in-app editor. **When I say** is the phrase. **Find an installed app** shows **every installed app** - Start Menu shortcuts plus Microsoft Store apps (for example **Spotify**) - and typing filters the whole list; the earlier 60-app cap is gone. Selecting a Start Menu app fills **Opens** with its shortcut, selecting a Store app fills its `shell:AppsFolder\<AUMID>` target, and the close process is suggested only when it can be determined safely (Store apps leave **Close process names** blank for you to fill). The picker summarizes the choice as the app name; the **Opens** field holds the full target. You can also use **Browse...** for an EXE or shortcut, or type a folder, URL (https://...), or shell target (shell:..., ms-settings:...) directly.
 - **Also accept** adds comma-separated variants. **Close process names** is optional: it enables `Close <phrase>` (with confirmation) and is filled in automatically when an app can be identified.
 - Action words are normalized for you: open Brave, open up Brave, launch Brave, start Brave, run Brave, bring up Brave, fire up Brave, and load Brave are all stored as **Brave** and work with or without the action word. close, quit, exit, and shut down are stripped the same way, so one command can handle both opening and closing when process names are set. Extra phrases are normalized the same way.
 
-![Add command editor with installed app search](images/command-editor.png)
+![Add command editor with icon app picker filtered to Spotify](images/command-editor.png)
 
 ### Saving, validation, and recovery
 
@@ -345,7 +365,9 @@ Settings are saved for the current Windows user in %LOCALAPPDATA%\HexVoiceAssist
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| Theme | System | System follows the Windows app theme; Light, Dark, Midnight, Ocean, Forest, or Blossom can be chosen in **Appearance**. Applies and saves immediately. |
+| Theme | System | System follows the Windows app theme; Light, Dark, Midnight, Ocean, Forest, Blossom, or **Custom** can be chosen in **Appearance**. Custom uses **CustomAccentColor** (primary), **CustomAccentGradientColor**, **CustomAccentGradient**, and **CustomThemeBase** (Dark/Light). Applies and saves immediately. |
+| Push-to-talk shortcut | Ctrl + Left Alt (`ctrl+left-alt`) | The keys held to talk. Change or reset it in **Settings → Push-to-talk shortcut**; applies at the next assistant start. |
+| Sync Hex dictation shortcut | Off | When on, saving a shortcut also writes Hex's `dictation_hotkey` to the same chord, so Hex's own shortcut uses it when the assistant is stopped. The guard still moves it aside while running. |
 | Minimize to system tray when closed | On | When on, closing the window hides it to the notification area; the tray icon brings it back. If an update is pending, closing hides to the tray with a balloon saying the update is ready — no prompt. Use tray → Exit or Restart to update to install. When off, closing exits and installs any staged update. |
 | Start listening when this app opens | Off | Starts listening when the app opens: hands-free if that mode is selected and consent is current, otherwise push-to-talk. Called **Start assistant when this app opens** in v0.9.x. |
 | Check for updates when this app opens | On for installed copies | Checks GitHub on launch and, when a newer release exists, downloads and verifies it in the background. It installs when you exit or via Restart to update, never restarting by itself. Disabled in portable mode. |
@@ -371,6 +393,8 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 
 **No button-click flashes (0.21.1).** Clicking **Refresh**, a listening-bar position pill, a silence-grace pill, **Save phrases**, **Check for updates** or other controls no longer re-lays out and repaints the whole page; only the values that changed update, and a re-fit is skipped when the measured heights are unchanged. The Updates card still expands for What's new and download progress, but does not re-lay out the page for status text that fits the same height.
 
+**Shortcut, icons, custom colours, mic meter, tidier Hands-free (0.23.0).** A configurable **Push-to-talk shortcut** (Settings) with an optional **Hex dictation shortcut sync**; real app icons and built-in glyphs in Commands and the app picker; a **Custom** theme with colour wheel, single accent or gradient; a dBFS microphone/playback meter; and a compact Hands-free page with wake/stop phrases near the top, a clickable microphone header chip, and two-column cards on wide screens.
+
 **License scope + changelog in the docs (0.22.1).** The Hex Voice Assistant Noncommercial License 1.0.0 now applies **across the whole project** — source, tests, documentation, release assets and all releases — with no v0.9.0 start date or MIT exception. The LICENSE text changed, so the first launch after updating shows the updated agreement once. The README change logs moved to [Updates and What's new](UPDATES.md#whats-new-and-changelog) and [Releases](RELEASES.md#release-history).
 
 **Monitor, all apps, and working hands-free (0.22.0).** **Hear yourself back (5s)** gained a live Input/Playback level monitor, Pause/Resume and Stop controls. **Add command** now lists every installed app - Start Menu shortcuts plus Microsoft Store apps such as Spotify - with no 60-app cap and working Spotify filtering; **Open Spotify** works by voice without a mapping. Hands-free wake matching tolerates **"Hey, P.C." / "hey p c" / "heypc"** for **"hey pc"**, and a final fallback transcript that drops the wake after live partials woke the session is still accepted; empty finals fall back to the last live caption. Hex's own HUD is hidden while hands-free listens (restored on stop/next launch), and duplicate start/success tray balloons are suppressed while the app bubble shows.
@@ -387,7 +411,9 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 
 **Responsive and full-screen layout (0.19.0).** Page cards use the available width instead of a fixed column, and card heights auto-fit their contents. Text wraps and buttons such as **Save phrases** are no longer clipped at full-screen or other window sizes. When a page is taller than the window, the themed page scrollbar scrolls through all content. The update version card still resizes to its visible contents (status, progress, actions, and What's new). The app window has a sensible minimum size so the sidebar and controls stay usable.
 
-![Hands-free page at full-screen width: cards use the available space and Save phrases is fully visible](images/hands-free-fullscreen.png)
+![Hands-free page: compact mode and wake/stop phrase cards at the top, microphone header chip at the top right](images/hands-free.png)
+
+![Hands-free page at full-screen width with two columns of cards and no scrolling](images/hands-free-fullscreen.png)
 
 **Smoother microphone dropdown (0.19.0).** The microphone list is preloaded in the background at startup, and the dropdown is sized once before it opens instead of resizing as it appears. The result is a smoother, instant-feeling dropdown without flicker, while retaining native ComboBox accessibility. See [Microphone source and hear-yourself test](#microphone-source-and-hear-yourself-test).
 

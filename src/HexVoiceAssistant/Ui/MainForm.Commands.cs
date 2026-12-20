@@ -18,10 +18,19 @@ internal sealed partial class MainForm
     // In-memory cache of the last loaded command file. Search only filters this cache; the disk is read again
     // only when RefreshCommandsList runs after a data change (add/edit/remove/restore/recover/external change).
     private IReadOnlyList<CommandMapping> _commandMappings = Array.Empty<CommandMapping>();
+    // One shared icon cache for the Commands rows: the installed-app index is scanned once and each bitmap is loaded
+    // once, then reused across row rebuilds. It is disposed with the form.
+    private AppIconCache? _commandIconCache;
 
     private void BuildCommandsPage()
     {
         var page = CreatePage("Commands");
+        _commandIconCache = new AppIconCache();
+        Disposed += (_, _) =>
+        {
+            _commandIconCache?.Dispose();
+            _commandIconCache = null;
+        };
 
         var mappings = new CardPanel { Height = 646, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var mappingsLayout = NewCardLayout(mappings);
@@ -252,7 +261,7 @@ internal sealed partial class MainForm
             for (var i = 0; i < _commandMappings.Count; i++)
             {
                 var mapping = _commandMappings[i];
-                var row = new CommandRowPanel(mapping, _palette, OpenCommandEditor, RemoveCommand);
+                var row = new CommandRowPanel(mapping, _palette, OpenCommandEditor, RemoveCommand, _commandIconCache);
                 _commandToolTip.SetToolTip(row, CommandToolTipText(mapping));
                 _commandToolTip.SetToolTip(row.NameLabel, CommandToolTipText(mapping));
                 _commandToolTip.SetToolTip(row.DetailLabel, mapping.Target);
@@ -324,7 +333,7 @@ internal sealed partial class MainForm
                 AppLog.Error("COMMAND_SAVE_FAILED: " + ex.Message);
                 return ex.Message;
             }
-        }, DiscoverInstalledAppsForEditor());
+        }, DiscoverInstalledAppsForEditor(), _commandIconCache);
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Result is null) return;
         var verb = existing is null ? "Added" : "Updated";
         if (_commandFilterBox is not null && _commandFilterBox.Text.Length > 0) _commandFilterBox.Text = string.Empty;

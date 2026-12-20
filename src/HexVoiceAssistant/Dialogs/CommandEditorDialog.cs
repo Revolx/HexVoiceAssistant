@@ -12,7 +12,7 @@ internal sealed class CommandEditorDialog : Form
     private readonly IReadOnlyList<InstalledAppChoice> _installedApps;
     private readonly ModernTextBox _phraseBox = new();
     private readonly ModernSearchBox _searchBox = new();
-    private readonly ModernListBox _appList = new();
+    private readonly CommandAppListBox _appList = new();
     private Panel? _appListHost;
     private ModernScrollBar? _appScrollBar;
     private bool _syncingAppScroll;
@@ -27,7 +27,7 @@ internal sealed class CommandEditorDialog : Form
 
     public CommandMapping? Result { get; private set; }
 
-    public CommandEditorDialog(ThemePalette palette, CommandMapping? existing, Func<CommandMapping, string?> save, IReadOnlyList<InstalledAppChoice>? installedApps = null)
+    public CommandEditorDialog(ThemePalette palette, CommandMapping? existing, Func<CommandMapping, string?> save, IReadOnlyList<InstalledAppChoice>? installedApps = null, AppIconCache? icons = null)
     {
         _palette = palette;
         _existing = existing;
@@ -85,6 +85,7 @@ internal sealed class CommandEditorDialog : Form
         _searchBox.TextChanged += (_, _) => FilterApps();
         AddRow(root, _searchBox);
         _appList.AccessibleName = "Installed apps";
+        _appList.SetIconProvider(icons);
         _appList.DisplayMember = nameof(InstalledAppChoice.Name);
         _appList.Dock = DockStyle.Fill;
         _appList.ApplyTheme(palette, palette.CardBackground);
