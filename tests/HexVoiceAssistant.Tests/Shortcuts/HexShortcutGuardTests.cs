@@ -443,7 +443,10 @@ public sealed class HexShortcutGuardTests : IDisposable
         WriteState(state);
 
         Assert.True(HexShortcutBinding.TryParse("left-option", out var binding));
-        using var listener = new HandsFreeHexShortcutListener(binding!, HexShortcutMode.Hold, installHook: false);
+        long now = 1000;
+        using var listener = new HandsFreeHexShortcutListener(binding!, HexShortcutMode.Hold, installHook: false,
+            clock: () => now, modifierGrace: TimeSpan.FromMilliseconds(280));
+        var held = new HashSet<int> { HotkeyChord.VkLAlt };
         var logs = new List<string>();
         var notes = new List<string>();
         var showHud = 0;
@@ -457,10 +460,14 @@ public sealed class HexShortcutGuardTests : IDisposable
             (_, _) => { },
             notes.Add,
             logs.Add,
-            logs.Add);
+            logs.Add,
+            isKeyDown: vk => held.Contains(vk));
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        listener.ProcessKey(HotkeyChord.VkLAlt, true);
+        listener.ProcessKey(HotkeyChord.VkLAlt, true); // modifier-only: passes through, candidate waits for the grace
+        Assert.Equal(HexShortcutTrigger.None, listener.ProcessKey(HotkeyChord.VkLAlt, true).Trigger);
+        now += 300;
+        Assert.Equal(HexShortcutTrigger.Start, listener.Tick());
         Assert.Equal(HexShortcutTrigger.Start, await listener.WaitForTriggerAsync(cts.Token));
 
         var run = handoff.RunAsync(cts.Token);
@@ -476,6 +483,7 @@ public sealed class HexShortcutGuardTests : IDisposable
         }
         Assert.Equal("recording", ReadState()["capture_state"]);
 
+        held.Remove(HotkeyChord.VkLAlt);
         listener.ProcessKey(HotkeyChord.VkLAlt, false);
         Assert.True(await run.WaitAsync(TimeSpan.FromSeconds(20)));
         listener.CompleteHandoff();
@@ -485,7 +493,7 @@ public sealed class HexShortcutGuardTests : IDisposable
         Assert.Equal(1, hideHud);
         Assert.Empty(notes);
         Assert.Contains(logs, line => line == "HEX_SHORTCUT_HANDOFF_STARTED: mode=hold; binding=Left Alt");
-        Assert.Contains(logs, line => line == "HEX_SHORTCUT_HANDOFF_STOPPED: mode=hold; reason=hold-release");
+        Assert.Contains(logs, line => line.StartsWith("HEX_SHORTCUT_HANDOFF_STOPPED: mode=hold; reason=hold-release", StringComparison.Ordinal));
         Assert.Contains(logs, line => line == "HEX_SHORTCUT_HANDOFF_RESUMED: mode=hold");
         Assert.DoesNotContain(logs, line => line.Contains("HEX_SHORTCUT_HANDOFF_FAILED", StringComparison.Ordinal));
 

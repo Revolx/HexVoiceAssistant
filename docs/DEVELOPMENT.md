@@ -1,6 +1,6 @@
 # Development
 
-This guide is for contributors building Hex Voice Assistant from source. The current release is **0.24.0**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
+This guide is for contributors building Hex Voice Assistant from source. The current release is **0.24.1**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
 
 ## Prerequisites
 
@@ -139,7 +139,7 @@ HexVoiceAssistant/
 | HandsFreeRunner.cs | Open-mic session loop: wake gating, stop/silence handling, discard rules. OptionsFromSettings maps `SilenceGraceMilliseconds` (default 750 ms) to the policy silence grace. |
 | HandsFreePolicy.cs | Pure wake/stop/silence state machine and final-transcript extraction (default 750 ms silence ends a command automatically). |
 | HandsFreeSettings.cs | Hands-free defaults, normalization (`SilenceGraceMilliseconds` 250–10000, 250 ms step, default 750; `FormatSilenceGrace`), and consent helpers. |
-| HandsFreeHexShortcut.cs / HandsFreeHexHandoff.cs / HexShortcutBinding.cs / LowLevelKeyboardHook.cs | Hands-free-only Hex shortcut hand-off: side-aware Hex binding matcher, WH_KEYBOARD_LL hook (real non-quiet runs only), hold/toggle gate/listener, start/stop/status hand-off actions and auto-resume. |
+| HandsFreeHexShortcut.cs / HandsFreeHexHandoff.cs / HexShortcutBinding.cs / LowLevelKeyboardHook.cs | Hands-free-only Hex shortcut hand-off: side-aware Hex binding matcher, WH_KEYBOARD_LL hook on its own message thread (real non-quiet runs only; 250 ms self-swap + on-demand Reinstall after HUD writes/start; ignores injected keys), hold/toggle gate/listener with modifier-only held-alone grace (~280 ms), release polling (`GetAsyncKeyState`), Hex-idle fallback, stop-retry, 90 s watchdog, Stop-assistant cancellation. |
 | HexLocalApiClient.cs | Loopback Hex local API client (dictations, SSE levels/partials, heartbeat). |
 | HexCli.cs | Locates and runs the Hex CLI. |
 | HexMicrophone.cs | Reads/changes Hex's microphone setting; parses hex devices. |
