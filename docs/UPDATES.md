@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.24.1** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.25.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.24.1 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.24.1.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.24.1.0** and ProductVersion **0.24.1**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.25.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.25.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.25.0.0** and ProductVersion **0.25.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.24.1",
-  "title": "Hex shortcut hand-off reliability: release recovery, hook re-arm, lone-Alt safety",
+  "version": "0.25.0",
+  "title": "Faster automatic hands-free ending (0.50 s default) and wake diagnostics",
   "changes": [
-    "Hex shortcut hand-off fixes: release recovery via physical-key polling and Hex idle, hook re-arm/watchdog, modifier-only Left Alt waits to be held alone so Alt+Tab/Alt+F4 pass through, and a bounded hand-off watchdog.",
+    "Hands-free ends automatically after 0.50 s now (was 0.75 s; default only, slider unchanged). A privacy-safe wake diagnostic says when speech was heard but did not start with the wake phrase, a brief confirmation says when the wake phrase was heard, and a short one-word wake phrase shows a tip.",
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.24.1 release notes](#0241-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.25.0 release notes](#0250-release-notes).
 
 ### How the app decides what to show
 
@@ -145,8 +145,20 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.25.0 release notes
+
+**0.25.0 — current release**
+
+- **Faster automatic ending: default silence grace is now 0.50 s** (was 0.75 s). The 0.25–10 s slider (250 ms steps), stop phrase, 30 s limit and wake/stop logic are unchanged. On the first 0.25.0 launch, installs that still had the old 0.75 s default move to 500 ms once (`SETTINGS_MIGRATED`); values the user changed (250, 500, 1000, 7000, 10000, …) are kept. A user who deliberately picked 750 ms also moves to 500 ms because it cannot be told apart from the old default. New installs start at 500 ms.
+- **Wake diagnostics (privacy-safe).** If speech is heard while waiting for the wake phrase but does not start with it, the Hands-free page and Home status show e.g. `Heard speech, but it did not start with the wake phrase "test". Say it first, then your command. (08:18:54)` for **10 s** — outcome, configured wake phrase and local time only; **never** the pre-wake transcript, and not written to the activity log. It clears on the next wake/recording/stop or expires; on the next successful wake it is replaced by a brief `Wake phrase heard at HH:mm:ss.` confirmation for 4 s. Wording is in `HandsFreeDiagnostics`; the message is shown in the mode hint (warning/success colour) and Home detail; the Home detail returns to the last status when it clears.
+- **Short wake-phrase tip.** A single-word wake phrase up to 8 characters (e.g. `test`, `hey`, `computer`) shows a warning-coloured tip under Wake phrase: `Tip: a short one-word wake phrase like "test" can be matched by ordinary speech; a distinctive two-word phrase works best.` It never blocks saving and clears on Reset or a two-word phrase; default `hey computer` shows nothing. Adding the tip adjusts the card height and is included in the layout signature.
+- **No adaptive fast-finish.** We evaluated ending early based on live partials, but Hex’s `tentative` state is not a reliable end-of-utterance signal (it can clear at segment boundaries mid-sentence and a stable-only transition does not reset activity), so `min(grace, ~350 ms)` could cut a mid-sentence pause for only ~150 ms. The 0.50 s default + slider is the tuning; stop phrase/30 s unchanged.
+- **Tests:** unit **1588 → 1629** (+41: 500 ms default, migration matrix for 0.24.x/older/0.25.0/no-version and non-default values, risky-wake matrix & tip text, diagnostics formatting/privacy/durations, runner NoWake/WakeHeard order, policy no-early-finish and explicit 750 ms); `ui_run` **72 → 76** (default 0.5 s/500, tip for `test`, no tip for two words, reset clears); `speech_bubble_run` **13 → 26** (now uses wake phrase `test`: first no-wake session `hello there` then delayed wake; diagnostic text + HH:mm:ss in Home & Hands-free UI, no pre-wake text in UIA or log, tip visible, wake confirmation replaces failure, notices clear); other harnesses green (quiet_polish 20, audio_info 27, state 22, volume_history 16, e2e 28, watchdog 7, microphone 49, scrollbar 10, custom_theme 69, commands 64, hotkey_guard 132).
+- **Unchanged:** Hex shortcut hand-off hotfix (0.24.1), triggered Hex-style speech bubble, icons, Custom theme, dBFS mic meter, license/fingerprint, SmartScreen unsigned.
+
 ## 0.24.1 release notes
 
+**0.24.1 — previous release**
 **0.24.1 — current release**
 
 - **Hand-off release recovery — no more waiting forever for the key-up.** While Hex is dictating, the app now also reads the physical shortcut keys (`GetAsyncKeyState`) and Hex's own capture state. If a key-up is missed, the release is noticed by polling (`hold-release-polled`), a release during `dictation start` is handled immediately (`hold-release-during-start`), or Hex returning to idle after being active is accepted (`hex-idle`), then Hands-free resumes. A stop that races a native Hex finish retries and accepts Hex already being idle (`STOP_RETRY` / `STOP_FINISHED_NATIVELY`).
@@ -280,8 +292,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.24.1 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.24.2 is offered to a 0.24.1 app; v0.24.1 is not.
+- Confirm the running version on **Updates**. v0.25.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.25.1 is offered to a 0.25.0 app; v0.25.0 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.

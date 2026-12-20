@@ -74,6 +74,7 @@ internal sealed partial class MainForm
         _service.NotificationRequested += OnServiceNotification;
         _service.CommandRecorded += OnServiceCommandRecorded;
         _service.InputLevelChanged += OnServiceInputLevelChanged;
+        _service.WakeDiagnostic += OnServiceWakeDiagnostic;
         _service.ConfirmCloseRequested = ConfirmCloseAsync;
     }
 
@@ -284,7 +285,14 @@ internal sealed partial class MainForm
         _lastStatusMessage = status.Message;
         _statusLabel.Text = TitleForState(status.State);
         _detailLabel.Text = status.Message;
+        // A new wake, recording, transcription/processing phase or stop clears the transient wake diagnostic.
+        ClearWakeDiagnosticForState(status.State);
         UpdateControlStates(status.State);
+    }
+
+    private void OnServiceWakeDiagnostic(HandsFreeWakeDiagnostic diagnostic)
+    {
+        PostToUi(() => ApplyWakeDiagnostic(diagnostic));
     }
 
     private void OnServiceNotification(string message)
@@ -711,12 +719,14 @@ internal sealed partial class MainForm
                 _service.NotificationRequested -= OnServiceNotification;
                 _service.CommandRecorded -= OnServiceCommandRecorded;
                 _service.InputLevelChanged -= OnServiceInputLevelChanged;
+                _service.WakeDiagnostic -= OnServiceWakeDiagnostic;
                 _service.ConfirmCloseRequested = null;
             }
             catch
             {
             }
             SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+            try { _wakeDiagnosticTimer?.Stop(); _wakeDiagnosticTimer?.Dispose(); } catch { }
             CancelAutoUpdateCheck();
             try { _lifetimeCts.Cancel(); }
             catch (ObjectDisposedException) { }
