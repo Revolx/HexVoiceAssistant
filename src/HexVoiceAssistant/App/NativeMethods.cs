@@ -36,6 +36,7 @@ internal static class NativeMethods
     public const int WmSysKeyDown = 0x0104;
     public const int WmSysKeyUp = 0x0105;
     public const int WmQuit = 0x0012;
+    public const int WmTimer = 0x0113;
     public const uint LlkhfExtended = 0x01;
     public const uint LlkhfInjected = 0x10;
     public const int VkMask = 0xE8;
@@ -43,6 +44,11 @@ internal static class NativeMethods
     public const uint KeyEventFExtendedKey = 0x0001;
     public const uint KeyEventFKeyUp = 0x0002;
     private static readonly IntPtr MaskInjectedMarker = new(0x48564131);
+    // Hex ignores injected events carrying its own marker (dwExtraInfo == 0x48455821 / "HEX!"). Our mask-key
+    // tap uses that marker so Hex's shortcut hook does not read it as a joining key (which would interrupt a held
+    // modifier-only capture). The replayed release uses OUR marker instead, so Hex (and the foreground) still
+    // see the release: Hex can finish the dictation it started natively, and no Alt/Windows menu opens.
+    private static readonly IntPtr HexInjectedMarker = new(0x48455821);
 
     public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -78,7 +84,15 @@ internal static class NativeMethods
     public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true)]
+    public static extern UIntPtr SetTimer(IntPtr hWnd, UIntPtr nIDEvent, uint uElapse, IntPtr lpTimerFunc);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool KillTimer(IntPtr hWnd, UIntPtr uIDEvent);
+
+    [DllImport("user32.dll", SetLastError = true)]
     public static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
+
+    public static bool IsKeyDown(int virtualKey) => (GetAsyncKeyState(virtualKey) & 0x8000) != 0;
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern int GetMessage(out Message lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
@@ -152,8 +166,8 @@ internal static class NativeMethods
     {
         var inputs = new[]
         {
-            new Input { type = InputKeyboard, u = new InputUnion { ki = new KeyboardInput { wVk = VkMask, dwExtraInfo = MaskInjectedMarker } } },
-            new Input { type = InputKeyboard, u = new InputUnion { ki = new KeyboardInput { wVk = VkMask, dwFlags = KeyEventFKeyUp, dwExtraInfo = MaskInjectedMarker } } },
+            new Input { type = InputKeyboard, u = new InputUnion { ki = new KeyboardInput { wVk = VkMask, dwExtraInfo = HexInjectedMarker } } },
+            new Input { type = InputKeyboard, u = new InputUnion { ki = new KeyboardInput { wVk = VkMask, dwFlags = KeyEventFKeyUp, dwExtraInfo = HexInjectedMarker } } },
             new Input
             {
                 type = InputKeyboard,

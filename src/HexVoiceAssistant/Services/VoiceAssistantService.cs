@@ -322,7 +322,8 @@ public sealed class VoiceAssistantService : IDisposable
             _ => _hudGuard.RestoreAsync(),
             cancellationToken => _hudGuard.HideAsync(_hex, cancellationToken),
             SetState,
-            Notify);
+            Notify,
+            rearmHook: _ => listener.RearmHook());
     }
 
     private void DisposeHexShortcutListener()

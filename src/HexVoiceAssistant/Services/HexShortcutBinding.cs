@@ -118,6 +118,28 @@ internal sealed class HexShortcutBinding
         return true;
     }
 
+    /// <summary>
+    /// True when every modifier the binding requires is physically down (GetAsyncKeyState-style check) and the
+    /// key (if any) is down. Used to recover a released hold when the hook missed the key-up (for example Hex's
+    /// hook swallowed it after re-arming above ours).
+    /// </summary>
+    public bool IsPhysicallyHeld(Func<int, bool> isDown)
+    {
+        if ((Modifiers & HotkeyModifiers.Control) != 0 && !SideHeld(isDown, 0xA2, 0xA3, ControlSide)) return false;
+        if ((Modifiers & HotkeyModifiers.Alt) != 0 && !SideHeld(isDown, 0xA4, 0xA5, AltSide)) return false;
+        if ((Modifiers & HotkeyModifiers.Shift) != 0 && !SideHeld(isDown, 0xA0, 0xA1, ShiftSide)) return false;
+        if ((Modifiers & HotkeyModifiers.Win) != 0 && !SideHeld(isDown, 0x5B, 0x5C, WinSide)) return false;
+        return KeyVirtualKey == 0 || isDown(KeyVirtualKey);
+    }
+
+    private static bool SideHeld(Func<int, bool> isDown, int left, int right, HexShortcutSide side) => side switch
+    {
+        HexShortcutSide.Left => isDown(left),
+        HexShortcutSide.Right => isDown(right),
+        HexShortcutSide.Both => isDown(left) && isDown(right),
+        _ => isDown(left) || isDown(right),
+    };
+
     /// <summary>Same overlap rules used by the push-to-talk / Hex dictation collision checks.</summary>
     public bool Overlaps(HotkeyChord chord)
     {
