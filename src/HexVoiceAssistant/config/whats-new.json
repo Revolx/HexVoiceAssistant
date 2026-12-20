@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.22.1",
+      "title": "The noncommercial license now covers the whole project; changelog moved to the docs",
+      "changes": [
+        "The Hex Voice Assistant Noncommercial License 1.0.0 now applies across the whole project — source code, tests, documentation, release assets, and all releases and distributions — instead of starting from v0.9.0. The MIT exception for v0.8.0 and earlier has been removed from the project documentation.",
+        "Because the license text changed, this first launch after updating shows the updated agreement once and asks you to accept it again. Your settings, commands, microphone, shortcuts and history are unchanged.",
+        "The version-by-version change logs were removed from the README. The full changelog and release notes now live in docs/UPDATES.md, with detailed release history in docs/RELEASES.md; the README links to them.",
+        "No app behavior changes beyond the updated license text; SmartScreen is still unsigned."
+      ]
+    },
+    {
       "version": "0.22.0",
       "title": "Hear yourself back monitor, every app in Add command, and hands-free that hears you",
       "changes": [

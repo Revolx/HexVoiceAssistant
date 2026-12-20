@@ -43,7 +43,7 @@ foreach($appName in @("Fake Brave", "Fake Notepad", "Fake Music")){ [System.IO.F
 for($i=1; $i -le 70; $i++){ $bulkName = "Zzz Fake App " + $i.ToString("00"); [System.IO.File]::WriteAllText((Join-Path $searchDir ($bulkName + ".lnk")), "stub shortcut") }
 # Fake shell AppsFolder (Store) entries: a store-only app (Spotify) and a duplicate of a Start Menu app (Fake Music).
 $fakeAppsFolder = "Spotify=SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify;Fake Music=FakeMusic.FakeMusic_zpdnekdrzrea0!Music"
-$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="1807c62b333948365940a2b1e444a0655abc0ae9131386c47c73aa06ef1e17d1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
 $settingsPath = Join-Path $data "app-settings.json"
 [System.IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json), $utf8)
 $configPath = Join-Path $data "applications.json"

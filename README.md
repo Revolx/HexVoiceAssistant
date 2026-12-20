@@ -7,9 +7,9 @@
 Hex Voice Assistant is a voice command app for Windows. Hold **Ctrl + Left Alt** to dictate through [Hex](https://anoma.ly/hex),
 and the app turns what you said into an approved action — a built-in command, an app you configured, or an installed Start Menu or Microsoft Store app.
 Optional **Hands-free** mode listens for a wake phrase instead. Push-to-talk is the default; hands-free is strictly opt-in.
-It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package.
+It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package. Release notes and the full version-by-version changelog are kept in the docs: [Changelog and release notes](docs/UPDATES.md#whats-new-and-changelog).
 
-**Current version:** **0.22.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.22.1** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![Hex Voice Assistant main window in the Dark theme](docs/images/main-window.png)
 
@@ -28,50 +28,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 - **A desktop app that fits in.** Seven themes, a themed tray menu, session-only recent commands on Home, minimize-to-tray, Start with Windows,
   and a per-user install with optional custom folder and uninstall. No administrator rights are needed; **--portable** runs in place.
 
-### New in 0.22.0
-
-- **Hear yourself back, visibly:** the microphone test now shows a live **input level monitor while recording** and a **playback level monitor** while it plays back, with elapsed time and percent readouts. **Pause / Resume** and **Stop** buttons control both recording and playback. Nothing is saved or sent.
-- **Add command finds every app:** the picker now merges Start Menu shortcuts with **Microsoft Store apps** (for example Spotify) and no longer stops at 60 apps. Typing filters the full list; picking a Store app fills its `shell:AppsFolder\...` launch target. Saying **"open Spotify"** also works without adding a command, and Store apps can be closed by process name if you supply one.
-- **Hands-free hears you reliably:** **"hey pc"** now matches **"Hey, P.C."**, **"hey p c"** and **"heypc"** (boundary-checked), and when Hex's final fallback transcript drops the wake phrase after live partials woke the session, the command is still used — or the last live caption if the final came back empty. Ambient pre-wake speech is still rejected, and the stop phrase, silence grace and 30-second limit are unchanged.
-- **One clean hands-free popup:** Hex's own recording HUD — the floating **Hex symbol** — is hidden while hands-free listens and restored on stop (or on the next launch after a crash). Start/success tray-notification duplicates are suppressed while the app's bubble is on screen; errors still notify, and the bubble stays at your chosen position.
-
-### New in 0.21.2
-
-- **Microphone menu + scroll wheel:** scrolling while the microphone-source menu is open now just **closes the menu** — it no longer scrolls the page underneath or drags the menu along. The same applies when the wheel is over the popup itself.
-- **Grace pill and hands-free toggle:** Home and Hands-free now track layout changes separately and only for text that can change geometry. Changing silence grace with hands-free on triggers **no page layout at all**; toggling hands-free does one measure-only pass; fixed-height status text never triggers layout.
-- **App review:** one self-contained 63 MB EXE, no child processes, four small data files (~20 KB); baseline working set ~115 MB / private ~38 MB. After 60 page switches, 20 popup opens/closes, 8 hands-free toggles and 20 pill clicks: handles stayed flat (392–404), GDI 53→56, no popup windows left behind.
-
-### New in 0.21.1
-
-- **No more little flashes when clicking buttons:** state refreshes used to force a full page re-layout (and re-theme every grace/overlay button) on every click, so Refresh, option pills, Save phrases or Check for updates could look like the page was loading again. Now the UI only re-lays out when text actually changes the geometry; a forced relayout measures first and skips the page resize/repaint when heights are unchanged.
-- **Updates card:** the page only re-lays out when the version card height really changes; What's new and download progress still expand normally.
-- Result: Refresh, the overlay/grace choices, Save phrases and Check for updates update only what changed and feel immediate; nothing is reloaded.
-
-### New in 0.21.0
-
-- **Commands list, done properly:** every command now shows inline on the Commands page — the cramped nested scroll box is gone and the smooth page scroll handles the list. Rows have a leading glyph, a clearer two-line summary, a soft hover highlight and pill **Edit** / **Remove** actions.
-- **Instant command search:** rows are built once and filtered as you type — no disk reads or control rebuilds per keystroke.
-- **Search fields that look designed:** a leading magnifier, softly tinted custom placeholder, rounded elevated bar, accent focus ring and a clear × button (plus a keyboard hint) in Commands and the command editor's app search.
-
-### New in 0.20.0
-
-- **Inputs that match the app:** the microphone source is now a fully themed rounded dropdown with its own dark popup; every text field (Commands search, wake/stop phrases, the command editor, installer path) uses the same soft rounded input shell — no native white borders or arrows.
-- **Instant pages:** clicking a page shows it immediately — layouts are prepared ahead of time and no longer wait on a full synchronous repaint.
-- **Fluid scrolling:** the mouse wheel glides in short eased steps anywhere over the page, scrollbar track clicks glide, and dragging stays responsive.
-- **Skydive-inspired refresh:** calmer near-black surfaces, softer borders, pill-shaped actions and navigation, rounder cards, cleaner headings and a subtle blue accent glow — across all seven themes.
-
-### New in 0.19.1
-
-- Fixed the brief **white blocks and strips** that appeared on Updates while checking for updates or toggling What's new, and when switching pages. Pages now scroll with the themed scrollbar only — no native WinForms scrollbar can flash or leave a white ghost over the dark page; the Commands list and app picker repaint cleanly too.
-
-### New in 0.19.0
-
-- A brief themed **"Getting things ready"** loading view appears while the workspace is built. The theme is applied before the UI appears, so the first frame no longer shows
-  unthemed controls or white boxes. **--minimized** autostart skips it.
-- The microphone list preloads in the background and the themed dropdown opens smoothly and immediately, while retaining native ComboBox accessibility.
-- Cards auto-fit their contents and use the available width, so buttons such as **Save phrases** no longer clip at full-screen or any window size; the page scrollbar handles tall content.
-- UI testing can run in a quiet, isolated off-screen mode. Source and tests are grouped into feature folders, and detailed guides now live under docs.
-- It keeps the 0.18.0 update version card, embedded What's new with skipped versions, custom themed scrollbars, app-name picker summary, versioned download asset, and EXE metadata.
+### A look at the app
 
 | Hands-free | Commands |
 | --- | --- |
@@ -91,7 +48,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.22.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
+1. Download **HexVoiceAssistant-0.22.1.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
    each release also includes SHA256SUMS.txt and LICENSE. Or [build it yourself](docs/DEVELOPMENT.md#build-test-and-publish).
 2. Run the EXE and accept the license. On first run, keep the default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) or choose a dedicated custom folder.
    The app installs per-user, creates Desktop and Start Menu shortcuts plus an Installed apps entry, then opens the installed copy.
@@ -100,7 +57,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 4. Keep the app current from **Updates → Check for updates**. You can also enable **Check for updates when this app opens** so verified updates download in the background
    and install when you fully exit, or use **Restart to update** to apply one immediately.
 
-> **SmartScreen:** v0.22.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
+> **SmartScreen:** v0.22.1 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
 > Verify the file's SHA-256 against SHA256SUMS.txt, then choose **More info → Run anyway**. In-app updates avoid the browser prompt; the real fix is trusted code signing.
 > See [Code signing and SmartScreen](docs/CODE_SIGNING.md) and [Troubleshooting](docs/TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 
@@ -129,12 +86,12 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 | Guide | What it covers |
 | --- | --- |
 | [User guide](docs/USAGE.md) | Install and first run, all six pages, push-to-talk, hands-free, command editor, microphone, listening wave, tray, startup, uninstall |
-| [Updates and What's new](docs/UPDATES.md) | Update model, version card, assets and verification, skipped-version changelog, update troubleshooting |
+| [Changelog, updates and What's new](docs/UPDATES.md) | The version-by-version changelog and release notes, update model, version card, assets and verification, update troubleshooting |
 | [Privacy and microphone](docs/PRIVACY.md) | PTT vs hands-free, pre-wake discard, logs, recent commands, local loopback, data locations, removing data |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Commands, Hex, updates, SmartScreen, microphone, duplicate dictation, shortcuts, install problems |
 | [Development](docs/DEVELOPMENT.md) | Build/test/publish, source map, architecture, embedded config and changelog, developer overrides |
 | [Testing](docs/TESTING.md) | Headless unit tests, quiet isolated UI harnesses, safe VM/Windows Sandbox visual checks |
-| [Releases](docs/RELEASES.md) | Versioning, CI release model, optional signing, release checklist and history |
+| [Releases](docs/RELEASES.md) | Versioning, CI release model, optional signing, release checklist and full release history |
 | [Code signing and SmartScreen](docs/CODE_SIGNING.md) | Why Windows warns, SHA-256 verification, optional Authenticode signing setup |
 
 Also: [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [CLA](CLA.md) · [License](LICENSE).
@@ -157,9 +114,9 @@ this is a project disclosure, not legal advice.
 
 ## License
 
-Starting with **v0.9.0**, Hex Voice Assistant is released under the [Hex Voice Assistant Noncommercial License 1.0.0](LICENSE) — a custom, source-available noncommercial license;
-it is **not** an OSI-approved open-source license. Personal and noncommercial use is allowed, while commercial or company use requires separate written permission from the copyright holder.
-Releases up to and including **v0.8.0** remain available under the MIT License. See [LICENSE](LICENSE) for the full terms; this summary is not legal advice.
+Hex Voice Assistant is released under the [Hex Voice Assistant Noncommercial License 1.0.0](LICENSE) — a custom, source-available noncommercial license;
+it is **not** an OSI-approved open-source license. **The license applies across the whole project** — source code, tests, documentation, release assets, and all releases and distributions — not only to a particular version or file.
+Personal and noncommercial use is allowed, while commercial or company use requires separate written permission from the copyright holder. See [LICENSE](LICENSE) for the full terms; this summary is not legal advice.
 
 The first run shows the full license and requires **Agree and continue**; **Decline and exit** leaves nothing installed. The same license is embedded in the app under **License**
-and shipped with every release. The license text was not changed for v0.22.0, so existing installs do not need to accept it again.
+and shipped with every release. **v0.22.1** broadened the license text to cover the entire project (fingerprint changed), so the first launch after updating shows the updated agreement once; existing installs need to accept it again.

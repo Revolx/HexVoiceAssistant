@@ -36,6 +36,7 @@ public class LicenseTextTests
         var text = LicenseText.DisplayText;
 
         Assert.Contains("Hex Voice Assistant Noncommercial License 1.0.0", text);
+        Assert.Contains("entire Hex Voice Assistant project, including its source code, tests, documentation, release assets", text);
         Assert.Contains("Required Notice: Copyright (c) 2026 Revolx", text);
         Assert.Contains("No-Company and No-Sale", text);
         Assert.Contains("No commercial use.", text);
