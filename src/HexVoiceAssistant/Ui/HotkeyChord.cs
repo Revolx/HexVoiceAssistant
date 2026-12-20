@@ -203,7 +203,7 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
 
     /// <summary>True when a Hex shortcut binding would also fire when this chord is pressed.</summary>
     public bool ConflictsWithHexBinding(string? hexBinding) =>
-        HexBindingPattern.TryParse(hexBinding, out var pattern) && pattern.Overlaps(this);
+        HexShortcutBinding.TryParse(hexBinding, out var binding) && binding is not null && binding.Overlaps(this);
 
     /// <summary>Converts the chord to the shortcut syntax Hex's CLI and settings use.</summary>
     public string ToHexBinding()
@@ -222,7 +222,7 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
     {
         var text = (hexBinding ?? string.Empty).Trim();
         if (text.Length == 0 || text.Equals("none", StringComparison.OrdinalIgnoreCase)) return "Off";
-        return HexBindingPattern.TryParse(text, out var pattern) ? pattern.Display : text;
+        return HexShortcutBinding.TryParse(text, out var binding) && binding is not null ? binding.Display : text;
     }
 
     /// <summary>
@@ -252,9 +252,39 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
     public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Canonical);
     public override string ToString() => Display;
 
+    // ---------------------------------------------------------------- token lookups shared with HexShortcutBinding
+
+    internal static bool TryLookupModifierToken(string token, out HotkeyModifiers modifier, out HotkeySide side)
+    {
+        if (ModifierLookup.TryGetValue(token, out var found))
+        {
+            modifier = found.Modifier;
+            side = found.Side;
+            return true;
+        }
+        modifier = HotkeyModifiers.None;
+        side = HotkeySide.Any;
+        return false;
+    }
+
+    internal static bool TryLookupKeyToken(string token, out int virtualKey, out string canonicalToken, out string display)
+    {
+        if (KeyLookup.TryGetValue(token, out var info))
+        {
+            virtualKey = info.VirtualKey;
+            canonicalToken = info.Token;
+            display = info.Display;
+            return true;
+        }
+        virtualKey = 0;
+        canonicalToken = string.Empty;
+        display = string.Empty;
+        return false;
+    }
+
     // ---------------------------------------------------------------- parsing helpers
 
-    private static string CleanToken(string raw) => raw.Trim().ToLowerInvariant().Replace(' ', '-');
+    internal static string CleanToken(string raw) => raw.Trim().ToLowerInvariant().Replace(' ', '-');
 
     private static HotkeyChord? ParseInternal(string? text)
     {
@@ -471,156 +501,4 @@ public sealed class HotkeyChord : IEquatable<HotkeyChord>
         return lookup;
     }
 
-    /// <summary>
-    /// A parsed Hex shortcut binding. Hex chords are "the set of keys held together, in any order and nothing
-    /// else", so a collision needs the same modifier set and the same optional non-modifier key, with the
-    /// binding's modifier sides overlapping the chord's sides. Hex accepts "any side" modifiers and sided
-    /// modifier-only bindings; both are modelled. Unrecognised bindings (mouse buttons, mac-only keys, "none")
-    /// never collide.
-    /// </summary>
-    private readonly struct HexBindingPattern
-    {
-        private enum SideState
-        {
-            None,
-            Left,
-            Right,
-            Both,
-            Any,
-        }
-
-        private readonly SideState _control;
-        private readonly SideState _alt;
-        private readonly SideState _shift;
-        private readonly SideState _win;
-
-        private HexBindingPattern(HotkeyModifiers modifiers, SideState control, SideState alt, SideState shift, SideState win, int keyVirtualKey)
-        {
-            IsValid = true;
-            Modifiers = modifiers;
-            _control = control;
-            _alt = alt;
-            _shift = shift;
-            _win = win;
-            KeyVirtualKey = keyVirtualKey;
-            Display = BuildDisplay(modifiers, control, alt, shift, win, keyVirtualKey);
-        }
-
-        public bool IsValid { get; }
-        public HotkeyModifiers Modifiers { get; }
-        public int KeyVirtualKey { get; }
-
-        /// <summary>Friendly text for this binding, e.g. "Left Alt", "Ctrl + Alt" or "Ctrl + Shift + Space".</summary>
-        public string Display { get; }
-
-        private static string BuildDisplay(HotkeyModifiers modifiers, SideState control, SideState alt, SideState shift, SideState win, int keyVirtualKey)
-        {
-            var parts = new List<string>();
-            AppendModifier(parts, modifiers, HotkeyModifiers.Control, control, "Ctrl");
-            AppendModifier(parts, modifiers, HotkeyModifiers.Shift, shift, "Shift");
-            AppendModifier(parts, modifiers, HotkeyModifiers.Alt, alt, "Alt");
-            AppendModifier(parts, modifiers, HotkeyModifiers.Win, win, "Win");
-            if (keyVirtualKey != 0 && KeyByVirtualKey.TryGetValue(keyVirtualKey, out var key)) parts.Add(key.Display);
-            return string.Join(" + ", parts);
-        }
-
-        private static void AppendModifier(List<string> parts, HotkeyModifiers modifiers, HotkeyModifiers flag, SideState side, string name)
-        {
-            if ((modifiers & flag) == 0) return;
-            switch (side)
-            {
-                case SideState.Left:
-                    parts.Add("Left " + name);
-                    break;
-                case SideState.Right:
-                    parts.Add("Right " + name);
-                    break;
-                case SideState.Both:
-                    parts.Add("Left " + name);
-                    parts.Add("Right " + name);
-                    break;
-                default:
-                    parts.Add(name);
-                    break;
-            }
-        }
-
-        public static bool TryParse(string? binding, out HexBindingPattern pattern)
-        {
-            pattern = default;
-            var text = (binding ?? string.Empty).Trim();
-            if (text.Length == 0 || text.Equals("none", StringComparison.OrdinalIgnoreCase)) return false;
-            var parts = text.Split('+', StringSplitOptions.TrimEntries);
-            if (parts.Length == 0 || parts.Any(part => part.Length == 0)) return false;
-
-            var modifiers = HotkeyModifiers.None;
-            var control = SideState.None;
-            var alt = SideState.None;
-            var shift = SideState.None;
-            var win = SideState.None;
-            var keyVirtualKey = 0;
-
-            foreach (var raw in parts)
-            {
-                var token = CleanToken(raw);
-                if (token.Length == 0) return false;
-                if (ModifierLookup.TryGetValue(token, out var modifier))
-                {
-                    modifiers |= modifier.Modifier;
-                    switch (modifier.Modifier)
-                    {
-                        case HotkeyModifiers.Control: control = CombineHexSide(control, modifier.Side); break;
-                        case HotkeyModifiers.Alt: alt = CombineHexSide(alt, modifier.Side); break;
-                        case HotkeyModifiers.Shift: shift = CombineHexSide(shift, modifier.Side); break;
-                        case HotkeyModifiers.Win: win = CombineHexSide(win, modifier.Side); break;
-                    }
-                    continue;
-                }
-
-                if (KeyLookup.TryGetValue(token, out var key))
-                {
-                    if (keyVirtualKey != 0 && keyVirtualKey != key.VirtualKey) return false;
-                    keyVirtualKey = key.VirtualKey;
-                    continue;
-                }
-
-                return false;
-            }
-
-            if (modifiers == HotkeyModifiers.None && keyVirtualKey == 0) return false;
-            pattern = new HexBindingPattern(modifiers, control, alt, shift, win, keyVirtualKey);
-            return true;
-        }
-
-        public bool Overlaps(HotkeyChord chord)
-        {
-            if (!IsValid || Modifiers != chord.Modifiers) return false;
-            if ((KeyVirtualKey != 0) != chord.HasKey) return false;
-            if (KeyVirtualKey != 0 && KeyVirtualKey != chord.KeyVirtualKey) return false;
-            if ((Modifiers & HotkeyModifiers.Control) != 0 && !SidesOverlap(chord.ControlSide, _control)) return false;
-            if ((Modifiers & HotkeyModifiers.Alt) != 0 && !SidesOverlap(chord.AltSide, _alt)) return false;
-            if ((Modifiers & HotkeyModifiers.Shift) != 0 && !SidesOverlap(chord.ShiftSide, _shift)) return false;
-            if ((Modifiers & HotkeyModifiers.Win) != 0 && !SidesOverlap(chord.WinSide, _win)) return false;
-            return true;
-        }
-
-        private static SideState CombineHexSide(SideState current, HotkeySide added)
-        {
-            if (added == HotkeySide.Any) return SideState.Any;
-            if (current == SideState.Any) return SideState.Any;
-            if (current == SideState.Both) return SideState.Both;
-            if (current == SideState.None) return added == HotkeySide.Left ? SideState.Left : SideState.Right;
-            var currentIsLeft = current == SideState.Left;
-            var addedIsLeft = added == HotkeySide.Left;
-            return currentIsLeft == addedIsLeft ? current : SideState.Both;
-        }
-
-        private static bool SidesOverlap(HotkeySide chordSide, SideState hexSide)
-        {
-            if (hexSide == SideState.Any) return true;
-            if (chordSide == HotkeySide.Any) return true;
-            if (hexSide == SideState.Both) return true;
-            return hexSide == SideState.Left ? chordSide == HotkeySide.Left : chordSide == HotkeySide.Right;
-        }
-    }
 }

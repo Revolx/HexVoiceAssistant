@@ -289,6 +289,27 @@ public sealed class HexShortcutGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadShortcutModeAsync_ReadsHexChoiceAndDefaultsToHoldWhenUnavailable()
+    {
+        var state = Bindings(dictation: "left-option");
+        state["shortcut_mode"] = "toggle";
+        WriteState(state);
+        Assert.Equal("toggle", await HexShortcuts.ReadShortcutModeAsync(_hex, CancellationToken.None));
+
+        state["shortcut_mode"] = "hold";
+        WriteState(state);
+        Assert.Equal("hold", await HexShortcuts.ReadShortcutModeAsync(_hex, CancellationToken.None));
+
+        // Missing/unreadable shortcut_mode must never block hands-free: it defaults to hold.
+        WriteState(Bindings(dictation: "left-option"));
+        Assert.Equal("hold", await HexShortcuts.ReadShortcutModeAsync(_hex, CancellationToken.None));
+
+        Environment.SetEnvironmentVariable("HEXVOICE_TEST_CLI_FAIL_GET", "1");
+        WriteState(state);
+        Assert.Equal("hold", await HexShortcuts.ReadShortcutModeAsync(_hex, CancellationToken.None));
+    }
+
+    [Fact]
     public void FindConflicts_UsesTheChosenChordAndNeverSuggestsTheChosenKey()
     {
         var bindings = Bindings(
@@ -374,5 +395,103 @@ public sealed class HexShortcutGuardTests : IDisposable
         var unavailable = await Assert.ThrowsAsync<InvalidOperationException>(() => HexShortcuts.ReadDictationBindingAsync(_hex, CancellationToken.None));
         Assert.Contains("Could not read Hex's dictation shortcut", unavailable.Message);
         Assert.Contains("simulated", unavailable.Message);
+    }
+
+    [Fact]
+    public async Task DictationHandoffActions_UseNativeDictationCommands_AndPollStatusUntilHexIsIdle()
+    {
+        var state = Bindings(dictation: "left-option");
+        state["capture_state"] = "idle";
+        state["pending_jobs"] = "0";
+        WriteState(state);
+        var actions = new HexCliDictationHandoffActions(_hex);
+
+        var start = await actions.StartAsync(CancellationToken.None);
+        Assert.Equal(0, start.ExitCode);
+        Assert.Equal("recording", ReadState()["capture_state"]);
+
+        var stop = await actions.StopAsync(CancellationToken.None);
+        Assert.Equal(0, stop.ExitCode);
+        var afterStop = ReadState();
+        Assert.Equal("transcribing", afterStop["capture_state"]);
+        Assert.Equal("1", afterStop["pending_jobs"]);
+
+        // "dictation stop" replies when the clip went to transcription; WaitUntilIdleAsync polls status --json
+        // until capture.state is idle and pending_jobs is 0 (Hex's own transcription/paste is finished).
+        var idle = await actions.WaitUntilIdleAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        Assert.True(idle);
+        var afterIdle = ReadState();
+        Assert.Equal("idle", afterIdle["capture_state"]);
+        Assert.Equal("0", afterIdle["pending_jobs"]);
+
+        Assert.Equal(0, (await actions.CancelAsync(CancellationToken.None)).ExitCode);
+        Assert.Equal("idle", ReadState()["capture_state"]);
+
+        var log = CliLog();
+        Assert.Contains(log, line => line == "dictation start");
+        Assert.Contains(log, line => line == "dictation stop"); // no --print: Hex pastes natively
+        Assert.DoesNotContain(log, line => line.StartsWith("dictation stop", StringComparison.Ordinal) && line.Contains("--print", StringComparison.Ordinal));
+        Assert.Contains(log, line => line == "status --json");
+    }
+
+    [Fact]
+    public async Task Handoff_WithRealActionsAndStubCli_StartsStopsWaitsIdle_AndResumes()
+    {
+        var state = Bindings(dictation: "left-option", pasteLast: "control+option+v");
+        state["capture_state"] = "idle";
+        state["pending_jobs"] = "0";
+        WriteState(state);
+
+        Assert.True(HexShortcutBinding.TryParse("left-option", out var binding));
+        using var listener = new HandsFreeHexShortcutListener(binding!, HexShortcutMode.Hold, installHook: false);
+        var logs = new List<string>();
+        var notes = new List<string>();
+        var showHud = 0;
+        var hideHud = 0;
+        var handoff = new HandsFreeHexHandoff(
+            new HexCliDictationHandoffActions(_hex),
+            listener,
+            "Left Alt",
+            _ => { showHud++; return Task.CompletedTask; },
+            _ => { hideHud++; return Task.CompletedTask; },
+            (_, _) => { },
+            notes.Add,
+            logs.Add,
+            logs.Add);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        listener.ProcessKey(HotkeyChord.VkLAlt, true);
+        Assert.Equal(HexShortcutTrigger.Start, await listener.WaitForTriggerAsync(cts.Token));
+
+        var run = handoff.RunAsync(cts.Token);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                if (ReadState().TryGetValue("capture_state", out var captureState) && captureState == "recording") break;
+            }
+            catch (IOException) { }
+            await Task.Delay(60);
+        }
+        Assert.Equal("recording", ReadState()["capture_state"]);
+
+        listener.ProcessKey(HotkeyChord.VkLAlt, false);
+        Assert.True(await run.WaitAsync(TimeSpan.FromSeconds(20)));
+        listener.CompleteHandoff();
+
+        Assert.Equal("idle", ReadState()["capture_state"]);
+        Assert.Equal(1, showHud);
+        Assert.Equal(1, hideHud);
+        Assert.Empty(notes);
+        Assert.Contains(logs, line => line == "HEX_SHORTCUT_HANDOFF_STARTED: mode=hold; binding=Left Alt");
+        Assert.Contains(logs, line => line == "HEX_SHORTCUT_HANDOFF_STOPPED: mode=hold; reason=hold-release");
+        Assert.Contains(logs, line => line == "HEX_SHORTCUT_HANDOFF_RESUMED: mode=hold");
+        Assert.DoesNotContain(logs, line => line.Contains("HEX_SHORTCUT_HANDOFF_FAILED", StringComparison.Ordinal));
+
+        var cli = CliLog();
+        Assert.Contains(cli, line => line == "dictation start");
+        Assert.Contains(cli, line => line == "dictation stop"); // no --print
+        Assert.Contains(cli, line => line == "status --json");
     }
 }

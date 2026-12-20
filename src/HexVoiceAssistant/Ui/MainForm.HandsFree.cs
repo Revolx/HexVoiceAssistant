@@ -15,7 +15,15 @@ internal sealed partial class MainForm
     private readonly ModernButton _resetPhrasesButton = new() { Text = "Reset defaults", Kind = ButtonKind.Link, Size = new Size(118, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _privacyInfoButton = new() { Text = "How hands-free handles audio", Kind = ButtonKind.Link, Size = new Size(210, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _startupSettingsButton = new() { Text = "Startup settings", Kind = ButtonKind.Link, Size = new Size(112, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
-    private readonly List<ModernButton> _graceButtons = new();
+    private readonly ModernSlider _silenceGraceSlider = new()
+    {
+        Minimum = HandsFreeSettings.MinSilenceGraceMilliseconds,
+        Maximum = HandsFreeSettings.MaxSilenceGraceMilliseconds,
+        SmallChange = HandsFreeSettings.SilenceGraceStepMilliseconds,
+        LargeChange = 1000,
+        Dock = DockStyle.Fill,
+        Margin = new Padding(0, 0, 0, 2),
+    };
     private readonly List<ModernButton> _overlayPositionButtons = new();
     private readonly HeaderMicChip _micChip = new();
     private ToolTip? _micChipTip;
@@ -179,38 +187,26 @@ internal sealed partial class MainForm
         var microphoneCard = BuildMicrophoneCard();
         grid.AddCard(microphoneCard);
 
-        // ----- silence grace card -----
-        var graceCard = new CardPanel { Height = 140, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        // ----- silence grace card (auto-endpoint slider: 0.25 s - 10 s, 0.75 s by default) -----
+        var graceCard = new CardPanel { Height = 156, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var graceLayout = NewCardLayout(graceCard);
-        AddCompactCardTitle(graceLayout, "Silence grace", "How long Hex waits after you stop speaking before it ends the command.");
-        var graceRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 2, 0, 4), Padding = new Padding(0) };
-        for (var seconds = HandsFreeSettings.MinSilenceGraceSeconds; seconds <= HandsFreeSettings.MaxSilenceGraceSeconds; seconds++)
-        {
-            var value = seconds;
-            var button = new ModernButton { Text = value + " s", Kind = ButtonKind.Secondary, Size = new Size(44, 34), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), Tag = value, Margin = new Padding(0, 0, 6, 0) };
-            button.AccessibleName = value + " seconds";
-            button.Click += (_, _) => OnGraceClicked(value);
-            _graceButtons.Add(button);
-            graceRow.Controls.Add(button);
-        }
-        AddAutoRow(graceLayout, graceRow);
-        var graceHelp = MakeLabel("3-10 seconds. Shorter is snappier; longer gives you room to pause. Applies next time hands-free starts.", 8.5F, FontStyle.Regular, "muted");
-        graceHelp.Margin = new Padding(0, 0, 0, 0);
-        AddAutoRow(graceLayout, graceHelp);
+        AddCompactCardTitle(graceLayout, "Silence grace", "How long Hex waits after you stop speaking before it ends the command. Raise it if Hex cuts you off.");
+        _silenceGraceSlider.ValueChanged += OnSilenceGraceChanged;
+        AddAutoRow(graceLayout, _silenceGraceSlider);
         grid.AddCard(graceCard);
 
         // ----- floating bubble card -----
         var bubbleCard = new CardPanel { Height = 270, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var bubbleLayout = NewCardLayout(bubbleCard);
-        AddCompactCardTitle(bubbleLayout, "Floating bubble", "What appears on screen while voice detection is active.");
+        AddCompactCardTitle(bubbleLayout, "Floating bubble", "What appears on screen when a command is triggered.");
         _volumeBubbleToggle.AccessibleName = "Compact volume bubble (less intrusive)";
         _volumeBubbleToggle.CheckedChanged += OnVolumeBubbleToggleChanged;
-        AddAutoRow(bubbleLayout, MakeCompactToggleRow("Compact volume bubble (less intrusive)", "Show a small level bar while listening instead of the larger text bubble. Also used for push-to-talk.", _volumeBubbleToggle));
+        AddAutoRow(bubbleLayout, MakeCompactToggleRow("Compact volume bubble (less intrusive)", "Show only a small animated wave while you speak instead of the speech bubble with live text. Also used for push-to-talk.", _volumeBubbleToggle));
 
         var positionLabel = MakeLabel("Listening bar position", 9.25F, FontStyle.Bold);
         positionLabel.Margin = new Padding(0, 4, 0, 2);
         AddAutoRow(bubbleLayout, positionLabel);
-        var positionHelp = MakeLabel("Where the wave bar appears. The larger bubble uses the same position.", 8.5F, FontStyle.Regular, "muted");
+        var positionHelp = MakeLabel("Where the bubble appears. The compact wave uses the same position.", 8.5F, FontStyle.Regular, "muted");
         positionHelp.AutoSize = false;
         positionHelp.Dock = DockStyle.Fill;
         positionHelp.Height = 20;
@@ -239,7 +235,7 @@ internal sealed partial class MainForm
             positionGrid.Controls.Add(button, index % 3, index / 3);
         }
         AddAutoRow(bubbleLayout, positionGrid);
-        var positionNote = MakeLabel("Hex's own recording HUD is hidden while hands-free listens and restored after; push-to-talk keeps it.", 8.25F, FontStyle.Regular, "muted");
+        var positionNote = MakeLabel("Hex's own recording HUD is hidden while hands-free waits; it comes back when you use Hex's own shortcut, and push-to-talk keeps it.", 8.25F, FontStyle.Regular, "muted");
         positionNote.AutoSize = false;
         positionNote.Dock = DockStyle.Fill;
         positionNote.Height = 20;
@@ -444,10 +440,12 @@ internal sealed partial class MainForm
         RefreshHandsFreeUi();
     }
 
-    private void OnGraceClicked(int seconds)
+    private void OnSilenceGraceChanged(object? sender, EventArgs e)
     {
         if (_handsFreeUiSyncing) return;
-        _settings.SilenceGraceSeconds = HandsFreeSettings.NormalizeSilenceGrace(seconds);
+        var milliseconds = HandsFreeSettings.NormalizeSilenceGrace(_silenceGraceSlider.Value);
+        if (_settings.SilenceGraceMilliseconds == milliseconds) return;
+        _settings.SilenceGraceMilliseconds = milliseconds;
         SaveSettings();
         SetPhraseStatus("Saved. Applies next time.", "success");
         RefreshHandsFreeUi();
@@ -469,7 +467,7 @@ internal sealed partial class MainForm
 
     private DialogResult ShowHandsFreeDialog(bool informational)
     {
-        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational);
+        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational, HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceMilliseconds));
         // A tray Start can prompt while the window is hidden; keep the dialog on screen in that case.
         if (!Visible || WindowState == FormWindowState.Minimized) dialog.StartPosition = FormStartPosition.CenterScreen;
         return dialog.ShowDialog(this);
@@ -479,7 +477,7 @@ internal sealed partial class MainForm
     {
         // The audio explanation is informational only: enabling hands-free is the single mode toggle's job, and
         // that toggle owns the consent dialog. There is deliberately no second "Turn on hands-free" action here.
-        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational: true);
+        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational: true, HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceMilliseconds));
         if (!Visible || WindowState == FormWindowState.Minimized) dialog.StartPosition = FormStartPosition.CenterScreen;
         dialog.ShowDialog(this);
     }
@@ -524,17 +522,9 @@ internal sealed partial class MainForm
             _stopPhraseBox.Enabled = canEdit;
             _savePhrasesButton.Enabled = canEdit;
             _resetPhrasesButton.Enabled = canEdit;
-            foreach (var button in _graceButtons)
-            {
-                button.Enabled = canEdit;
-                var selected = button.Tag is int value && value == HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceSeconds);
-                var kind = selected ? ButtonKind.Primary : ButtonKind.Secondary;
-                if (button.Kind != kind)
-                {
-                    button.Kind = kind;
-                    button.ApplyTheme(_palette, _palette.CardBackground);
-                }
-            }
+            var graceMilliseconds = HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceMilliseconds);
+            _silenceGraceSlider.Enabled = canEdit;
+            if (_silenceGraceSlider.Value != graceMilliseconds) _silenceGraceSlider.Value = graceMilliseconds;
             foreach (var button in _overlayPositionButtons)
             {
                 button.Enabled = !_maintenanceBusy && !_shutdownStarted;
@@ -561,7 +551,7 @@ internal sealed partial class MainForm
             var micOn = (openMic && state is AssistantState.Listening or AssistantState.Recording) || pttRecording;
             var wake = _settings.WakePhrase;
             var stop = _settings.StopPhrase;
-            var grace = HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceSeconds);
+            var graceText = HandsFreeSettings.FormatSilenceGrace(graceMilliseconds);
             string micState;
             string micDetail;
             string caption;
@@ -577,7 +567,7 @@ internal sealed partial class MainForm
                         break;
                     case AssistantState.Recording:
                         micState = "Microphone on - listening";
-                        micDetail = "Speak now. Pause for " + grace + " seconds" + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + " to finish.";
+                        micDetail = "Speak now. Pause for " + graceText + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + " to finish.";
                         caption = string.IsNullOrWhiteSpace(_lastStatusMessage) ? "Listening..." : _lastStatusMessage;
                         break;
                     case AssistantState.Transcribing:
@@ -654,8 +644,9 @@ internal sealed partial class MainForm
                 if (!string.Equals(_tray.Text, tip, StringComparison.Ordinal)) _tray.Text = tip;
             }
 
-            UpdateHomeHandsFreeCopy(openMic, modeSelected, state, wake, stop, grace);
-            UpdateHandsFreeBubble(openMic, state, wake, stop, grace);
+            UpdateHomeHandsFreeCopy(openMic, modeSelected, state, wake, stop, graceMilliseconds);
+            // The bubble still takes an int seconds value until the lead's bubble update takes over; round the ms value.
+            UpdateHandsFreeBubble(openMic, state, wake, stop, (int)Math.Round(graceMilliseconds / 1000.0, MidpointRounding.AwayFromZero));
 
             // State refreshes happen on every button click/status tick. Most of them only change text that
             // fits the same geometry; a forced page relayout on every refresh made the whole page flash as if
@@ -706,25 +697,26 @@ internal sealed partial class MainForm
         var compact = _settings.CompactVolumeBubble;
         var pttRecording = !HandsFreeSettings.IsOpenMic(_settings) && state == AssistantState.Recording;
         if (!pttRecording) _pttLevelsLive = false;
-        var compactListening = openMic && state == AssistantState.Listening;
-        var compactCapturing = openMic && state == AssistantState.Recording;
+        var handsFreeRecording = openMic && state == AssistantState.Recording;
+        var handsFreeTriggered = openMic && state is AssistantState.Recording or AssistantState.Transcribing or AssistantState.Processing;
         if (compact)
         {
             try { _bubble?.HideBubble(); } catch (ObjectDisposedException) { }
-            if (!compactListening && !compactCapturing && !pttRecording)
+            // The compact wave, like the speech bubble, appears only once a command is triggered: no permanent
+            // listening ornament. It covers the Recording phase; Transcribing/Processing hide it again.
+            var compactVisible = handsFreeRecording || pttRecording;
+            if (!compactVisible)
             {
-                if (!openMic) _lastHandsFreeCaption = string.Empty;
+                if (!openMic || !handsFreeRecording) _lastHandsFreeCaption = string.Empty;
                 try { _volumeBubble?.HideBubble(); } catch (ObjectDisposedException) { }
                 return;
             }
             if (_shutdownStarted || IsDisposed || !IsHandleCreated) return;
-            if (!openMic) _lastHandsFreeCaption = string.Empty;
             try
             {
                 _volumeBubble ??= new VolumeBubble();
                 _volumeBubble.SetPosition(_settings.FloatingBubblePosition);
-                var compactAccent = compactListening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
-                _volumeBubble.ShowLevel(_currentInputLevel, compactAccent, synthetic: pttRecording && !_pttLevelsLive);
+                _volumeBubble.ShowLevel(_currentInputLevel, HandsFreeBubble.CapturingAccent, synthetic: pttRecording && !_pttLevelsLive);
             }
             catch (ObjectDisposedException)
             {
@@ -735,50 +727,37 @@ internal sealed partial class MainForm
 
         try { _volumeBubble?.HideBubble(); } catch (ObjectDisposedException) { }
 
-        var visible = openMic && state is (AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or AssistantState.Transcribing or AssistantState.Processing);
-        if (!visible || _shutdownStarted || IsDisposed || !IsHandleCreated)
+        // The Hex-style speech bubble is shown only while a wake-triggered command is being captured,
+        // transcribed or run. Waiting for the wake phrase is silent: no persistent notification panel.
+        if (!handsFreeTriggered || _shutdownStarted || IsDisposed || !IsHandleCreated)
         {
-            if (!visible) _lastHandsFreeCaption = string.Empty;
+            if (!handsFreeTriggered) _lastHandsFreeCaption = string.Empty;
             try { _bubble?.HideBubble(); } catch (ObjectDisposedException) { }
             return;
         }
 
-        string title;
-        string detail;
-        string? caption = null;
-        var accent = HandsFreeBubble.ListeningAccent;
+        string caption;
+        var phase = SpeechBubblePhase.Recording;
         switch (state)
         {
-            case AssistantState.Starting:
-                title = "Starting hands-free...";
-                detail = "Checking Hex...";
-                break;
-            case AssistantState.Listening:
-                _lastHandsFreeCaption = string.Empty;
-                title = "Listening for \"" + wake + "\"";
-                detail = "Say the wake phrase, then your command.";
-                break;
             case AssistantState.Recording:
-                title = "Listening...";
-                detail = "Pause " + grace + "s" + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + " to finish.";
-                accent = HandsFreeBubble.CapturingAccent;
                 var heard = StripStatusPrefix(_lastStatusMessage, "Hearing: ");
                 if (heard.Length > 0)
                 {
                     _lastHandsFreeCaption = heard;
-                    caption = "Hearing: " + ShortenBubble(heard);
+                    caption = ShortenBubble(heard);
+                }
+                else
+                {
+                    caption = "Listening...";
                 }
                 break;
             case AssistantState.Transcribing:
-                title = "Transcribing...";
-                detail = "Hex is turning your speech into a command.";
-                accent = HandsFreeBubble.CapturingAccent;
-                if (_lastHandsFreeCaption.Length > 0) caption = "Hearing: " + ShortenBubble(_lastHandsFreeCaption);
+                phase = SpeechBubblePhase.Transcribing;
+                caption = "Transcribing...";
                 break;
             default:
-                title = "Running command...";
-                detail = "Matching your command to an approved action.";
-                accent = HandsFreeBubble.CapturingAccent;
+                phase = SpeechBubblePhase.Processing;
                 var command = StripStatusPrefix(_lastStatusMessage, "Command: ");
                 if (command.Length > 0)
                 {
@@ -787,7 +766,11 @@ internal sealed partial class MainForm
                 }
                 else if (_lastHandsFreeCaption.Length > 0)
                 {
-                    caption = "Hearing: " + ShortenBubble(_lastHandsFreeCaption);
+                    caption = "Command: " + ShortenBubble(_lastHandsFreeCaption);
+                }
+                else
+                {
+                    caption = "Running command...";
                 }
                 break;
         }
@@ -796,7 +779,8 @@ internal sealed partial class MainForm
         {
             _bubble ??= new HandsFreeBubble();
             _bubble.SetPosition(_settings.FloatingBubblePosition);
-            _bubble.ShowState(title, detail, caption, accent);
+            _bubble.ShowSpeech(caption, phase, HandsFreeBubble.CapturingAccent);
+            _bubble.SetLevel(_currentInputLevel);
         }
         catch (ObjectDisposedException)
         {
@@ -806,28 +790,25 @@ internal sealed partial class MainForm
 
     private void UpdateVolumeBubbleLevel()
     {
-        if (IsDisposed || !_settings.CompactVolumeBubble || _volumeBubble is null || !_volumeBubble.Visible) return;
-        Color accent;
-        bool synthetic;
-        if (HandsFreeSettings.IsOpenMic(_settings))
+        if (IsDisposed) return;
+        if (_settings.CompactVolumeBubble)
         {
-            accent = _currentState == AssistantState.Listening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
-            synthetic = false;
+            if (_volumeBubble is null || !_volumeBubble.Visible) return;
+            var accent = _currentState == AssistantState.Listening ? HandsFreeBubble.ListeningAccent : HandsFreeBubble.CapturingAccent;
+            var synthetic = !HandsFreeSettings.IsOpenMic(_settings) && _currentState == AssistantState.Recording && !_pttLevelsLive;
+            if (!HandsFreeSettings.IsOpenMic(_settings) && _currentState != AssistantState.Recording) return;
+            try { _volumeBubble.SetLevel(_currentInputLevel, accent, synthetic); }
+            catch (ObjectDisposedException) { _volumeBubble = null; }
+            return;
         }
-        else
-        {
-            if (_currentState != AssistantState.Recording) return;
-            accent = HandsFreeBubble.CapturingAccent;
-            synthetic = !_pttLevelsLive;
-        }
-        try { _volumeBubble.SetLevel(_currentInputLevel, accent, synthetic); }
-        catch (ObjectDisposedException) { _volumeBubble = null; }
+        if (_bubble is null || !_bubble.Visible) return;
+        if (HandsFreeSettings.IsOpenMic(_settings) && _currentState == AssistantState.Recording) _bubble.SetLevel(_currentInputLevel);
     }
 
     private static string StripStatusPrefix(string message, string prefix) =>
         message.StartsWith(prefix, StringComparison.Ordinal) ? message[prefix.Length..].Trim() : string.Empty;
 
-    private static string ShortenBubble(string value, int maxLength = 72)
+    private static string ShortenBubble(string value, int maxLength = 40)
     {
         var singleLine = value.Replace("\r", " ").Replace("\n", " ").Trim();
         if (singleLine.Length <= maxLength) return singleLine;
@@ -847,9 +828,10 @@ internal sealed partial class MainForm
         return "At sign-in: Hex does not start automatically.";
     }
 
-    private void UpdateHomeHandsFreeCopy(bool openMic, bool modeSelected, AssistantState state, string wake, string stop, int grace)
+    private void UpdateHomeHandsFreeCopy(bool openMic, bool modeSelected, AssistantState state, string wake, string stop, int graceMilliseconds)
     {
         if (_homeHint is null) return;
+        var graceText = HandsFreeSettings.FormatSilenceGrace(graceMilliseconds);
         if (!openMic)
         {
             if (modeSelected)
@@ -858,7 +840,7 @@ internal sealed partial class MainForm
                 _homeHint.Text = "Consent needs review - open Hands-free.";
                 _homeHint.Tag = "warning";
                 _homeHint.ForeColor = _palette.Warning;
-                _howBody.Text = "Say \"" + wake + "\"." + Environment.NewLine + "Speak your command." + Environment.NewLine + "Pause " + grace + " seconds" + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + ".";
+                _howBody.Text = "Say \"" + wake + "\"." + Environment.NewLine + "Speak your command." + Environment.NewLine + "Pause for " + graceText + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + ".";
                 _howNote.Text = "Hands-free is selected, but its consent needs review. Start the assistant to review and confirm, or turn hands-free off for push-to-talk.";
                 return;
             }
@@ -897,7 +879,7 @@ internal sealed partial class MainForm
                 _homeHint.Text = "Say \"" + wake + "\" after starting the assistant.";
                 break;
         }
-        _howBody.Text = "Say \"" + wake + "\"." + Environment.NewLine + "Speak your command." + Environment.NewLine + "Pause " + grace + " seconds" + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + ".";
+        _howBody.Text = "Say \"" + wake + "\"." + Environment.NewLine + "Speak your command." + Environment.NewLine + "Pause for " + graceText + (stop.Length > 0 ? " or say \"" + stop + "\"" : string.Empty) + ".";
         _howNote.Text = "Microphone stays open while hands-free is on. Pre-wake speech is discarded; commands run only after the wake phrase.";
     }
 

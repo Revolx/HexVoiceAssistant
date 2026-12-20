@@ -40,7 +40,7 @@ $root = Join-Path $UiRunRoot ("volhist-" + $stamp)
 $data = Join-Path $root "data"; $search = Join-Path $root "startmenu-search"; $markerDir = Join-Path $root "marker"
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), $search, $markerDir, $OutDir | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$true; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="OpenMic"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceSeconds=3; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00"; CompactVolumeBubble=$true }
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$true; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="OpenMic"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceMilliseconds=3000; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00"; CompactVolumeBubble=$true }
 [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
 [System.IO.File]::WriteAllText((Join-Path $data "applications.json"), (@{ applications=@{ "Example App"=$MarkerExe }; aliases=@{ "Example App"=@("example app") } } | ConvertTo-Json -Depth 6), $utf8)
 $ws = New-Object -ComObject WScript.Shell; Copy-Item (Join-Path (Split-Path $MarkerExe -Parent) "*") $markerDir -Force; $braveLnk = Join-Path $search "Brave.lnk"; $sc = $ws.CreateShortcut($braveLnk); $sc.TargetPath = (Join-Path $markerDir "HexE2eMarker.exe"); $sc.WorkingDirectory = $markerDir; $sc.Save()
@@ -59,18 +59,19 @@ $proc = $null
 $results = New-Object System.Collections.ArrayList
 function Check([string]$n,[bool]$c,$d="") { [void]$results.Add(@{n=$n;ok=$c;d=$d}); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
 function Wait-Window([int]$procId,[string]$title,[int]$seconds=10) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ $h=[VolCap]::FindWindow($procId,$title); if($h -ne [IntPtr]::Zero){ return $h }; Start-Sleep -Milliseconds 80 }; return [IntPtr]::Zero }
+function Wait-NoWindow([int]$procId,[string]$title,[int]$seconds=10) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ if([VolCap]::FindWindow($procId,$title) -eq [IntPtr]::Zero){ return $true }; Start-Sleep -Milliseconds 80 }; return $false }
 function AllTexts($ui) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $els=$ui.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); $out=@(); for($i=0;$i -lt $els.Count;$i++){ $out += $els[$i].Current.Name }; return $out }
 try {
     $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
     $volH = Wait-Window $proc.Id "Voice activity" 15
-    Check "compact volume bubble appears while hands-free listens" ($volH -ne [IntPtr]::Zero) ("pid=" + $proc.Id)
+    Check "compact wave appears when a hands-free command is triggered" ($volH -ne [IntPtr]::Zero) ("pid=" + $proc.Id)
     $mainH = Wait-Window $proc.Id "Hex Voice Assistant" 10
     if ($volH -ne [IntPtr]::Zero) {
         $vrect = [VolCap]::Rect($volH)
         Check "quiet volume bubble is placed off-screen" ($vrect -like "-3200,40 *") $vrect
         $size = [VolCap]::Size($volH)
         Check "hands-free volume bubble is compact" ($size -match "^(\d+)x(\d+)$" -and [int]$Matches[1] -le 140 -and [int]$Matches[2] -le 44) $size
-        Start-Sleep -Milliseconds 900
+        Start-Sleep -Milliseconds 320
         $bmp=[VolCap]::Capture($volH); $p=Join-Path $OutDir "volume-bubble.png"; $bmp.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); Write-Host ("saved " + $p)
     }
     Check "large text bubble is not shown in compact mode" ([VolCap]::FindWindow($proc.Id, "Hands-free status") -eq [IntPtr]::Zero)
@@ -92,7 +93,9 @@ try {
     Check "Home history marks entries as Hands-free" (@($texts | Where-Object { $_ -like "*Hands-free*" }).Count -gt 0)
     $heardLabels = @($texts | Where-Object { $_ -like "Heard:*" })
     Check "Home history never shows pre-wake speech" (@($heardLabels | Where-Object { $_ -like "*hey computer*" }).Count -eq 0) $heardLabels
-    Check "volume bubble still visible while hands-free listens" ([VolCap]::FindWindow($proc.Id, "Voice activity") -ne [IntPtr]::Zero)
+    $hid = Wait-NoWindow $proc.Id "Voice activity" 10
+    Check "compact wave is hidden again while waiting after the commands" $hid
+    Check "speech bubble stays hidden in compact mode" ([VolCap]::FindWindow($proc.Id, "Hands-free status") -eq [IntPtr]::Zero)
 
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $w = 1100; $h = [Math]::Min(1120, [Math]::Max(760, $area.Height - 40))

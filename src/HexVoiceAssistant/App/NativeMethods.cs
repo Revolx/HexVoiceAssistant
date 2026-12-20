@@ -28,4 +28,148 @@ internal static class NativeMethods
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    // ----- hands-free Hex shortcut handoff: low-level keyboard hook + masked-release injection -----
+    public const int WhKeyboardLl = 13;
+    public const int WmKeyDown = 0x0100;
+    public const int WmKeyUp = 0x0101;
+    public const int WmSysKeyDown = 0x0104;
+    public const int WmSysKeyUp = 0x0105;
+    public const int WmQuit = 0x0012;
+    public const uint LlkhfExtended = 0x01;
+    public const uint LlkhfInjected = 0x10;
+    public const int VkMask = 0xE8;
+    public const uint InputKeyboard = 1;
+    public const uint KeyEventFExtendedKey = 0x0001;
+    public const uint KeyEventFKeyUp = 0x0002;
+    private static readonly IntPtr MaskInjectedMarker = new(0x48564131);
+
+    public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KbdLlHookStruct
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Message
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint time;
+        public int ptX;
+        public int ptY;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern int GetMessage(out Message lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    public static extern bool TranslateMessage(ref Message lpMsg);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr DispatchMessage(ref Message lpMsg);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr GetModuleHandle(string? lpModuleName);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MouseInput
+    {
+        public int dx;
+        public int dy;
+        public uint mouseData;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct KeyboardInput
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct HardwareInput
+    {
+        public uint uMsg;
+        public ushort wParamL;
+        public ushort wParamH;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    public struct InputUnion
+    {
+        [FieldOffset(0)] public MouseInput mi;
+        [FieldOffset(0)] public KeyboardInput ki;
+        [FieldOffset(0)] public HardwareInput hi;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Input
+    {
+        public uint type;
+        public InputUnion u;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint nInputs, Input[] pInputs, int cbSize);
+
+    /// <summary>
+    /// Swallows an Alt/Windows key-up that already reached the foreground app (its key-down was delivered before
+    /// the shortcut chord completed) by tapping an unassigned mask key and replaying only the release as an
+    /// injected event. The foreground then sees a chord instead of an Alt/Start tap. Returns false when Windows
+    /// refuses the injection (for example an elevated foreground window); callers then let the release through.
+    /// </summary>
+    public static bool SendMaskedKeyRelease(int virtualKey, int scanCode, bool extended)
+    {
+        var inputs = new[]
+        {
+            new Input { type = InputKeyboard, u = new InputUnion { ki = new KeyboardInput { wVk = VkMask, dwExtraInfo = MaskInjectedMarker } } },
+            new Input { type = InputKeyboard, u = new InputUnion { ki = new KeyboardInput { wVk = VkMask, dwFlags = KeyEventFKeyUp, dwExtraInfo = MaskInjectedMarker } } },
+            new Input
+            {
+                type = InputKeyboard,
+                u = new InputUnion
+                {
+                    ki = new KeyboardInput
+                    {
+                        wVk = (ushort)virtualKey,
+                        wScan = (ushort)scanCode,
+                        dwFlags = KeyEventFKeyUp | (extended ? KeyEventFExtendedKey : 0),
+                        dwExtraInfo = MaskInjectedMarker,
+                    },
+                },
+            },
+        };
+        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+        return sent == inputs.Length;
+    }
 }

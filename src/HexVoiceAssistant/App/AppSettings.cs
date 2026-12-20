@@ -20,7 +20,9 @@ public sealed class AppSettings
     public string ActivationMode { get; set; } = HandsFreeSettings.PushToTalk;
     public string WakePhrase { get; set; } = HandsFreeSettings.DefaultWakePhrase;
     public string StopPhrase { get; set; } = HandsFreeSettings.DefaultStopPhrase;
-    public int SilenceGraceSeconds { get; set; } = 5;
+    // Auto-endpoint after speech stops (ms). The old "SilenceGraceSeconds" key is ignored on load on purpose:
+    // existing 3-10 s presets do not carry over, so the 750 ms automatic default applies after upgrading.
+    public int SilenceGraceMilliseconds { get; set; } = HandsFreeSettings.DefaultSilenceGraceMilliseconds;
     public string? HandsFreeConsentVersion { get; set; }
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
     public bool CompactVolumeBubble { get; set; } = false;
@@ -92,7 +94,7 @@ public static class SettingsStore
         settings.ActivationMode = HandsFreeSettings.NormalizeMode(settings.ActivationMode);
         settings.WakePhrase = HandsFreeSettings.NormalizeWakePhrase(settings.WakePhrase);
         settings.StopPhrase = HandsFreeSettings.NormalizeStopPhrase(settings.StopPhrase);
-        settings.SilenceGraceSeconds = HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceSeconds);
+        settings.SilenceGraceMilliseconds = HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceMilliseconds);
         settings.FloatingBubblePosition = OverlayPosition.Normalize(settings.FloatingBubblePosition);
         settings.PushToTalkShortcut = HotkeyChord.Normalize(settings.PushToTalkShortcut);
     }

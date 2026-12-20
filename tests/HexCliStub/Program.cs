@@ -1,8 +1,9 @@
 using System.Text;
 using System.Text.Json;
 
-// Minimal stand-in for the hex CLI used by unit tests for the shortcut guard and Hex's separate dictation
-// shortcut. It only implements settings get/apply against a JSON state file named by HEXVOICE_TEST_CLI_STATE.
+// Minimal stand-in for the hex CLI used by unit tests for the shortcut guard, Hex's separate dictation
+// shortcut and the hands-free dictation handoff. It implements settings get/apply plus dictation
+// start/stop/cancel and status --json against a JSON state file named by HEXVOICE_TEST_CLI_STATE.
 // Set HEXVOICE_TEST_CLI_FAIL_APPLY=1 to make settings apply fail, or HEXVOICE_TEST_CLI_FAIL_GET=1 to make
 // settings get fail (Hex unavailable). Every call is appended to HEXVOICE_TEST_CLI_LOG when set. It never
 // talks to a real Hex installation.
@@ -56,6 +57,62 @@ void Save()
 }
 
 var command = cliArgs[0].ToLowerInvariant();
+if (command == "status")
+{
+    // Simulate Hex finishing transcription a couple of status polls after dictation stop.
+    if (state.TryGetValue("idle_after_polls", out var remainingRaw) && int.TryParse(remainingRaw, out var remaining))
+    {
+        remaining--;
+        if (remaining <= 0)
+        {
+            state["capture_state"] = "idle";
+            state["pending_jobs"] = "0";
+            state.Remove("idle_after_polls");
+        }
+        else
+        {
+            state["idle_after_polls"] = remaining.ToString();
+        }
+        Save();
+    }
+    var captureState = state.TryGetValue("capture_state", out var cs) && !string.IsNullOrWhiteSpace(cs) ? cs : "idle";
+    var pending = state.TryGetValue("pending_jobs", out var pj) && int.TryParse(pj, out var pn) ? pn : 0;
+    Console.WriteLine("{\"version\":6,\"status\":\"status\",\"capture\":{\"state\":" + JsonSerializer.Serialize(captureState) + ",\"recording\":null,\"pending_jobs\":" + pending + "}}");
+    return 0;
+}
+if (command == "dictation")
+{
+    var action = cliArgs.Length > 1 ? cliArgs[1].ToLowerInvariant() : "";
+    if (action == "start")
+    {
+        state["capture_state"] = "recording";
+        state["pending_jobs"] = "0";
+        state.Remove("idle_after_polls");
+        Save();
+        Console.WriteLine("{\"version\":6,\"status\":\"done\"}");
+        return 0;
+    }
+    if (action == "stop")
+    {
+        state["capture_state"] = "transcribing";
+        state["pending_jobs"] = "1";
+        state["idle_after_polls"] = "2";
+        Save();
+        Console.WriteLine("{\"version\":6,\"status\":\"done\"}");
+        return 0;
+    }
+    if (action == "cancel")
+    {
+        state["capture_state"] = "idle";
+        state["pending_jobs"] = "0";
+        state.Remove("idle_after_polls");
+        Save();
+        Console.WriteLine("{\"version\":6,\"status\":\"done\"}");
+        return 0;
+    }
+    Console.Error.WriteLine("HexCliStub: unsupported dictation action " + action);
+    return 2;
+}
 if (command != "settings")
 {
     Console.Error.WriteLine("HexCliStub: unsupported command " + command);

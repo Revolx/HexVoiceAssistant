@@ -50,14 +50,15 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 
 ## Suites
 
-### Core (default, quiet) — 10 harnesses
+### Core (default, quiet) — 11 harnesses
 
 | Harness | Covers |
 | --- | --- |
 | `commands_run` | Commands page: search, real app icons + built-in glyph resolution, in-app editor with icon app picker, add/edit/remove, restore defaults, corrupt-file recovery |
 | `microphone_run` | Hands-free microphone picker, consent, fake hear-yourself recording/playback with live dBFS input/playback monitor, Pause/Resume/Stop, controls disabled while active |
-| `ui_run` | Main window, navigation, consent, start/stop, phrases/grace, settings hints, hands-free/PTT states, clickable Microphone header chip, wide two-column layout |
-| `volume_history_run` | Hands-free fake-API run: wake/command/silence, volume bubble, Start Menu fallback, Home history |
+| `ui_run` | Main window, navigation, consent, start/stop, phrases/grace slider (UIA RangeValue + keyboard steps), settings hints, hands-free/PTT states (no overlay while waiting), clickable Microphone header chip, wide two-column layout |
+| `speech_bubble_run` | Triggered Hex-style speech bubble: hidden while waiting, appears after the wake phrase, compact 460×46 capsule, live dot-scope animation between frames, off-screen placement, fades/hides when done, command ran, no compact wave in default mode |
+| `volume_history_run` | Hands-free fake-API run: wake/command/silence, compact wave only while triggered (hidden while waiting; speech bubble absent in compact mode), Start Menu fallback, Home history |
 | `audio_info_run` | "How hands-free handles audio" dialog (Close-only) and consent flow in off/busy/already-on states |
 | `hotkey_guard_run` | Push-to-talk capture/reset (Ctrl + Alt default, single-key Ctrl + key, legacy migration), separate Hex dictation shortcut control (read/change/default/overlap rejection), chosen-chord guard, temporary rebind, restore, crash-recovery backup |
 | `scrollbar_run` | Themed page and installed-apps scrollbars (track clicks); all command rows inline, no nested command-list scrollbar, page scroll reveals lower rows and Add command |

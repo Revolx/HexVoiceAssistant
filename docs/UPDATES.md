@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.23.1** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.24.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -94,7 +94,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.23.1 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.23.1.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.23.0.0** and ProductVersion **0.23.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.24.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.24.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.24.0.0** and ProductVersion **0.24.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +116,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.23.1",
-  "title": "Shortcut fix: push-to-talk and Hex's dictation shortcut stay separate",
+  "version": "0.24.0",
+  "title": "Automatic hands-free ending, a Hex-style speech bubble, and Hex's shortcut stays usable",
   "changes": [
-    "Push-to-talk and Hex's own dictation shortcut are never set to the same keys. Hex's shortcut is a separate control, conflicting chords are rejected, and the default push-to-talk chord is Ctrl + Alt.",
+    "Hands-free commands end automatically when you stop speaking (default 0.75 s); the Silence grace setting is a 0.25-10 s slider. The permanent status panel is gone: a compact Hex-style dot-scope speech bubble appears only after the wake phrase, and Hex's own shortcut now works while Hands-free is on.",
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.23.1 release notes](#0231-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.24.0 release notes](#0240-release-notes).
 
 ### How the app decides what to show
 
@@ -145,8 +145,20 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.24.0 release notes
+
+**0.24.0 — current release**
+
+- **Hands-free ends automatically when you stop speaking.** The default silence grace is now **0.75 s** (range 0.25–10 s), replacing the old 3–10 s preset buttons. Speak your command after the wake phrase and simply stop: the app detects the pause and finishes the command; say the stop phrase or reach the 30 s limit as before. The old `SilenceGraceSeconds` preset values are ignored, so existing installs start with the new 0.75 s default (no settings reset).
+- **Silence grace is a themed slider.** The Hands-free page card now has a custom-themed slider (track, accent fill, thumb, hover halo, focus ring) from **0.25 s to 10 s in 250 ms steps**, with the live value (`0.75 s`) and range hint. Drag/click, Left/Right ±0.25 s, PageUp/PageDown ±1 s, Home/End min/max; a real UIA Slider with RangeValuePattern. Raise it if automatic ending ever cuts you off. Consent/Home text follows the chosen value.
+- **The permanent hands-free panel is gone — a Hex-style triggered speech bubble replaces it.** While waiting for the wake phrase nothing is shown on screen. Once the wake phrase triggers a command, a compact 460×46 capsule fades/slides in: the left is an animated dot scope (a field of dots lit by two braided oscilloscope traces that follow your voice, then a shimmer while transcribing/running), the right is the live caption (`open example app` → `Transcribing...` → `Command: ...`). It fades out when the command is done. The option formerly called the “larger text bubble” is now this bubble; **Compact volume bubble** (tiny 126×30 dotted wave) is also shown only while you are actually recording/speaking, not while passively listening. The bubble stays click-through, topmost, never activates, follows Listening bar position and honours quiet/test mode.
+- **Hex’s own dictation shortcut now works while Hands-free is on.** Previously Hex ignores its own shortcut while our live `/dictations` session is active. Now, in real runs only (not quiet/fake-Hex tests), pressing Hex’s dictation shortcut (`dictation_hotkey`, e.g. **Left Alt** / `left-option`) pauses the hands-free session, restores Hex’s HUD, and runs Hex’s own dictation: hold mode records until you release; toggle mode records until the next press; `hex dictation stop` (without `--print`) lets Hex paste natively. It waits for Hex to finish, re-hides Hex’s HUD and resumes Hands-free automatically. **Stop assistant** during a hand-off cancels Hex dictation cleanly. Default Left Alt is swallowed so no menu opens; chords/F-keys/modifier-only bindings work (bare typing keys are skipped for safety; some Ctrl/Shift modifiers and Alt/Win masking limits apply — see USAGE).
+- **Tests/docs:** 1,567 unit tests; 14 quiet harnesses (new **speech_bubble_run** 13 checks: passive silence, triggered capsule, live dot animation between frames, offscreen placement, fade-out, command ran); `ui_run` 72 checks; `volume_history_run` 16; `e2e_run` 28; all others green. New/updated docs: README, USAGE, TROUBLESHOOTING, TESTING, PRIVACY, DEVELOPMENT, SECURITY, CODE_SIGNING, release history; refreshed Hands-free slider and speech-bubble screenshots; What's new screenshot.
+- **Unchanged:** license terms/fingerprint (no re-acceptance), push-to-talk and Hex dictation shortcut separation, Ctrl + Alt default, real app icons, Custom colour/gradient theme, dBFS microphone meter, Hands-free two-column layout and microphone chip. SmartScreen is still unsigned.
+
 ## 0.23.1 release notes
 
+**0.23.1 — previous release**
 **0.23.1 — current release**
 
 - **Shortcut correction: push-to-talk and Hex's dictation shortcut are never the same keys.** The 0.23.0 "also set Hex's dictation shortcut to this shortcut" sync toggle and same-chord sync are removed. Push-to-talk and Hex's own dictation shortcut are now two separate controls in **Settings → Push-to-talk shortcut**, and a chord that overlaps the other is rejected while capturing (dialog stays open with an explanation) and again at save time. The app never writes Hex's dictation shortcut to the push-to-talk chord.
@@ -255,8 +267,8 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.23.1 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.23.2 is offered to a 0.23.1 app; v0.23.1 is not.
+- Confirm the running version on **Updates**. v0.24.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.24.1 is offered to a 0.24.0 app; v0.24.0 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.

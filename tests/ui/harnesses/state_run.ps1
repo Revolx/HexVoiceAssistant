@@ -82,7 +82,7 @@ function Run-Case([string]$name, [hashtable]$extra, [bool]$startServer) {
 }
 try {
     # 1. Stale/missing consent with OpenMic + auto-start: skip hands-free, no mic, no modal.
-    $r1 = Run-Case "stale-consent" @{ ActivationMode="OpenMic"; StartAssistantOnLaunch=$true; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceSeconds=5 } $true
+    $r1 = Run-Case "stale-consent" @{ ActivationMode="OpenMic"; StartAssistantOnLaunch=$true; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceMilliseconds=5000 } $true
     Check "stale-consent: no local API calls" ($r1.calls.Count -eq 0) ($r1.calls | ConvertTo-Json -Compress)
     Check "stale-consent: no hands-free start" (-not $r1.log.Contains("HANDSFREE_STARTED") -and -not $r1.log.Contains("Hands-free mode starting")) $r1.log
     Check "stale-consent: auto-start skipped notice logged" ($r1.log.Contains("AUTO_START_SKIPPED") -and $r1.log.Contains("AUTO_START_FAILED") -eq $false) $r1.log
@@ -102,7 +102,7 @@ try {
     Check "ptt-default: no hands-free logs" (-not $r2.log.Contains("HANDSFREE_STARTED")) $r2.log
 
     # 3. Hands-free requested but Hex local API unavailable: clear error, no silent PTT fallback, no CLI dictation.
-    $r3 = Run-Case "unavailable" @{ ActivationMode="OpenMic"; StartAssistantOnLaunch=$true; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceSeconds=5 } $false
+    $r3 = Run-Case "unavailable" @{ ActivationMode="OpenMic"; StartAssistantOnLaunch=$true; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceMilliseconds=5000 } $false
     Check "unavailable: error logged, no fallback to PTT" ($r3.log.Contains("START_FAILED") -and -not $r3.log.Contains("Assistant started. Push-to-talk") -and -not $r3.log.Contains("HANDSFREE_STARTED")) $r3.log
     Check "unavailable: actionable error message" ($r3.log.Contains("Hands-free needs Hex 3.9.0 or later running on Windows")) $r3.log
     Check "unavailable: UI shows error and message" ($r3.names -like "*Assistant error*" -and $r3.names -like "*Hands-free needs Hex 3.9.0 or later running on Windows*") ($r3.names.Substring(0, [Math]::Min(500, $r3.names.Length)))

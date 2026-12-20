@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.23.1**.
+Current version: **0.24.0**.
 
 ## How speech is handled at a glance
 
@@ -40,10 +40,10 @@ While hands-free is waiting for the wake phrase or capturing a command, the micr
 - the **Hands-free** page shows a microphone-on status line and live caption area;
 - the **Home** page shows the listening state;
 - the tray tooltip shows **Hex Voice Assistant - microphone on**;
-- a floating bubble is visible: the full status bubble (teal while waiting, violet while capturing) by default, or the compact volume pill (teal while listening, violet while capturing; no text) when **Compact volume bubble** is on;
+- an on-screen overlay appears **only once the wake phrase triggers a command**: by default the compact Hex-style speech bubble (animated dot scope + live post-wake caption); with **Compact volume bubble** on, the 126×30 dotted wave (no text). While waiting for the wake phrase, nothing is shown;
 - Windows also shows its own microphone-in-use indicator.
 
-Hex ends the capture before transcription and command processing, so the microphone indicator is off, the full bubble shows only transcribing/processing status, and the compact pill hides during those steps; they return when listening re-arms. The full bubble shows only post-wake text, never pre-wake speech; the compact pill has no text. Stop the assistant to close the microphone and return the indicator, tooltip, and bubble to their normal state.
+When the capture ends, Hex transcribes and the app processes the command; the microphone indicator is off during those steps, the speech bubble shows **Transcribing...** / **Command: ...** and fades out when listening re-arms, and the compact wave (when enabled) hides as soon as recording ends. The speech bubble shows only post-wake text, never pre-wake speech; the compact wave has no text. Stop the assistant to close the microphone and return the indicator, tooltip, and overlays to their normal state.
 
 ## Recent voice commands on Home
 
@@ -73,7 +73,10 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 
 **Shortcut guard.** On push-to-talk start, the app reads Hex's dictation, raw dictation, second dictation, terminal dictation, and Paste Last shortcuts through hex settings get. Only when one conflicts with the chosen push-to-talk chord does it temporarily apply F18 (or off for optional extras) through hex settings apply. It writes hex-shortcut-backup.json in the data folder (key names and original/temporary shortcut text only) and restores the originals when the assistant stops. Hex's defaults are left untouched, and no keystrokes are logged.
 
-**Floating indicators.** The listening-bar position is saved in app-settings.json. The full status/live-caption bubble and the compact volume wave are click-through, topmost, and never take focus. The full bubble contains only post-wake text; the compact pill contains no text. Both use their own teal/violet palette and are visually separate from Hex's HUD. The compact wave plus push-to-talk level monitoring is described above. See [Using Hex Voice Assistant](USAGE.md#floating-bubble-and-listening-wave) for the six positions and bubble modes.
+**Hands-free Hex shortcut hand-off.** While Hands-free is listening in a normal real run, the app installs a low-level keyboard hook (WH_KEYBOARD_LL) that watches only Hex's configured dictation shortcut (`dictation_hotkey`, and its hold/toggle mode) so pressing that shortcut can pause hands-free and let Hex dictate as usual. It does not record keystrokes, captions or transcripts. It swallows the shortcut's trigger keys (and, for the default Left Alt binding, that Alt press/release) and ignores injected keys. The hook is not installed in quiet test runs or when a fake Hex CLI is configured, and it is removed when the assistant stops or the app exits. When the hand-off runs, Hex's own recording HUD is briefly restored and then hidden again. See [Using Hex Voice Assistant](USAGE.md#while-hands-free-is-on).
+
+
+**Floating indicators.** The listening-bar position is saved in app-settings.json. The Hex-style speech bubble and the compact volume wave are click-through, topmost, and never take focus. The speech bubble contains only post-wake text; the compact wave contains no text. Both appear only while a wake-triggered command is Recording/Transcribing/Processing (the compact wave only while Recording); the waiting state shows nothing. Both use the app's own teal/violet palette and are visually separate from Hex's HUD. See [Using Hex Voice Assistant](USAGE.md#floating-bubble-and-listening-wave) for the six positions and bubble modes.
 
 ## Network and telemetry
 
@@ -90,7 +93,7 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 | Installed app | `<chosen folder>\HexVoiceAssistant.exe`; default %LOCALAPPDATA%\Programs\HexVoiceAssistant\HexVoiceAssistant.exe |
 | Install location pointer | %LOCALAPPDATA%\HexVoiceAssistant\install-location.txt — records the chosen install folder; created on install, refreshed on update, removed on uninstall. The Installed apps InstallLocation value is a fallback. |
 | App data root | %LOCALAPPDATA%\HexVoiceAssistant — always used for settings, mappings, and logs, even with a custom install folder. Also holds the What's new marker and shortcut backup described below. |
-| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme (including Custom accent colour / gradient / base), startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), push-to-talk shortcut chord and Hex dictation shortcut control (not stored; read from Hex), listening mode, wake/stop phrases, silence grace, floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
+| Settings | %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json — theme (including Custom accent colour / gradient / base), startup preferences (MinimizeToTray, StartAssistantOnLaunch, CheckForUpdatesOnLaunch, StartWithWindows), push-to-talk shortcut chord and Hex dictation shortcut control (not stored; read from Hex), listening mode, wake/stop phrases, `SilenceGraceMilliseconds` (silence grace slider value; the old `SilenceGraceSeconds` key is ignored), floating-bubble position, compact-bubble toggle, hands-free consent version/timestamp, license acceptance version/fingerprint/timestamp, and **LastRunVersion** (used for What's new). |
 | What's new pending-update marker | %LOCALAPPDATA%\HexVoiceAssistant\whats-new-pending.json — written by the update helper with the version it replaced (fromVersion); consumed and removed by the new version on first launch. |
 | What's new release-note summaries | Embedded in the EXE from src\HexVoiceAssistant\config\whats-new.json. No network is needed. |
 | Hex shortcut recovery backup | %LOCALAPPDATA%\HexVoiceAssistant\hex-shortcut-backup.json — only while a colliding Hex shortcut is temporarily adjusted; removed on restore. Contains shortcut key names and original/temporary values, not keystrokes. |

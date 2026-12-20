@@ -13,8 +13,10 @@ public class HandsFreeSettingsTests
         Assert.Equal("1", HandsFreeSettings.ConsentVersion);
         Assert.Equal("hey computer", HandsFreeSettings.DefaultWakePhrase);
         Assert.Equal("stop listening", HandsFreeSettings.DefaultStopPhrase);
-        Assert.Equal(3, HandsFreeSettings.MinSilenceGraceSeconds);
-        Assert.Equal(10, HandsFreeSettings.MaxSilenceGraceSeconds);
+        Assert.Equal(250, HandsFreeSettings.MinSilenceGraceMilliseconds);
+        Assert.Equal(10000, HandsFreeSettings.MaxSilenceGraceMilliseconds);
+        Assert.Equal(750, HandsFreeSettings.DefaultSilenceGraceMilliseconds);
+        Assert.Equal(250, HandsFreeSettings.SilenceGraceStepMilliseconds);
     }
 
     [Theory]
@@ -62,19 +64,52 @@ public class HandsFreeSettingsTests
     }
 
     [Theory]
-    [InlineData(int.MinValue, 3)]
-    [InlineData(-5, 3)]
-    [InlineData(0, 3)]
-    [InlineData(2, 3)]
-    [InlineData(3, 3)]
-    [InlineData(5, 5)]
-    [InlineData(10, 10)]
-    [InlineData(11, 10)]
-    [InlineData(99, 10)]
-    [InlineData(int.MaxValue, 10)]
-    public void NormalizeSilenceGrace_ClampsToSupportedRange(int input, int expected)
+    [InlineData(int.MinValue, 250)]
+    [InlineData(-5, 250)]
+    [InlineData(0, 250)]
+    [InlineData(100, 250)]
+    [InlineData(249, 250)]
+    [InlineData(250, 250)]
+    [InlineData(300, 250)]
+    [InlineData(374, 250)]
+    [InlineData(375, 500)]
+    [InlineData(376, 500)]
+    [InlineData(500, 500)]
+    [InlineData(750, 750)]
+    [InlineData(760, 750)]
+    [InlineData(875, 1000)]
+    [InlineData(1000, 1000)]
+    [InlineData(1500, 1500)]
+    [InlineData(7000, 7000)]
+    [InlineData(9875, 10000)]
+    [InlineData(10000, 10000)]
+    [InlineData(10001, 10000)]
+    [InlineData(99999, 10000)]
+    [InlineData(int.MaxValue, 10000)]
+    public void NormalizeSilenceGrace_ClampsToRangeAndSnapsToThe250msStep(int input, int expected)
     {
         Assert.Equal(expected, HandsFreeSettings.NormalizeSilenceGrace(input));
+    }
+
+    [Fact]
+    public void NormalizeSilenceGrace_DefaultIsTheAutomatic750Milliseconds()
+    {
+        Assert.Equal(750, HandsFreeSettings.NormalizeSilenceGrace(HandsFreeSettings.DefaultSilenceGraceMilliseconds));
+        Assert.Equal(750, new AppSettings().SilenceGraceMilliseconds);
+    }
+
+    [Theory]
+    [InlineData(250, "0.25 s")]
+    [InlineData(750, "0.75 s")]
+    [InlineData(1000, "1 s")]
+    [InlineData(1500, "1.5 s")]
+    [InlineData(7000, "7 s")]
+    [InlineData(10000, "10 s")]
+    [InlineData(0, "0.25 s")]
+    [InlineData(99999, "10 s")]
+    public void FormatSilenceGrace_UsesSecondsWithUpToTwoDecimals(int input, string expected)
+    {
+        Assert.Equal(expected, HandsFreeSettings.FormatSilenceGrace(input));
     }
 
     [Theory]
@@ -120,7 +155,7 @@ public class HandsFreeSettingsTests
             ActivationMode = HandsFreeSettings.OpenMic,
             WakePhrase = "hey hex",
             StopPhrase = "halt",
-            SilenceGraceSeconds = 7,
+            SilenceGraceMilliseconds = 7000,
             HandsFreeConsentVersion = "0",
             HandsFreeConsentAcceptedAtUtc = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero),
             StartWithWindows = true,
@@ -138,7 +173,7 @@ public class HandsFreeSettingsTests
         Assert.Equal("OpenMic", settings.ActivationMode);
         Assert.Equal("hey hex", settings.WakePhrase);
         Assert.Equal("halt", settings.StopPhrase);
-        Assert.Equal(7, settings.SilenceGraceSeconds);
+        Assert.Equal(7000, settings.SilenceGraceMilliseconds);
         Assert.True(settings.StartWithWindows);
     }
 
@@ -150,7 +185,7 @@ public class HandsFreeSettingsTests
             ActivationMode = HandsFreeSettings.OpenMic,
             WakePhrase = "hey hex",
             StopPhrase = "",
-            SilenceGraceSeconds = 4,
+            SilenceGraceMilliseconds = 4000,
             HandsFreeConsentVersion = HandsFreeSettings.ConsentVersion,
             HandsFreeConsentAcceptedAtUtc = new DateTimeOffset(2026, 12, 18, 5, 0, 0, TimeSpan.Zero),
             StartWithWindows = true,
@@ -164,7 +199,7 @@ public class HandsFreeSettingsTests
         Assert.Equal("OpenMic", settings.ActivationMode);
         Assert.Equal("hey hex", settings.WakePhrase);
         Assert.Equal("", settings.StopPhrase);
-        Assert.Equal(4, settings.SilenceGraceSeconds);
+        Assert.Equal(4000, settings.SilenceGraceMilliseconds);
         Assert.True(settings.StartWithWindows);
     }
 }

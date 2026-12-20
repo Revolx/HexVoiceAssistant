@@ -23,6 +23,52 @@ public class HandsFreeRunnerTests
             TimeSpan.FromSeconds(resetSeconds),
             MaxUtterance: TimeSpan.FromSeconds(maxSeconds));
 
+    // ------------------------------------------------------------------ OptionsFromSettings (auto-endpoint in ms)
+
+    [Fact]
+    public void OptionsFromSettings_Default_UsesTheAutomatic750MillisecondEndpoint()
+    {
+        var options = HandsFreeRunner.OptionsFromSettings(new AppSettings());
+
+        Assert.Equal(TimeSpan.FromMilliseconds(750), options.SilenceGrace);
+        Assert.Equal("hey computer", options.WakePhrase);
+        Assert.Equal("stop listening", options.StopPhrase);
+        Assert.Equal(TimeSpan.FromMilliseconds(1200), options.ResetGrace);
+        Assert.Equal(TimeSpan.FromSeconds(30), options.MaxUtterance);
+    }
+
+    [Theory]
+    [InlineData(250, 250)]
+    [InlineData(750, 750)]
+    [InlineData(7000, 7000)]
+    [InlineData(10000, 10000)]
+    public void OptionsFromSettings_MapsSilenceGraceMillisecondsToThePolicyGrace(int configuredMs, int expectedMs)
+    {
+        var options = HandsFreeRunner.OptionsFromSettings(new AppSettings { SilenceGraceMilliseconds = configuredMs });
+
+        Assert.Equal(TimeSpan.FromMilliseconds(expectedMs), options.SilenceGrace);
+    }
+
+    [Fact]
+    public void OptionsFromSettings_NormalizesOutOfRangeAndSnapsSilenceGraceMilliseconds()
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(250), HandsFreeRunner.OptionsFromSettings(new AppSettings { SilenceGraceMilliseconds = 0 }).SilenceGrace);
+        Assert.Equal(TimeSpan.FromMilliseconds(10000), HandsFreeRunner.OptionsFromSettings(new AppSettings { SilenceGraceMilliseconds = 99999 }).SilenceGrace);
+        Assert.Equal(TimeSpan.FromMilliseconds(750), HandsFreeRunner.OptionsFromSettings(new AppSettings { SilenceGraceMilliseconds = 760 }).SilenceGrace);
+    }
+
+    [Fact]
+    public void OptionsFromSettings_IgnoresTheLegacySecondsField_WhenLoadedFromOldJson()
+    {
+        var json = "{\"SilenceGraceSeconds\": 9, \"ActivationMode\": \"OpenMic\"}";
+        var settings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+        var options = HandsFreeRunner.OptionsFromSettings(settings);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(750), options.SilenceGrace);
+        Assert.Equal(750, settings.SilenceGraceMilliseconds);
+    }
+
     // ------------------------------------------------------------------ fakes and helpers
 
     private sealed class DataRoot : IDisposable

@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.24.0",
+      "title": "Automatic hands-free ending, a Hex-style speech bubble, and Hex's shortcut stays usable",
+      "changes": [
+        "Hands-free commands now end automatically when you stop speaking: the default silence grace is 0.75 s instead of waiting 3-10 s for a preset. The Silence grace setting is a themed slider from 0.25 s to 10 s in 250 ms steps, so you can raise it if it ever cuts you off. The wake phrase, stop phrase and 30-second limit are unchanged; old preset values are replaced by the new default.",
+        "The permanent hands-free status panel is gone. A compact Hex-style speech bubble (an animated dot scope plus the live caption) fades in only after the wake phrase triggers a command, stays through transcribing and processing, then fades out. Waiting for the wake phrase shows nothing. The compact volume option is also shown only while you are actually speaking.",
+        "Hex's own dictation shortcut now works while Hands-free is on. Pressing it (for example Left Alt / left-option) briefly pauses hands-free, shows Hex's own recording HUD, lets Hex dictate and paste as usual, then resumes Hands-free automatically. Hold mode stops on release; Toggle mode stops on the next press. Stop assistant cancels the hand-off cleanly. The hook ignores injected keys and is not installed in tests.",
+        "No settings reset and license unchanged; SmartScreen is still unsigned."
+      ]
+    },
+    {
       "version": "0.23.1",
       "title": "Shortcut fix: push-to-talk and Hex's dictation shortcut stay separate",
       "changes": [
