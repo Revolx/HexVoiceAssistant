@@ -286,9 +286,12 @@ try {
     Invoke-Visible "Home" | Out-Null; Start-Sleep -Milliseconds 600; Save-Shot "home-hands-free-waiting"
 
     Invoke-Visible "Updates" | Out-Null; Start-Sleep -Milliseconds 600
-    Check "active updates hint tells user to stop first" ($null -ne (Find-ByName "Stop the assistant to check for updates. Updates are downloaded from GitHub Releases and verified before they run."))
+    Check "active updates hint says checks are allowed while the assistant is running" ($null -ne (Find-ByName "You can check for updates while the assistant is running. Updates are downloaded from GitHub Releases and verified before they run."))
+    Check "old 'stop the assistant to check for updates' hint is gone" ($null -eq (Find-ByName "Stop the assistant to check for updates. Updates are downloaded from GitHub Releases and verified before they run."))
     $updBtn = Find-VisibleInvokable "Check for updates"
-    Check "Check for updates disabled while active" ($null -ne $updBtn -and -not $updBtn.Current.IsEnabled)
+    # This harness runs --portable; update checks are for the installed app only, so the button stays disabled.
+    # update_check_run covers the installed app: enabled while active, click -> loopback 404 -> up to date -> recheck.
+    Check "Check for updates stays installed-only in portable mode" ($null -ne $updBtn -and -not $updBtn.Current.IsEnabled)
     Save-Shot "updates-active-hint"
     Invoke-Visible "Settings" | Out-Null; Start-Sleep -Milliseconds 600
     Check "active uninstall hint tells user to stop first" ($null -ne (Find-ByName "Stop the assistant to uninstall it. Uninstalling asks whether to also remove your settings, logs, and command mappings."))
@@ -344,7 +347,7 @@ try {
     Check "Space on the mic chip opens Hands-free from Settings and focuses the source combo" (($null -ne (Find-ByName "Wake-phrase commands with live captions.")) -and $spaceCombo.Current.HasKeyboardFocus)
 
     Invoke-Visible "Updates" | Out-Null; Start-Sleep -Milliseconds 600
-    Check "updates hint resets after stop" ($null -ne (Find-ByName "Updates are downloaded from GitHub Releases and verified before they run."))
+    Check "updates hint is the same whether running or stopped" ($null -ne (Find-ByName "You can check for updates while the assistant is running. Updates are downloaded from GitHub Releases and verified before they run."))
     Invoke-Visible "Settings" | Out-Null; Start-Sleep -Milliseconds 600
     Check "uninstall hint resets after stop" ($null -ne (Find-ByName "Uninstalling asks whether to also remove your settings, logs, and command mappings."))
     Invoke-Visible "Hands-free" | Out-Null; Start-Sleep -Milliseconds 500
