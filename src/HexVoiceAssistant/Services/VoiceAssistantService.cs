@@ -53,6 +53,8 @@ public sealed class VoiceAssistantService : IDisposable
     public event Action<string>? NotificationRequested;
     public event Action<VoiceCommandHistoryEntry>? CommandRecorded;
     public event Action<double>? InputLevelChanged;
+    /// <summary>Transient, privacy-safe wake outcome (never the pre-wake transcript); raised from the runner thread.</summary>
+    public event Action<HandsFreeWakeDiagnostic>? WakeDiagnostic;
 
     public Func<string, CancellationToken, Task<bool>>? ConfirmCloseRequested { get; set; }
 
@@ -357,7 +359,8 @@ public sealed class VoiceAssistantService : IDisposable
                     SetState,
                     (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
                     Notify,
-                    ReportInputLevel);
+                    ReportInputLevel,
+                    diagnostic => WakeDiagnostic?.Invoke(diagnostic));
                 var runnerTask = Task.Run(() => runner.RunAsync(cycleToken), CancellationToken.None);
                 try
                 {

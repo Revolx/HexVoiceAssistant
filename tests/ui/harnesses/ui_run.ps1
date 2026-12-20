@@ -64,7 +64,7 @@ $env:HEX_E2E_MARKER = Join-Path $root "marker.jsonl"
 Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue
 Remove-Item Env:HEX_APPLICATION_SUPPORT_DIR -ErrorAction SilentlyContinue
 $settingsPath = Join-Path $data "app-settings.json"
-$initial = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceMilliseconds=750 }
+$initial = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening" }
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($settingsPath, ($initial | ConvertTo-Json), $utf8NoBom)
 $scenarioPath = Join-Path $root "scenario.json"
@@ -182,9 +182,9 @@ try {
     Check "old 3-10 s grace preset buttons are gone" ($null -eq (Find-VisibleInvokable "7 seconds"))
     if ($graceSlider) {
         $graceRange = $graceSlider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
-        Check "slider defaults to the automatic 750 ms endpoint with a 250-10000 ms range" ($graceRange.Current.Value -eq 750 -and $graceRange.Current.Minimum -eq 250 -and $graceRange.Current.Maximum -eq 10000) ("value=" + $graceRange.Current.Value + " min=" + $graceRange.Current.Minimum + " max=" + $graceRange.Current.Maximum)
+        Check "slider defaults to the automatic 500 ms endpoint with a 250-10000 ms range" ($graceRange.Current.Value -eq 500 -and $graceRange.Current.Minimum -eq 250 -and $graceRange.Current.Maximum -eq 10000) ("value=" + $graceRange.Current.Value + " min=" + $graceRange.Current.Minimum + " max=" + $graceRange.Current.Maximum)
         Check "slider keyboard steps are 250 ms and 1 s" ($graceRange.Current.SmallChange -eq 250 -and $graceRange.Current.LargeChange -eq 1000) ("small=" + $graceRange.Current.SmallChange + " large=" + $graceRange.Current.LargeChange)
-        Check "slider shows the current value (0.75 s) and range hint (0.25 s - 10 s)" (($null -ne (Find-ByName "0.75 s")) -and ($null -ne (Find-ByName "0.25 s - 10 s")))
+        Check "slider shows the current value (0.5 s) and range hint (0.25 s - 10 s)" (($null -ne (Find-ByName "0.5 s")) -and ($null -ne (Find-ByName "0.25 s - 10 s")))
     }
 
     # ----- ONE hands-free mode control: the toggle owns enabling + consent; the audio explanation is Close-only -----
@@ -394,9 +394,21 @@ try {
         $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 7000 }
         Check "slider can be set back to 7 s" $s (Read-Settings | ConvertTo-Json -Compress)
     }
+    # ----- Risky one-word wake phrase: advisory tip only (saving is never blocked), clears on reset -----
+    $tipText = 'Tip: a short one-word wake phrase like "test" can be matched by ordinary speech; a distinctive two-word phrase works best.'
+    Check "no wake-phrase tip for the default two-word wake phrase" ($null -eq (Find-ByName $tipText))
+    $wakeEdit = Find-Edit "Wake phrase"; Set-UiValue $wakeEdit "test"
+    Start-Sleep -Milliseconds 250
+    Invoke-Visible "Save phrases" | Out-Null
+    $s = Wait-Settings { param($x) $x.WakePhrase -eq "test" }
+    Check "one-word wake phrase still saves (the tip never blocks saving)" $s (Read-Settings | ConvertTo-Json -Compress)
+    Start-Sleep -Milliseconds 600
+    Check "risky one-word wake phrase shows the advisory tip" ($null -ne (Find-ByName $tipText)) ("tip=" + ($null -ne (Find-ByName $tipText)))
     Invoke-Visible "Reset defaults" | Out-Null
     $s = Wait-Settings { param($x) $x.WakePhrase -eq "hey computer" -and $x.StopPhrase -eq "stop listening" -and $x.SilenceGraceMilliseconds -eq 7000 }
     Check "reset restores phrase defaults, keeps grace" $s (Read-Settings | ConvertTo-Json -Compress)
+    Start-Sleep -Milliseconds 500
+    Check "advisory tip clears when the wake phrase is back to two words" ($null -eq (Find-ByName $tipText))
     Invoke-Visible "Home" | Out-Null; Start-Sleep -Milliseconds 600
     $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     $foundExamples = $false

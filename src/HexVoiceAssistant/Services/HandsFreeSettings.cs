@@ -13,11 +13,13 @@ public static class HandsFreeSettings
     public const string DefaultStopPhrase = "stop listening";
 
     // Auto-endpoint: how long Hex waits after speech stops before finishing the current command. The default
-    // (750 ms) ends commands automatically; the slider lets people who get cut off raise it up to 10 s.
+    // (500 ms since 0.25.0; 750 ms in 0.24.x) ends commands automatically; the slider lets people who get cut off
+    // raise it up to 10 s. SettingsStore migrates the old 750 ms default to 500 ms for installs that predate it.
     public const int MinSilenceGraceMilliseconds = 250;
     public const int MaxSilenceGraceMilliseconds = 10000;
-    public const int DefaultSilenceGraceMilliseconds = 750;
+    public const int DefaultSilenceGraceMilliseconds = 500;
     public const int SilenceGraceStepMilliseconds = 250;
+    public const int PreviousDefaultSilenceGraceMilliseconds = 750;
 
     public static string NormalizeMode(string? mode) =>
         string.Equals(mode?.Trim(), OpenMic, StringComparison.OrdinalIgnoreCase) ? OpenMic : PushToTalk;
@@ -49,6 +51,27 @@ public static class HandsFreeSettings
     {
         var normalized = NormalizeSilenceGrace(milliseconds);
         return (normalized / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " s";
+    }
+
+    /// <summary>
+    /// Returns true when a wake phrase is a single short word (for example "test" or "hey"). Such phrases are
+    /// easily matched by ordinary speech; a distinctive two-word phrase is safer. Purely advisory: saving is
+    /// never blocked.
+    /// </summary>
+    public static bool IsRiskyWakePhrase(string? phrase)
+    {
+        var normalized = VoiceCommandText.Normalize(phrase);
+        if (normalized.Length == 0) return false;
+        var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words.Length == 1 && normalized.Length <= 8;
+    }
+
+    /// <summary>The themed tip shown under the wake-phrase field for a risky phrase, or null when the phrase is fine.</summary>
+    public static string? WakePhraseTip(string? phrase)
+    {
+        if (!IsRiskyWakePhrase(phrase)) return null;
+        var display = CollapseWhitespace(phrase).Trim();
+        return "Tip: a short one-word wake phrase like \"" + display + "\" can be matched by ordinary speech; a distinctive two-word phrase works best.";
     }
 
     public static bool IsConsentCurrent(AppSettings settings) =>

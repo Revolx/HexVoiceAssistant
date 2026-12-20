@@ -21,6 +21,7 @@ internal sealed class HandsFreeRunner
     private readonly Func<string, CancellationToken, Task> _execute;
     private readonly Action<string> _notify;
     private readonly Action<double>? _levelReport;
+    private readonly Action<HandsFreeWakeDiagnostic>? _wakeDiagnostic;
 
     public HandsFreeRunner(
         HandsFreeOptions options,
@@ -28,7 +29,8 @@ internal sealed class HandsFreeRunner
         Action<AssistantState, string> report,
         Func<string, CancellationToken, Task> execute,
         Action<string> notify,
-        Action<double>? levelReport = null)
+        Action<double>? levelReport = null,
+        Action<HandsFreeWakeDiagnostic>? wakeDiagnostic = null)
     {
         _options = options;
         _client = client;
@@ -36,7 +38,12 @@ internal sealed class HandsFreeRunner
         _execute = execute;
         _notify = notify;
         _levelReport = levelReport;
+        _wakeDiagnostic = wakeDiagnostic;
     }
+
+    /// <summary>Raises a transient, privacy-safe wake diagnostic (outcome + local time + wake phrase only).</summary>
+    private void ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind kind) =>
+        _wakeDiagnostic?.Invoke(new HandsFreeWakeDiagnostic(kind, _options.WakePhrase, DateTimeOffset.Now));
 
     public static HandsFreeOptions OptionsFromSettings(AppSettings settings) =>
         new(
@@ -194,6 +201,10 @@ internal sealed class HandsFreeRunner
 
                 case HandsFreeActionKind.CancelAndRestart:
                     AppLog.Info("HANDSFREE_DISCARDED: reason=" + action.Reason);
+                    // Speech (or voice activity) was discarded because no wake phrase matched. Tell the UI the
+                    // outcome and local time only; the pre-wake transcript is never included or logged.
+                    if (string.Equals(action.Reason, "no-wake", StringComparison.Ordinal))
+                        ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.NoWake);
                     await CancelQuietlyAsync(session).ConfigureAwait(false);
                     policy.Reset();
                     return true;
@@ -270,7 +281,13 @@ internal sealed class HandsFreeRunner
                             lastPartialSnapshot = snapshot;
                             if (VoiceCommandText.Normalize(snapshot).Length > 0) lastPartialProgressAt = now;
                         }
-                        if (await HandleActionAsync(policy.OnPartial(stable, tentative, now), fromPartial: true).ConfigureAwait(false)) return;
+                        var awakeBeforePartial = policy.IsAwake;
+                        var partialAction = policy.OnPartial(stable, tentative, now);
+                        // A wake just matched on this snapshot. Finish counts too: "wake phrase + stop phrase" in
+                        // one snapshot never reports IsAwake because the policy has already moved to Finished.
+                        if (!awakeBeforePartial && (policy.IsAwake || partialAction.Kind == HandsFreeActionKind.Finish))
+                            ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.WakeHeard);
+                        if (await HandleActionAsync(partialAction, fromPartial: true).ConfigureAwait(false)) return;
                         break;
 
                     case HexLevelEvent level:

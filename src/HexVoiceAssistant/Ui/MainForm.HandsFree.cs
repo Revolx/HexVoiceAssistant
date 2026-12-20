@@ -40,6 +40,15 @@ internal sealed partial class MainForm
     private Label _homeHint = null!;
     private Label _howBody = null!;
     private Label _howNote = null!;
+    private Label _wakeTipLabel = null!;
+
+    // Transient, privacy-safe wake feedback (outcome + time only). Set from the runner's diagnostic event and
+    // cleared by its expiry timer or by the next wake/recording/stop.
+    private string? _wakeDiagnosticText;
+    private bool _wakeDiagnosticPositive;
+    private DateTimeOffset _wakeDiagnosticExpiresAtUtc;
+    private System.Windows.Forms.Timer? _wakeDiagnosticTimer;
+    private bool _homeWakeDiagnosticShown;
 
     private bool _handsFreeUiSyncing;
     private string? _homeLayoutSignature;
@@ -113,6 +122,7 @@ internal sealed partial class MainForm
         _modeHint.AutoSize = false;
         _modeHint.Dock = DockStyle.Fill;
         _modeHint.Height = 32;
+        _modeHint.AutoEllipsis = true;
         _modeHint.Margin = new Padding(0, 0, 0, 2);
         AddAutoRow(modeLayout, _modeHint);
 
@@ -173,6 +183,15 @@ internal sealed partial class MainForm
         phraseGrid.Controls.Add(wakeField.Panel, 0, 0);
         phraseGrid.Controls.Add(stopField.Panel, 1, 0);
         AddAutoRow(phraseLayout, phraseGrid);
+
+        // Advisory tip for a short one-word wake phrase (e.g. "test"); shown only when risky, never blocks saving.
+        _wakeTipLabel = MakeLabel(string.Empty, 8.5F, FontStyle.Regular, "warning");
+        _wakeTipLabel.AutoSize = false;
+        _wakeTipLabel.Dock = DockStyle.Fill;
+        _wakeTipLabel.Height = 34;
+        _wakeTipLabel.Margin = new Padding(0, 2, 0, 2);
+        _wakeTipLabel.Visible = false;
+        AddAutoRow(phraseLayout, _wakeTipLabel);
 
         _phraseStatus = MakeLabel("Saved changes apply next time.", 8.5F, FontStyle.Regular, "muted");
         _phraseStatus.Margin = new Padding(0, 2, 0, 2);
@@ -537,13 +556,33 @@ internal sealed partial class MainForm
                 }
             }
 
-            _modeHint.Text = active
+            var modeHintText = active
                 ? "Stop the assistant to change hands-free settings."
                 : modeSelected && !consented
                     ? "Consent needs review. Start the assistant to review and confirm, or turn hands-free off to use push-to-talk."
                     : modeSelected
                         ? "On. Changes apply the next time the assistant starts."
                         : "Off. Push-to-talk works while the assistant is running.";
+            if (TryGetWakeDiagnostic(out var wakeDiagnosticText, out var wakeDiagnosticPositive))
+            {
+                // Transient, privacy-safe wake feedback (outcome + local time only) takes over the status line
+                // until it expires or the next wake/recording/stop clears it.
+                modeHintText = wakeDiagnosticText;
+                _modeHint.Tag = wakeDiagnosticPositive ? "success" : "warning";
+                _modeHint.ForeColor = wakeDiagnosticPositive ? _palette.Success : _palette.Warning;
+            }
+            else
+            {
+                _modeHint.Tag = "muted";
+                _modeHint.ForeColor = _palette.TextSecondary;
+            }
+            _modeHint.Text = modeHintText;
+
+            // Advisory wake-phrase tip for a single short word (e.g. "test"); based on the saved phrase.
+            var wakeTip = HandsFreeSettings.WakePhraseTip(_settings.WakePhrase);
+            var showWakeTip = wakeTip is not null;
+            if (showWakeTip && !string.Equals(_wakeTipLabel.Text, wakeTip, StringComparison.Ordinal)) _wakeTipLabel.Text = wakeTip!;
+            if (_wakeTipLabel.Visible != showWakeTip) _wakeTipLabel.Visible = showWakeTip;
 
             var pttRecording = !modeSelected && state == AssistantState.Recording;
             // The microphone is open while waiting for the wake phrase and during a capture. Hex ends the
@@ -645,7 +684,7 @@ internal sealed partial class MainForm
             }
 
             UpdateHomeHandsFreeCopy(openMic, modeSelected, state, wake, stop, graceMilliseconds);
-            // The bubble still takes an int seconds value until the lead's bubble update takes over; round the ms value.
+            ApplyWakeDiagnosticToHome(openMic);
             UpdateHandsFreeBubble(openMic, state, wake, stop, (int)Math.Round(graceMilliseconds / 1000.0, MidpointRounding.AwayFromZero));
 
             // State refreshes happen on every button click/status tick. Most of them only change text that
@@ -656,7 +695,7 @@ internal sealed partial class MainForm
             // (microphone status, caption, phrase status, etc.) never change the layout, so a grace save or
             // status tick must not force even a measuring pass on the visible page.
             var homeSignature = string.Join("\u001f", _detailLabel?.Text, _howBody?.Text, _howNote?.Text);
-            var handsFreeSignature = string.Join("\u001f", _modeHint?.Text, _signInSummary?.Text);
+            var handsFreeSignature = string.Join("\u001f", _modeHint?.Text, _signInSummary?.Text, _wakeTipLabel is { Visible: true } ? _wakeTipLabel.Text : string.Empty);
             var homeChanged = !string.Equals(homeSignature, _homeLayoutSignature, StringComparison.Ordinal);
             var handsFreeChanged = !string.Equals(handsFreeSignature, _handsFreePageLayoutSignature, StringComparison.Ordinal);
             if (homeChanged) _homeLayoutSignature = homeSignature;
@@ -826,6 +865,94 @@ internal sealed partial class MainForm
         }
         if (_settings.StartWithWindows) return "At sign-in: Hex opens; the assistant does not start.";
         return "At sign-in: Hex does not start automatically.";
+    }
+
+    /// <summary>
+    /// Shows a transient, privacy-safe wake diagnostic (outcome + local time only; never pre-wake transcript text)
+    /// and (re)starts its expiry timer.
+    /// </summary>
+    private void ApplyWakeDiagnostic(HandsFreeWakeDiagnostic diagnostic)
+    {
+        if (IsDisposed) return;
+        _wakeDiagnosticText = diagnostic.Message;
+        _wakeDiagnosticPositive = diagnostic.Kind == HandsFreeWakeDiagnosticKind.WakeHeard;
+        _wakeDiagnosticExpiresAtUtc = DateTimeOffset.UtcNow + HandsFreeDiagnostics.DisplayDurationFor(diagnostic.Kind);
+        if (_wakeDiagnosticTimer is null)
+        {
+            _wakeDiagnosticTimer = new System.Windows.Forms.Timer { Interval = 500 };
+            _wakeDiagnosticTimer.Tick += (_, _) => ExpireWakeDiagnosticIfDue();
+        }
+        _wakeDiagnosticTimer.Stop();
+        _wakeDiagnosticTimer.Start();
+        RefreshHandsFreeUi();
+    }
+
+    /// <summary>Clears the diagnostic once its display window has elapsed.</summary>
+    private void ExpireWakeDiagnosticIfDue()
+    {
+        if (_wakeDiagnosticText is null)
+        {
+            _wakeDiagnosticTimer?.Stop();
+            return;
+        }
+        if (DateTimeOffset.UtcNow < _wakeDiagnosticExpiresAtUtc) return;
+        _wakeDiagnosticText = null;
+        _wakeDiagnosticPositive = false;
+        _wakeDiagnosticTimer?.Stop();
+        RefreshHandsFreeUi();
+    }
+
+    /// <summary>
+    /// Clears the diagnostic when the next wake/recording, transcription/processing or stop begins: a new
+    /// successful wake replaces a no-wake notice, the positive confirmation survives Recording, and any stop or
+    /// later phase clears it.
+    /// </summary>
+    private void ClearWakeDiagnosticForState(AssistantState state)
+    {
+        if (_wakeDiagnosticText is null) return;
+        var clear = state is AssistantState.Starting or AssistantState.Stopping or AssistantState.Stopped or AssistantState.Error
+            or AssistantState.Transcribing or AssistantState.Processing
+            || (state == AssistantState.Recording && !_wakeDiagnosticPositive);
+        if (!clear) return;
+        _wakeDiagnosticText = null;
+        _wakeDiagnosticPositive = false;
+        _wakeDiagnosticTimer?.Stop();
+    }
+
+    /// <summary>Returns the diagnostic text while it is still inside its display window.</summary>
+    private bool TryGetWakeDiagnostic(out string text, out bool positive)
+    {
+        if (_wakeDiagnosticText is not null && DateTimeOffset.UtcNow < _wakeDiagnosticExpiresAtUtc)
+        {
+            text = _wakeDiagnosticText;
+            positive = _wakeDiagnosticPositive;
+            return true;
+        }
+        text = string.Empty;
+        positive = false;
+        return false;
+    }
+
+    /// <summary>
+    /// Mirrors the active wake diagnostic into Home's wrapping status detail and restores the normal status
+    /// message once it clears.
+    /// </summary>
+    private void ApplyWakeDiagnosticToHome(bool openMic)
+    {
+        if (_detailLabel is null) return;
+        if (openMic && TryGetWakeDiagnostic(out var text, out var positive))
+        {
+            _homeWakeDiagnosticShown = true;
+            if (!string.Equals(_detailLabel.Text, text, StringComparison.Ordinal)) _detailLabel.Text = text;
+            _detailLabel.Tag = positive ? "success" : "warning";
+            _detailLabel.ForeColor = positive ? _palette.Success : _palette.Warning;
+            return;
+        }
+        if (!_homeWakeDiagnosticShown) return;
+        _homeWakeDiagnosticShown = false;
+        _detailLabel.Text = _lastStatusMessage;
+        _detailLabel.Tag = "muted";
+        _detailLabel.ForeColor = _palette.TextSecondary;
     }
 
     private void UpdateHomeHandsFreeCopy(bool openMic, bool modeSelected, AssistantState state, string wake, string stop, int graceMilliseconds)
