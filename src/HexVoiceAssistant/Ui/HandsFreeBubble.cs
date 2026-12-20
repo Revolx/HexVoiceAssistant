@@ -115,13 +115,7 @@ internal sealed class HandsFreeBubble : Form
         _accent = accent;
 
         var s = PixelScale;
-        var width = (int)Math.Round(LogicalWidth * s);
-        var height = (int)Math.Round(LogicalHeight * s);
-        if (ClientSize.Width != width || ClientSize.Height != height)
-        {
-            ClientSize = new Size(width, height);
-            ApplyRegion();
-        }
+        ApplyLogicalSize(s);
         _anchor = ComputeLocation(s);
         AccessibleDescription = _text;
         if (!Visible)
@@ -134,12 +128,15 @@ internal sealed class HandsFreeBubble : Form
             Location = _anchor;
             Opacity = _opacity;
             Show();
-            TopMost = true;
+            OverlayMonitor.ShowNoActivate(Handle);
         }
         else if (_hiding)
         {
             _hiding = false;
         }
+        // Every show/update re-asserts topmost without activating: an already-visible bubble must not stay buried
+        // behind another topmost window. The active-monitor anchor was just recomputed above.
+        OverlayMonitor.ReassertTopMost(Handle);
         if (!_frame.Enabled) _frame.Start();
         Invalidate();
     }
@@ -175,7 +172,28 @@ internal sealed class HandsFreeBubble : Form
         base.OnShown(e);
         ApplyRegion();
         PositionOnScreen(PixelScale);
+        OverlayMonitor.ShowNoActivate(Handle);
+        OverlayMonitor.ReassertTopMost(Handle);
         Invalidate();
+    }
+
+    /// <summary>Re-fits and re-places the bubble when the window moves to a monitor with a different DPI.</summary>
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        if (!IsHandleCreated) return;
+        ApplyLogicalSize(PixelScale);
+        PositionOnScreen(PixelScale);
+        if (Visible) OverlayMonitor.ReassertTopMost(Handle);
+    }
+
+    private void ApplyLogicalSize(float s)
+    {
+        var width = (int)Math.Round(LogicalWidth * s);
+        var height = (int)Math.Round(LogicalHeight * s);
+        if (ClientSize.Width == width && ClientSize.Height == height) return;
+        ClientSize = new Size(width, height);
+        ApplyRegion();
     }
 
     private void Animate()
@@ -237,13 +255,18 @@ internal sealed class HandsFreeBubble : Form
     {
         _position = OverlayPosition.Normalize(position);
         _anchor = ComputeLocation(PixelScale);
-        if (IsHandleCreated && Visible && !_hiding && !UiTestMode.Quiet) Location = _anchor;
+        if (IsHandleCreated && Visible && !_hiding && !UiTestMode.Quiet)
+        {
+            Location = _anchor;
+            OverlayMonitor.ReassertTopMost(Handle);
+        }
     }
 
     private Point ComputeLocation(float s)
     {
         if (UiTestMode.Quiet) return UiTestMode.Offscreen;
-        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        // Follow the active monitor (foreground window -> cursor -> main window -> primary), not PrimaryScreen.
+        var area = OverlayMonitor.ActiveScreen(this).WorkingArea;
         return OverlayPosition.Compute(area, Size, s, _position);
     }
 
