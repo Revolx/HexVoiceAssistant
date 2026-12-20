@@ -5,7 +5,10 @@ namespace HexVoiceAssistant;
 /// <summary>Which transient, privacy-safe wake diagnostic is being shown.</summary>
 public enum HandsFreeWakeDiagnosticKind
 {
-    /// <summary>Speech was heard while passive but no wake phrase matched; the attempt was discarded.</summary>
+    /// <summary>
+    /// A near-miss wake attempt was heard while passive (see <see cref="HandsFreeDiagnostics.LooksLikeWakeAttempt"/>)
+    /// but no wake phrase matched; the attempt was discarded. Unrelated ambient speech emits no diagnostic.
+    /// </summary>
     NoWake,
     /// <summary>The wake phrase matched and a command capture started.</summary>
     WakeHeard,
@@ -26,8 +29,11 @@ public sealed record HandsFreeWakeDiagnostic(HandsFreeWakeDiagnosticKind Kind, s
 /// <summary>Formatting and display timing for <see cref="HandsFreeWakeDiagnostic"/>.</summary>
 public static class HandsFreeDiagnostics
 {
-    /// <summary>How long the "did not start with the wake phrase" notice stays on screen unless replaced or cleared.</summary>
-    public static readonly TimeSpan NoWakeDisplayDuration = TimeSpan.FromSeconds(10);
+    /// <summary>
+    /// How long the "did not start with the wake phrase" notice stays on the Hands-free page unless replaced or
+    /// cleared. Short on purpose: the notice is now limited to near misses and must not nag while just listening.
+    /// </summary>
+    public static readonly TimeSpan NoWakeDisplayDuration = TimeSpan.FromSeconds(8);
 
     /// <summary>How long the positive "wake phrase heard" confirmation stays on screen.</summary>
     public static readonly TimeSpan WakeHeardDisplayDuration = TimeSpan.FromSeconds(4);
@@ -47,4 +53,66 @@ public static class HandsFreeDiagnostics
 
     public static string FormatTime(DateTimeOffset value) =>
         value.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Gate for the no-wake notice: true only when a discarded passive utterance plausibly was an attempt at the
+    /// wake phrase (a near miss), not when it was ordinary ambient speech. Works on normalized text only and never
+    /// returns or logs the transcript. The runner calls this before emitting a NoWake diagnostic; the discard is
+    /// still logged as usual either way.
+    ///
+    /// A near miss is: the utterance begins with the wake phrase's first word (exactly, as a prefix such as
+    /// "revolution" for "rev", or within one edit for short wake words / two edits for longer ones), or the opening
+    /// words are one edit away from a multi-word wake phrase (e.g. "they computer" for "hey computer").
+    /// Unrelated speech ("hello there", "what time is it", "the computer is slow") does not qualify.
+    /// </summary>
+    public static bool LooksLikeWakeAttempt(string? wakePhrase, string? heardText)
+    {
+        var wake = VoiceCommandText.Normalize(wakePhrase);
+        var heard = VoiceCommandText.Normalize(heardText);
+        if (wake.Length == 0 || heard.Length == 0) return false;
+        var wakeWords = wake.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var heardWords = heard.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (wakeWords.Length == 0 || heardWords.Length == 0) return false;
+
+        var wakeFirst = wakeWords[0];
+        var heardFirst = heardWords[0];
+
+        // Started with the wake word: "hey ..." / "hey" for "hey computer", "rev ..." for "rev".
+        if (string.Equals(heardFirst, wakeFirst, StringComparison.Ordinal)) return true;
+        // The first word is a prefix of the wake word ("comp" for "computer"), or starts with the whole wake word
+        // ("revolution" for "rev" - the wake matcher needs a word boundary so this is a near miss).
+        if (heardFirst.Length >= 3 && wakeFirst.StartsWith(heardFirst, StringComparison.Ordinal)) return true;
+        if (wakeFirst.Length >= 3 && heardFirst.StartsWith(wakeFirst, StringComparison.Ordinal)) return true;
+        // Typos in the first wake word: one edit for short words ("rev" <- "ref"/"red"), two for longer ones.
+        if (LevenshteinWithin(heardFirst, wakeFirst, wakeFirst.Length <= 4 ? 1 : 2)) return true;
+        // Multi-word wake phrase: allow a one-edit near miss across the opening words ("they computer" for
+        // "hey computer"). Kept at one edit even for long phrases so ordinary sentences such as "the computer
+        // is slow" (two edits from "hey computer") stay quiet.
+        if (wakeWords.Length >= 2 && heardWords.Length >= 2)
+        {
+            var words = Math.Min(wakeWords.Length, heardWords.Length);
+            var heardPrefix = string.Join(' ', heardWords.Take(words));
+            if (LevenshteinWithin(heardPrefix, wake, 1)) return true;
+        }
+        return false;
+    }
+
+    private static bool LevenshteinWithin(string left, string right, int maxDistance)
+    {
+        if (Math.Abs(left.Length - right.Length) > maxDistance) return false;
+        var previous = new int[right.Length + 1];
+        var current = new int[right.Length + 1];
+        for (var j = 0; j <= right.Length; j++) previous[j] = j;
+        for (var i = 1; i <= left.Length; i++)
+        {
+            current[0] = i;
+            for (var j = 1; j <= right.Length; j++)
+            {
+                var cost = left[i - 1] == right[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+            (previous, current) = (current, previous);
+        }
+        return previous[right.Length] <= maxDistance;
+    }
 }
