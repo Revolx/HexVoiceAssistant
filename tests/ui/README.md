@@ -54,7 +54,7 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 
 | Harness | Covers |
 | --- | --- |
-| `commands_run` | Commands page: search, real app icons + built-in glyph resolution, in-app editor with icon app picker, add/edit/remove, restore defaults, corrupt-file recovery |
+| `commands_run` | Commands page: search, real app icons + built-in glyph resolution; modal Add/Edit command editor (sectioned layout, header naming the command, category chips + grouped All sections, List/Compact icon-tile app picker, Cancel/Escape, owner-monitor centering); add/edit/remove, restore defaults, corrupt-file recovery |
 | `microphone_run` | Hands-free microphone picker, consent, fake hear-yourself recording/playback with live dBFS input/playback monitor, Pause/Resume/Stop, controls disabled while active |
 | `ui_run` | Main window, navigation, consent, start/stop, phrases/grace slider (UIA RangeValue + keyboard steps; 500 ms default), short-wake tip (visible for `test`, absent for two-word, reset clears), settings hints, hands-free/PTT states (no overlay while waiting), clickable Microphone header chip, wide two-column layout |
 | `speech_bubble_run` | Triggered Hex-style speech bubble + wake diagnostics: first a no-wake session (`hello there`) then delayed wake (`test`); diagnostics in Home/Hands-free UI with HH:mm:ss, no pre-wake text in UIA/log, short-wake tip visible, wake confirmation replaces failure, notices clear; hidden while waiting, compact 460×46 capsule appears after wake, dot-scope animation between frames, off-screen, fades/hides, command ran, no compact wave in default mode |
