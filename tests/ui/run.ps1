@@ -93,6 +93,7 @@ $catalog = @(
     [pscustomobject]@{ Name = "scrollbar_run"; Tier = "core"; Type = "ps1"; File = "scrollbar_run.ps1"; What = "Themed page / installed-apps scrollbars; inline Commands list" },
     [pscustomobject]@{ Name = "whats_new_run"; Tier = "core"; Type = "ps1"; File = "whats_new_run.ps1"; What = "What's new summaries after updates and for older LastRunVersion" },
     [pscustomobject]@{ Name = "quiet_polish_run"; Tier = "core"; Type = "ps1"; File = "quiet_polish_run.ps1"; What = "Loading view, quiet window properties, mic preload, Save phrases at 980/1080/1920" },
+[pscustomobject]@{ Name = "resize_perf_run"; Tier = "core"; Type = "ps1"; File = "resize_perf_run.ps1"; What = "Smooth window resize/maximize: coalesced layout previews, deferred prelayout, final layout at 980/1080/1600/1920, scroll sanity" },
     [pscustomobject]@{ Name = "state_run"; Tier = "extended"; Type = "ps1"; File = "state_run.ps1"; What = "Assistant lifecycle against the fake API: stale consent, PTT, unavailable" },
     [pscustomobject]@{ Name = "e2e_run"; Tier = "extended"; Type = "py"; File = "e2e_run.py"; What = "Hands-free end-to-end wake/command/silence/stop scenarios via the fake API" },
     [pscustomobject]@{ Name = "watchdog_run"; Tier = "extended"; Type = "py"; File = "watchdog_run.py"; What = "Stalled-model partial watchdog error handling" },
@@ -145,7 +146,7 @@ if (($selectedInteractive.Count -gt 0) -and (-not $AllowVisible)) {
 }
 
 # Clear any stale HEXVOICE_* test overrides from the caller, except the UI runner knobs below.
-$staleVars = @("HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_DATA_ROOT", "HEXVOICE_INSTALL_ROOT", "HEXVOICE_DESKTOP_DIR", "HEXVOICE_STARTUP_DIR", "HEXVOICE_START_MENU_DIR", "HEXVOICE_UNINSTALL_REGISTRY_KEY", "HEXVOICE_START_MENU_SEARCH_DIRS", "HEXVOICE_APPS_FOLDER_ENTRIES", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_TEST_DEVICE", "HEXVOICE_MIC_LEVEL_FAKE", "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEX_E2E_CLI_LOG", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE")
+$staleVars = @("HEXVOICE_E2E_TIMING", "HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_DATA_ROOT", "HEXVOICE_INSTALL_ROOT", "HEXVOICE_DESKTOP_DIR", "HEXVOICE_STARTUP_DIR", "HEXVOICE_START_MENU_DIR", "HEXVOICE_UNINSTALL_REGISTRY_KEY", "HEXVOICE_START_MENU_SEARCH_DIRS", "HEXVOICE_APPS_FOLDER_ENTRIES", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_TEST_DEVICE", "HEXVOICE_MIC_LEVEL_FAKE", "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEX_E2E_CLI_LOG", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE")
 foreach ($name in $staleVars) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
 
 New-Item -ItemType Directory -Force -Path $work, $logDir, $runRoot, $shotDir, $objRoot | Out-Null

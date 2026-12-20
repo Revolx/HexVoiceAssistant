@@ -99,6 +99,23 @@ internal sealed partial class MainForm : Form
     private double _layoutMsTotal;
     private bool _pageSwitchInProgress;
     private bool _prelayoutBusy;
+    // Resize coalescing: page.Resize must not run the full auto-fit layout synchronously on every WM_SIZE.
+    // While the user is still resizing/dragging we only stretch the page children cheaply (resize-preview); one
+    // accurate auto-fit layout runs once the bursts go quiet or the interactive resize ends (ResizeEnd). Hidden-page
+    // prelayout is dropped during a resize and restarted only after a longer quiet period.
+    private const int ResizeLayoutIntervalMs = 35;
+    private const int ResizeAccurateAfterMs = 90;
+    private const int ResizePreviewMinIntervalMs = 100;
+    private const int PrelayoutAfterResizeQuietMs = 350;
+    private const int PrelayoutWarmBudgetMs = 12;
+    private const int PrelayoutWarmMaxControlsPerTick = 500;
+    private System.Windows.Forms.Timer? _resizeLayoutTimer;
+    private System.Windows.Forms.Timer? _prelayoutDelayTimer;
+    private ModernScrollPage? _resizeLayoutPage;
+    private bool _resizeLayoutPending;
+    private long _lastResizeTimestamp;
+    private long _lastResizePreviewTimestamp;
+    private int _resizePreviewWidth = -1;
     private sealed class PageLayoutCache
     {
         public int Width = -1;
@@ -107,6 +124,7 @@ internal sealed partial class MainForm : Form
     }
     private readonly Dictionary<ModernScrollPage, PageLayoutCache> _pageLayoutCache = new();
     private readonly Queue<ModernScrollPage> _prelayoutQueue = new();
+    private readonly Queue<Control> _warmQueue = new();
     private System.Windows.Forms.Timer? _prelayoutTimer;
     private string? _commandsSourceStamp;
     private bool _exitRequested;
@@ -521,9 +539,7 @@ internal sealed partial class MainForm : Form
         };
         page.Resize += (_, _) =>
         {
-            if (_pageSwitchInProgress || _layoutInProgress || _prelayoutBusy) return;
-            LayoutPage(page);
-            SchedulePagePrelayout();
+            OnPageResize(page);
         };
         page.Scrolled += (_, _) => SyncPageScrollBar();
         _pages[name] = page;
@@ -536,6 +552,152 @@ internal sealed partial class MainForm : Form
     {
         if (_layoutInProgress || page.IsDisposed || !page.Visible || _pageSwitchInProgress) return;
         LayoutPageCore(page, force: false);
+    }
+
+    /// <summary>
+    /// A WM_SIZE changed the visible page's size. Instead of re-measuring every card on each intermediate size
+    /// (what made dragging/maximizing crawl), record the pending size and let the coalescing timer decide: cheap
+    /// horizontal previews while the size is still changing, then one accurate auto-fit pass once it settles.
+    /// </summary>
+    private void OnPageResize(ModernScrollPage page)
+    {
+        if (IsDisposed || page.IsDisposed) return;
+        if (_pageSwitchInProgress || _layoutInProgress || _prelayoutBusy) return;
+        if (!page.Visible) return; // hidden pages are warmed later by the deferred prelayout pass
+        _resizeLayoutPage = page;
+        _resizeLayoutPending = true;
+        _lastResizeTimestamp = Stopwatch.GetTimestamp();
+        StopPrelayoutForResize();
+        EnsureResizeLayoutTimer();
+    }
+
+    private void EnsureResizeLayoutTimer()
+    {
+        if (_resizeLayoutTimer is null)
+        {
+            _resizeLayoutTimer = new System.Windows.Forms.Timer { Interval = ResizeLayoutIntervalMs };
+            _resizeLayoutTimer.Tick += OnResizeLayoutTick;
+        }
+        if (!_resizeLayoutTimer.Enabled) _resizeLayoutTimer.Start();
+    }
+
+    /// <summary>Coalescing timer: at most one cheap preview per tick during a burst, then one accurate pass.</summary>
+    private void OnResizeLayoutTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed) { _resizeLayoutTimer?.Stop(); return; }
+        if (!_resizeLayoutPending) { _resizeLayoutTimer?.Stop(); return; }
+        if (_layoutInProgress || _pageSwitchInProgress || _prelayoutBusy) return;
+        var page = _resizeLayoutPage;
+        if (page is null || page.IsDisposed || !page.Visible)
+        {
+            _resizeLayoutPending = false;
+            _resizeLayoutTimer?.Stop();
+            return;
+        }
+        var fullWidth = page.ClientSize.Width;
+        var viewportHeight = page.ClientSize.Height;
+        if (fullWidth <= 0 || viewportHeight <= 0)
+        {
+            // Minimised / no real bounds: nothing to lay out; restoring the window fires another Resize.
+            _resizeLayoutPending = false;
+            _resizeLayoutTimer?.Stop();
+            return;
+        }
+        var now = Stopwatch.GetTimestamp();
+        var idleMs = (now - _lastResizeTimestamp) * 1000.0 / Stopwatch.Frequency;
+        if (idleMs < ResizeAccurateAfterMs)
+        {
+            // Still inside a resize burst: keep the cards following the window edge with a cheap width stretch only,
+            // at most about ten times a second so the stretch itself stays lighter than the drag (the accurate pass
+            // below catches up as soon as the burst settles, and ResizeEnd flushes it immediately).
+            var sincePreviewMs = _lastResizePreviewTimestamp == 0 ? double.MaxValue : (now - _lastResizePreviewTimestamp) * 1000.0 / Stopwatch.Frequency;
+            if (_resizePreviewWidth != fullWidth && sincePreviewMs >= ResizePreviewMinIntervalMs && PreviewPageResize(page))
+                _lastResizePreviewTimestamp = now;
+            return;
+        }
+
+        _resizeLayoutTimer?.Stop();
+        _resizeLayoutPending = false;
+        _resizePreviewWidth = -1;
+        _lastResizePreviewTimestamp = 0;
+        UiTiming.Log("resize-settle page=" + page.Name + " width=" + fullWidth + " idleMs=" + idleMs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+        LayoutPageCore(page, force: false);
+        DeferPrelayoutAfterResize();
+    }
+
+    /// <summary>
+    /// Cheap mid-drag follow: stretch the visible page's children to the new width and re-stack them (and keep the
+    /// scroll range in step), without re-measuring auto-fit card heights or the responsive card grid. The accurate
+    /// pass runs when the resize goes quiet (or immediately on ResizeEnd), so heights are never left stale.
+    /// </summary>
+    private bool PreviewPageResize(ModernScrollPage page)
+    {
+        if (IsDisposed || page.IsDisposed || _layoutInProgress || _pageSwitchInProgress || _prelayoutBusy || !page.Visible) return false;
+        var fullWidth = page.ClientSize.Width;
+        var viewportHeight = page.ClientSize.Height;
+        if (fullWidth <= 0 || viewportHeight <= 0) return false;
+        _layoutInProgress = true;
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+        try
+        {
+            // The preview changes child widths without measuring heights, so the cached measurement no longer
+            // describes this page: the next accurate pass must re-measure even if the width comes back to the
+            // cached one (e.g. a rapid maximize -> restore before the maximized size ever settled).
+            if (_pageLayoutCache.TryGetValue(page, out var previewCache)) previewCache.Width = -1;
+            var width = Math.Max(280, fullWidth - page.Padding.Horizontal - 2);
+            page.SuspendLayout();
+            try
+            {
+                foreach (Control child in page.Controls)
+                {
+                    if (child.Visible) child.Width = width;
+                }
+                page.PerformLayout();
+            }
+            finally
+            {
+                page.ResumeLayout(true);
+            }
+            var contentHeight = page.Padding.Vertical;
+            foreach (Control child in page.Controls)
+                if (child.Visible) contentHeight += child.Height + child.Margin.Vertical;
+            page.ContentHeight = contentHeight;
+            page.SetScrollOffset(Math.Clamp(page.ScrollOffset, 0, Math.Max(0, contentHeight - viewportHeight)));
+            UpdatePageScrollBar(page, contentHeight);
+        }
+        finally
+        {
+            _layoutInProgress = false;
+        }
+        _resizePreviewWidth = fullWidth;
+        if (timing is not null)
+            UiTiming.Log("resize-preview page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + fullWidth + " content=" + page.ContentHeight);
+        return true;
+    }
+
+    /// <summary>Ending a user drag (WM_EXITSIZEMOVE): apply the accurate final layout immediately.</summary>
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        base.OnResizeEnd(e);
+        FlushResizeLayout();
+    }
+
+    private void FlushResizeLayout()
+    {
+        _resizeLayoutTimer?.Stop();
+        if (IsDisposed || !_resizeLayoutPending) return;
+        var page = _resizeLayoutPage;
+        if (_pageSwitchInProgress || _layoutInProgress || _prelayoutBusy || page is null || page.IsDisposed || !page.Visible)
+        {
+            if (!_pageSwitchInProgress && !_layoutInProgress && !_prelayoutBusy) _resizeLayoutPending = false;
+            return;
+        }
+        _resizeLayoutPending = false;
+        _resizePreviewWidth = -1;
+        _lastResizePreviewTimestamp = 0;
+        UiTiming.Log("resize-end page=" + page.Name + " width=" + page.ClientSize.Width);
+        if (page.ClientSize.Width > 0 && page.ClientSize.Height > 0) LayoutPageCore(page, force: false);
+        DeferPrelayoutAfterResize();
     }
 
     private void LayoutPageCore(ModernScrollPage page, bool force)
@@ -655,6 +817,12 @@ internal sealed partial class MainForm : Form
                 _layoutMsTotal += timing.Elapsed.TotalMilliseconds;
                 UiTiming.Log("layout page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + fullWidth + " height=" + viewportHeight + " content=" + contentHeight + " cached=" + (reuse ? "1" : "0"));
             }
+            // Any accurate pass at the pending size satisfies the queued resize (avoids a duplicate cached pass).
+            if (_resizeLayoutPending && ReferenceEquals(page, _resizeLayoutPage) && cache.Width == fullWidth)
+            {
+                _resizeLayoutPending = false;
+                _resizePreviewWidth = -1;
+            }
         }
         finally
         {
@@ -719,9 +887,14 @@ internal sealed partial class MainForm : Form
     {
         if (IsDisposed || !_interfaceReady || _prelayoutBusy) return;
         _prelayoutQueue.Clear();
+        _warmQueue.Clear();
         foreach (var page in _pages.Values)
         {
-            if (!page.IsDisposed && !page.Visible) _prelayoutQueue.Enqueue(page);
+            if (page.IsDisposed || page.Visible) continue;
+            _prelayoutQueue.Enqueue(page);
+            // Create the hidden controls' native handles up front, in small budgeted slices. Making the page
+            // briefly visible for measuring is much cheaper once its handles already exist.
+            EnqueueWarmHandles(page, _warmQueue);
         }
         if (_prelayoutQueue.Count == 0) return;
         if (_prelayoutTimer is null)
@@ -732,19 +905,71 @@ internal sealed partial class MainForm : Form
         _prelayoutTimer.Start();
     }
 
+    /// <summary>Drops pending/queued hidden-page warming when a live resize starts; it restarts after the resize settles.</summary>
+    private void StopPrelayoutForResize()
+    {
+        _prelayoutTimer?.Stop();
+        _prelayoutQueue.Clear();
+        _warmQueue.Clear();
+        _prelayoutDelayTimer?.Stop();
+    }
+
+    /// <summary>Schedules one hidden-page prelayout sweep after a quiet period following the final resize layout.</summary>
+    private void DeferPrelayoutAfterResize()
+    {
+        if (IsDisposed || !_interfaceReady || _prelayoutBusy) return;
+        _prelayoutTimer?.Stop();
+        _prelayoutQueue.Clear();
+        _warmQueue.Clear();
+        if (_prelayoutDelayTimer is null)
+        {
+            _prelayoutDelayTimer = new System.Windows.Forms.Timer { Interval = PrelayoutAfterResizeQuietMs };
+            _prelayoutDelayTimer.Tick += OnPrelayoutDelayTick;
+        }
+        _prelayoutDelayTimer.Stop();
+        _prelayoutDelayTimer.Start();
+    }
+
+    private void OnPrelayoutDelayTick(object? sender, EventArgs e)
+    {
+        _prelayoutDelayTimer?.Stop();
+        if (!IsDisposed) SchedulePagePrelayout();
+    }
+
     private void OnPrelayoutTick(object? sender, EventArgs e)
     {
-        if (IsDisposed || _prelayoutQueue.Count == 0)
+        if (IsDisposed)
         {
             _prelayoutTimer?.Stop();
             return;
         }
         if (_layoutInProgress || _pageSwitchInProgress || _prelayoutBusy) return;
+        // Native handles are created in small budgeted slices before any page is toggled visible for measuring,
+        // so first-time handle creation no longer lands inside the page-visible prelayout tick.
+        if (_warmQueue.Count > 0)
+        {
+            WarmQueuedHandles();
+            FinishPrelayoutTick();
+            return;
+        }
+        if (_prelayoutQueue.Count == 0)
+        {
+            _prelayoutTimer?.Stop();
+            return;
+        }
         var page = _prelayoutQueue.Dequeue();
-        if (page.IsDisposed || page.Visible) return;
+        if (page.IsDisposed || page.Visible)
+        {
+            FinishPrelayoutTick();
+            return;
+        }
         var targetWidth = _pageHost.ClientSize.Width - _pageScrollBar.Width;
         var targetHeight = _pageHost.ClientSize.Height;
-        if (targetWidth <= 0 || targetHeight <= 0) return;
+        if (targetWidth <= 0 || targetHeight <= 0)
+        {
+            FinishPrelayoutTick();
+            return;
+        }
         var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
         _prelayoutBusy = true;
         try
@@ -765,7 +990,6 @@ internal sealed partial class MainForm : Form
                 page.Visible = false;
                 page.Dock = DockStyle.Fill;
             }
-            WarmHandles(page);
         }
         finally
         {
@@ -775,16 +999,40 @@ internal sealed partial class MainForm : Form
         {
             UiTiming.Log("prelayout page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + targetWidth + " height=" + targetHeight + " remaining=" + _prelayoutQueue.Count);
         }
+        FinishPrelayoutTick();
     }
 
-    private static void WarmHandles(Control root)
+    private void FinishPrelayoutTick()
+    {
+        if (_prelayoutQueue.Count == 0 && _warmQueue.Count == 0) _prelayoutTimer?.Stop();
+    }
+
+    /// <summary>Queues a control tree for budgeted handle creation (parent before children, depth first).</summary>
+    private static void EnqueueWarmHandles(Control root, Queue<Control> queue)
     {
         foreach (Control child in root.Controls)
         {
             if (child.IsDisposed) continue;
-            try { _ = child.Handle; } catch { }
-            WarmHandles(child);
+            queue.Enqueue(child);
+            EnqueueWarmHandles(child, queue);
         }
+    }
+
+    /// <summary>Creates native handles for at most a short time slice per tick so no single prelayout tick blocks.</summary>
+    private void WarmQueuedHandles()
+    {
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+        var warmed = 0;
+        while (_warmQueue.Count > 0 && warmed < PrelayoutWarmMaxControlsPerTick)
+        {
+            var child = _warmQueue.Dequeue();
+            if (child.IsDisposed) continue;
+            try { _ = child.Handle; } catch { }
+            warmed++;
+            if (timing is not null && timing.Elapsed.TotalMilliseconds >= PrelayoutWarmBudgetMs) break;
+        }
+        if (timing is not null)
+            UiTiming.Log("prelayout-warm ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " warmed=" + warmed + " remaining=" + _warmQueue.Count);
     }
 
     private bool CommandsSourceChanged() => !string.Equals(_commandsSourceStamp, ReadCommandsSourceStamp(), StringComparison.Ordinal);
