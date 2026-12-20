@@ -72,13 +72,7 @@ internal sealed class VolumeBubble : Form
         _accent = accent;
         _synthetic = synthetic;
         var s = PixelScale;
-        var width = (int)Math.Round(126 * s);
-        var height = (int)Math.Round(30 * s);
-        if (ClientSize.Width != width || ClientSize.Height != height)
-        {
-            ClientSize = new Size(width, height);
-            ApplyRegion();
-        }
+        ApplyLogicalSize(s);
         PositionOnScreen(s);
         AccessibleDescription = synthetic ? "Push-to-talk microphone activity" : "Microphone level while listening";
         if (!Visible)
@@ -87,11 +81,11 @@ internal sealed class VolumeBubble : Form
             _shownLevel = _targetLevel;
             _clock.Restart();
             Show();
+            OverlayMonitor.ShowNoActivate(Handle);
         }
-        else
-        {
-            TopMost = true;
-        }
+        // Every show/update re-asserts topmost without activating so the wave cannot be left behind another
+        // topmost window. PositionOnScreen above already picked the active monitor.
+        OverlayMonitor.ReassertTopMost(Handle);
         if (!_timer.Enabled) _timer.Start();
         Invalidate();
     }
@@ -115,7 +109,28 @@ internal sealed class VolumeBubble : Form
         base.OnShown(e);
         ApplyRegion();
         PositionOnScreen(PixelScale);
+        OverlayMonitor.ShowNoActivate(Handle);
+        OverlayMonitor.ReassertTopMost(Handle);
         Invalidate();
+    }
+
+    /// <summary>Re-fits and re-places the wave bar when the window moves to a monitor with a different DPI.</summary>
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        if (!IsHandleCreated) return;
+        ApplyLogicalSize(PixelScale);
+        PositionOnScreen(PixelScale);
+        if (Visible) OverlayMonitor.ReassertTopMost(Handle);
+    }
+
+    private void ApplyLogicalSize(float s)
+    {
+        var width = (int)Math.Round(126 * s);
+        var height = (int)Math.Round(30 * s);
+        if (ClientSize.Width == width && ClientSize.Height == height) return;
+        ClientSize = new Size(width, height);
+        ApplyRegion();
     }
 
     private void Animate()
@@ -139,7 +154,11 @@ internal sealed class VolumeBubble : Form
     public void SetPosition(string? position)
     {
         _position = OverlayPosition.Normalize(position);
-        if (IsHandleCreated) PositionOnScreen(PixelScale);
+        if (IsHandleCreated)
+        {
+            PositionOnScreen(PixelScale);
+            if (Visible) OverlayMonitor.ReassertTopMost(Handle);
+        }
     }
 
     private void PositionOnScreen(float s)
@@ -150,7 +169,8 @@ internal sealed class VolumeBubble : Form
             Location = UiTestMode.Offscreen;
             return;
         }
-        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        // Follow the active monitor (foreground window -> cursor -> main window -> primary), not PrimaryScreen.
+        var area = OverlayMonitor.ActiveScreen(this).WorkingArea;
         Location = OverlayPosition.Compute(area, Size, s, _position);
     }
 

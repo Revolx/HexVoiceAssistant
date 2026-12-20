@@ -16,9 +16,9 @@ public class HandsFreeRunnerTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
-    private static HandsFreeOptions Options(double silenceSeconds = 0.25, double resetSeconds = 0.25, double maxSeconds = 30) =>
+    private static HandsFreeOptions Options(double silenceSeconds = 0.25, double resetSeconds = 0.25, double maxSeconds = 30, string wake = "hey pc") =>
         new(
-            "hey pc",
+            wake,
             "stop listening",
             TimeSpan.FromSeconds(silenceSeconds),
             TimeSpan.FromSeconds(resetSeconds),
@@ -369,11 +369,12 @@ public class HandsFreeRunnerTests
     // ------------------------------------------------------------------ wake diagnostics (privacy-safe)
 
     [Fact]
-    public async Task RunAsync_NoWake_EmitsPrivacySafeDiagnostic_WithTimestampOnly()
+    public async Task RunAsync_NoWakeNearMiss_EmitsPrivacySafeDiagnostic_WithTimestampOnly()
     {
         await using var scope = new RunnerScope();
-        var session = scope.Client.Enqueue("hello there open example app");
-        session.EmitPartial("hello there open example app");
+        // "hey there ..." starts with the wake word "hey" but does not match "hey pc": a plausible wake attempt.
+        var session = scope.Client.Enqueue("hey there open example app");
+        session.EmitPartial("hey there open example app");
         scope.Start(Options());
 
         await session.Cancelled.WaitAsync(Wait);
@@ -388,10 +389,55 @@ public class HandsFreeRunnerTests
             diagnostic.Message);
         Assert.Matches(@"^Heard speech, but it did not start with the wake phrase .* \(\d{2}:\d{2}:\d{2}\)$", diagnostic.Message);
         // Privacy: the pre-wake transcript is never part of the diagnostic or the activity log.
-        Assert.DoesNotContain("hello there", diagnostic.Message);
+        Assert.DoesNotContain("hey there", diagnostic.Message);
         Assert.DoesNotContain("example app", diagnostic.Message);
+        Assert.DoesNotContain("hey there", scope.Log);
+        Assert.DoesNotContain("example app", scope.Log);
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_AmbientNoWake_EmitsNoDiagnostic_AndOnlyLogsTheDiscard()
+    {
+        await using var scope = new RunnerScope();
+        // Unrelated ambient speech: discarded and logged as usual, but it must not surface a UI diagnostic.
+        var session = scope.Client.Enqueue("hello there open example app");
+        session.EmitPartial("hello there open example app");
+        scope.Start(Options());
+
+        await session.Cancelled.WaitAsync(Wait);
+        await Task.Delay(300);
+
+        Assert.Empty(scope.Diagnostics);
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake", scope.Log);
+        // Metadata only: the pre-wake transcript is never written to the activity log.
         Assert.DoesNotContain("hello there", scope.Log);
         Assert.DoesNotContain("example app", scope.Log);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.Equal(1, session.CancelCount);
+    }
+
+    [Fact]
+    public async Task RunAsync_ShortWakeWordNearMiss_EmitsNoWakeDiagnostic_WithNoTranscript()
+    {
+        await using var scope = new RunnerScope();
+        // Wake phrase "rev": "ref ..." is a one-edit near miss of the first wake word.
+        var session = scope.Client.Enqueue("ref open spotify");
+        session.EmitPartial("ref open spotify");
+        scope.Start(Options(wake: "rev"));
+
+        await session.Cancelled.WaitAsync(Wait);
+        await Task.Delay(200);
+
+        var diagnostic = Assert.Single(scope.Diagnostics);
+        Assert.Equal(HandsFreeWakeDiagnosticKind.NoWake, diagnostic.Kind);
+        Assert.Equal("rev", diagnostic.WakePhrase);
+        Assert.Contains("did not start with the wake phrase \"rev\"", diagnostic.Message);
+        Assert.Matches(@"\(\d{2}:\d{2}:\d{2}\)$", diagnostic.Message);
+        Assert.DoesNotContain("ref open", diagnostic.Message);
+        Assert.DoesNotContain("spotify", diagnostic.Message);
+        Assert.DoesNotContain("ref open spotify", scope.Log);
+        Assert.DoesNotContain("spotify", scope.Log);
         Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake", scope.Log);
     }
 
@@ -399,8 +445,8 @@ public class HandsFreeRunnerTests
     public async Task RunAsync_NoWakeThenWake_SurfacesBothDiagnosticsInOrder_AndNeverLeaksPreWakeText()
     {
         await using var scope = new RunnerScope();
-        var first = scope.Client.Enqueue("hello there");
-        first.EmitPartial("hello there");
+        var first = scope.Client.Enqueue("hey there");
+        first.EmitPartial("hey there");
         var second = scope.Client.Enqueue("open example app");
         second.EmitPartial("hey pc open example app");
         scope.Start(Options());
@@ -415,9 +461,9 @@ public class HandsFreeRunnerTests
         Assert.StartsWith("Wake phrase heard at ", diagnostics[1].Message);
         Assert.Matches(@"^Wake phrase heard at \d{2}:\d{2}:\d{2}\.$", diagnostics[1].Message);
         var all = string.Join(" | ", diagnostics.Select(d => d.Message));
-        Assert.DoesNotContain("hello there", all);
+        Assert.DoesNotContain("hey there", all);
         Assert.DoesNotContain("example app", all);
-        Assert.DoesNotContain("hello there", scope.Log);
+        Assert.DoesNotContain("hey there", scope.Log);
         Assert.DoesNotContain("example app", scope.Log);
     }
 

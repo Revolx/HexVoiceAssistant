@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.26.0",
+      "title": "Running-app open/close, a proper command editor with app categories, quieter wake hints, and overlays on the right monitor",
+      "changes": [
+        "Open and close apps that are already running: say open <app name> to switch to its existing window, or close <app name> to confirm and close it, matching running window titles, program names and app names - no command mapping needed. switch to, focus and go to also work, and a configured open never launches a duplicate when the app is already open.",
+        "Start Menu fixes: open Roblox now skips stale shortcuts whose target no longer exists and uses the valid Roblox Player shortcut; other apps with an old shortcut version benefit from the same candidate-aware fallback.",
+        "The command editor is now a full 960x820 modal window, centred on the monitor where the main window is, with a clear EDITING COMMAND header, app icon, section cards and polished styling; Edit opens this new window rather than an inline form. The app picker gains category chips (All, Browsers, Communication, Games, Media, Productivity, Utilities, Other) with grouped counts and a List / Compact view toggle (4-column icon grid). Search and categories combine; both views are keyboard accessible. Cancel or Escape changes nothing.",
+        "Wake diagnostics are quieter: the Heard speech notice now appears only when an utterance was a likely wake-phrase near miss (for example ref... for rev, or tests... for test), stays 8 seconds and is shown only on the Hands-free page - ordinary ambient speech is log-only and Home status is never overwritten. The wake-phrase confirmation is Hands-free-only too. Same privacy: outcome, wake phrase and time only; never pre-wake words, never logged.",
+        "Floating bubbles now appear on the active monitor: the speech bubble, compact wave and push-to-talk volume bubble follow the foreground window monitor (cursor fallback), so on a second screen the bubble shows there at your chosen corner. Topmost is re-asserted and DPI changes re-fit. No other behaviour changes; SmartScreen unsigned."
+      ]
+    },
+    {
       "version": "0.25.0",
       "title": "Faster automatic hands-free ending (0.50 s default) and wake diagnostics",
       "changes": [

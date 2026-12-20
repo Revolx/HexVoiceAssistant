@@ -2,7 +2,7 @@ using System.Drawing;
 
 namespace HexVoiceAssistant;
 
-/// <summary>Six screen corners/edges for the floating listening indicator on the primary display.</summary>
+/// <summary>Six screen corners/edges for the floating listening indicator on the active display's working area.</summary>
 public static class OverlayPosition
 {
     public const string TopLeft = "TopLeft";

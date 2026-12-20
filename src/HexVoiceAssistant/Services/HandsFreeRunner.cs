@@ -169,6 +169,9 @@ internal sealed class HandsFreeRunner
         var voiceBoutStart = DateTimeOffset.MinValue;
         var lastPartialProgressAt = DateTimeOffset.MinValue;
         var lastPartialSnapshot = string.Empty;
+        // Latest non-empty normalized-ish snapshot of the passive attempt, used only to decide whether a no-wake
+        // discard was a plausible wake attempt (near miss). It is never logged or shown.
+        var lastHeardSnapshot = string.Empty;
         var lastCaption = string.Empty;
         var lastCaptionAt = DateTimeOffset.MinValue;
         string? endedCode = null;
@@ -201,9 +204,12 @@ internal sealed class HandsFreeRunner
 
                 case HandsFreeActionKind.CancelAndRestart:
                     AppLog.Info("HANDSFREE_DISCARDED: reason=" + action.Reason);
-                    // Speech (or voice activity) was discarded because no wake phrase matched. Tell the UI the
-                    // outcome and local time only; the pre-wake transcript is never included or logged.
-                    if (string.Equals(action.Reason, "no-wake", StringComparison.Ordinal))
+                    // Speech (or voice activity) was discarded because no wake phrase matched. Only surface a
+                    // no-wake notice when the discarded words plausibly were a wake attempt (near miss); ordinary
+                    // ambient speech stays log-only so the UI does not nag while just listening. The diagnostic
+                    // carries the outcome, wake phrase and local time only - never the pre-wake transcript.
+                    if (string.Equals(action.Reason, "no-wake", StringComparison.Ordinal)
+                        && HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, lastHeardSnapshot))
                         ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.NoWake);
                     await CancelQuietlyAsync(session).ConfigureAwait(false);
                     policy.Reset();
@@ -279,7 +285,11 @@ internal sealed class HandsFreeRunner
                         if (!string.Equals(snapshot, lastPartialSnapshot, StringComparison.Ordinal))
                         {
                             lastPartialSnapshot = snapshot;
-                            if (VoiceCommandText.Normalize(snapshot).Length > 0) lastPartialProgressAt = now;
+                            if (VoiceCommandText.Normalize(snapshot).Length > 0)
+                            {
+                                lastPartialProgressAt = now;
+                                lastHeardSnapshot = snapshot;
+                            }
                         }
                         var awakeBeforePartial = policy.IsAwake;
                         var partialAction = policy.OnPartial(stable, tentative, now);

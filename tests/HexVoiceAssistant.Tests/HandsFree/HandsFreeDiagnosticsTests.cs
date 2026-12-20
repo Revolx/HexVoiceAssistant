@@ -60,11 +60,54 @@ public class HandsFreeDiagnosticsTests
     }
 
     [Fact]
-    public void NoWakeNoticeStaysReadableForTenSeconds_AndWakeConfirmationIsShorter()
+    public void NoWakeNoticeIsShortLived_AtMostEightSeconds_AndWakeConfirmationIsShorter()
     {
-        Assert.Equal(TimeSpan.FromSeconds(10), HandsFreeDiagnostics.DisplayDurationFor(HandsFreeWakeDiagnosticKind.NoWake));
+        Assert.Equal(TimeSpan.FromSeconds(8), HandsFreeDiagnostics.DisplayDurationFor(HandsFreeWakeDiagnosticKind.NoWake));
         Assert.Equal(TimeSpan.FromSeconds(4), HandsFreeDiagnostics.DisplayDurationFor(HandsFreeWakeDiagnosticKind.WakeHeard));
         Assert.True(HandsFreeDiagnostics.WakeHeardDisplayDuration < HandsFreeDiagnostics.NoWakeDisplayDuration);
-        Assert.True(HandsFreeDiagnostics.NoWakeDisplayDuration >= TimeSpan.FromSeconds(8));
+        Assert.InRange(HandsFreeDiagnostics.NoWakeDisplayDuration.TotalSeconds, 6, 8);
+    }
+
+    // ------------------------------------------------------------------ near-miss gate (ambient speech stays quiet)
+
+    [Theory]
+    // wake phrase "rev": near misses light up the notice, unrelated speech does not.
+    [InlineData("rev", "rev open spotify", true)] // exact would have woken; still a wake attempt by definition
+    [InlineData("rev", "ref open spotify", true)]
+    [InlineData("rev", "red open spotify", true)]
+    [InlineData("rev", "revolution now", true)]
+    [InlineData("rev", "rev", true)]
+    [InlineData("rev", "re open spotify", true)]
+    [InlineData("rev", "hello there", false)]
+    [InlineData("rev", "what time is it", false)]
+    [InlineData("rev", "the weather is nice today", false)]
+    [InlineData("rev", "really good job", false)]
+    [InlineData("rev", "computer", false)]
+    // multi-word wake phrase "hey computer".
+    [InlineData("hey computer", "hey what time is it", true)]
+    [InlineData("hey computer", "they computer", true)]
+    [InlineData("hey computer", "hey computor open notepad", true)]
+    [InlineData("hey computer", "hey computer", true)]
+    [InlineData("hey computer", "hey", true)]
+    [InlineData("hey computer", "hey there", true)]
+    [InlineData("hey computer", "hello", false)]
+    [InlineData("hey computer", "what time is it", false)]
+    [InlineData("hey computer", "the computer is slow", false)]
+    [InlineData("hey computer", "computer", false)]
+    // other wake phrases and normalization.
+    [InlineData("okay computer", "okay where is the weather", true)]
+    [InlineData("okay computer", "okay", true)]
+    [InlineData("test", "tests hello there", true)]
+    [InlineData("test", "test open example app", true)]
+    [InlineData("test", "hello there", false)]
+    [InlineData("  Hey   Computer!  ", "Hey, computer - open notepad", true)]
+    [InlineData("", "hello there", false)]
+    [InlineData("rev", "", false)]
+    [InlineData("rev", "   ", false)]
+    [InlineData("rev", null, false)]
+    [InlineData(null, "rev open spotify", false)]
+    public void LooksLikeWakeAttempt_FlagsOnlyPlausibleWakeNearMisses(string? wake, string? heard, bool expected)
+    {
+        Assert.Equal(expected, HandsFreeDiagnostics.LooksLikeWakeAttempt(wake, heard));
     }
 }
