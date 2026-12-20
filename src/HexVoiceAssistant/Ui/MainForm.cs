@@ -1743,7 +1743,9 @@ internal sealed partial class MainForm : Form
         if (UiTestMode.Quiet) return;
         if (!string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SHOW_TRAY_MENU"), "1", StringComparison.Ordinal)) return;
         if (_trayMenu is null || IsDisposed) return;
-        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        // The preview anchors beside the main window, so clamp it to the monitor that hosts that window rather than
+        // always the primary display (the floating overlays follow the active monitor via OverlayMonitor).
+        var area = Screen.FromControl(this)?.WorkingArea ?? Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
         var point = new Point(
             Math.Min(area.Right - 280, Math.Max(area.Left + 40, Right + 12)),
             Math.Min(area.Bottom - 320, Math.Max(area.Top + 40, Top + 90)));
