@@ -594,29 +594,68 @@ public class HandsFreePolicyTests
     }
 
     [Fact]
-    public void Tick_Awake_DefaultAutoEndpoint_FinishesAfter750MillisecondsOfSilence()
+    public void Tick_Awake_DefaultAutoEndpoint_FinishesAfter500MillisecondsOfSilence()
     {
-        var policy = CreateAwake(Options(silenceSeconds: 0.75));
+        var policy = CreateAwake(Options(silenceSeconds: 0.5));
 
-        Assert.Equal(NoAction(), policy.Tick(Ms(749)));
+        Assert.Equal(NoAction(), policy.Tick(Ms(499)));
         Assert.True(policy.IsAwake);
 
-        var action = policy.Tick(Ms(750));
+        var action = policy.Tick(Ms(500));
 
         Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), action);
         Assert.False(policy.IsAwake);
     }
 
     [Fact]
-    public void DefaultOptionsFromSettings_ProduceA750MillisecondSilenceGraceThatEndsCommandsAutomatically()
+    public void DefaultOptionsFromSettings_ProduceA500MillisecondSilenceGraceThatEndsCommandsAutomatically()
     {
         var options = HandsFreeRunner.OptionsFromSettings(new AppSettings());
-        Assert.Equal(750, options.SilenceGrace.TotalMilliseconds);
+        Assert.Equal(500, options.SilenceGrace.TotalMilliseconds);
 
         var policy = CreateAwake(options);
+        Assert.Equal(NoAction(), policy.Tick(Ms(499)));
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(500)));
+        Assert.False(policy.IsAwake);
+    }
+
+    [Fact]
+    public void SettingsMigratedFromTheOld750MsDefault_ProduceA500MillisecondEndpoint()
+    {
+        var settings = new AppSettings { LastRunVersion = "0.24.1", SilenceGraceMilliseconds = 750 };
+        Assert.True(SettingsStore.MigrateSilenceGraceDefault(settings));
+
+        var options = HandsFreeRunner.OptionsFromSettings(settings);
+        Assert.Equal(500, options.SilenceGrace.TotalMilliseconds);
+
+        var policy = CreateAwake(options);
+        Assert.Equal(NoAction(), policy.Tick(Ms(499)));
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(500)));
+    }
+
+    [Fact]
+    public void Tick_Awake_Raised750MillisecondEndpoint_StillGetsTheFullConfiguredGrace()
+    {
+        var policy = CreateAwake(Options(silenceSeconds: 0.75));
+
+        Assert.Equal(NoAction(), policy.Tick(Ms(499)));
         Assert.Equal(NoAction(), policy.Tick(Ms(749)));
         Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(750)));
-        Assert.False(policy.IsAwake);
+    }
+
+    [Fact]
+    public void Tick_Awake_TentativeContinuing_DoesNotFinishEarlyBeforeTheConfiguredGrace()
+    {
+        // Adaptive fast-finish was deliberately not added: a live tentative snapshot can clear between segments in
+        // the middle of a sentence. Even when tentative is empty, the configured grace is the only early deadline.
+        var policy = new HandsFreePolicy(Options(silenceSeconds: 0.5));
+        Assert.Equal(HandsFreeActionKind.None, policy.OnPartial("hey computer open", "chrome", Ms(0)).Kind);
+        Assert.Equal(HandsFreeActionKind.None, policy.OnPartial("hey computer open chrome", "", Ms(100)).Kind);
+
+        // Even though the tentative tail has just cleared, the endpoint never fires before the configured grace.
+        Assert.Equal(NoAction(), policy.Tick(Ms(499)));
+        Assert.True(policy.IsAwake);
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(500)));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Threading.Channels;
 using HexVoiceAssistant;
 using Xunit;
@@ -26,11 +27,11 @@ public class HandsFreeRunnerTests
     // ------------------------------------------------------------------ OptionsFromSettings (auto-endpoint in ms)
 
     [Fact]
-    public void OptionsFromSettings_Default_UsesTheAutomatic750MillisecondEndpoint()
+    public void OptionsFromSettings_Default_UsesTheAutomatic500MillisecondEndpoint()
     {
         var options = HandsFreeRunner.OptionsFromSettings(new AppSettings());
 
-        Assert.Equal(TimeSpan.FromMilliseconds(750), options.SilenceGrace);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), options.SilenceGrace);
         Assert.Equal("hey computer", options.WakePhrase);
         Assert.Equal("stop listening", options.StopPhrase);
         Assert.Equal(TimeSpan.FromMilliseconds(1200), options.ResetGrace);
@@ -39,6 +40,7 @@ public class HandsFreeRunnerTests
 
     [Theory]
     [InlineData(250, 250)]
+    [InlineData(500, 500)]
     [InlineData(750, 750)]
     [InlineData(7000, 7000)]
     [InlineData(10000, 10000)]
@@ -65,8 +67,19 @@ public class HandsFreeRunnerTests
 
         var options = HandsFreeRunner.OptionsFromSettings(settings);
 
-        Assert.Equal(TimeSpan.FromMilliseconds(750), options.SilenceGrace);
-        Assert.Equal(750, settings.SilenceGraceMilliseconds);
+        Assert.Equal(TimeSpan.FromMilliseconds(500), options.SilenceGrace);
+        Assert.Equal(500, settings.SilenceGraceMilliseconds);
+    }
+
+    [Fact]
+    public void OptionsFromSettings_Uses500Ms_AfterTheLegacy750DefaultIsMigrated()
+    {
+        var settings = new AppSettings { LastRunVersion = "0.24.1", SilenceGraceMilliseconds = 750 };
+        Assert.True(SettingsStore.MigrateSilenceGraceDefault(settings));
+
+        var options = HandsFreeRunner.OptionsFromSettings(settings);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(500), options.SilenceGrace);
     }
 
     // ------------------------------------------------------------------ fakes and helpers
@@ -203,6 +216,7 @@ public class HandsFreeRunnerTests
     private sealed class RunnerScope : IAsyncDisposable
     {
         private readonly List<(AssistantState State, string Message)> _reports = new();
+        private readonly List<HandsFreeWakeDiagnostic> _diagnostics = new();
         private CancellationTokenSource? _cts;
         private Task _runTask = Task.CompletedTask;
 
@@ -219,6 +233,11 @@ public class HandsFreeRunnerTests
             get { lock (_reports) return _reports.ToArray(); }
         }
 
+        public HandsFreeWakeDiagnostic[] Diagnostics
+        {
+            get { lock (_diagnostics) return _diagnostics.ToArray(); }
+        }
+
         public void Start(HandsFreeOptions options)
         {
             _cts = new CancellationTokenSource();
@@ -227,7 +246,8 @@ public class HandsFreeRunnerTests
                 Client,
                 (state, message) => { lock (_reports) _reports.Add((state, message)); },
                 (command, _) => { Recorder.Add(command); return Task.CompletedTask; },
-                _ => { });
+                _ => { },
+                wakeDiagnostic: diagnostic => { lock (_diagnostics) _diagnostics.Add(diagnostic); });
             _runTask = runner.RunAsync(_cts.Token);
         }
 
@@ -344,6 +364,78 @@ public class HandsFreeRunnerTests
         Assert.DoesNotContain("HANDSFREE_FINISHED", log);
         Assert.DoesNotContain("example app", log);
         Assert.DoesNotContain("hello there", log);
+    }
+
+    // ------------------------------------------------------------------ wake diagnostics (privacy-safe)
+
+    [Fact]
+    public async Task RunAsync_NoWake_EmitsPrivacySafeDiagnostic_WithTimestampOnly()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("hello there open example app");
+        session.EmitPartial("hello there open example app");
+        scope.Start(Options());
+
+        await session.Cancelled.WaitAsync(Wait);
+        await Task.Delay(200);
+
+        var diagnostic = Assert.Single(scope.Diagnostics);
+        Assert.Equal(HandsFreeWakeDiagnosticKind.NoWake, diagnostic.Kind);
+        Assert.Equal("hey pc", diagnostic.WakePhrase);
+        Assert.Equal(
+            "Heard speech, but it did not start with the wake phrase \"hey pc\". Say it first, then your command. (" +
+            diagnostic.AtLocal.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + ")",
+            diagnostic.Message);
+        Assert.Matches(@"^Heard speech, but it did not start with the wake phrase .* \(\d{2}:\d{2}:\d{2}\)$", diagnostic.Message);
+        // Privacy: the pre-wake transcript is never part of the diagnostic or the activity log.
+        Assert.DoesNotContain("hello there", diagnostic.Message);
+        Assert.DoesNotContain("example app", diagnostic.Message);
+        Assert.DoesNotContain("hello there", scope.Log);
+        Assert.DoesNotContain("example app", scope.Log);
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_NoWakeThenWake_SurfacesBothDiagnosticsInOrder_AndNeverLeaksPreWakeText()
+    {
+        await using var scope = new RunnerScope();
+        var first = scope.Client.Enqueue("hello there");
+        first.EmitPartial("hello there");
+        var second = scope.Client.Enqueue("open example app");
+        second.EmitPartial("hey pc open example app");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        var diagnostics = scope.Diagnostics;
+        Assert.Collection(diagnostics,
+            d => Assert.Equal(HandsFreeWakeDiagnosticKind.NoWake, d.Kind),
+            d => Assert.Equal(HandsFreeWakeDiagnosticKind.WakeHeard, d.Kind));
+        Assert.StartsWith("Wake phrase heard at ", diagnostics[1].Message);
+        Assert.Matches(@"^Wake phrase heard at \d{2}:\d{2}:\d{2}\.$", diagnostics[1].Message);
+        var all = string.Join(" | ", diagnostics.Select(d => d.Message));
+        Assert.DoesNotContain("hello there", all);
+        Assert.DoesNotContain("example app", all);
+        Assert.DoesNotContain("hello there", scope.Log);
+        Assert.DoesNotContain("example app", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_WakeHeard_EmitsPositiveDiagnosticThatCarriesNoTranscript()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        session.EmitPartial("hey pc open example app");
+        scope.Start(Options());
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        var diagnostic = Assert.Single(scope.Diagnostics);
+        Assert.Equal(HandsFreeWakeDiagnosticKind.WakeHeard, diagnostic.Kind);
+        Assert.Matches(@"^Wake phrase heard at \d{2}:\d{2}:\d{2}\.$", diagnostic.Message);
+        Assert.DoesNotContain("example app", diagnostic.Message);
     }
 
     [Fact]

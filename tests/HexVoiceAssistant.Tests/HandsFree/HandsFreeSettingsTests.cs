@@ -15,7 +15,8 @@ public class HandsFreeSettingsTests
         Assert.Equal("stop listening", HandsFreeSettings.DefaultStopPhrase);
         Assert.Equal(250, HandsFreeSettings.MinSilenceGraceMilliseconds);
         Assert.Equal(10000, HandsFreeSettings.MaxSilenceGraceMilliseconds);
-        Assert.Equal(750, HandsFreeSettings.DefaultSilenceGraceMilliseconds);
+        Assert.Equal(500, HandsFreeSettings.DefaultSilenceGraceMilliseconds);
+        Assert.Equal(750, HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds);
         Assert.Equal(250, HandsFreeSettings.SilenceGraceStepMilliseconds);
     }
 
@@ -92,14 +93,45 @@ public class HandsFreeSettingsTests
     }
 
     [Fact]
-    public void NormalizeSilenceGrace_DefaultIsTheAutomatic750Milliseconds()
+    public void NormalizeSilenceGrace_DefaultIsTheAutomatic500Milliseconds()
     {
-        Assert.Equal(750, HandsFreeSettings.NormalizeSilenceGrace(HandsFreeSettings.DefaultSilenceGraceMilliseconds));
-        Assert.Equal(750, new AppSettings().SilenceGraceMilliseconds);
+        Assert.Equal(500, HandsFreeSettings.NormalizeSilenceGrace(HandsFreeSettings.DefaultSilenceGraceMilliseconds));
+        Assert.Equal(500, new AppSettings().SilenceGraceMilliseconds);
+        // 0.24.x shipped 750 ms as the default; that is the only value the 0.25.0 migration rewrites.
+        Assert.Equal(750, HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds);
+    }
+
+    [Theory]
+    [InlineData("test", true)]
+    [InlineData("hey", true)]
+    [InlineData("Test!", true)]
+    [InlineData("  test  ", true)]
+    [InlineData("computer", true)]
+    [InlineData("hey computer", false)]
+    [InlineData("hey jarvis", false)]
+    [InlineData("okay computer", false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData(null, false)]
+    public void IsRiskyWakePhrase_FlagsOnlySingleShortWords(string? phrase, bool expected)
+    {
+        Assert.Equal(expected, HandsFreeSettings.IsRiskyWakePhrase(phrase));
+    }
+
+    [Fact]
+    public void WakePhraseTip_MentionsTheConfiguredOneWordPhrase_AndIsNullForAKeepsakePhrase()
+    {
+        var tip = HandsFreeSettings.WakePhraseTip("test");
+        Assert.NotNull(tip);
+        Assert.Contains("short one-word wake phrase like \"test\"", tip);
+        Assert.Contains("distinctive two-word phrase works best", tip);
+        Assert.Null(HandsFreeSettings.WakePhraseTip("hey computer"));
+        Assert.Null(HandsFreeSettings.WakePhraseTip(""));
     }
 
     [Theory]
     [InlineData(250, "0.25 s")]
+    [InlineData(500, "0.5 s")]
     [InlineData(750, "0.75 s")]
     [InlineData(1000, "1 s")]
     [InlineData(1500, "1.5 s")]

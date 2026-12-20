@@ -30,7 +30,7 @@ internal sealed class ModernSlider : Control, IThemedControl
     private int _maximum = 10000;
     private int _smallChange = 250;
     private int _largeChange = 1000;
-    private int _value = 750;
+    private int _value = 500;
     private bool _syncing;
     private bool _dragging;
     private bool _hover;

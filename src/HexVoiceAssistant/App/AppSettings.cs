@@ -21,7 +21,8 @@ public sealed class AppSettings
     public string WakePhrase { get; set; } = HandsFreeSettings.DefaultWakePhrase;
     public string StopPhrase { get; set; } = HandsFreeSettings.DefaultStopPhrase;
     // Auto-endpoint after speech stops (ms). The old "SilenceGraceSeconds" key is ignored on load on purpose:
-    // existing 3-10 s presets do not carry over, so the 750 ms automatic default applies after upgrading.
+    // existing 3-10 s presets do not carry over. New installs default to 500 ms; SettingsStore migrates the
+    // 0.24.x default (750 ms) to 500 ms once, when LastRunVersion predates 0.25.0.
     public int SilenceGraceMilliseconds { get; set; } = HandsFreeSettings.DefaultSilenceGraceMilliseconds;
     public string? HandsFreeConsentVersion { get; set; }
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
@@ -53,6 +54,8 @@ public static class SettingsStore
             var json = File.ReadAllText(AppPaths.SettingsPath);
             var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
             Normalize(settings);
+            if (MigrateSilenceGraceDefault(settings))
+                AppLog.Info("SETTINGS_MIGRATED: silenceGrace=" + settings.SilenceGraceMilliseconds + " from=" + settings.LastRunVersion);
             return settings;
         }
         catch (Exception ex)
@@ -83,6 +86,25 @@ public static class SettingsStore
                 Thread.Sleep(30 * (attempt + 1));
             }
         }
+    }
+
+    /// <summary>The first version whose new-install default for silence grace is 500 ms (0.24.x shipped 750 ms).</summary>
+    internal static readonly Version SilenceGraceDefaultMigrationVersion = new(0, 25, 0, 0);
+
+    /// <summary>
+    /// One-time migration for installs that predate 0.25.0: the old built-in default (750 ms) becomes the new
+    /// 500 ms default. Values the user changed (for example 500 or 7000 ms) are left untouched. A user who
+    /// deliberately picked 750 ms cannot be told apart from the old default and also moves to 500 ms.
+    /// Only runs when a previous LastRunVersion is present and older than 0.25.0, so fresh installs (which
+    /// already default to 500 ms), fixtures without a recorded version and already-migrated profiles are safe.
+    /// </summary>
+    internal static bool MigrateSilenceGraceDefault(AppSettings settings)
+    {
+        if (settings.SilenceGraceMilliseconds != HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds) return false;
+        if (!VersionUtil.TryParseTag(settings.LastRunVersion, out var lastSeen)) return false;
+        if (VersionUtil.Normalize(lastSeen) >= SilenceGraceDefaultMigrationVersion) return false;
+        settings.SilenceGraceMilliseconds = HandsFreeSettings.DefaultSilenceGraceMilliseconds;
+        return true;
     }
 
     private static void Normalize(AppSettings settings)
