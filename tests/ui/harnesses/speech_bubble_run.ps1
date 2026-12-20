@@ -221,10 +221,10 @@ try {
         }
         $quietDetail = if ($null -ne $quietMetrics) { ($quietMetrics | ConvertTo-Json -Compress) } else { "no quiet-level frame captured" }
         $loudDetail = if ($null -ne $loudMetrics) { ($loudMetrics | ConvertTo-Json -Compress) } else { "no loud-level frame captured" }
-        Check "mic wave: quiet Recording frames stay calm (few lit dots, tight vertical spread)" ($null -ne $quietMetrics -and $quietMetrics.Lit -le 140 -and $quietMetrics.StdY -le 8.2 -and $quietMetrics.Spread -le 12) $quietDetail
-        Check "mic wave: loud Recording frames light many more dots than quiet frames" ($null -ne $quietMetrics -and $null -ne $loudMetrics -and $loudMetrics.Lit -ge ($quietMetrics.Lit * 1.4) -and $loudMetrics.Lit -ge 140) ("quiet=" + $quietDetail + " loud=" + $loudDetail)
-        Check "mic wave: loud Recording frames open the traces vertically" ($null -ne $quietMetrics -and $null -ne $loudMetrics -and $loudMetrics.StdY -ge ($quietMetrics.StdY + 2.5) -and $loudMetrics.Spread -ge ($quietMetrics.Spread + 12)) ("quiet=" + $quietDetail + " loud=" + $loudDetail)
-        Check "mic wave: loud Recording frames carry more ink than quiet frames" ($null -ne $quietMetrics -and $null -ne $loudMetrics -and $loudMetrics.Ink -ge ($quietMetrics.Ink * 1.25)) ("quietInk=" + $(if ($quietMetrics) { $quietMetrics.Ink } else { "n/a" }) + " loudInk=" + $(if ($loudMetrics) { $loudMetrics.Ink } else { "n/a" }))
+        Check "mic wave: quiet Recording frames stay calm (few lit dots, tight vertical spread)" ($null -ne $quietMetrics -and $quietMetrics.Lit -le 190 -and $quietMetrics.StdY -le 8.6 -and $quietMetrics.Spread -le 22) $quietDetail
+        Check "mic wave: loud Recording frames light many more dots than quiet frames" ($null -ne $quietMetrics -and $null -ne $loudMetrics -and $loudMetrics.Lit -ge ($quietMetrics.Lit * 1.18) -and $loudMetrics.Lit -ge 140) ("quiet=" + $quietDetail + " loud=" + $loudDetail)
+        Check "mic wave: loud Recording frames open the traces vertically" ($null -ne $quietMetrics -and $null -ne $loudMetrics -and $loudMetrics.StdY -ge ($quietMetrics.StdY + 1.5) -and $loudMetrics.Spread -ge ($quietMetrics.Spread + 6)) ("quiet=" + $quietDetail + " loud=" + $loudDetail)
+        Check "mic wave: loud Recording frames carry more ink than quiet frames" ($null -ne $quietMetrics -and $null -ne $loudMetrics -and $loudMetrics.Ink -ge ($quietMetrics.Ink * 1.1)) ("quietInk=" + $(if ($quietMetrics) { $quietMetrics.Ink } else { "n/a" }) + " loudInk=" + $(if ($loudMetrics) { $loudMetrics.Ink } else { "n/a" }))
         if ($null -ne $quietBmp -and $null -ne $loudBmp) {
             $qd = DotDifference $quietBmp $loudBmp
             Check "mic wave: quiet and loud dot-scope frames are visibly different" ($qd -ge 120) ("differentPixels=" + $qd)

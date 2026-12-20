@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.26.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.27.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -15,6 +15,7 @@ For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and micr
 - [Floating bubble and listening wave](#floating-bubble-and-listening-wave)
 - [Appearance](#appearance)
 - [Commands](#commands)
+- [Voice controls for media, volume, and power](#voice-controls-for-media-volume-and-power)
 - [Updates](#updates)
 - [Settings, startup, and tray](#settings-startup-and-tray)
 - [Loading screen and window layout](#loading-screen-and-window-layout)
@@ -247,6 +248,8 @@ A small borderless bubble sits near the edge of the **active monitor** — the m
 
 **Off (default) — Hex-style speech bubble.** A compact 460×46 dark capsule fades and slides in when a wake-triggered command begins, and fades out when the command is done and listening re-arms. It has no header or permanent hint text:
 
+- **Mic-reactive dot scope (0.27.0):** the left-hand plate is driven by the **live microphone input levels** — the newest level is at the centre and the recent history ripples outward as a scrolling waveform. Silence uses a calm, flat line; louder speech opens taller, brighter waves. Transcribing/processing switches to a calm shimmer independent of the microphone, so the bubble still shows the state without fake energy.
+
 - **Recording (after the wake phrase):** the left side is a field of dots lit by two braided oscilloscope traces that follow your voice (smoothed RMS + recent history); the right side is the live post-wake caption — **Listening...** until words arrive, then e.g. **open example app**. Pre-wake speech never reaches it.
 - **Transcribing / processing:** the dots settle and a bright shimmer sweeps across while the caption reads **Transcribing...** or **Command: ...** (or **Running command...**). The capsule stays the same shape through all three states, like Hex's HUD morphing between recording and processing.
 - **Done / stopped / error:** it fades out; no persistent overlay remains. The Hands-free page and Home history keep the status and caption separately.
@@ -382,6 +385,37 @@ For reference, the file shape is:
 - If the file is invalid at startup or fails validation, starting the assistant reports the error and does not start listening; the app window still opens. Open **Commands** to see the error inline; choose **Restore defaults** to recover, or fix the file externally. If an external change becomes invalid while the assistant is already listening, the previous mappings stay active and a notification and log entry describe the failure.
 - The source file under src/ is tracked in Git. The per-user copy in %LOCALAPPDATA% is local data, not part of the repository.
 
+## Voice controls for media, volume, and power
+
+![Voice controls card on the Commands page: Media, Volume, Power and Apps groups](images/voice-controls.png)
+
+These commands are built into the app and work **offline with no local AI model and no setup**. They are deterministic Windows controls (media keys, the default output volume, fixed OS power calls), not a language model. They are checked before your custom commands, so built-in control wording is reserved — do not name a custom command "Restart", "Mute" or "Play" and expect it to open an app. Everything else on the [Commands](#commands) page keeps working; the **Voice controls** card there lists the same commands for reference.
+
+| Say | What happens |
+| --- | --- |
+| **Play**, **Resume**, **Play music**, **Pause**, **Pause music**, **Play/pause** | Sends the Windows Play/Pause media key to the current media app (Spotify, a browser video, etc.). "Play something", "Play a song", "Play media" also just press Play/Pause — there is no song search. |
+| **Next song**, **Skip song**, **Skip track**, **Next track**, **Next** | Sends the Next media key. |
+| **Previous song**, **Previous track**, **Last song** | Sends the Previous media key. |
+| **Stop music**, **Stop media** | Sends the media Stop key (bare "Stop" still cancels a command as before). |
+| **Play Spotify**, **Play `<app>`**, **Pause Spotify**, **Pause `<app>`** | Resolves the app from your commands, a currently running window, or Start Menu/Store; switches to/focuses it (or launches it), waits briefly for its window, then presses Play/Pause. If the app cannot be found/focused or its window never appears, you get a clear message and **no media key is sent** — it never blindly controls another app. Apps hosted by the UWP shell cannot be focus-matched this way (Store launch only). |
+| **Volume up**, **Turn it up**, **Louder**, **Increase volume** | Raises the **default output device** volume by 10%. |
+| **Volume down**, **Turn it down**, **Quieter**, **Decrease volume** | Lowers the default output device volume by 10%. |
+| **Mute**, **Mute volume**; **Unmute**, **Unmute volume** | Mutes or unmutes the default output device. |
+| **Set volume to 40%** (any number 0–100; "set volume to 40", "volume 40 percent", "volume to 40" also work) | Sets the default output device to that exact percentage; values are clamped to 0–100. The notification and Recent voice commands show the new level, e.g. **Volume 40%**. |
+| **Sleep**, **Sleep computer**, **Put the computer to sleep** | Asks for confirmation, then puts the PC to sleep. |
+| **Sign out**, **Log off**, **Log out** | Asks for confirmation (danger styling — unsaved work may be lost), then signs out. |
+| **Restart**, **Restart computer**, **Reboot** | Asks for confirmation, then restarts after **5 seconds**. Say **Cancel shutdown** during the countdown to stop it. |
+| **Shut down**, **Shut down computer**, **Turn off PC**, **Turn off computer**, **Power off** | Asks for confirmation (danger styling — unsaved work may be lost), then shuts down after **5 seconds**. Say **Cancel shutdown** during the countdown to stop it. |
+| **Cancel shutdown**, **Abort shutdown**, **Stop shutdown** | Runs `shutdown /a` immediately (no confirmation) to cancel a pending restart/shut-down countdown. |
+| **Take a screenshot**, **Screenshot**, **Capture screen** | Saves the active monitor (the screen containing the foreground window) to `Pictures\HexVoiceAssistant\Screenshot yyyy-MM-dd HH-mm-ss.png`, notifies the path and logs it; no confirmation. |
+
+**Confirmations are mandatory for power actions.** Sleep, sign out, restart and shut down never run straight from speech: a themed confirmation dialog names the action, warns that unsaved work may be lost, and asks you to choose **Shut down** / **Restart** / **Sleep** / **Sign out** or **Cancel**. Restart and shut down then show *"Shutting down in 5 seconds. Say cancel shutdown to stop it."* (or *"Restarting in 5 seconds…"*); **Cancel shutdown** runs `shutdown /a`. If the assistant is stopped while the confirmation is open, the action is cancelled. A cancelled confirmation changes nothing. **Lock my computer** remains immediate (existing behaviour).
+
+**Volume details.** `Volume up`/`down` change the default playback device by ±10%; the exact `Set volume to N` command rounds to whole percent. This is the system master volume for whichever output is currently the default in Windows — not per-app volume, and there is no output-device picker. If no output device is available the app says it could not change the volume instead of failing silently. Volume and media actions never record or send audio.
+
+**No local model / no network.** These features need nothing installed beyond the app: the phrases above are matched locally and turned into standard Windows media keys, Core Audio volume changes, or fixed `shutdown.exe` / power calls. They do not use a language model, the internet, or an audio recording. Open-ended requests (e.g. "play a particular song by name", "set Discord to 50%", "turn on Wi-Fi") are outside these built-in controls and would need a separate app API or a local AI integration; they are not silently guessed.
+
+
 ## Updates
 
 Updates are built into the installed app and use GitHub Releases for Revolx/HexVoiceAssistant. Everything — version, progress, errors, the ready state, and release notes — lives inside the single **version card** at the top of **Updates**; there are no update popups, choice dialogs, or close prompts. The main button becomes **Restart to update** when a verified update is staged, and **Check for updates when this app opens** is on by default for installed copies. Closing to the tray leaves a staged update waiting; a full exit or **Restart to update** applies it. A small What's new summary can appear inside the same version card after an update.
@@ -421,6 +455,8 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 **Microphone menu and the wheel (0.21.2).** Scrolling the wheel while the **Microphone source** menu is open just closes it — the menu no longer moves with the page and the page does not scroll underneath. Wheel over the popup also closes it. Changing a silence-grace pill with hands-free on no longer re-fits the Hands-free page at all, and toggling hands-free does only a measure-only pass.
 
 **No button-click flashes (0.21.1).** Clicking **Refresh**, a listening-bar position pill, a silence-grace pill, **Save phrases**, **Check for updates** or other controls no longer re-lays out and repaints the whole page; only the values that changed update, and a re-fit is skipped when the measured heights are unchanged. The Updates card still expands for What's new and download progress, but does not re-lay out the page for status text that fits the same height.
+
+**Media, volume and power voice controls, Voice controls card, mic-reactive speech bubble (0.27.0).** New deterministic built-in commands (no local AI or setup): Play/Pause/Next/Previous/Stop media; **Play Spotify** / **Play `<app>`**; volume up/down by 10%, mute/unmute and exact **Set volume to N%** via Core Audio on the default output; **Sleep**, **Sign out**, **Restart**, **Shut down / Turn off PC** — all four confirm first and restart/shutdown wait 5 seconds with **Cancel shutdown**; **Take a screenshot** saves the active screen to `Pictures\HexVoiceAssistant`. A new read-only **Voice controls** card on the Commands page lists the built-in phrases and notes. The speech bubble dot scope now maps real microphone level history into its waveform (quiet flat dots, loud larger waves) rather than a fixed sine; the compact wave stays mic-driven.
 
 **Running-app control, proper command editor, quieter wake hints, bubble on the active monitor (0.26.0).** **Open/Switch to/Focus/Go to** an already-running app now finds its window by app/title/process name and switches to it instead of launching a duplicate; **Close** can match and confirm-close a running app without a mapping (shell/system excluded). Stale Start Menu shortcuts are skipped so **Open Roblox** uses the valid Roblox Player shortcut. **Edit command** opens a redesigned 960×820 modal window centred on the owner monitor (with app icon, EDITING COMMAND header and section cards) instead of a small in-page-looking dialog; the app picker adds category chips (All/Browsers/Communication/Games/Media/Productivity/Utilities/Other), grouped counts and a List / Compact 4-column icon view, with combined search/category filtering. Wake diagnostics only show for **near-miss** wake attempts (8 s, Hands-free page only — Home status is never overwritten; ambient speech is log-only). The speech bubble, compact wave and PTT volume bubble now follow the **active monitor** (foreground window, cursor fallback), so they are visible when the app is on a second screen; topmost is re-asserted and DPI changes re-fit.
 

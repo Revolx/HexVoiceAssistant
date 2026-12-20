@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.27.0",
+      "title": "Voice controls for media, volume and power - plus a mic-reactive speech bubble",
+      "changes": [
+        "Built-in media controls, no local AI or setup needed: Play, Pause, Play/pause, Next song / Skip song, Previous song, Stop music. Play Spotify (or Play any app) switches to that app and presses play; the commands use Windows' standard media keys and work offline.",
+        "System volume by voice: Volume up and Volume down in 10% steps, Mute, Unmute, and Set volume to 40% (exact) on the default output device. A clear notification and Home history entry show the new level; no audio is recorded or sent anywhere.",
+        "Power controls that always ask first: Sleep, Sign out, Restart and Shut down (Turn off PC). A themed confirmation warns that unsaved work may be lost; Restart and Shut down wait 5 seconds, and saying Cancel shutdown aborts them. Lock and Show desktop stay as before. Also: Take a screenshot saves the active screen to Pictures\\HexVoiceAssistant.",
+        "A new Voice controls card on the Commands page lists every built-in control (Media, Volume, Power, Apps) so you can discover them. System commands are built into the app - deterministic Windows controls, not a language model; app commands such as Switch to / Focus / Go to app and Close app work on running apps as before.",
+        "The floating speech bubble now visibly follows your microphone: the dot scope draws a live waveform from recent input levels instead of a fixed sine wave - quiet speech leaves a calm flat line, loud speech opens larger lit waves. The compact volume wave and the transcribing/processing shimmer are unchanged."
+      ]
+    },
+    {
       "version": "0.26.0",
       "title": "Running-app open/close, a proper command editor with app categories, quieter wake hints, and overlays on the right monitor",
       "changes": [
