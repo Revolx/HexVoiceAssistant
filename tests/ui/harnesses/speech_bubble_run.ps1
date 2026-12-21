@@ -154,12 +154,20 @@ try {
     # Session 1 is unrelated ambient speech ("hello there"): the discard is logged, but no wake diagnostic may
     # appear - Home status must stay the normal listening message.
     Check "unrelated ambient speech is discarded as no-wake" (Wait-DiscardCount 1 20)
+    # Open Hands-free at once so the quiet waiting state is inspected before the next session can mature. If a
+    # diagnostic is already visible it can only be the near-miss answer (it names the configured wake phrase "test"),
+    # never the ambient discard.
+    Check "Hands-free page opens" (Click-Button $ui "Hands-free")
+    Start-Sleep -Milliseconds 250
+    $earlyDiag = Find-TextContaining $ui 'did not start with the wake phrase'
+    Check "ambient no-wake shows no diagnostic on the Hands-free page" ($null -eq $earlyDiag -or $earlyDiag.Current.Name -like '*wake phrase "test"*')
+    Check "no speech bubble while waiting for the wake phrase" ([BubbleCap]::FindWindow($proc.Id, "Hands-free status") -eq [IntPtr]::Zero)
+    Check "no compact wave while waiting for the wake phrase" ([BubbleCap]::FindWindow($proc.Id, "Voice activity") -eq [IntPtr]::Zero)
+    Check "Home opens while waiting after the ambient discard" (Click-Button $ui "Home")
     Start-Sleep -Milliseconds 200
     Check "ambient no-wake leaves Home status normal (no wake diagnostic)" (($null -eq (Find-TextContaining $ui 'did not start with the wake phrase')) -and ($null -ne (Find-TextContaining $ui 'Hands-free listening')))
-    # Open Hands-free while the near-miss session is still warming up: the ambient discard must not show a diagnostic.
-    Check "Hands-free page opens" (Click-Button $ui "Hands-free")
-    Start-Sleep -Milliseconds 400
-    Check "ambient no-wake shows no diagnostic on the Hands-free page" ($null -eq (Find-TextContaining $ui 'did not start with the wake phrase'))
+    Check "Hands-free opens for the wake diagnostics" (Click-Button $ui "Hands-free")
+    Start-Sleep -Milliseconds 250
     # The fixture wake phrase is the risky one-word "test": the advisory tip must be visible.
     $tip = Wait-UiText $ui 'Tip: a short one-word wake phrase like "test"' 6
     Check "risky one-word wake phrase shows the advisory tip" ($null -ne $tip)
@@ -188,8 +196,6 @@ try {
     Check "pre-wake speech never appears anywhere in the UI" ($namesDuringDiag -notlike "*hello there*" -and $namesDuringDiag -notlike "*tests hello*") ($namesDuringDiag.Substring(0, [Math]::Min(500, $namesDuringDiag.Length)))
     $logDuring = Get-Content -Raw (Join-Path $data "logs\activity.log") -ErrorAction SilentlyContinue
     Check "both no-wake discards are logged without the pre-wake transcript" ((Get-DiscardCount) -ge 2 -and $logDuring -notlike "*hello there*" -and $logDuring -notlike "*tests hello*") $logDuring
-    Check "no speech bubble while waiting for the wake phrase" ([BubbleCap]::FindWindow($proc.Id, "Hands-free status") -eq [IntPtr]::Zero)
-    Check "no compact wave while waiting for the wake phrase" ([BubbleCap]::FindWindow($proc.Id, "Voice activity") -eq [IntPtr]::Zero)
     $speechH = Wait-Window $proc.Id "Hands-free status" 25
     Check "speech bubble appears after the wake phrase triggers a command" ($speechH -ne [IntPtr]::Zero)
     # A successful wake replaces the no-wake notice with the short positive confirmation.
