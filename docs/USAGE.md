@@ -501,8 +501,6 @@ Results are verified by reading the level back and shown in the tray notificatio
 
 ## System info and timers by voice
 
-## System info and timers by voice
-
 Read-only answers are shown in the tray notification and recorded in **Recent voice commands** on Home. Values are read locally at the moment you ask; nothing is sent anywhere, and values (including IP addresses) are never written to the activity log.
 
 | Say | Answer |
@@ -521,6 +519,15 @@ Read-only answers are shown in the tray notification and recorded in **Recent vo
 | **What's my computer name?**, **Computer name** | e.g. *This PC is named MATTSDESKTOP.* |
 | **How much disk space is left on D:?**, **Free space on the D drive**, **D drive free space** | e.g. *D: has 2.1 TB free of 3.7 TB.* for that drive; invalid letter / not-ready drives get clear messages |
 | **What's my screen resolution?**, **Screen resolution**, **What is my display resolution?** | e.g. *Display: 2560 × 1440 across 2 monitors.* (primary resolution + monitor count) |
+| **What's my GPU?**, **What GPU do I have?**, **What graphics card do I have?**, **Which graphics card do I have?**, **GPU name** | e.g. *GPU: NVIDIA GeForce RTX 3080 Ti (12 GB); Intel(R) UHD Graphics 750.* (all display-class adapters; VRAM per GPU when known; fallback *GPU information unavailable.*) |
+| **GPU usage**, **What's my GPU usage?**, **How busy is my GPU?**, **GPU utilization**, **GPU load** | e.g. *GPU usage is 10%.* (Windows PDH GPU Engine counters summed across adapters; if the first collect is only a baseline it waits ~300 ms and reads again; unavailable → *GPU usage is unavailable.*) |
+| **How much VRAM is in use?**, **VRAM usage**, **How much GPU memory is used?**, **GPU memory usage** | e.g. *VRAM: 4.9 GB of 12 GB used (41%).* (dedicated VRAM from the display-class registry + PDH GPU Adapter Memory dedicated use, summed across adapters; unavailable → *GPU memory usage is unavailable.*) |
+| **What's using my CPU?**, **Top processes**, **What's using the most CPU?**, **Which process is using CPU?**, **Top CPU processes** | e.g. *Top CPU: msedge (12%), Teams (4%), Spotify (1%).* — a local ~400 ms two-pass processor-time sample aggregated by process name, top 3, excluding Idle/System/Registry/own app; *I couldn't read CPU usage right now.* if there is no sample. |
+| **What's using my memory?**, **What's using my RAM?**, **Top memory processes**, **What's using the most memory?** | e.g. *Top memory: msedge (1.2 GB), Teams (900 MB), Spotify (500 MB).* — top 3 by working set from the System provider's process sample (aggregated by name; excludes system/own); unavailable → *I couldn't read memory usage right now.* |
+| **How many processes are running?**, **Process count**, **How many processes?** | e.g. *187 processes are running.* (live readable process count; singular handled) |
+| **List my drives**, **How much space is left on all drives?**, **How much space is left on my drives?**, **How much free space do I have?**, **All drives free space** | Summary plus **every ready drive**: e.g. *12 drives: 14.9 TB free of 31.8 TB total. C: 42 GB free of 464.6 GB; D: 2.1 TB free of 3.6 TB; …* (all drive letters, including mapped/network drives; not-ready drives skipped; can be a long history line) |
+| **How much RAM do I have?**, **How much memory do I have?**, **Total RAM**, **How much RAM is installed?**, **RAM size** | e.g. *31.8 GB of RAM installed (13.5 GB in use, 42%).* |
+| **What's my motherboard?**, **What motherboard do I have?**, **Which motherboard do I have?**, **Motherboard name** | e.g. *Motherboard: Micro-Star International Co., Ltd. · MPG Z590 GAMING EDGE WIFI (MS-7D07).* |
 
 **Timers (0.29.0).** Say **Set a timer for 5 minutes**, **Set timer for 30 seconds**, **Start a timer for 10 minutes**, **Set a timer for 1 hour 30 minutes**, **Timer for 2 minutes**, **Set a 5 minute timer**, or **Set a 30 second timer**. Hours/minutes/seconds combine, number words one–ninety and "a minute"/"half an hour" work too. The maximum is **24 hours** (longer requests are set to 24 hours with a message). Only one timer runs at a time: setting another **resets** it (*Timer reset for 5 minutes.*). Ask **Timer status** / **How much time is left on the timer?** (*Timer: 3 minutes 20 seconds left.*) or say **Cancel timer** / **Stop the timer**. When time is up, a notification sound plays, **Timer finished: 5 minutes** appears in Home history (and a tray balloon when Windows/app notifications are not suppressed by the open-mic bubble mode), and `TIMER_FIRED` is logged. Timers are **session-only** (closing the app drops them), continue while the assistant is stopped, and disappear on exit. There are no named, multiple or pause/resume timers. The **System** page also shows a live **Timers** card with the countdown and a **Cancel timer** button (0.30.0).
 
