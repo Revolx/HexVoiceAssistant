@@ -1076,6 +1076,44 @@ public sealed class VoiceAssistantService : IDisposable
         }
     }
 
+    // ----- System page timer accessors (0.30, small and self-contained): read status + cancel from the UI's Timers
+    // ----- card, using the same timer service/log/notify/history as the voice commands. -----
+
+    /// <summary>Snapshot of the single active voice timer (original duration + remaining), or null when none runs.</summary>
+    public SystemTimerService.TimerSnapshot? CurrentTimer => _timers.Current;
+
+    /// <summary>
+    /// Cancels the active timer from the System page's "Cancel timer" button. Mirrors saying "cancel timer": logs
+    /// TIMER_CANCELLED (or TIMER_CANCEL_NONE), notifies "Timer cancelled." and adds the same Home-history entry.
+    /// Returns false without notifying when no timer was active. Safe from the UI thread (SystemTimerService locks).
+    /// </summary>
+    public bool CancelTimerFromUi()
+    {
+        if (_disposed) return false;
+        if (!_timers.Cancel())
+        {
+            AppLog.Info("TIMER_CANCEL_NONE");
+            return false;
+        }
+        AppLog.Info("TIMER_CANCELLED");
+        Notify("Timer cancelled.");
+        RecordTimerHistory("Timer", "Timer cancelled", true);
+        return true;
+    }
+
+    /// <summary>
+    /// Test-only seam for the System page harness (HEXVOICE_E2E_SYSTEM_TIMER_SECONDS): starts the same single timer a
+    /// voice command would, so the Timers card can be exercised without the fake API. Never called otherwise.
+    /// </summary>
+    internal bool StartTimerForTest(TimeSpan duration)
+    {
+        if (_disposed || duration <= TimeSpan.Zero) return false;
+        _timers.Start(duration);
+        var seconds = ((long)Math.Round(duration.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        AppLog.Info("TIMER_STARTED seconds=" + seconds + " test=true");
+        return true;
+    }
+
     /// <summary>
     /// "minimize/minimise/hide <app>": minimize the best visible running window for a catalog-mapped or merely
     /// running app. No launch, no confirmation; ambiguous/not-running/minimize-error are clear handled failures.
