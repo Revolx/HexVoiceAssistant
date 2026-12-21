@@ -9,7 +9,7 @@ and the app turns what you said into an approved action — a built-in command, 
 Optional **Hands-free** mode listens for a wake phrase instead. Push-to-talk is the default; hands-free is strictly opt-in.
 It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package. Release notes and the full version-by-version changelog are kept in the docs: [Changelog and release notes](docs/UPDATES.md#whats-new-and-changelog).
 
-**Current version:** **0.32.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.33.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![Hex Voice Assistant main window in the Dark theme](docs/images/main-window.png)
 
@@ -59,7 +59,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.32.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
+1. Download **HexVoiceAssistant-0.33.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
    each release also includes SHA256SUMS.txt and LICENSE. Or [build it yourself](docs/DEVELOPMENT.md#build-test-and-publish).
 2. Run the EXE and accept the license. On first run, keep the default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) or choose a dedicated custom folder.
    The app installs per-user, creates Desktop and Start Menu shortcuts plus an Installed apps entry, then opens the installed copy.
@@ -68,7 +68,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 4. Keep the app current from **Updates → Check for updates**. You can also enable **Check for updates when this app opens** so verified updates download in the background
    and install when you fully exit, or use **Restart to update** to apply one immediately.
 
-> **SmartScreen:** v0.32.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
+> **SmartScreen:** v0.33.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
 > Verify the file's SHA-256 against SHA256SUMS.txt, then choose **More info → Run anyway**. In-app updates avoid the browser prompt; the real fix is trusted code signing.
 > See [Code signing and SmartScreen](docs/CODE_SIGNING.md) and [Troubleshooting](docs/TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 

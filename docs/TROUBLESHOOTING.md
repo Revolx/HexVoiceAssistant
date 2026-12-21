@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.32.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.33.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -33,7 +33,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.32.0**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.32.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.33.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -158,7 +158,7 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.32.0.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.33.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.

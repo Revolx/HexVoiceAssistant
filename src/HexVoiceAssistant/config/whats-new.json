@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.33.0",
+      "title": "Task Manager actions, voice info, screenshot settings and polish",
+      "changes": [
+        "Task Manager: search and end tasks",
+        "New: GPU, process and drive voice readouts",
+        "Screenshot settings and copy-to-clipboard choice",
+        "Disk activity graph and drive usage bars",
+        "Resize polish and bug fixes"
+      ]
+    },
+    {
       "version": "0.32.0",
       "title": "System dashboard, screenshot prompt and Settings cleanup",
       "changes": [
