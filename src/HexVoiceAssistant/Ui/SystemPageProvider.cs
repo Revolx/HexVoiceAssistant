@@ -63,7 +63,11 @@ public sealed record SystemPageSnapshot(
     string WindowsEdition = "",
     int CpuCores = 0,
     int CpuThreads = 0,
-    int CpuBaseMhz = 0);
+    int CpuBaseMhz = 0,
+    // 0.33: all readable processes (search source) + disk activity from PhysicalDisk(_Total) % Disk Time.
+    IReadOnlyList<ProcessSnapshot>? AllProcesses = null,
+    int? DiskActivityPercent = null,
+    bool DiskActivityAvailable = true);
 
 /// <summary>
 /// The System page's read-only data provider (unique to the System page; voice/PC info readouts elsewhere use their own provider).
@@ -73,7 +77,7 @@ public sealed record SystemPageSnapshot(
 /// </summary>
 public static class SystemPageProvider
 {
-    public static SystemPageSnapshot Capture(bool forceBrightnessRefresh = false)
+    public static SystemPageSnapshot Capture(bool forceBrightnessRefresh = false, bool forceProcessRefresh = false)
     {
         var now = DateTimeOffset.Now;
         var memory = ReadMemory();
@@ -85,7 +89,8 @@ public static class SystemPageProvider
         var drives = ReadDrivesCached(forceBrightnessRefresh);
         var gpus = ReadGpusCached();
         var gpu = ReadGpuLoad();
-        var processes = ReadProcessesCached(forceBrightnessRefresh);
+        var disk = ReadDiskActivity();
+        var processes = ReadProcessesCached(forceBrightnessRefresh || forceProcessRefresh);
         var about = ReadAboutCached();
         return new SystemPageSnapshot(
             CapturedAtLocal: now,
@@ -126,7 +131,10 @@ public static class SystemPageProvider
             WindowsEdition: about.WindowsEdition,
             CpuCores: about.Cores,
             CpuThreads: about.Threads,
-            CpuBaseMhz: about.BaseMhz);
+            CpuBaseMhz: about.BaseMhz,
+            AllProcesses: processes.All,
+            DiskActivityPercent: disk.Percent,
+            DiskActivityAvailable: disk.Available);
     }
 
     private static string SafeString(Func<string> read)
@@ -762,6 +770,61 @@ public static class SystemPageProvider
         }
     }
 
+    // ----- disk activity (PDH PhysicalDisk(_Total) % Disk Time; one collect per page tick; first is baseline) ----
+
+    private static readonly object DiskPdhGate = new();
+    private static bool _diskPdhAttempted;
+    private static IntPtr _diskPdhQuery;
+    private static IntPtr _diskCounter;
+    private static bool _diskCounterOk;
+    private static bool _diskCollectedOnce;
+
+    private static (int? Percent, bool Available) ReadDiskActivity()
+    {
+        lock (DiskPdhGate)
+        {
+            try
+            {
+                if (!_diskPdhAttempted)
+                {
+                    _diskPdhAttempted = true;
+                    try
+                    {
+                        if (PdhOpenQueryW(null, IntPtr.Zero, out var query) == 0 && query != IntPtr.Zero)
+                        {
+                            _diskPdhQuery = query;
+                            _diskCounterOk = PdhAddEnglishCounterW(query, @"\PhysicalDisk(_Total)\% Disk Time", IntPtr.Zero, out var counter) == 0;
+                            if (_diskCounterOk) _diskCounter = counter;
+                            else
+                            {
+                                PdhCloseQuery(query);
+                                _diskPdhQuery = IntPtr.Zero;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        _diskPdhQuery = IntPtr.Zero;
+                    }
+                }
+                if (_diskPdhQuery == IntPtr.Zero || !_diskCounterOk) return (null, false);
+                if (PdhCollectQueryData(_diskPdhQuery) != 0) return (null, false);
+                if (!_diskCollectedOnce)
+                {
+                    _diskCollectedOnce = true;
+                    return (null, true);
+                }
+                if (!TryReadPdhArray(_diskCounter, out var sum, out var anyValid, out _)) return (null, false);
+                if (!anyValid) return (null, true);
+                return (SystemMetrics.DiskActivityPercent(sum), true);
+            }
+            catch
+            {
+                return (null, false);
+            }
+        }
+    }
+
     // ----- processes: background sample every ~2 s (CPU% from TotalProcessorTime deltas, working set, PID) --------
 
     private const double ProcessSampleMilliseconds = 2000;
@@ -770,6 +833,7 @@ public static class SystemPageProvider
         string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
     private static readonly object ProcessGate = new();
     private static IReadOnlyList<ProcessSnapshot> _processRows = Array.Empty<ProcessSnapshot>();
+    private static IReadOnlyList<ProcessSnapshot> _processAllRows = Array.Empty<ProcessSnapshot>();
     private static int _processCount;
     private static bool _processCpuSampled;
     private static long _processSampleTicks;
@@ -777,15 +841,17 @@ public static class SystemPageProvider
     private static Dictionary<int, TimeSpan>? _processPrevious;
     private static DateTime _processSampleStartedAt;
 
-    private static (IReadOnlyList<ProcessSnapshot> Processes, int Count, bool CpuSampled) ReadProcessesCached(bool force)
+    private static (IReadOnlyList<ProcessSnapshot> Processes, IReadOnlyList<ProcessSnapshot> All, int Count, bool CpuSampled) ReadProcessesCached(bool force)
     {
         bool start = false;
         IReadOnlyList<ProcessSnapshot> rows;
+        IReadOnlyList<ProcessSnapshot> all;
         int count;
         bool sampled;
         lock (ProcessGate)
         {
             rows = _processRows;
+            all = _processAllRows;
             count = _processCount;
             sampled = _processCpuSampled;
             var elapsed = (Stopwatch.GetTimestamp() - _processSampleTicks) * 1000.0 / Stopwatch.Frequency;
@@ -796,7 +862,7 @@ public static class SystemPageProvider
             }
         }
         if (start) _ = Task.Run(SampleProcesses);
-        return (rows, count, sampled);
+        return (rows, all, count, sampled);
     }
 
     private static void SampleProcesses()
@@ -841,6 +907,7 @@ public static class SystemPageProvider
                 _processPrevious = current;
                 _processSampleStartedAt = started;
                 _processRows = chosen.Values.ToList();
+                _processAllRows = all;
                 _processCount = all.Count;
                 _processCpuSampled = previous is not null && previous.Count > 0;
                 _processSampleTicks = Stopwatch.GetTimestamp();

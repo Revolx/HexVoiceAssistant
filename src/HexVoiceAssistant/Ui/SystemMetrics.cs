@@ -334,6 +334,163 @@ public static class SystemMetrics
                FormatBytes(free) + " free of " + FormatBytes(total) + " total";
     }
 
+    // ----- 0.33: disk activity, process search/ranking, guarded process ending -------------------------------
+
+    /// <summary>Clamps a PhysicalDisk % Disk Time reading to 0..100; NaN/Infinity is unknown.</summary>
+    public static int? DiskActivityPercent(double rawPercent)
+    {
+        if (double.IsNaN(rawPercent) || double.IsInfinity(rawPercent)) return null;
+        return (int)Math.Round(Math.Clamp(rawPercent, 0.0, 100.0), MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>"12%" / "Measuring..." (no PDH sample yet) / "Disk activity unavailable".</summary>
+    public static string FormatDiskActivity(int? percent, bool available = true)
+    {
+        if (!available) return "Disk activity unavailable";
+        if (percent is null) return "Measuring...";
+        return Math.Clamp(percent.Value, 0, 100).ToString(CultureInfo.InvariantCulture) + "%";
+    }
+
+    /// <summary>
+    /// True when a process matches the search text: case-insensitive name substring or PID substring. "pid:1234" or
+    /// "pid 1234" searches by PID only; a numeric query matches either a name or a PID. Empty query matches all.
+    /// </summary>
+    public static bool ProcessMatchesQuery(ProcessSnapshot process, string? query)
+    {
+        var q = (query ?? string.Empty).Trim();
+        if (q.Length == 0) return true;
+        var pidText = process.Pid.ToString(CultureInfo.InvariantCulture);
+        if (q.StartsWith("pid:", StringComparison.OrdinalIgnoreCase)) return pidText.Contains(q[4..].Trim(), StringComparison.Ordinal);
+        if (q.StartsWith("pid ", StringComparison.OrdinalIgnoreCase)) return pidText.Contains(q[4..].Trim(), StringComparison.Ordinal);
+        if (q.All(char.IsDigit)) return pidText.Contains(q, StringComparison.Ordinal) || process.Name.Contains(q, StringComparison.OrdinalIgnoreCase);
+        return process.Name.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Filters all readable processes by name or PID (order preserved). Null/empty query returns the input.</summary>
+    public static IReadOnlyList<ProcessSnapshot> FilterProcesses(IReadOnlyList<ProcessSnapshot>? all, string? query)
+    {
+        if (all is null || all.Count == 0) return Array.Empty<ProcessSnapshot>();
+        var q = (query ?? string.Empty).Trim();
+        if (q.Length == 0) return all;
+        var result = new List<ProcessSnapshot>();
+        foreach (var process in all) if (ProcessMatchesQuery(process, q)) result.Add(process);
+        return result;
+    }
+
+    /// <summary>Sorts by CPU or memory (descending, stable tie-breakers) and takes at most <paramref name="take"/> rows.</summary>
+    public static IReadOnlyList<ProcessSnapshot> RankProcesses(IReadOnlyList<ProcessSnapshot>? processes, bool byMemory, int take)
+    {
+        if (processes is null || processes.Count == 0 || take <= 0) return Array.Empty<ProcessSnapshot>();
+        IEnumerable<ProcessSnapshot> ordered = byMemory
+            ? processes.OrderByDescending(p => p.WorkingSetBytes).ThenByDescending(p => p.CpuPercent).ThenBy(p => p.Pid)
+            : processes.OrderByDescending(p => p.CpuPercent).ThenByDescending(p => p.WorkingSetBytes).ThenBy(p => p.Pid);
+        return ordered.Take(take).ToList();
+    }
+
+    /// <summary>Filter by query, then rank and take N - the Processes card's top-12-within-matches selection.</summary>
+    public static IReadOnlyList<ProcessSnapshot> SelectTopProcesses(IReadOnlyList<ProcessSnapshot>? all, string? query, bool byMemory, int take) =>
+        RankProcesses(FilterProcesses(all, query), byMemory, take);
+
+    /// <summary>Safe single-line process name for log lines: keeps letters/digits/._- only, capped at 60 chars.</summary>
+    public static string SanitizeProcessName(string? name)
+    {
+        var raw = (name ?? string.Empty).Trim();
+        if (raw.Length == 0) return "unknown";
+        var chars = new char[Math.Min(raw.Length, 60)];
+        var n = 0;
+        foreach (var c in raw)
+        {
+            if (n >= chars.Length) break;
+            chars[n++] = char.IsLetterOrDigit(c) || c is '.' or '_' or '-' ? c : '_';
+        }
+        return n == 0 ? "unknown" : new string(chars, 0, n);
+    }
+
+    /// <summary>Human-readable process name for confirmation text (control characters stripped; "process" if blank).</summary>
+    public static string ProcessDisplayName(string? name)
+    {
+        var raw = (name ?? string.Empty).Trim();
+        if (raw.Length == 0) return "process";
+        var chars = raw.Where(c => !char.IsControl(c)).ToArray();
+        return chars.Length == 0 ? "process" : new string(chars);
+    }
+
+    private static readonly HashSet<string> ProtectedProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Idle", "System", "Registry", "smss", "csrss", "wininit", "services", "lsass", "winlogon",
+        "Memory Compression", "Secure System",
+    };
+
+    /// <summary>
+    /// Guard for the System page's End task: null when ending may proceed, otherwise a short reason
+    /// ("own_app", "system_pid", "protected"). Refuses this app, PID 0/4, core Windows processes by name, and
+    /// session-0 system processes.
+    /// </summary>
+    public static string? ProcessEndGuardReason(int pid, string? name, int sessionId, int ownPid)
+    {
+        if (ownPid > 0 && pid == ownPid) return "own_app";
+        if (pid is 0 or 4) return "system_pid";
+        var trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length > 0 && ProtectedProcessNames.Contains(trimmed)) return "protected";
+        if (sessionId == 0) return "protected";
+        return null;
+    }
+
+    /// <summary>"End msedge (PID 1234)? Unsaved work may be lost." - the danger-confirmation body.</summary>
+    public static string FormatProcessEndConfirmation(string? name, int pid) =>
+        "End " + ProcessDisplayName(name) + " (PID " + pid.ToString(CultureInfo.InvariantCulture) + ")? Unsaved work may be lost.";
+
+    public static string FormatProcessEndedLog(string? name, int pid) =>
+        "PROCESS_ENDED name=" + SanitizeProcessName(name) + " pid=" + pid.ToString(CultureInfo.InvariantCulture);
+
+    public static string FormatProcessEndDryRunLog(string? name, int pid) =>
+        "PROCESS_END_DRY_RUN name=" + SanitizeProcessName(name) + " pid=" + pid.ToString(CultureInfo.InvariantCulture);
+
+    public static string FormatProcessEndFailedLog(string? reason) =>
+        "PROCESS_END_FAILED reason=" + (string.IsNullOrWhiteSpace(reason) ? "unknown" : reason!.Trim());
+
+    /// <summary>User-facing status line for a failed/guarded End task.</summary>
+    public static string ProcessEndFailureText(string? reason, string? displayName, int pid)
+    {
+        var name = ProcessDisplayName(displayName);
+        return reason switch
+        {
+            "own_app" => "Can't end Hex Voice Assistant — it's this app.",
+            "system_pid" => "Can't end a core Windows system process (PID 0 or 4).",
+            "protected" => "Can't end " + name + " — it's a protected Windows process.",
+            "stale" => "That PID no longer belongs to " + name + ". Nothing was ended.",
+            "already_exited" => name + " (PID " + pid.ToString(CultureInfo.InvariantCulture) + ") has already exited.",
+            "access_denied" => "Access denied — Windows wouldn't let Hex end " + name + ".",
+            _ => "Windows didn't end " + name + ".",
+        };
+    }
+
+    /// <summary>
+    /// Guarded End-task flow with injectable probe/kill delegates (unit-tested with fakes; the UI passes real
+    /// Process probes/kill): probe -> already-exited/stale/guard checks -> dry-run (log only, NO kill) -> kill.
+    /// Exceptions from the kill delegate become short failure reasons; nothing escapes.
+    /// </summary>
+    public static ProcessEndAttempt AttemptEndProcess(int pid, string expectedName, int ownPid,
+        Func<int, ProcessEndProbe> probe, Action<int> kill, bool dryRun)
+    {
+        ProcessEndProbe info;
+        try { info = probe(pid); } catch { info = new ProcessEndProbe(false, null, -1); }
+        if (!info.Exists) return ProcessEndAttempt.Failed("already_exited");
+        if (!string.Equals(info.Name, expectedName, StringComparison.OrdinalIgnoreCase)) return ProcessEndAttempt.Failed("stale");
+        var guard = ProcessEndGuardReason(pid, info.Name, info.SessionId, ownPid);
+        if (guard is not null) return ProcessEndAttempt.Failed(guard);
+        if (dryRun) return new ProcessEndAttempt(true, true, null, FormatProcessEndDryRunLog(expectedName, pid));
+        try
+        {
+            kill(pid);
+        }
+        catch (UnauthorizedAccessException) { return ProcessEndAttempt.Failed("access_denied"); }
+        catch (System.ComponentModel.Win32Exception ex) { return ProcessEndAttempt.Failed(ex.NativeErrorCode == 5 ? "access_denied" : "kill_failed"); }
+        catch (InvalidOperationException) { return ProcessEndAttempt.Failed("already_exited"); }
+        catch { return ProcessEndAttempt.Failed("kill_failed"); }
+        return new ProcessEndAttempt(true, false, null, FormatProcessEndedLog(expectedName, pid));
+    }
+
     /// <summary>Per-process CPU share from a TotalProcessorTime delta: delta / elapsed / cores * 100, clamped 0..100.</summary>
     public static double ProcessCpuPercent(TimeSpan cpuDelta, TimeSpan elapsed, int processorCount)
     {
@@ -342,4 +499,13 @@ public static class SystemMetrics
         if (double.IsNaN(percent) || double.IsInfinity(percent)) return 0;
         return Math.Clamp(percent, 0.0, 100.0);
     }
+}
+
+/// <summary>What the End task guard saw for a PID (exists, current process name, session).</summary>
+public sealed record ProcessEndProbe(bool Exists, string? Name, int SessionId);
+
+/// <summary>Result of one guarded End task attempt: outcome + the single log line to write (if any).</summary>
+public sealed record ProcessEndAttempt(bool Success, bool DryRun, string? FailureReason, string? LogLine)
+{
+    public static ProcessEndAttempt Failed(string reason) => new(false, false, reason, "PROCESS_END_FAILED reason=" + reason);
 }

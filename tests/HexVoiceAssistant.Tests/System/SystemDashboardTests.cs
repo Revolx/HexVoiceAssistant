@@ -301,4 +301,212 @@ public class SystemDashboardTests
         Assert.Equal("Windows 10 Pro 26H2 · build 26300.10251", full.WindowsEdition);
         Assert.Equal(8, full.CpuCores);
     }
+
+    // ----- 0.33: disk activity, process search/ranking, guarded End task ---------------------------------------
+
+    [Theory]
+    [InlineData(0.083, 0)]
+    [InlineData(12.4, 12)]
+    [InlineData(12.5, 13)]
+    [InlineData(150.0, 100)]
+    [InlineData(-5.0, 0)]
+    public void DiskActivityPercent_ClampsAndRounds(double raw, int expected)
+    {
+        Assert.Equal(expected, SystemMetrics.DiskActivityPercent(raw));
+    }
+
+    [Fact]
+    public void DiskActivityPercent_NonFiniteIsUnknown_AndFormatFallsBack()
+    {
+        Assert.Null(SystemMetrics.DiskActivityPercent(double.NaN));
+        Assert.Null(SystemMetrics.DiskActivityPercent(double.PositiveInfinity));
+        Assert.Equal("Measuring...", SystemMetrics.FormatDiskActivity(null));
+        Assert.Equal("Disk activity unavailable", SystemMetrics.FormatDiskActivity(null, available: false));
+        Assert.Equal("37%", SystemMetrics.FormatDiskActivity(37));
+        Assert.Equal("100%", SystemMetrics.FormatDiskActivity(150));
+        Assert.Equal("0%", SystemMetrics.FormatDiskActivity(-3));
+    }
+
+    private static ProcessSnapshot P(string name, int pid, double cpu = 1, long ws = 10 * 1024 * 1024) => new(name, pid, cpu, ws);
+
+    [Fact]
+    public void ProcessMatchesQuery_ByNameOrPid_CaseInsensitive()
+    {
+        Assert.True(SystemMetrics.ProcessMatchesQuery(P("chrome", 1234), "Chrome"));
+        Assert.True(SystemMetrics.ProcessMatchesQuery(P("msedge", 1234), "EDGE"));
+        Assert.True(SystemMetrics.ProcessMatchesQuery(P("msedge", 1234), "234"));   // PID substring
+        Assert.True(SystemMetrics.ProcessMatchesQuery(P("msedge", 1234), "12"));    // numeric matches either
+        Assert.True(SystemMetrics.ProcessMatchesQuery(P("msedge", 1234), "pid:1234"));
+        Assert.True(SystemMetrics.ProcessMatchesQuery(P("msedge", 1234), "pid 123"));
+        Assert.True(SystemMetrics.ProcessMatchesQuery(P("msedge", 1234), "  "));    // empty/blank matches all
+        Assert.False(SystemMetrics.ProcessMatchesQuery(P("msedge", 1234), "firefox"));
+        Assert.False(SystemMetrics.ProcessMatchesQuery(P("msedge", 1234), "pid:999"));
+        Assert.False(SystemMetrics.ProcessMatchesQuery(P("123-notepad", 4321), "pid 123")); // PID-only syntax
+    }
+
+    [Fact]
+    public void FilterProcesses_FiltersAllRowsAndPreservesOrder_EmptyQueryReturnsInput()
+    {
+        var all = new[] { P("alpha", 100), P("beta", 200), P("alpha-helper", 300), P("gamma", 400) };
+        Assert.Empty(SystemMetrics.FilterProcesses(null, "a"));
+        Assert.Same(all, SystemMetrics.FilterProcesses(all, null));
+        Assert.Same(all, SystemMetrics.FilterProcesses(all, "  "));
+        Assert.Equal(new[] { "alpha", "alpha-helper" }, SystemMetrics.FilterProcesses(all, "ALPHA").Select(p => p.Name));
+        Assert.Equal(new[] { "beta" }, SystemMetrics.FilterProcesses(all, "20").Select(p => p.Name));
+        Assert.Equal(new[] { "alpha-helper" }, SystemMetrics.FilterProcesses(all, "300").Select(p => p.Name));
+        Assert.Empty(SystemMetrics.FilterProcesses(all, "zzz"));
+    }
+
+    [Fact]
+    public void RankProcesses_SortsByCpuOrMemory_AndTakesN()
+    {
+        var all = new[]
+        {
+            P("low", 1, cpu: 1, ws: 100), P("cpuTop", 2, cpu: 30, ws: 10), P("memTop", 3, cpu: 2, ws: 900),
+            P("cpuTie", 4, cpu: 30, ws: 500), P("mid", 5, cpu: 10, ws: 300),
+        };
+        // Equal CPU: the larger working set (cpuTie, 500) sorts before cpuTop (10) as the tie-breaker.
+        Assert.Equal(new[] { "cpuTie", "cpuTop" }, SystemMetrics.RankProcesses(all, byMemory: false, take: 2).Select(p => p.Name));
+        Assert.Equal(new[] { "memTop", "cpuTie", "mid" }, SystemMetrics.RankProcesses(all, byMemory: true, take: 3).Select(p => p.Name));
+        Assert.Empty(SystemMetrics.RankProcesses(null, false, 12));
+        Assert.Empty(SystemMetrics.RankProcesses(all, false, 0));
+    }
+
+    [Fact]
+    public void SelectTopProcesses_FiltersAllProcessesBeforeTop12Selection()
+    {
+        // 15 matching rows plus 40 unrelated: the top 12 *within matches* must be chosen, not from a pre-cut top list.
+        var all = new List<ProcessSnapshot>();
+        for (var i = 0; i < 40; i++) all.Add(P("other" + i, 1000 + i, cpu: 90 - i * 0.1, ws: 1));
+        for (var i = 0; i < 15; i++) all.Add(P("HexVoiceProcTest" + i, 5000 + i, cpu: i, ws: 1000 + i));
+        var top = SystemMetrics.SelectTopProcesses(all, "hexvoiceproc", byMemory: false, take: 12);
+        Assert.Equal(12, top.Count);
+        Assert.All(top, p => Assert.StartsWith("HexVoiceProcTest", p.Name));
+        Assert.Equal("HexVoiceProcTest14", top[0].Name);
+        Assert.Equal("HexVoiceProcTest3", top[11].Name);
+        var byMem = SystemMetrics.SelectTopProcesses(all, "hexvoiceproc", byMemory: true, take: 3);
+        Assert.Equal(3, byMem.Count);
+        Assert.Equal("HexVoiceProcTest14", byMem[0].Name);
+        Assert.Equal("HexVoiceProcTest13", byMem[1].Name);
+        Assert.Empty(SystemMetrics.SelectTopProcesses(all, "no-such-process", false, 12));
+    }
+
+    [Fact]
+    public void SanitizeProcessName_AndDisplayName_AreLogAndDialogSafe()
+    {
+        Assert.Equal("HexVoiceProcTest", SystemMetrics.SanitizeProcessName("HexVoiceProcTest"));
+        Assert.Equal("a_b_c", SystemMetrics.SanitizeProcessName("a b\tc"));
+        Assert.Equal("unknown", SystemMetrics.SanitizeProcessName("   "));
+        Assert.Equal(60, SystemMetrics.SanitizeProcessName(new string('x', 100)).Length);
+        Assert.Equal("msedge", SystemMetrics.ProcessDisplayName("  msedge  "));
+        Assert.Equal("process", SystemMetrics.ProcessDisplayName(null));
+        Assert.Equal("ab", SystemMetrics.ProcessDisplayName("a\u0001b"));
+    }
+
+    [Fact]
+    public void ProcessEndGuard_RefusesOwnApp_SystemPids_ProtectedNames_AndSession0()
+    {
+        Assert.Equal("own_app", SystemMetrics.ProcessEndGuardReason(4242, "HexVoiceAssistant", 1, ownPid: 4242));
+        Assert.Equal("system_pid", SystemMetrics.ProcessEndGuardReason(0, "Idle", 0, ownPid: 4242));
+        Assert.Equal("system_pid", SystemMetrics.ProcessEndGuardReason(4, "System", 0, ownPid: 4242));
+        foreach (var name in new[] { "Idle", "System", "Registry", "smss", "csrss", "wininit", "services", "lsass", "winlogon" })
+            Assert.Equal("protected", SystemMetrics.ProcessEndGuardReason(100, name, 1, ownPid: 4242));
+        Assert.Equal("protected", SystemMetrics.ProcessEndGuardReason(100, "WINLOGON", 1, ownPid: 4242));
+        Assert.Equal("protected", SystemMetrics.ProcessEndGuardReason(100, "someService", 0, ownPid: 4242));
+        Assert.Null(SystemMetrics.ProcessEndGuardReason(100, "msedge", 1, ownPid: 4242));
+        Assert.Null(SystemMetrics.ProcessEndGuardReason(100, "HexVoiceProcTest", 1, ownPid: 4242));
+    }
+
+    [Fact]
+    public void ProcessEndFormatters_UseSafeNameAndReadableConfirmation()
+    {
+        Assert.Equal("End msedge (PID 1234)? Unsaved work may be lost.", SystemMetrics.FormatProcessEndConfirmation("msedge", 1234));
+        Assert.Equal("PROCESS_ENDED name=msedge pid=1234", SystemMetrics.FormatProcessEndedLog("msedge", 1234));
+        Assert.Equal("PROCESS_END_DRY_RUN name=HexVoiceProcTest pid=77", SystemMetrics.FormatProcessEndDryRunLog("HexVoiceProcTest", 77));
+        Assert.Equal("PROCESS_END_FAILED reason=protected", SystemMetrics.FormatProcessEndFailedLog("protected"));
+        Assert.Equal("PROCESS_END_FAILED reason=unknown", SystemMetrics.FormatProcessEndFailedLog("  "));
+        Assert.Contains("Can't end Hex Voice Assistant", SystemMetrics.ProcessEndFailureText("own_app", "HexVoiceAssistant", 1));
+        Assert.Contains("protected", SystemMetrics.ProcessEndFailureText("protected", "winlogon", 1));
+        Assert.Contains("already exited", SystemMetrics.ProcessEndFailureText("already_exited", "msedge", 5));
+        Assert.Contains("Access denied", SystemMetrics.ProcessEndFailureText("access_denied", "msedge", 5));
+    }
+
+    [Fact]
+    public void AttemptEndProcess_DryRun_LogsAndNeverCallsKill()
+    {
+        var kills = new List<int>();
+        var attempt = SystemMetrics.AttemptEndProcess(900, "HexVoiceProcTest", 100,
+            pid => new ProcessEndProbe(true, "HexVoiceProcTest", 1), pid => kills.Add(pid), dryRun: true);
+        Assert.True(attempt.Success);
+        Assert.True(attempt.DryRun);
+        Assert.Equal("PROCESS_END_DRY_RUN name=HexVoiceProcTest pid=900", attempt.LogLine);
+        Assert.Empty(kills);
+    }
+
+    [Fact]
+    public void AttemptEndProcess_Success_CallsKillOnce_AndLogsProcessEnded()
+    {
+        var kills = new List<int>();
+        var attempt = SystemMetrics.AttemptEndProcess(900, "HexVoiceProcTest", 100,
+            pid => new ProcessEndProbe(true, "HexVoiceProcTest", 1), pid => kills.Add(pid), dryRun: false);
+        Assert.True(attempt.Success);
+        Assert.False(attempt.DryRun);
+        Assert.Equal(new[] { 900 }, kills);
+        Assert.Equal("PROCESS_ENDED name=HexVoiceProcTest pid=900", attempt.LogLine);
+    }
+
+    [Fact]
+    public void AttemptEndProcess_GuardsAndStaleRefusals_NeverCallKill()
+    {
+        var kills = 0;
+        void Kill(int pid) => kills++;
+        Assert.Equal("own_app", SystemMetrics.AttemptEndProcess(100, "HexVoiceAssistant", 100, _ => new ProcessEndProbe(true, "HexVoiceAssistant", 1), Kill, false).FailureReason);
+        Assert.Equal("system_pid", SystemMetrics.AttemptEndProcess(4, "System", 100, _ => new ProcessEndProbe(true, "System", 0), Kill, false).FailureReason);
+        Assert.Equal("protected", SystemMetrics.AttemptEndProcess(50, "winlogon", 100, _ => new ProcessEndProbe(true, "winlogon", 1), Kill, false).FailureReason);
+        Assert.Equal("protected", SystemMetrics.AttemptEndProcess(50, "someService", 100, _ => new ProcessEndProbe(true, "someService", 0), Kill, false).FailureReason);
+        var stale = SystemMetrics.AttemptEndProcess(50, "msedge", 100, _ => new ProcessEndProbe(true, "notepad", 1), Kill, false);
+        Assert.Equal("stale", stale.FailureReason);
+        Assert.Equal("PROCESS_END_FAILED reason=stale", stale.LogLine);
+        Assert.Equal("already_exited", SystemMetrics.AttemptEndProcess(50, "msedge", 100, _ => new ProcessEndProbe(false, null, -1), Kill, false).FailureReason);
+        Assert.Equal("already_exited", SystemMetrics.AttemptEndProcess(50, "msedge", 100, _ => throw new InvalidOperationException("gone"), Kill, false).FailureReason);
+        Assert.Equal(0, kills);
+    }
+
+    [Fact]
+    public void AttemptEndProcess_KillFailures_MapToShortReasons()
+    {
+        static ProcessEndProbe Alive(int pid) => new(true, "msedge", 1);
+        Assert.Equal("access_denied", SystemMetrics.AttemptEndProcess(50, "msedge", 100, Alive, _ => throw new UnauthorizedAccessException(), false).FailureReason);
+        Assert.Equal("access_denied", SystemMetrics.AttemptEndProcess(50, "msedge", 100, Alive, _ => throw new System.ComponentModel.Win32Exception(5), false).FailureReason);
+        Assert.Equal("kill_failed", SystemMetrics.AttemptEndProcess(50, "msedge", 100, Alive, _ => throw new System.ComponentModel.Win32Exception(87), false).FailureReason);
+        Assert.Equal("already_exited", SystemMetrics.AttemptEndProcess(50, "msedge", 100, Alive, _ => throw new InvalidOperationException(), false).FailureReason);
+        Assert.Equal("kill_failed", SystemMetrics.AttemptEndProcess(50, "msedge", 100, Alive, _ => throw new Exception("boom"), false).FailureReason);
+        var failed = SystemMetrics.AttemptEndProcess(50, "msedge", 100, Alive, _ => throw new UnauthorizedAccessException(), false);
+        Assert.False(failed.Success);
+        Assert.Equal("PROCESS_END_FAILED reason=access_denied", failed.LogLine);
+    }
+
+    [Fact]
+    public void Snapshot_033FieldsDefaultToEmpty_AndAcceptInjectedDiskAndAllProcesses()
+    {
+        var snapshot = new SystemPageSnapshot(
+            CapturedAtLocal: new DateTimeOffset(2026, 12, 21, 18, 30, 0, TimeSpan.FromHours(13)),
+            Uptime: TimeSpan.FromHours(3), MemoryUsedBytes: 14 * GiB, MemoryTotalBytes: 32 * GiB,
+            DriveName: "C:", DriveReady: true, DriveFreeBytes: 45 * GiB, DriveTotalBytes: 464 * GiB,
+            IPv4Addresses: Array.Empty<string>(), BatteryPresent: false, BatteryPercent: null, BatteryOnAc: false,
+            ComputerName: "DESKTOP-TEST", OperatingSystem: "Windows", Architecture: "X64", RuntimeVersion: ".NET 8.0",
+            AppVersion: "0.33.0", MonitorCount: 2, PrimaryDisplay: "2560 × 1440");
+        Assert.Null(snapshot.AllProcesses);
+        Assert.Null(snapshot.DiskActivityPercent);
+        Assert.True(snapshot.DiskActivityAvailable);
+        Assert.Equal("Measuring...", SystemMetrics.FormatDiskActivity(snapshot.DiskActivityPercent, snapshot.DiskActivityAvailable));
+        var all = new[] { P("chrome", 1234), P("notepad", 4321) };
+        var full = snapshot with { AllProcesses = all, DiskActivityPercent = 18, DiskActivityAvailable = true };
+        Assert.Same(all, full.AllProcesses);
+        Assert.Equal("18%", SystemMetrics.FormatDiskActivity(full.DiskActivityPercent, full.DiskActivityAvailable));
+        Assert.Equal(2, SystemMetrics.FilterProcesses(full.AllProcesses, "e").Count);
+        Assert.Equal("notepad", SystemMetrics.FilterProcesses(full.AllProcesses, "note").Single().Name);
+        var unavailable = snapshot with { DiskActivityAvailable = false };
+        Assert.Equal("Disk activity unavailable", SystemMetrics.FormatDiskActivity(unavailable.DiskActivityPercent, unavailable.DiskActivityAvailable));
+    }
 }
