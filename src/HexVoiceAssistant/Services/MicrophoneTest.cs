@@ -50,7 +50,8 @@ public static class MicrophoneTest
     internal const int AvgBytesPerSec = SampleRate * BlockAlign;
     internal const uint WaveMapper = unchecked((uint)-1);
     private const int MaxSecondsLimit = 15;
-    internal const double FakeRecordingSeconds = 4.5;
+    /// <summary>Default fake recording length; tests may lengthen it via HEXVOICE_MIC_TEST_FAKE_SECONDS (1-15 s) to absorb UIA polling latency.</summary>
+    internal static double FakeRecordingSeconds => double.TryParse(Environment.GetEnvironmentVariable("HEXVOICE_MIC_TEST_FAKE_SECONDS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? Math.Clamp(seconds, 1d, 15d) : 4.5d;
 
     public static bool IsFake => string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_MIC_TEST_FAKE"), "1", StringComparison.Ordinal);
 

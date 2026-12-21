@@ -41,7 +41,9 @@ internal interface ISystemActions
     bool ScheduleRestart(int seconds);
     string? SaveScreenshot();
     string? SaveScreenshotAllMonitors();
+    string? SaveScreenshotOfScreen(int screenIndex);
     bool CopyScreenshotToClipboard();
+    bool LaunchShareXRegion(string path, out string? error);
 }
 
 internal sealed class SystemActions : ISystemActions
@@ -342,11 +344,50 @@ internal sealed class SystemActions : ISystemActions
 
     public string? SaveScreenshotAllMonitors() => SaveScreenshotCore(allMonitors: true);
 
+    /// <summary>Captures the specific screen (0-based OS Screen.AllScreens order) regardless of the foreground window.</summary>
+    public string? SaveScreenshotOfScreen(int screenIndex)
+    {
+        try
+        {
+            var screens = Screen.AllScreens;
+            if (screenIndex < 0 || screenIndex >= screens.Length) return null;
+            var bounds = screens[screenIndex].Bounds;
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+            return SaveScreenshotBounds(bounds, allMonitors: false);
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or Win32Exception)
+        {
+            return null;
+        }
+    }
+
     private static string? SaveScreenshotCore(bool allMonitors)
     {
         try
         {
-            using var bitmap = CaptureScreenshotBitmap(allMonitors);
+            var bounds = ResolveScreenshotBounds(allMonitors);
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+            return SaveScreenshotBounds(bounds, allMonitors);
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    private static Rectangle ResolveScreenshotBounds(bool allMonitors)
+    {
+        if (allMonitors) return SystemInformation.VirtualScreen; // union of every monitor's bounds (gaps black)
+        var foreground = NativeMethods.GetForegroundWindow();
+        var screen = foreground != IntPtr.Zero ? Screen.FromHandle(foreground) : Screen.PrimaryScreen;
+        return (screen ?? Screen.PrimaryScreen)?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+    }
+
+    private static string? SaveScreenshotBounds(Rectangle bounds, bool allMonitors)
+    {
+        try
+        {
+            using var bitmap = CaptureScreenshotBounds(bounds);
             if (bitmap is null) return null;
             var directory = ScreenshotDirectory();
             Directory.CreateDirectory(directory);
@@ -365,22 +406,13 @@ internal sealed class SystemActions : ISystemActions
         }
     }
 
-    private static Bitmap? CaptureScreenshotBitmap(bool allMonitors)
+    private static Bitmap? CaptureScreenshotBitmap(bool allMonitors) => CaptureScreenshotBounds(ResolveScreenshotBounds(allMonitors));
+
+    private static Bitmap? CaptureScreenshotBounds(Rectangle bounds)
     {
         Bitmap? bitmap = null;
         try
         {
-            Rectangle bounds;
-            if (allMonitors)
-            {
-                bounds = SystemInformation.VirtualScreen; // union of every monitor's bounds (gaps black)
-            }
-            else
-            {
-                var foreground = NativeMethods.GetForegroundWindow();
-                var screen = foreground != IntPtr.Zero ? Screen.FromHandle(foreground) : Screen.PrimaryScreen;
-                bounds = (screen ?? Screen.PrimaryScreen)?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
-            }
             if (bounds.Width <= 0 || bounds.Height <= 0) return null;
             bitmap = new Bitmap(bounds.Width, bounds.Height);
             using (var graphics = Graphics.FromImage(bitmap))
@@ -393,6 +425,27 @@ internal sealed class SystemActions : ISystemActions
         {
             bitmap?.Dispose();
             return null;
+        }
+    }
+
+    /// <summary>Launches ShareX's fixed region-capture action (-RectangleRegion); never accepts user-supplied arguments.</summary>
+    public bool LaunchShareXRegion(string path, out string? error)
+    {
+        error = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path)) { error = "ShareX path is empty"; return false; }
+            if (!File.Exists(path)) { error = "ShareX wasn't found at " + path; return false; }
+            var startInfo = new ProcessStartInfo(path) { UseShellExecute = true };
+            startInfo.ArgumentList.Add("-RectangleRegion");
+            var process = Process.Start(startInfo);
+            if (process is null) { error = "Windows did not start ShareX"; return false; }
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            error = ex.Message;
+            return false;
         }
     }
 

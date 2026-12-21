@@ -772,6 +772,8 @@ internal sealed partial class MainForm
     {
         if (disposing)
         {
+            try { _dragPreviewImage?.Dispose(); } catch { }
+            _dragPreviewImage = null;
             if (_inputActivityInstalled && _inputActivity is not null)
             {
                 Application.RemoveMessageFilter(_inputActivity);

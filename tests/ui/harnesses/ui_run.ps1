@@ -162,19 +162,33 @@ try {
     Start-Sleep -Milliseconds 700
     Check "Hands-free title visible" ($null -ne (Find-ByName "Hands-free"))
 
-    # ----- Compact, wake-first Hands-free layout at the 1080x760 single-column size -----
+    # ----- Hands-free is now a compact listening page: mode, wake/stop phrases, privacy + pointer to Settings -----
     $pageBar = Find-ByName "Page scroll"
     $viewport = $pageBar.Current.BoundingRectangle
     $wakeBox = Find-Edit "Wake phrase"
     $stopBox = Find-Edit "Stop phrase"
     $saveBtn = Find-VisibleInvokable "Save phrases"
-    $micCombo = Find-Combo "Microphone source"
-    $bubbleToggleEarly = Find-CheckBox "Compact volume bubble (less intrusive)"
+    $privacyHead = Find-ByName "Privacy & audio"
+    $pointerHead = Find-ByName "Microphone, silence grace & bubble"
     $wakeTop = $wakeBox.Current.BoundingRectangle.Top
-    $micTop = $micCombo.Current.BoundingRectangle.Top
-    $bubbleTop = $bubbleToggleEarly.Current.BoundingRectangle.Top
-    Check "wake phrases are promoted above microphone and floating bubble in the single column" ($wakeTop -lt $micTop -and $wakeTop -lt $bubbleTop) ("wake=" + $wakeTop + " mic=" + $micTop + " bubble=" + $bubbleTop)
+    $privacyTop = $privacyHead.Current.BoundingRectangle.Top
+    $pointerTop = $pointerHead.Current.BoundingRectangle.Top
+    Check "wake phrases come before privacy and the Settings pointer in the single column" ($wakeTop -lt $privacyTop -and $privacyTop -lt $pointerTop) ("wake=" + $wakeTop + " privacy=" + $privacyTop + " pointer=" + $pointerTop)
     Check "wake/stop fields and Save phrases are above the fold at 1080x760" ($wakeBox.Current.BoundingRectangle.Top -ge $viewport.Top -and $stopBox.Current.BoundingRectangle.Bottom -le $viewport.Bottom -and $saveBtn.Current.BoundingRectangle.Bottom -le $viewport.Bottom) ("wakeTop=" + $wakeBox.Current.BoundingRectangle.Top + " stopBottom=" + $stopBox.Current.BoundingRectangle.Bottom + " saveBottom=" + $saveBtn.Current.BoundingRectangle.Bottom + " viewport=" + $viewport.Top + ".." + $viewport.Bottom)
+    Check "the moved microphone, silence grace and bubble controls are no longer on Hands-free" (($null -eq (Find-Slider "Silence grace")) -and ($null -eq (Find-CheckBox "Compact volume bubble (less intrusive)")) -and ($null -eq (Find-Combo "Microphone source")) -and ($null -eq (Find-ByName "Floating bubble")))
+    Check "Hands-free points to Settings for microphone, silence grace and bubble" (($null -ne (Find-ByName "Microphone, silence grace and bubble options are in Settings.")) -and ($null -ne (Find-VisibleInvokable "Open Settings")))
+
+    # ----- Settings is the home for the Microphone, Silence grace and Floating bubble cards (0.32) -----
+    Invoke-Visible "Open Settings" | Out-Null
+    Start-Sleep -Milliseconds 800
+    Check "the Hands-free pointer opens Settings" ($null -ne (Find-ByName "Listening, shortcuts, startup behavior and advanced tools."))
+    Check "Settings hosts the Microphone card (source + hear-yourself) even with hands-free off" (($null -ne (Find-ByName "Microphone")) -and ($null -ne (Find-Combo "Microphone source")) -and ($null -ne (Find-VisibleInvokable "Hear yourself back (5s)")))
+    Check "Settings hosts the Silence grace and Floating bubble cards" (($null -ne (Find-ByName "Silence grace")) -and ($null -ne (Find-ByName "Floating bubble")) -and ($null -ne (Find-CheckBox "Compact volume bubble (less intrusive)")) -and ($null -ne (Find-ByName "Listening bar position")))
+    $shortcutTop = (Find-ByName "Push-to-talk shortcut").Current.BoundingRectangle.Top
+    $micBodyTop = (Find-ByName "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle.Top
+    $graceBodyTop = (Find-ByName "How long Hex waits after you stop speaking before it ends the command. Raise it if Hex cuts you off.").Current.BoundingRectangle.Top
+    $bubbleBodyTop = (Find-ByName "What appears on screen when a command is triggered.").Current.BoundingRectangle.Top
+    Check "moved cards sit after the shortcuts card in order: Microphone, Silence grace, Floating bubble" ($shortcutTop -lt $micBodyTop -and $micBodyTop -lt $graceBodyTop -and $graceBodyTop -lt $bubbleBodyTop) ("shortcut=" + $shortcutTop + " mic=" + $micBodyTop + " grace=" + $graceBodyTop + " bubble=" + $bubbleBodyTop)
 
     # ----- Auto endpoint: the old 3-10 s preset buttons are replaced by a themed slider (250-10000 ms, 250 ms step) -----
     $graceSlider = Find-Slider "Silence grace"
@@ -186,6 +200,25 @@ try {
         Check "slider keyboard steps are 250 ms and 1 s" ($graceRange.Current.SmallChange -eq 250 -and $graceRange.Current.LargeChange -eq 1000) ("small=" + $graceRange.Current.SmallChange + " large=" + $graceRange.Current.LargeChange)
         Check "slider shows the current value (0.5 s) and range hint (0.25 s - 10 s)" (($null -ne (Find-ByName "0.5 s")) -and ($null -ne (Find-ByName "0.25 s - 10 s")))
     }
+
+    # Compact volume bubble toggle: off by default, saves immediately, and can be turned back off (now in Settings).
+    $volumeToggle = Find-CheckBox "Compact volume bubble (less intrusive)"
+    Check "compact volume bubble toggle exists in Settings" ($null -ne $volumeToggle)
+    Check "compact volume bubble toggle starts off" ($null -ne $volumeToggle -and $volumeToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq "Off")
+    if ($volumeToggle) {
+        Toggle-UiCheckbox $volumeToggle
+        Check "compact volume bubble toggle saves on" (Wait-Settings { param($s) $s.CompactVolumeBubble -eq $true })
+        Start-Sleep -Milliseconds 300
+        $volumeToggle = Find-CheckBox "Compact volume bubble (less intrusive)"
+        if ($volumeToggle) { Toggle-UiCheckbox $volumeToggle }
+        Check "compact volume bubble toggle saves off" (Wait-Settings { param($s) $s.CompactVolumeBubble -eq $false })
+        Start-Sleep -Milliseconds 300
+    }
+
+    # Back to Hands-free for the mode, consent and privacy checks below.
+    Invoke-Visible "Hands-free" | Out-Null
+    Start-Sleep -Milliseconds 600
+
 
     # ----- ONE hands-free mode control: the toggle owns enabling + consent; the audio explanation is Close-only -----
     $modeToggles = @()
@@ -222,20 +255,6 @@ try {
     Check "stop textbox default" ($null -ne (Find-Edit "Stop phrase") -and (Find-Edit "Stop phrase").GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -eq "stop listening")
     Check "start/stop buttons on page" (($null -ne (Find-VisibleInvokable "Start assistant")) -and ($null -ne (Find-VisibleInvokable "Stop assistant")))
     Check "privacy link present" ($null -ne (Find-VisibleInvokable "How hands-free handles audio"))
-
-    # Compact volume bubble toggle: off by default, saves immediately, and can be turned back off.
-    $volumeToggle = Find-CheckBox "Compact volume bubble (less intrusive)"
-    Check "compact volume bubble toggle exists" ($null -ne $volumeToggle)
-    Check "compact volume bubble toggle starts off" ($null -ne $volumeToggle -and $volumeToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq "Off")
-    if ($volumeToggle) {
-        Toggle-UiCheckbox $volumeToggle
-        Check "compact volume bubble toggle saves on" (Wait-Settings { param($s) $s.CompactVolumeBubble -eq $true })
-        Start-Sleep -Milliseconds 300
-        $volumeToggle = Find-CheckBox "Compact volume bubble (less intrusive)"
-        if ($volumeToggle) { Toggle-UiCheckbox $volumeToggle }
-        Check "compact volume bubble toggle saves off" (Wait-Settings { param($s) $s.CompactVolumeBubble -eq $false })
-        Start-Sleep -Milliseconds 300
-    }
 
     # Toggle on via BM_CLICK posted asynchronously so the modal consent dialog can be inspected.
     $toggleHwnd = [IntPtr]$modeToggle.Current.NativeWindowHandle
@@ -317,34 +336,41 @@ try {
     $afterChipCombo = Find-Combo "Microphone source"
     $afterChipView = (Find-ByName "Page scroll").Current.BoundingRectangle
     $afterChipRect = $afterChipCombo.Current.BoundingRectangle
-    Check "mic chip click opens Hands-free from Home" ($null -ne (Find-ByName "Wake-phrase commands with live captions."))
+    Check "mic chip click opens Settings from Home (where the Microphone card now lives)" ($null -ne (Find-ByName "Listening, shortcuts, startup behavior and advanced tools."))
     Check "mic chip click scrolls the Microphone card into view" ($afterChipRect.Top -ge $afterChipView.Top -and $afterChipRect.Bottom -le $afterChipView.Bottom) ("combo=" + $afterChipRect.Top + ".." + $afterChipRect.Bottom + " viewport=" + $afterChipView.Top + ".." + $afterChipView.Bottom)
     Check "mic chip click focuses the Microphone source combo" ($afterChipCombo.Current.HasKeyboardFocus) ("hasFocus=" + $afterChipCombo.Current.HasKeyboardFocus)
     $afterChip = Read-Settings
-    $startAfterChip = Find-VisibleInvokable "Start assistant"
-    Check "mic chip shortcut does not disturb assistant state or settings" ((($afterChip | ConvertTo-Json -Compress) -eq ($beforeChip | ConvertTo-Json -Compress)) -and $null -ne $startAfterChip -and $startAfterChip.Current.IsEnabled) ("mode=" + $afterChip.ActivationMode)
+    $micAfterChip = Find-Combo "Microphone source"
+    Check "mic chip shortcut does not disturb assistant state or settings" ((($afterChip | ConvertTo-Json -Compress) -eq ($beforeChip | ConvertTo-Json -Compress)) -and $null -ne $micAfterChip -and $micAfterChip.Current.IsEnabled) ("mode=" + $afterChip.ActivationMode)
 
     # Keyboard: Enter on the chip from Home and Space from Settings both activate the shortcut.
     Invoke-Visible "Home" | Out-Null
     Start-Sleep -Milliseconds 500
     $chipKey = Find-MicChip "Microphone off"
     $chipKeyHwnd = [IntPtr]$chipKey.Current.NativeWindowHandle
+    # A real keyboard user tabs to the chip first; after the click-path the focused combo now lives on the (hidden)
+    # Settings page, so explicitly focus the chip before testing Enter/Space activation.
+    try { $chipKey.SetFocus() } catch { }
+    Start-Sleep -Milliseconds 150
     [HexCap]::PostMessage($chipKeyHwnd, 0x0100, [IntPtr]0x0D, [IntPtr]0x001C0001) | Out-Null
     Start-Sleep -Milliseconds 120
     [HexCap]::PostMessage($chipKeyHwnd, 0x0101, [IntPtr]0x0D, [IntPtr]0xC01C0001) | Out-Null
-    Start-Sleep -Milliseconds 1100
-    $enterCombo = Find-Combo "Microphone source"
-    Check "Enter on the mic chip opens Hands-free and focuses the source combo" (($null -ne (Find-ByName "Wake-phrase commands with live captions.")) -and $enterCombo.Current.HasKeyboardFocus)
+    $enterCombo = $null; $enterFocus = $false; $d=(Get-Date).AddSeconds(4)
+    while((Get-Date) -lt $d){ $enterCombo = Find-Combo "Microphone source"; if($enterCombo -and $enterCombo.Current.HasKeyboardFocus){ $enterFocus = $true; break }; Start-Sleep -Milliseconds 150 }
+    $enterSettings = $null -ne (Find-ByName "Listening, shortcuts, startup behavior and advanced tools.")
+    Check "Enter on the mic chip opens Settings and focuses the source combo" ($enterSettings -and $enterFocus) ("settings=" + $enterSettings + " focus=" + $enterFocus)
     Invoke-Visible "Settings" | Out-Null
     Start-Sleep -Milliseconds 600
     $chipKey = Find-MicChip "Microphone off"
     $chipKeyHwnd = [IntPtr]$chipKey.Current.NativeWindowHandle
+    try { $chipKey.SetFocus() } catch { }
+    Start-Sleep -Milliseconds 150
     [HexCap]::PostMessage($chipKeyHwnd, 0x0100, [IntPtr]0x20, [IntPtr]0x00390001) | Out-Null
     Start-Sleep -Milliseconds 120
     [HexCap]::PostMessage($chipKeyHwnd, 0x0101, [IntPtr]0x20, [IntPtr]0xC0390001) | Out-Null
     Start-Sleep -Milliseconds 1100
     $spaceCombo = Find-Combo "Microphone source"
-    Check "Space on the mic chip opens Hands-free from Settings and focuses the source combo" (($null -ne (Find-ByName "Wake-phrase commands with live captions.")) -and $spaceCombo.Current.HasKeyboardFocus)
+    Check "Space on the mic chip from Settings keeps Settings and focuses the source combo" (($null -ne (Find-ByName "Listening, shortcuts, startup behavior and advanced tools.")) -and $spaceCombo.Current.HasKeyboardFocus)
 
     Invoke-Visible "Updates" | Out-Null; Start-Sleep -Milliseconds 600
     Check "updates hint is the same whether running or stopped" ($null -ne (Find-ByName "You can check for updates while the assistant is running. Updates are downloaded from GitHub Releases and verified before they run."))
@@ -361,7 +387,9 @@ try {
     Invoke-Visible "Save phrases" | Out-Null
     $s = Wait-Settings { param($x) $x.WakePhrase -eq "hey jarvis" -and $x.StopPhrase -eq "stop now" }
     Check "phrase edits saved" $s (Read-Settings | ConvertTo-Json -Compress)
-    # ----- Silence grace slider: UIA RangeValue sets 7 s (7000 ms) and saves immediately -----
+    # ----- Silence grace slider (now in Settings): UIA RangeValue sets 7 s (7000 ms) and saves immediately -----
+    Invoke-Visible "Settings" | Out-Null
+    Start-Sleep -Milliseconds 700
     $graceSlider = Find-Slider "Silence grace"
     Check "grace slider is present before editing" ($null -ne $graceSlider)
     if ($graceSlider) {
@@ -397,6 +425,8 @@ try {
         $s = Wait-Settings { param($x) $x.SilenceGraceMilliseconds -eq 7000 }
         Check "slider can be set back to 7 s" $s (Read-Settings | ConvertTo-Json -Compress)
     }
+    Invoke-Visible "Hands-free" | Out-Null
+    Start-Sleep -Milliseconds 700
     # ----- Risky one-word wake phrase: advisory tip only (saving is never blocked), clears on reset -----
     $tipText = 'Tip: a short one-word wake phrase like "test" can be matched by ordinary speech; a distinctive two-word phrase works best.'
     Check "no wake-phrase tip for the default two-word wake phrase" ($null -eq (Find-ByName $tipText))

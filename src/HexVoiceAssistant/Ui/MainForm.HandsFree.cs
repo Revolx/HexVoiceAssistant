@@ -15,6 +15,7 @@ internal sealed partial class MainForm
     private readonly ModernButton _resetPhrasesButton = new() { Text = "Reset defaults", Kind = ButtonKind.Link, Size = new Size(118, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _privacyInfoButton = new() { Text = "How hands-free handles audio", Kind = ButtonKind.Link, Size = new Size(210, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _startupSettingsButton = new() { Text = "Startup settings", Kind = ButtonKind.Link, Size = new Size(112, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _openSettingsFromHandsFreeButton = new() { Text = "Open Settings", Kind = ButtonKind.Link, Size = new Size(112, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernSlider _silenceGraceSlider = new()
     {
         Minimum = HandsFreeSettings.MinSilenceGraceMilliseconds,
@@ -73,20 +74,21 @@ internal sealed partial class MainForm
     }
 
     /// <summary>
-    /// Header shortcut: the microphone status chip jumps to the Hands-free page, scrolls the Microphone card into
-    /// view and focuses the microphone source picker. It never starts/stops the assistant or changes settings.
+    /// Header shortcut: the microphone status chip jumps to Settings (where the Microphone card now lives), scrolls
+    /// the Microphone card into view and focuses the microphone source picker. It never starts/stops the assistant
+    /// or changes settings.
     /// </summary>
     private void OpenMicrophoneSettingsFromHeader()
     {
         if (IsDisposed || _shutdownStarted) return;
-        ShowPage("Hands-free");
+        ShowPage("Settings");
         RevealMicrophoneSettings();
     }
 
     private void RevealMicrophoneSettings()
     {
         if (IsDisposed || _microphoneCard is null || _micSourceCombo is null) return;
-        if (!_pages.TryGetValue("Hands-free", out var page) || !page.Visible || page.IsDisposed) return;
+        if (!_pages.TryGetValue("Settings", out var page) || !page.Visible || page.IsDisposed) return;
         // Top is relative to the parent card grid, not the scrolling page: sum the offsets up to the page so the
         // "is the card already visible?" test and the scroll target both use viewport coordinates.
         var cardTop = 0;
@@ -167,7 +169,7 @@ internal sealed partial class MainForm
         AddAutoRow(modeLayout, signInRow);
         grid.AddCard(modeCard);
 
-        // ----- wake and stop phrases: directly after the mode card so they stay in the top area, above mic/bubble -----
+        // ----- wake and stop phrases: directly after the mode card so they stay in the top area -----
         var phraseCard = new CardPanel { Height = 250, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var phraseLayout = NewCardLayout(phraseCard);
         AddCompactCardTitle(phraseLayout, "Wake and stop phrases", "Saved changes apply the next time the assistant starts.");
@@ -202,19 +204,46 @@ internal sealed partial class MainForm
         AddAutoRow(phraseLayout, MakeButtonRow(_savePhrasesButton, _resetPhrasesButton));
         grid.AddCard(phraseCard);
 
-        // ----- microphone (built in MainForm.Microphone.cs) -----
-        var microphoneCard = BuildMicrophoneCard();
-        grid.AddCard(microphoneCard);
+        // ----- privacy links card (last in the logical order) -----
+        var privacyCard = new CardPanel { Height = 130, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var privacyLayout = NewCardLayout(privacyCard);
+        AddCompactCardTitle(privacyLayout, "Privacy & audio", "Audio is processed locally on this PC. Pre-wake speech is discarded, transcripts are not saved, and the microphone stays open only while hands-free is on and the assistant is running.", 34);
+        _privacyInfoButton.Click += (_, _) => ShowHandsFreeInfo();
+        AddAutoRow(privacyLayout, MakeButtonRow(_privacyInfoButton));
+        grid.AddCard(privacyCard);
 
-        // ----- silence grace card (auto-endpoint slider: 0.25 s - 10 s, 0.75 s by default) -----
+        // ----- pointer to Settings: microphone, silence grace and the floating-bubble options moved there in 0.32 -----
+        var settingsPointer = new CardPanel { Height = 112, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var settingsPointerLayout = NewCardLayout(settingsPointer);
+        AddCompactCardTitle(settingsPointerLayout, "Microphone, silence grace & bubble", "Microphone, silence grace and bubble options are in Settings.", 20);
+        _openSettingsFromHandsFreeButton.Click += (_, _) => ShowPage("Settings");
+        AddAutoRow(settingsPointerLayout, MakeButtonRow(_openSettingsFromHandsFreeButton));
+        grid.AddCard(settingsPointer);
+
+        // The single column keeps the logical reading order (mode, phrases, privacy, Settings pointer). On wide
+        // screens the two-column grid pairs them: mode | phrases, privacy | pointer.
+        grid.SetWideOrder(modeCard, phraseCard, privacyCard, settingsPointer);
+
+        page.Controls.Add(grid);
+
+        _wakePhraseBox.Text = _settings.WakePhrase;
+        _stopPhraseBox.Text = _settings.StopPhrase;
+    }
+
+    /// <summary>Silence grace card, moved from the Hands-free page to Settings in 0.32. The slider keeps its handlers/state.</summary>
+    private CardPanel BuildSilenceGraceCard()
+    {
         var graceCard = new CardPanel { Height = 156, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var graceLayout = NewCardLayout(graceCard);
         AddCompactCardTitle(graceLayout, "Silence grace", "How long Hex waits after you stop speaking before it ends the command. Raise it if Hex cuts you off.");
         _silenceGraceSlider.ValueChanged += OnSilenceGraceChanged;
         AddAutoRow(graceLayout, _silenceGraceSlider);
-        grid.AddCard(graceCard);
+        return graceCard;
+    }
 
-        // ----- floating bubble card -----
+    /// <summary>Floating bubble card (compact toggle + listening-bar positions + note), moved from Hands-free to Settings in 0.32.</summary>
+    private CardPanel BuildFloatingBubbleCard()
+    {
         var bubbleCard = new CardPanel { Height = 270, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var bubbleLayout = NewCardLayout(bubbleCard);
         AddCompactCardTitle(bubbleLayout, "Floating bubble", "What appears on screen when a command is triggered.");
@@ -260,25 +289,7 @@ internal sealed partial class MainForm
         positionNote.Height = 20;
         positionNote.Margin = new Padding(0, 0, 0, 0);
         AddAutoRow(bubbleLayout, positionNote);
-        grid.AddCard(bubbleCard);
-
-        // ----- privacy links card (last in the logical order) -----
-        var privacyCard = new CardPanel { Height = 130, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        var privacyLayout = NewCardLayout(privacyCard);
-        AddCompactCardTitle(privacyLayout, "Privacy & audio", "Audio is processed locally on this PC. Pre-wake speech is discarded, transcripts are not saved, and the microphone stays open only while hands-free is on and the assistant is running.", 34);
-        _privacyInfoButton.Click += (_, _) => ShowHandsFreeInfo();
-        AddAutoRow(privacyLayout, MakeButtonRow(_privacyInfoButton));
-        grid.AddCard(privacyCard);
-
-        // The single column keeps the logical reading order (mode, phrases, microphone, silence grace, floating
-        // bubble, privacy). On wide screens the two-column grid packs the short cards together so 1080p fits:
-        // mode | phrases, microphone | floating bubble, silence grace | privacy.
-        grid.SetWideOrder(modeCard, phraseCard, microphoneCard, bubbleCard, graceCard, privacyCard);
-
-        page.Controls.Add(grid);
-
-        _wakePhraseBox.Text = _settings.WakePhrase;
-        _stopPhraseBox.Text = _settings.StopPhrase;
+        return bubbleCard;
     }
 
     private static void AddCompactCardTitle(TableLayoutPanel layout, string title, string description, int descriptionHeight = 20)

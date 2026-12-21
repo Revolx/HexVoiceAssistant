@@ -8,6 +8,15 @@ using System.Windows.Forms;
 
 namespace HexVoiceAssistant;
 
+/// <summary>One ready drive row for the Storage card (letter, label, kind, free/total bytes).</summary>
+public sealed record DriveSnapshot(string Name, string VolumeLabel, string Kind, bool IsSystem, bool Ready, long FreeBytes, long TotalBytes);
+
+/// <summary>One graphics adapter from the display-class registry key (name, driver version, dedicated VRAM).</summary>
+public sealed record GpuSnapshot(string Name, string DriverVersion, long DedicatedMemoryBytes);
+
+/// <summary>One process row for the Processes card (name, PID, CPU share of all cores, working set).</summary>
+public sealed record ProcessSnapshot(string Name, int Pid, double CpuPercent, long WorkingSetBytes);
+
 /// <summary>
 /// One read-only, point-in-time reading of this PC for the System page. All values are local; nothing is logged.
 /// </summary>
@@ -37,7 +46,24 @@ public sealed record SystemPageSnapshot(
     bool CpuAvailable = true,
     // 0.31: read-only DDC/CI monitor brightness (cached ~5 s, read in the background).
     int? BrightnessPercent = null,
-    bool BrightnessAvailable = true);
+    bool BrightnessAvailable = true,
+    // 0.32: all ready drives, GPU adapters + live GPU counters, top processes, richer hardware facts.
+    // Defaults keep older construction sites compiling; null lists mean "not captured".
+    IReadOnlyList<DriveSnapshot>? Drives = null,
+    IReadOnlyList<GpuSnapshot>? Gpus = null,
+    int? GpuUsagePercent = null,
+    bool GpuUsageAvailable = true,
+    long? GpuMemoryUsedBytes = null,
+    bool GpuMemoryAvailable = true,
+    IReadOnlyList<ProcessSnapshot>? Processes = null,
+    int ProcessCount = 0,
+    bool ProcessCpuSampled = false,
+    string Motherboard = "",
+    string Bios = "",
+    string WindowsEdition = "",
+    int CpuCores = 0,
+    int CpuThreads = 0,
+    int CpuBaseMhz = 0);
 
 /// <summary>
 /// The System page's read-only data provider (unique to the System page; voice/PC info readouts elsewhere use their own provider).
@@ -56,6 +82,11 @@ public static class SystemPageProvider
         var monitors = ReadMonitors();
         var cpu = ReadCpuUsage();
         var brightness = ReadBrightness(forceBrightnessRefresh);
+        var drives = ReadDrivesCached(forceBrightnessRefresh);
+        var gpus = ReadGpusCached();
+        var gpu = ReadGpuLoad();
+        var processes = ReadProcessesCached(forceBrightnessRefresh);
+        var about = ReadAboutCached();
         return new SystemPageSnapshot(
             CapturedAtLocal: now,
             Uptime: TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64)),
@@ -80,7 +111,22 @@ public static class SystemPageProvider
             CpuName: ReadCpuName(),
             CpuAvailable: cpu.Available,
             BrightnessPercent: brightness.Percent,
-            BrightnessAvailable: brightness.Available);
+            BrightnessAvailable: brightness.Available,
+            Drives: drives,
+            Gpus: gpus,
+            GpuUsagePercent: gpu.UsagePercent,
+            GpuUsageAvailable: gpu.UsageAvailable,
+            GpuMemoryUsedBytes: gpu.MemoryUsedBytes,
+            GpuMemoryAvailable: gpu.MemoryAvailable,
+            Processes: processes.Processes,
+            ProcessCount: processes.Count,
+            ProcessCpuSampled: processes.CpuSampled,
+            Motherboard: about.Motherboard,
+            Bios: about.Bios,
+            WindowsEdition: about.WindowsEdition,
+            CpuCores: about.Cores,
+            CpuThreads: about.Threads,
+            CpuBaseMhz: about.BaseMhz);
     }
 
     private static string SafeString(Func<string> read)
@@ -446,6 +492,476 @@ public static class SystemPageProvider
             {
                 try { DestroyPhysicalMonitors(count, monitors); } catch { }
             }
+        }
+    }
+
+    // ----- all ready drives (cached ~5 s; network drives can be slow to stat) ----------------------------------------
+
+    private const double DrivesCacheMilliseconds = 5000;
+    private static readonly object DrivesGate = new();
+    private static IReadOnlyList<DriveSnapshot>? _drivesCache;
+    private static long _drivesCacheTicks;
+
+    private static IReadOnlyList<DriveSnapshot> ReadDrivesCached(bool force)
+    {
+        lock (DrivesGate)
+        {
+            var elapsed = _drivesCache is null ? double.MaxValue : (Stopwatch.GetTimestamp() - _drivesCacheTicks) * 1000.0 / Stopwatch.Frequency;
+            if (_drivesCache is not null && !force && elapsed < DrivesCacheMilliseconds) return _drivesCache;
+            IReadOnlyList<DriveSnapshot> result;
+            try { result = ReadDrives(); }
+            catch { result = _drivesCache ?? Array.Empty<DriveSnapshot>(); }
+            _drivesCache = result;
+            _drivesCacheTicks = Stopwatch.GetTimestamp();
+            return result;
+        }
+    }
+
+    private static IReadOnlyList<DriveSnapshot> ReadDrives()
+    {
+        var list = new List<DriveSnapshot>();
+        string? systemName = null;
+        try { systemName = ReadSystemDrive().Name; } catch { }
+        try
+        {
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (!drive.IsReady) continue;
+                    var name = drive.Name.TrimEnd('\\');
+                    if (name.Length == 0) continue;
+                    var label = string.Empty;
+                    try { label = drive.VolumeLabel?.Trim() ?? string.Empty; } catch { }
+                    var kind = drive.DriveType switch
+                    {
+                        DriveType.Fixed => "Fixed",
+                        DriveType.Network => "Network",
+                        DriveType.Removable => "Removable",
+                        DriveType.CDRom => "CD/DVD",
+                        DriveType.Ram => "RAM disk",
+                        _ => drive.DriveType.ToString(),
+                    };
+                    var total = Math.Max(0L, drive.TotalSize);
+                    var free = Math.Clamp(drive.AvailableFreeSpace, 0L, total);
+                    var isSystem = !string.IsNullOrEmpty(systemName) && string.Equals(name, systemName, StringComparison.OrdinalIgnoreCase);
+                    list.Add(new DriveSnapshot(name, label, kind, isSystem, true, free, total));
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return list.OrderBy(d => d.IsSystem ? 0 : 1).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // ----- GPU adapters from the display-class registry key, and live GPU counters via PDH -------------------------
+
+    private sealed record AboutInfo(string Motherboard, string Bios, string WindowsEdition, int Cores, int Threads, int BaseMhz);
+
+    private const string DisplayClassRegistryPath = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    private static readonly object GpuRegistryGate = new();
+    private static IReadOnlyList<GpuSnapshot>? _gpusCache;
+
+    private static IReadOnlyList<GpuSnapshot> ReadGpusCached()
+    {
+        lock (GpuRegistryGate)
+        {
+            if (_gpusCache is not null) return _gpusCache;
+            IReadOnlyList<GpuSnapshot> result;
+            try { result = ReadGpus(); }
+            catch { result = Array.Empty<GpuSnapshot>(); }
+            _gpusCache = result;
+            return result;
+        }
+    }
+
+    private static IReadOnlyList<GpuSnapshot> ReadGpus()
+    {
+        var list = new List<GpuSnapshot>();
+        try
+        {
+            using var root = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(DisplayClassRegistryPath);
+            if (root is null) return Array.Empty<GpuSnapshot>();
+            foreach (var keyName in root.GetSubKeyNames())
+            {
+                if (keyName.Length != 4 || !int.TryParse(keyName, NumberStyles.None, CultureInfo.InvariantCulture, out _)) continue;
+                try
+                {
+                    using var key = root.OpenSubKey(keyName);
+                    if (key is null) continue;
+                    var description = (key.GetValue("DriverDesc") as string)?.Trim();
+                    if (string.IsNullOrWhiteSpace(description)) continue;
+                    var driver = (key.GetValue("DriverVersion") as string)?.Trim() ?? string.Empty;
+                    long dedicated = 0;
+                    try
+                    {
+                        // The display-class key stores this as a value *named* "HardwareInformation.qwMemorySize"
+                        // (64-bit dedicated VRAM; the 32-bit HardwareInformation.MemorySize is wrong for 12 GB cards).
+                        var raw = key.GetValue("HardwareInformation.qwMemorySize");
+                        if (raw is long l) dedicated = l;
+                        else if (raw is int i) dedicated = i;
+                        else if (raw is ulong ul && ul <= long.MaxValue) dedicated = (long)ul;
+                        else if (raw is not null) long.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out dedicated);
+                    }
+                    catch { }
+                    list.Add(new GpuSnapshot(description, driver, Math.Max(0, dedicated)));
+                }
+                catch { }
+            }
+        }
+        catch { }
+        // Largest dedicated VRAM first (the discrete GPU), then by name; integrated adapters report 0 dedicated bytes.
+        return list.OrderByDescending(g => g.DedicatedMemoryBytes).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static readonly object GpuPdhGate = new();
+    private static bool _gpuPdhAttempted;
+    private static IntPtr _gpuPdhQuery;
+    private static IntPtr _gpuEngineCounter;
+    private static IntPtr _gpuMemoryCounter;
+    private static bool _gpuEngineCounterOk;
+    private static bool _gpuMemoryCounterOk;
+    private static bool _gpuPdhCollectedOnce;
+
+    private const uint PdhFmtDouble = 0x00000200;
+    private const uint PdhMoreData = 0x800007D2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PdhFormattedCounterValue
+    {
+        public uint CStatus;
+        public double DoubleValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PdhFormattedCounterValueItem
+    {
+        public IntPtr Name;
+        public PdhFormattedCounterValue Value;
+    }
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhOpenQueryW(string? dataSource, IntPtr userData, out IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhAddEnglishCounterW(IntPtr query, string fullCounterPath, IntPtr userData, out IntPtr counter);
+    [DllImport("pdh.dll")]
+    private static extern uint PdhCollectQueryData(IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhGetFormattedCounterArrayW(IntPtr counter, uint format, ref uint bufferSize, ref uint itemCount, IntPtr buffer);
+    [DllImport("pdh.dll")]
+    private static extern uint PdhCloseQuery(IntPtr query);
+
+    /// <summary>
+    /// Live GPU load from PDH: sums every instance of \GPU Engine(*)\Utilization Percentage (aggregate, clamped to
+    /// 100) and every instance of \GPU Adapter Memory(*)\Dedicated Usage (bytes). One query is opened lazily and
+    /// collected once per page tick. The first collect is only a baseline, so the first reading is "Measuring...";
+    /// missing counter sets (no GPU) report unavailable instead of throwing. No per-adapter LUID mapping is attempted:
+    /// adapter names/VRAM come from the registry and the two counter sums are across all adapters.
+    /// </summary>
+    private static (int? UsagePercent, bool UsageAvailable, long? MemoryUsedBytes, bool MemoryAvailable) ReadGpuLoad()
+    {
+        lock (GpuPdhGate)
+        {
+            try
+            {
+                if (!_gpuPdhAttempted)
+                {
+                    _gpuPdhAttempted = true;
+                    InitGpuPdh();
+                }
+                if (_gpuPdhQuery == IntPtr.Zero) return (null, false, null, false);
+                if (PdhCollectQueryData(_gpuPdhQuery) != 0) return (null, false, null, false);
+                if (!_gpuPdhCollectedOnce)
+                {
+                    _gpuPdhCollectedOnce = true;
+                    return (null, _gpuEngineCounterOk, null, _gpuMemoryCounterOk);
+                }
+
+                var usageAvailable = _gpuEngineCounterOk;
+                int? usage = null;
+                if (usageAvailable && TryReadPdhArray(_gpuEngineCounter, out var engineSum, out var engineValid, out _))
+                {
+                    if (engineValid) usage = SystemMetrics.GpuUsagePercent(engineSum);
+                }
+                else if (usageAvailable)
+                {
+                    usageAvailable = false;
+                }
+
+                var memoryAvailable = _gpuMemoryCounterOk;
+                long? memoryUsed = null;
+                if (memoryAvailable && TryReadPdhArray(_gpuMemoryCounter, out var memorySum, out var memoryValid, out _))
+                {
+                    if (memoryValid) memoryUsed = (long)Math.Round(Math.Max(0.0, memorySum), MidpointRounding.AwayFromZero);
+                }
+                else if (memoryAvailable)
+                {
+                    memoryAvailable = false;
+                }
+
+                return (usage, usageAvailable, memoryUsed, memoryAvailable);
+            }
+            catch
+            {
+                return (null, false, null, false);
+            }
+        }
+    }
+
+    private static void InitGpuPdh()
+    {
+        try
+        {
+            if (PdhOpenQueryW(null, IntPtr.Zero, out var query) != 0 || query == IntPtr.Zero) return;
+            _gpuPdhQuery = query;
+            _gpuEngineCounterOk = PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out var engine) == 0;
+            if (_gpuEngineCounterOk) _gpuEngineCounter = engine;
+            _gpuMemoryCounterOk = PdhAddEnglishCounterW(query, @"\GPU Adapter Memory(*)\Dedicated Usage", IntPtr.Zero, out var memory) == 0;
+            if (_gpuMemoryCounterOk) _gpuMemoryCounter = memory;
+            if (!_gpuEngineCounterOk && !_gpuMemoryCounterOk)
+            {
+                PdhCloseQuery(query);
+                _gpuPdhQuery = IntPtr.Zero;
+            }
+        }
+        catch
+        {
+            _gpuPdhQuery = IntPtr.Zero;
+        }
+    }
+
+    private static bool TryReadPdhArray(IntPtr counter, out double sum, out bool anyValid, out int items)
+    {
+        sum = 0;
+        anyValid = false;
+        items = 0;
+        uint size = 0;
+        uint count = 0;
+        var status = PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref size, ref count, IntPtr.Zero);
+        if (status != PdhMoreData || size == 0 || count == 0) return status == 0;
+        var buffer = Marshal.AllocHGlobal((int)size);
+        try
+        {
+            status = PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref size, ref count, buffer);
+            if (status != 0) return false;
+            items = (int)count;
+            var stride = Marshal.SizeOf<PdhFormattedCounterValueItem>();
+            for (var i = 0; i < items; i++)
+            {
+                var item = Marshal.PtrToStructure<PdhFormattedCounterValueItem>(buffer + i * stride);
+                // 0 = PDH_CSTATUS_VALID_DATA, 1 = PDH_CSTATUS_NEW_DATA; other codes are stale/error instances.
+                if (item.Value.CStatus is not (0u or 1u)) continue;
+                anyValid = true;
+                if (item.Value.DoubleValue > 0) sum += item.Value.DoubleValue;
+            }
+            return true;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    // ----- processes: background sample every ~2 s (CPU% from TotalProcessorTime deltas, working set, PID) --------
+
+    private const double ProcessSampleMilliseconds = 2000;
+    private const int ProcessTop = 15;
+    private static readonly bool ProcessLogging =
+        string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
+    private static readonly object ProcessGate = new();
+    private static IReadOnlyList<ProcessSnapshot> _processRows = Array.Empty<ProcessSnapshot>();
+    private static int _processCount;
+    private static bool _processCpuSampled;
+    private static long _processSampleTicks;
+    private static bool _processSampling;
+    private static Dictionary<int, TimeSpan>? _processPrevious;
+    private static DateTime _processSampleStartedAt;
+
+    private static (IReadOnlyList<ProcessSnapshot> Processes, int Count, bool CpuSampled) ReadProcessesCached(bool force)
+    {
+        bool start = false;
+        IReadOnlyList<ProcessSnapshot> rows;
+        int count;
+        bool sampled;
+        lock (ProcessGate)
+        {
+            rows = _processRows;
+            count = _processCount;
+            sampled = _processCpuSampled;
+            var elapsed = (Stopwatch.GetTimestamp() - _processSampleTicks) * 1000.0 / Stopwatch.Frequency;
+            if ((force || elapsed >= ProcessSampleMilliseconds) && !_processSampling)
+            {
+                _processSampling = true;
+                start = true;
+            }
+        }
+        if (start) _ = Task.Run(SampleProcesses);
+        return (rows, count, sampled);
+    }
+
+    private static void SampleProcesses()
+    {
+        try
+        {
+            var started = DateTime.UtcNow;
+            var raw = new List<(int Pid, string Name, TimeSpan Cpu, long WorkingSet)>();
+            try
+            {
+                foreach (var process in Process.GetProcesses())
+                {
+                    try { raw.Add((process.Id, process.ProcessName, process.TotalProcessorTime, process.WorkingSet64)); }
+                    catch { }
+                    finally { process.Dispose(); }
+                }
+            }
+            catch { }
+
+            lock (ProcessGate)
+            {
+                var previous = _processPrevious;
+                var elapsed = previous is null ? TimeSpan.Zero : started - _processSampleStartedAt;
+                var current = new Dictionary<int, TimeSpan>(raw.Count);
+                var all = new List<ProcessSnapshot>(raw.Count);
+                foreach (var p in raw)
+                {
+                    current[p.Pid] = p.Cpu;
+                    var cpu = 0.0;
+                    if (previous is not null && previous.TryGetValue(p.Pid, out var before) && elapsed > TimeSpan.Zero)
+                        cpu = SystemMetrics.ProcessCpuPercent(p.Cpu - before, elapsed, Environment.ProcessorCount);
+                    all.Add(new ProcessSnapshot(p.Name, p.Pid, cpu, Math.Max(0, p.WorkingSet)));
+                }
+
+                // Union of top-by-CPU and top-by-memory; the Processes card re-sorts this for whichever toggle is active.
+                var chosen = new Dictionary<int, ProcessSnapshot>();
+                foreach (var row in all.OrderByDescending(p => p.CpuPercent).ThenByDescending(p => p.WorkingSetBytes).ThenBy(p => p.Pid).Take(ProcessTop))
+                    chosen[row.Pid] = row;
+                foreach (var row in all.OrderByDescending(p => p.WorkingSetBytes).ThenByDescending(p => p.CpuPercent).ThenBy(p => p.Pid).Take(ProcessTop))
+                    chosen[row.Pid] = row;
+
+                _processPrevious = current;
+                _processSampleStartedAt = started;
+                _processRows = chosen.Values.ToList();
+                _processCount = all.Count;
+                _processCpuSampled = previous is not null && previous.Count > 0;
+                _processSampleTicks = Stopwatch.GetTimestamp();
+                _processSampling = false;
+
+                if (ProcessLogging)
+                {
+                    try { AppLog.Info("SYSTEM_PROCESS_SAMPLE count=" + all.Count + " rows=" + chosen.Count + " cpuSampled=" + (_processCpuSampled ? "1" : "0")); }
+                    catch { }
+                }
+            }
+        }
+        catch
+        {
+            lock (ProcessGate)
+            {
+                _processSampling = false;
+                _processSampleTicks = Stopwatch.GetTimestamp();
+            }
+        }
+    }
+
+    // ----- richer About this PC facts: board/BIOS, Windows edition/build, CPU cores/threads/base speed -------------
+
+    private static readonly object AboutGate = new();
+    private static AboutInfo? _aboutCache;
+
+    private static AboutInfo ReadAboutCached()
+    {
+        lock (AboutGate)
+        {
+            if (_aboutCache is not null) return _aboutCache;
+            AboutInfo result;
+            try { result = ReadAbout(); }
+            catch { result = new AboutInfo("Motherboard information unavailable", "BIOS information unavailable", "Windows edition unavailable", 0, 0, 0); }
+            _aboutCache = result;
+            return result;
+        }
+    }
+
+    private static AboutInfo ReadAbout()
+    {
+        var motherboard = "Motherboard information unavailable";
+        var bios = "BIOS information unavailable";
+        var edition = "Windows edition unavailable";
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
+            if (key is not null)
+            {
+                motherboard = SystemMetrics.FormatBoard(key.GetValue("BaseBoardManufacturer") as string, key.GetValue("BaseBoardProduct") as string);
+                bios = SystemMetrics.FormatBios(key.GetValue("BIOSVersion") as string, key.GetValue("BIOSReleaseDate") as string);
+            }
+        }
+        catch { }
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            if (key is not null)
+            {
+                var product = (key.GetValue("ProductName") as string)?.Trim() ?? string.Empty;
+                var display = (key.GetValue("DisplayVersion") as string)?.Trim() ?? string.Empty;
+                var build = (key.GetValue("CurrentBuild") as string)?.Trim() ?? (key.GetValue("CurrentBuildNumber") as string)?.Trim() ?? string.Empty;
+                var ubrRaw = key.GetValue("UBR");
+                var ubr = ubrRaw is int ubrInt ? ubrInt.ToString(CultureInfo.InvariantCulture) : (ubrRaw?.ToString()?.Trim() ?? string.Empty);
+                var name = (product + (display.Length > 0 ? " " + display : string.Empty)).Trim();
+                if (build.Length > 0) name += (name.Length > 0 ? " · build " : "Build ") + build + (ubr.Length > 0 ? "." + ubr : string.Empty);
+                if (name.Length > 0) edition = name;
+            }
+        }
+        catch { }
+        var mhz = 0;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            if (key?.GetValue("~MHz") is int value) mhz = value;
+        }
+        catch { }
+        var cores = 0;
+        try { cores = CountPhysicalCores(); } catch { }
+        var threads = 0;
+        try { threads = Environment.ProcessorCount; } catch { }
+        return new AboutInfo(motherboard, bios, edition, cores, threads, mhz);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemLogicalProcessorInformation
+    {
+        public UIntPtr ProcessorMask;
+        public uint Relationship;
+        public uint Padding;
+        public ulong Union0;
+        public ulong Union1;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetLogicalProcessorInformation(IntPtr buffer, ref uint returnedLength);
+
+    private static int CountPhysicalCores()
+    {
+        uint length = 0;
+        GetLogicalProcessorInformation(IntPtr.Zero, ref length);
+        if (length == 0) return 0;
+        var buffer = Marshal.AllocHGlobal((int)length);
+        try
+        {
+            if (!GetLogicalProcessorInformation(buffer, ref length)) return 0;
+            var size = Marshal.SizeOf<SystemLogicalProcessorInformation>();
+            if (size <= 0) return 0;
+            var count = (int)(length / (uint)size);
+            var cores = 0;
+            for (var i = 0; i < count; i++)
+            {
+                var info = Marshal.PtrToStructure<SystemLogicalProcessorInformation>(buffer + i * size);
+                if (info.Relationship == 0) cores++; // RelationProcessorCore
+            }
+            return cores;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
         }
     }
 

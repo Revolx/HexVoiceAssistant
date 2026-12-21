@@ -18,6 +18,7 @@ public static class ResizePerfCap {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int index);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     public static IntPtr FindHidden(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
@@ -99,6 +100,7 @@ function Get-Phase([int]$from, [string]$visible, [double[]]$calls = @()) {
     $pre = New-Object System.Collections.ArrayList; $warm = New-Object System.Collections.ArrayList; $other = 0; $settle = 0; $end = 0
     $imm = New-Object System.Collections.ArrayList; $immReasons = New-Object System.Collections.ArrayList; $trayShows = New-Object System.Collections.ArrayList; $minCount = 0
     $hits = New-Object System.Collections.ArrayList; $deferredCount = 0; $pausedCount = 0
+    $snapOn = New-Object System.Collections.ArrayList; $snapOff = New-Object System.Collections.ArrayList; $snapMs = New-Object System.Collections.ArrayList
     $accRe = "UI_TIMING layout page=" + [regex]::Escape($visible) + " ms=([0-9.]+) width=[0-9]+ .* cached=([01])"
     foreach ($l in $lines) {
         if ($l -match "UI_TIMING resize-preview page=.*? ms=([0-9.]+)") { [void]$prev.Add([double]$Matches[1]) }
@@ -113,9 +115,11 @@ function Get-Phase([int]$from, [string]$visible, [double[]]$calls = @()) {
         elseif ($l -match "UI_TIMING layout-cache-hit page=.*? ms=([0-9.]+)") { [void]$hits.Add([double]$Matches[1]) }
         elseif ($l -match "UI_TIMING prelayout-deferred ") { $deferredCount += 1 }
         elseif ($l -match "UI_TIMING prelayout-paused ") { $pausedCount += 1 }
+        elseif ($l -match "UI_TIMING drag-snapshot page=on ms=([0-9.]+) width=") { [void]$snapOn.Add([double]$Matches[1]); [void]$snapMs.Add([double]$Matches[1]) }
+        elseif ($l -match "UI_TIMING drag-snapshot page=off") { $snapOff += 1 }
         elseif ($l -match "UI_TIMING layout page=") { $other += 1 }
     }
-    return @{ Lines = $lines; Acc = @($acc); Cached = @($cached); Preview = @($prev); Prelayout = @($pre); Warm = @($warm); Other = $other; Settle = $settle; End = $end; Calls = @($calls); Immediate = @($imm); ImmediateReasons = @($immReasons); TrayShows = @($trayShows); Minimized = $minCount; CacheHits = @($hits); Deferred = $deferredCount; Paused = $pausedCount }
+    return @{ Lines = $lines; Acc = @($acc); Cached = @($cached); Preview = @($prev); Prelayout = @($pre); Warm = @($warm); Other = $other; Settle = $settle; End = $end; Calls = @($calls); Immediate = @($imm); ImmediateReasons = @($immReasons); TrayShows = @($trayShows); Minimized = $minCount; CacheHits = @($hits); Deferred = $deferredCount; Paused = $pausedCount; SnapshotOn = @($snapOn); SnapshotOff = $snapOff; SnapshotMs = @($snapMs) }
 }
 function Wait-VisibleLayout([int]$from, [string]$pageName, [string]$width, [int]$seconds = 12) {
     $deadline = (Get-Date).AddSeconds($seconds)
@@ -226,14 +230,22 @@ try {
     }
     [ResizePerfCap]::PostMessage($hwnd, 0x0232, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     $dragFinal = Wait-VisibleLayout $from "Home" "1292" 12
+    Start-Sleep -Milliseconds 250 # let ResizeEnd finish removing/repainting the snapshot before reading the phase log
     $drag = Get-Phase $from "Home" @($calls)
     $dAcc = @($drag.Acc); $dPrev = @($drag.Preview); $dPre = @($drag.Prelayout); $dCalls = @($drag.Calls)
-    Write-Host ("[timing] drag40: accurate=" + $dAcc.Count + " sumMs=" + (Fmt (Sum-Of $dAcc)) + " maxMs=" + (Fmt (Max-Of $dAcc)) + " previews=" + $dPrev.Count + " previewSumMs=" + (Fmt (Sum-Of $dPrev)) + " previewMaxMs=" + (Fmt (Max-Of $dPrev)) + " prelayoutTicks=" + $dPre.Count + " resizeEnd=" + $drag.End + " resizeSettle=" + $drag.Settle + " calls=" + $dCalls.Count + " callSumMs=" + (Fmt (Sum-Of $dCalls)) + " callMaxMs=" + (Fmt (Max-Of $dCalls)))
+    $dSnapOn = @($drag.SnapshotOn); $dSnapMs = @($drag.SnapshotMs)
+    Write-Host ("[timing] drag40: accurate=" + $dAcc.Count + " sumMs=" + (Fmt (Sum-Of $dAcc)) + " maxMs=" + (Fmt (Max-Of $dAcc)) + " previews=" + $dPrev.Count + " previewSumMs=" + (Fmt (Sum-Of $dPrev)) + " previewMaxMs=" + (Fmt (Max-Of $dPrev)) + " snapshots=" + $dSnapOn.Count + " snapshotMs=" + (Fmt (Sum-Of $dSnapMs)) + " prelayoutTicks=" + $dPre.Count + " resizeEnd=" + $drag.End + " resizeSettle=" + $drag.Settle + " calls=" + $dCalls.Count + " callSumMs=" + (Fmt (Sum-Of $dCalls)) + " callMaxMs=" + (Fmt (Max-Of $dCalls)))
     Check "drag: 40 resize steps are coalesced into at most 8 accurate visible layouts" ($dAcc.Count -ge 1 -and $dAcc.Count -le 8) ("accurate=" + $dAcc.Count + " sumMs=" + (Fmt (Sum-Of $dAcc)) + " maxMs=" + (Fmt (Max-Of $dAcc)) + " (baseline: 39 layouts, 2130 ms)")
-    Check "drag: intermediate steps use cheap width previews, far fewer than the 40 steps" ($dPrev.Count -ge 1 -and $dPrev.Count -le 30) ("previews=" + $dPrev.Count + " sumMs=" + (Fmt (Sum-Of $dPrev)) + " maxMs=" + (Fmt (Max-Of $dPrev)))
+    Check "drag: intermediate steps use a cheap preview (scaled snapshot overlay) instead of 40 child relayouts" ((($dSnapOn.Count -ge 1 -and $dSnapOn.Count -le 6) -or ($dPrev.Count -ge 1 -and $dPrev.Count -le 30)) -and ($dPrev.Count -le 30)) ("snapshots=" + $dSnapOn.Count + " snapshotMs=" + (Fmt (Sum-Of $dSnapMs)) + " fallbackPreviews=" + $dPrev.Count + " previewSumMs=" + (Fmt (Sum-Of $dPrev)))
+    Check "drag: snapshot overlay is shown for the drag and removed on ResizeEnd (balanced on/off)" ($dSnapOn.Count -ge 1 -and @($drag.SnapshotOff).Count -ge 1 -and @($drag.SnapshotOff).Count -eq $dSnapOn.Count) ("on=" + $dSnapOn.Count + " off=" + @($drag.SnapshotOff).Count)
+    Check "drag: while the snapshot is up no width-preview relayout storm runs (<= 4 late previews)" ($dSnapOn.Count -ge 1 -and $dPrev.Count -le 4) ("previews=" + $dPrev.Count + " snapshotOn=" + $dSnapOn.Count)
+    Check "drag: snapshot capture is quick (max <= 250 ms)" ($dSnapOn.Count -ge 1 -and (Max-Of $dSnapMs) -le 250) ("captureMs=" + (Fmt (Sum-Of $dSnapMs)) + " maxMs=" + (Fmt (Max-Of $dSnapMs)))
+    Check "drag: resize-end snapshot removal leaves the real content painted (final layout already accurate)" ($dragFinal -ne $null -and @($drag.SnapshotOff).Count -ge 1 -and [ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1600x1000") ("rect=" + [ResizePerfCap]::Rect($hwnd) + " off=" + @($drag.SnapshotOff).Count)
     Check "drag: no hidden-page prelayout runs while the drag is live" ($dPre.Count -eq 0 -and @($drag.Lines | Where-Object { $_ -match "UI_TIMING prelayout" }).Count -eq 0) ("prelayoutTicks=" + $dPre.Count)
     Check "drag: ResizeEnd flushes the accurate final layout immediately" ($drag.End -ge 1 -and $dragFinal -ne $null) ("resizeEnd=" + $drag.End + " resizeSettle=" + $drag.Settle)
     Check "drag: MoveWindow calls stay responsive (total <= 4500 ms, max <= 450 ms)" ((Sum-Of $dCalls) -le 4500 -and (Max-Of $dCalls) -le 450) ("calls=" + $dCalls.Count + " totalMs=" + (Fmt (Sum-Of $dCalls)) + " maxMs=" + (Fmt (Max-Of $dCalls)) + " (baseline: 6360 ms total, 409 ms max)")
+    $dragExStyle = [ResizePerfCap]::GetWindowLong($hwnd, -20)
+    Check "drag: no temporary WS_EX_COMPOSITED or other drag-time window style is left on after ResizeEnd" (($dragExStyle -band 0x02000000) -eq 0) ("exStyle=0x" + $dragExStyle.ToString("X8"))
     Check "drag: final 1600x1000 layout is accurate (page width 1292)" ($dragFinal -ne $null -and [ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1600x1000") ("rect=" + [ResizePerfCap]::Rect($hwnd) + " layout=" + $(if ($dragFinal) { $dragFinal -replace "^.*UI_TIMING ", "" } else { "<none>" }))
     $dragWarm = Wait-PrelayoutDone $from 45
     $afterDrag = Get-Phase $from "Home"
@@ -250,7 +262,7 @@ try {
 
     $sizePhases = @{}
     $sizeLines = @{}
-    $pageNames = @("Hands-free mode", "Wake and stop phrases", "Microphone", "Floating bubble")
+    $pageNames = @("Hands-free mode", "Wake and stop phrases", "Privacy & audio", "Microphone, silence grace & bubble")
     foreach ($sz in @(@(980, 680), @(1080, 760), @(1600, 1000), @(1920, 1080))) {
         $w = $sz[0]; $h = $sz[1]; $pw = $w - 308
         $from = @(Read-LogLines).Count
@@ -259,37 +271,35 @@ try {
         $ph = Get-Phase $from "Hands-free"
         $sizePhases[$w] = $ph; $sizeLines[$w] = $line
         Start-Sleep -Milliseconds 300
-        $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $mic = Find-Text $win "Microphone"; $bubble = Find-Text $win "Floating bubble"
+        $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $privacy = Find-Text $win "Privacy & audio"; $pointer = Find-Text $win "Microphone, silence grace & bubble"
         $save = Find-Button $win "Save phrases"; $bar = Find-ByName $win "Page scroll"
-        if (-not ($mode -and $wake -and $mic -and $bubble -and $save -and $bar)) { Check ("hands-free controls present at " + $w + "x" + $h) $false "missing one of mode/wake/mic/bubble/save/bar"; continue }
-        $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $mir = $mic.Current.BoundingRectangle; $br = $bubble.Current.BoundingRectangle; $sr = $save.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+        if (-not ($mode -and $wake -and $privacy -and $pointer -and $save -and $bar)) { Check ("hands-free controls present at " + $w + "x" + $h) $false "missing one of mode/wake/privacy/pointer/save/bar"; continue }
+        $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $pr = $privacy.Current.BoundingRectangle; $por = $pointer.Current.BoundingRectangle; $sr = $save.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
         $acc = @($ph.Acc)
         Write-Host ("[timing] size " + $w + "x" + $h + ": accurate=" + $acc.Count + " sumMs=" + (Fmt (Sum-Of $acc)) + " previews=" + @($ph.Preview).Count + " prelayoutTicks=" + @($ph.Prelayout).Count + " width=" + $pw)
         if ($w -eq 980) {
-            $silence = Find-Text $win "Silence grace"
-            $sir = $silence.Current.BoundingRectangle
             $of = Get-ContentRight $win $vr
-            $ok = ($line -ne $null) -and ($acc.Count -eq 1) -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and ($wr.Top -gt $mr.Top) -and ($mir.Top -gt $wr.Top) -and ($br.Top -gt $mir.Top) -and ($sr.Height -ge 30) -and ($sr.Width -ge 100) -and ($sr.Bottom -le ($sir.Top + 1)) -and $of.Ok
-            Check "980x680: one accurate layout, single-column order and Save phrases fully rendered" $ok ("acc=" + $acc.Count + " mode=" + [int]$mr.Top + " wake=" + [int]$wr.Top + " mic=" + [int]$mir.Top + " bubble=" + [int]$br.Top + " saveBottom=" + [int]$sr.Bottom + " silenceTop=" + [int]$sir.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
+            $ok = ($line -ne $null) -and ($acc.Count -eq 1) -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and ($wr.Top -gt $mr.Top) -and ($pr.Top -gt $wr.Top) -and ($por.Top -gt $pr.Top) -and ($sr.Height -ge 30) -and ($sr.Width -ge 100) -and ($sr.Bottom -le ($pr.Top + 1)) -and $of.Ok
+            Check "980x680: one accurate layout, single-column order and Save phrases fully rendered" $ok ("acc=" + $acc.Count + " mode=" + [int]$mr.Top + " wake=" + [int]$wr.Top + " privacy=" + [int]$pr.Top + " pointer=" + [int]$por.Top + " saveBottom=" + [int]$sr.Bottom + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
         } elseif ($w -eq 1080) {
             $stop = Find-Text $win "Stop phrase (leave blank to disable)"
             $stopTop = if ($stop) { [int]$stop.Current.BoundingRectangle.Top } else { -1 }
             $of = Get-ContentRight $win $vr
-            $ok = ($line -ne $null) -and ($acc.Count -eq 1) -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and ($wr.Top -gt $mr.Top) -and ($mir.Top -gt $wr.Top) -and ($br.Top -gt $mir.Top) -and ($wr.Top -ge $vr.Top) -and ($stopTop -ge $vr.Top) -and ($sr.Bottom -le $vr.Bottom) -and $of.Ok
+            $ok = ($line -ne $null) -and ($acc.Count -eq 1) -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and ($wr.Top -gt $mr.Top) -and ($pr.Top -gt $wr.Top) -and ($por.Top -gt $pr.Top) -and ($wr.Top -ge $vr.Top) -and ($stopTop -ge $vr.Top) -and ($sr.Bottom -le $vr.Bottom) -and $of.Ok
             Check "1080x760: one accurate layout, single-column order and wake/stop/Save above the fold" $ok ("acc=" + $acc.Count + " wakeTop=" + [int]$wr.Top + " stopTop=" + $stopTop + " viewport=" + [int]$vr.Top + ".." + [int]$vr.Bottom + " saveBottom=" + [int]$sr.Bottom + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
         } elseif ($w -eq 1600) {
             $of = Get-ContentRight $win $vr
-            $ok = ($line -ne $null) -and ($acc.Count -eq 1) -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and ($wr.Top -gt $mr.Top) -and ($mir.Top -gt $wr.Top) -and ($br.Top -gt $mic.Top) -and $of.Ok
-            Check "1600x1000: one accurate layout, still single-column below the 1500 breakpoint" $ok ("acc=" + $acc.Count + " modeLeft=" + [int]$mr.Left + " wakeLeft=" + [int]$wr.Left + " wakeTop=" + [int]$wr.Top + " micTop=" + [int]$mir.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
+            $ok = ($line -ne $null) -and ($acc.Count -eq 1) -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and ($wr.Top -gt $mr.Top) -and ($pr.Top -gt $wr.Top) -and ($por.Top -gt $pr.Top) -and $of.Ok
+            Check "1600x1000: one accurate layout, still single-column below the 1500 breakpoint" $ok ("acc=" + $acc.Count + " modeLeft=" + [int]$mr.Left + " wakeLeft=" + [int]$wr.Left + " wakeTop=" + [int]$wr.Top + " privacyTop=" + [int]$pr.Top + " pointerTop=" + [int]$por.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
         } else {
-            $wide = ($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and ($br.Left -gt ($mir.Right + 200)) -and ([Math]::Abs($br.Top - $mir.Top) -le 8)
+            $wide = ($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and ($por.Left -gt ($pr.Right + 200)) -and ([Math]::Abs($por.Top - $pr.Top) -le 8) -and ([Math]::Abs($pr.Left - $mr.Left) -le 4)
             $of = Get-ContentRight $win $vr
             $ok = ($line -ne $null) -and ($acc.Count -eq 1) -and $wide -and $of.Ok
-            Check "1920x1080: one accurate layout and the two-column wide grid" $ok ("acc=" + $acc.Count + " mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " mic=" + [int]$mir.Left + "," + [int]$mir.Top + " bubble=" + [int]$br.Left + "," + [int]$br.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
-            $privLink = Find-Button $win "How hands-free handles audio"
-            $pl = if ($privLink) { $privLink.Current.BoundingRectangle } else { $null }
-            $fits = ($null -ne $pl) -and ($pl.Top -ge $vr.Top) -and ($pl.Bottom -le $vr.Bottom)
-            Check "1920x1080: wide layout fits the whole Hands-free page without scrolling" $fits ("privacyBottom=" + $(if ($pl) { [int]$pl.Bottom } else { -1 }) + " viewport=" + [int]$vr.Top + ".." + [int]$vr.Bottom)
+            Check "1920x1080: one accurate layout and the two-column wide grid" $ok ("acc=" + $acc.Count + " mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " privacy=" + [int]$pr.Left + "," + [int]$pr.Top + " pointer=" + [int]$por.Left + "," + [int]$por.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
+            $privLink = Find-Button $win "How hands-free handles audio"; $openBtn = Find-Button $win "Open Settings"
+            $pl = if ($privLink) { $privLink.Current.BoundingRectangle } else { $null }; $ol = if ($openBtn) { $openBtn.Current.BoundingRectangle } else { $null }
+            $fits = ($null -ne $pl) -and ($null -ne $ol) -and ($pl.Top -ge $vr.Top) -and ($pl.Bottom -le $vr.Bottom) -and ($ol.Bottom -le $vr.Bottom)
+            Check "1920x1080: wide layout fits the whole Hands-free page without scrolling" $fits ("privacyBottom=" + $(if ($pl) { [int]$pl.Bottom } else { -1 }) + " pointerBottom=" + $(if ($ol) { [int]$ol.Bottom } else { -1 }) + " viewport=" + [int]$vr.Top + ".." + [int]$vr.Bottom)
         }
         $snap = Save-PageSnapshot "Hands-free" ("resize-handsfree-" + $w + ".png")
         Write-Host ("[shot] resize-handsfree-" + $w + ".png saved=" + $snap)
@@ -351,9 +361,9 @@ try {
     Check "maximize: one accurate full-width layout after coalescing (<= 3 passes)" ($maxLine -ne $null -and [ResizePerfCap]::IsZoomed($hwnd) -and $mxAcc.Count -ge 1 -and $mxAcc.Count -le 3) ("windowWidth=" + $maxW + " accurate=" + $mxAcc.Count + " sumMs=" + (Fmt (Sum-Of $mxAcc)) + " previews=" + @($mx.Preview).Count)
     Check "maximize: prelayout is deferred while the maximize transition settles" (@($mx.Prelayout).Count -eq 0 -and @($mx.Lines | Where-Object { $_ -match "UI_TIMING prelayout " }).Count -eq 0) ("prelayoutTicks=" + @($mx.Prelayout).Count)
     Start-Sleep -Milliseconds 300
-    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $mic = Find-Text $win "Microphone"; $bubble = Find-Text $win "Floating bubble"; $bar = Find-ByName $win "Page scroll"; $privLink = Find-Button $win "How hands-free handles audio"
-    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $mir = $mic.Current.BoundingRectangle; $br = $bubble.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle; $pl = $privLink.Current.BoundingRectangle
-    $wideMax = ($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and ($br.Left -gt ($mir.Right + 200)) -and ([Math]::Abs($br.Top - $mir.Top) -le 8)
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $privacy = Find-Text $win "Privacy & audio"; $pointer = Find-Text $win "Microphone, silence grace & bubble"; $bar = Find-ByName $win "Page scroll"; $privLink = Find-Button $win "How hands-free handles audio"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $pr = $privacy.Current.BoundingRectangle; $por = $pointer.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle; $pl = $privLink.Current.BoundingRectangle
+    $wideMax = ($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and ($por.Left -gt ($pr.Right + 200)) -and ([Math]::Abs($por.Top - $pr.Top) -le 8)
     Check "maximize: Hands-free reflows to the two-column wide grid and fits the screen" ($wideMax -and $pl.Top -ge $vr.Top -and $pl.Bottom -le $vr.Bottom) ("mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " privacyBottom=" + [int]$pl.Bottom + " viewport=" + [int]$vr.Top + ".." + [int]$vr.Bottom)
     $snapMax = Save-PageSnapshot "Hands-free" "resize-handsfree-maximized.png"
     Write-Host ("[shot] resize-handsfree-maximized.png saved=" + $snapMax)
@@ -371,9 +381,9 @@ try {
     Check "restore: returns to one accurate 1080x760 layout (<= 3 passes, not maximized)" ($restoreLine -ne $null -and -not [ResizePerfCap]::IsZoomed($hwnd) -and $rsAcc.Count -ge 1 -and $rsAcc.Count -le 3) ("accurate=" + $rsAcc.Count + " sumMs=" + (Fmt (Sum-Of $rsAcc)) + " previews=" + @($rs.Preview).Count)
     Check "restore: prelayout is deferred until after the restore settles" (@($rs.Prelayout).Count -eq 0 -and @($rs.Lines | Where-Object { $_ -match "UI_TIMING prelayout " }).Count -eq 0) ("prelayoutTicks=" + @($rs.Prelayout).Count)
     Start-Sleep -Milliseconds 300
-    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $mic = Find-Text $win "Microphone"; $bubble = Find-Text $win "Floating bubble"; $save = Find-Button $win "Save phrases"; $bar = Find-ByName $win "Page scroll"
-    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $mir = $mic.Current.BoundingRectangle; $br = $bubble.Current.BoundingRectangle; $sr = $save.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
-    Check "restore: 1080x760 single-column order and Save phrases visible again" (([Math]::Abs($wr.Left - $mr.Left) -le 2) -and $wr.Top -gt $mr.Top -and $mir.Top -gt $wr.Top -and $br.Top -gt $mir.Top -and $sr.Bottom -le $vr.Bottom) ("mode=" + [int]$mr.Top + " wake=" + [int]$wr.Top + " mic=" + [int]$mir.Top + " bubble=" + [int]$br.Top + " saveBottom=" + [int]$sr.Bottom + " viewportBottom=" + [int]$vr.Bottom)
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $privacy = Find-Text $win "Privacy & audio"; $pointer = Find-Text $win "Microphone, silence grace & bubble"; $save = Find-Button $win "Save phrases"; $bar = Find-ByName $win "Page scroll"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $pr = $privacy.Current.BoundingRectangle; $por = $pointer.Current.BoundingRectangle; $sr = $save.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+    Check "restore: 1080x760 single-column order and Save phrases visible again" (([Math]::Abs($wr.Left - $mr.Left) -le 2) -and $wr.Top -gt $mr.Top -and $pr.Top -gt $wr.Top -and $por.Top -gt $pr.Top -and $sr.Bottom -le $vr.Bottom) ("mode=" + [int]$mr.Top + " wake=" + [int]$wr.Top + " privacy=" + [int]$pr.Top + " pointer=" + [int]$por.Top + " saveBottom=" + [int]$sr.Bottom + " viewportBottom=" + [int]$vr.Bottom)
     $null = Wait-PrelayoutDone $from 45
     Start-Sleep -Milliseconds 250
 
@@ -386,10 +396,10 @@ try {
     Start-Sleep -Milliseconds 400
     $qr = Get-Phase $from "Hands-free"
     $qAcc = @($qr.Acc)
-    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $mic = Find-Text $win "Microphone"; $bubble = Find-Text $win "Floating bubble"; $save = Find-Button $win "Save phrases"; $bar = Find-ByName $win "Page scroll"
-    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $mir = $mic.Current.BoundingRectangle; $br = $bubble.Current.BoundingRectangle; $sr = $save.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $privacy = Find-Text $win "Privacy & audio"; $pointer = Find-Text $win "Microphone, silence grace & bubble"; $save = Find-Button $win "Save phrases"; $bar = Find-ByName $win "Page scroll"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $pr = $privacy.Current.BoundingRectangle; $por = $pointer.Current.BoundingRectangle; $sr = $save.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
     $of = Get-ContentRight $win $vr
-    $quickOk = ($quickLine -ne $null) -and ($qAcc.Count -ge 1) -and ($qAcc.Count -le 4) -and (-not [ResizePerfCap]::IsZoomed($hwnd)) -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and $wr.Top -gt $mr.Top -and $mir.Top -gt $wr.Top -and $br.Top -gt $mir.Top -and $sr.Bottom -le $vr.Bottom -and $of.Ok
+    $quickOk = ($quickLine -ne $null) -and ($qAcc.Count -ge 1) -and ($qAcc.Count -le 4) -and (-not [ResizePerfCap]::IsZoomed($hwnd)) -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and $wr.Top -gt $mr.Top -and $pr.Top -gt $wr.Top -and $por.Top -gt $pr.Top -and $sr.Bottom -le $vr.Bottom -and $of.Ok
     Write-Host ("[timing] quick max->restore: accurate=" + $qAcc.Count + " sumMs=" + (Fmt (Sum-Of $qAcc)) + " previews=" + @($qr.Preview).Count + " prelayoutTicks=" + @($qr.Prelayout).Count)
     Check "rapid maximize->restore ends on the correct 1080x760 single-column layout without layout pile-up" $quickOk ("accurate=" + $qAcc.Count + " previews=" + @($qr.Preview).Count + " singleColumn=" + ([Math]::Abs($wr.Left - $mr.Left) -le 2) + " saveBottom=" + [int]$sr.Bottom + " viewportBottom=" + [int]$vr.Bottom + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
     $null = Wait-PrelayoutDone $from 45
