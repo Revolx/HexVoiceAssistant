@@ -27,7 +27,7 @@ internal static class ControlsReferenceCard
     internal const string PowerNote = "Power actions confirm first; Lock is immediate.";
     internal const string AppsNote = "Running apps by name; Close asks first.";
     internal const string WindowsNote = "Same words with \"this window\" work on the active window.";
-    internal const string SystemNote = "Settings pages, folders, info and timers. Values are never logged.";
+    internal const string SystemNote = "Settings pages, folders, GPU/process/drive info and timers. Values are never logged.";
     internal const string ScreenshotsNote = "Take a screenshot asks what to capture; ShareX is offered when installed.";
     internal const string UtilitiesNote = "Calculator (+ - x / and %). Google/YouTube opens your browser.";
     internal const string Description = "Built in: no local AI model, no setup. Say these out loud — they are not editable commands. Nothing here is clickable.";
@@ -37,7 +37,7 @@ internal static class ControlsReferenceCard
     internal static readonly string[] PowerPhrases = { "Lock", "Sleep", "Sign out", "Restart", "Shut down", "Cancel shutdown", "Hibernate", "Shut down in 30 minutes", "Restart in 1 hour" };
     internal static readonly string[] AppsPhrases = { "Switch to <app>", "Focus <app>", "Go to <app>", "Minimize <app>", "Hide <app>", "Close <app>", "Open <app>" };
     internal static readonly string[] WindowsPhrases = { "Maximize <app>", "Restore <app>", "Snap <app> left", "Snap <app> right", "Center <app>", "Pin <app> on top", "Unpin <app>", "Move <app> to the next monitor" };
-    internal static readonly string[] SystemPhrases = { "Open Bluetooth settings", "Open display settings", "Open Documents", "Open Recycle Bin", "Empty Recycle Bin", "What time is it?", "How much disk space is left?", "System status", "Set a timer for 5 minutes", "Cancel timer" };
+    internal static readonly string[] SystemPhrases = { "Open Bluetooth settings", "Open display settings", "Open Documents", "Open Recycle Bin", "Empty Recycle Bin", "What time is it?", "How much disk space is left?", "System status", "Set a timer for 5 minutes", "Cancel timer", "What's my GPU?", "GPU usage", "What's using my CPU?", "How many processes are running?", "List my drives", "How much RAM do I have?" };
     internal static readonly string[] ScreenshotsPhrases = { "Take a screenshot", "Screenshot in 5 seconds", "Screenshot all monitors", "Copy screenshot to clipboard", "Cancel screenshot", "ShareX screenshot" };
     internal static readonly string[] UtilitiesPhrases = { "What is 12 times 8?", "What's 20% of 80?", "Calculate (12 + 8) * 3", "Google <query>", "YouTube <query>", "Open PowerShell", "Open Notepad", "Open Task Scheduler", "Open Terminal" };
 
