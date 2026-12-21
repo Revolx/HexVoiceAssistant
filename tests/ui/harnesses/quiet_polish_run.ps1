@@ -74,19 +74,23 @@ try {
     $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 20
     $win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
     Start-Sleep -Milliseconds 900
-    Click-Button $win "Hands-free"
+    # 0.32: the Microphone card (source, refresh, hear-yourself monitor) moved to Settings; the list still preloads.
+    Click-Button $win "Settings"
     Start-Sleep -Milliseconds 600
     $combo = $null; $d=(Get-Date).AddSeconds(8); while((Get-Date) -lt $d -and -not $combo){ $combo = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,"Microphone source"))); if(-not $combo){ Start-Sleep -Milliseconds 100 } }
     $statusText = $null; $d=(Get-Date).AddSeconds(8); while((Get-Date) -lt $d -and -not $statusText){ $t=Find-TextContaining $win "Hex is using Fake USB Microphone"; if($t){ $statusText=$t } else { Start-Sleep -Milliseconds 100 } }
-    Check "microphone list preloads before opening Hands-free" ($null -ne $combo -and $null -ne $statusText) ("combo=" + ($null -ne $combo) + " status=" + ($null -ne $statusText))
+    Check "microphone list preloads before opening Settings" ($null -ne $combo -and $null -ne $statusText) ("combo=" + ($null -ne $combo) + " status=" + ($null -ne $statusText))
     foreach($size in @(@(980,680), @(1080,760), @(1920,1080))){
         [QuietCap]::MoveWindow($hwnd, -3200, 40, $size[0], $size[1], $true) | Out-Null
         Start-Sleep -Milliseconds 650
+        # Hands-free keeps its compact layout (mode, wake/stop, privacy, Settings pointer) at every size.
+        Click-Button $win "Hands-free"; Start-Sleep -Milliseconds 650
         $save = Find-Button $win "Save phrases"
-        $silence = Find-Text $win "Silence grace"
+        $wakeHead = Find-Text $win "Wake and stop phrases"
+        $pointerBody = Find-Text $win "Microphone, silence grace and bubble options are in Settings."
         $ok = $false; $detail = ""
-        if($save -and $silence){ $sb=$save.Current.BoundingRectangle; $st=$silence.Current.BoundingRectangle; $ok = ($sb.Height -ge 30 -and $sb.Width -ge 100 -and $sb.Bottom -le ($st.Top + 1)); $detail = "save=$($sb.Width)x$($sb.Height) bottom=$($sb.Bottom) silenceTop=$($st.Top)" } else { $detail = "save=" + ($null -ne $save) + " silence=" + ($null -ne $silence) }
-        Check ("Save phrases is fully visible at " + $size[0] + "x" + $size[1]) $ok $detail
+        if($save -and $wakeHead -and $pointerBody){ $sb=$save.Current.BoundingRectangle; $pb=$pointerBody.Current.BoundingRectangle; $wt=$wakeHead.Current.BoundingRectangle; $ok = ($sb.Height -ge 30 -and $sb.Width -ge 100 -and $sb.Bottom -le $pb.Top + 1 -and $wt.Top -lt $pb.Top); $detail = "save=$($sb.Width)x$($sb.Height) bottom=$($sb.Bottom) pointerTop=$($pb.Top)" } else { $detail = "save=" + ($null -ne $save) + " wake=" + ($null -ne $wakeHead) + " pointer=" + ($null -ne $pointerBody) }
+        Check ("Hands-free keeps wake/stop + Save phrases above its Settings pointer at " + $size[0] + "x" + $size[1]) $ok $detail
         if ($size[0] -eq 1080) {
             $bar1080 = Find-ByName $win "Page scroll"
             $vb1080 = $bar1080.Current.BoundingRectangle
@@ -98,19 +102,16 @@ try {
         }
     }
 
-    # ----- Wide layout (1920x1080): cards go side by side in two columns and the whole page fits -----
+    # ----- Hands-free wide layout (1920x1080): mode | wake phrases, privacy | Settings pointer; page is compact -----
     $modeHead = Find-Text $win "Hands-free mode"
     $wakeHead = Find-Text $win "Wake and stop phrases"
-    $micHead = Find-Text $win "Microphone"
-    $bubbleHead = Find-Text $win "Floating bubble"
-    $graceHead = Find-Text $win "Silence grace"
     $privacyHead = Find-Text $win "Privacy & audio"
+    $pointerHead = Find-Text $win "Microphone, silence grace & bubble"
     $mr = $modeHead.Current.BoundingRectangle; $wr = $wakeHead.Current.BoundingRectangle
-    $mir = $micHead.Current.BoundingRectangle; $br = $bubbleHead.Current.BoundingRectangle
-    $gr = $graceHead.Current.BoundingRectangle; $prh = $privacyHead.Current.BoundingRectangle
+    $prh = $privacyHead.Current.BoundingRectangle; $poh = $pointerHead.Current.BoundingRectangle
     Check "wide layout (1920x1080) puts mode and wake phrases side by side in two columns" ($wr.Left -gt ($mr.Right + 200) -and [Math]::Abs($wr.Top - $mr.Top) -le 8) ("mode=" + $mr.Left + "," + $mr.Top + " wake=" + $wr.Left + "," + $wr.Top)
-    Check "wide layout pairs microphone with floating bubble and silence grace with privacy" ($br.Left -gt ($mir.Right + 200) -and [Math]::Abs($br.Top - $mir.Top) -le 8 -and $prh.Left -gt ($gr.Right + 200) -and [Math]::Abs($prh.Top - $gr.Top) -le 8) ("mic=" + $mir.Left + "," + $mir.Top + " bubble=" + $br.Left + "," + $br.Top + " grace=" + $gr.Left + "," + $gr.Top + " privacy=" + $prh.Left + "," + $prh.Top)
-    Check "wide layout keeps wake phrases above microphone and bubble" ($wr.Top -lt $mir.Top -and $wr.Top -lt $br.Top) ("wakeTop=" + $wr.Top + " micTop=" + $mir.Top + " bubbleTop=" + $br.Top)
+    Check "wide layout pairs privacy with the Settings pointer below the first row" ($poh.Left -gt ($prh.Right + 200) -and [Math]::Abs($poh.Top - $prh.Top) -le 8 -and $prh.Top -gt ($mr.Bottom - 8)) ("privacy=" + $prh.Left + "," + $prh.Top + " pointer=" + $poh.Left + "," + $poh.Top)
+    Check "wide layout keeps wake phrases above the privacy card and pointer" ($wr.Top -lt $prh.Top -and $wr.Top -lt $poh.Top) ("wakeTop=" + $wr.Top + " privacyTop=" + $prh.Top + " pointerTop=" + $poh.Top)
     $widePrivLink = Find-Button $win "How hands-free handles audio"
     $wideBar = Find-ByName $win "Page scroll"
     $wb = $wideBar.Current.BoundingRectangle
@@ -121,20 +122,43 @@ try {
 
     Click-Button $win "Home"; Click-Button $win "Hands-free"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-hands-free.png") (Join-Path $shotDir "hands-free-1920.png") -Force -ErrorAction SilentlyContinue
+
+    # ----- Settings (1920x1080): shortcut card, then the moved Microphone / Silence grace / Floating bubble cards -----
+    Click-Button $win "Settings"; Start-Sleep -Milliseconds 900
+    Copy-Item (Join-Path $shotDir "page-settings.png") (Join-Path $shotDir "settings-1920.png") -Force -ErrorAction SilentlyContinue
+    $sShortcut = (Find-Text $win "Push-to-talk shortcut").Current.BoundingRectangle
+    $sMic = (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle
+    $sGrace = (Find-Text $win "How long Hex waits after you stop speaking before it ends the command. Raise it if Hex cuts you off.").Current.BoundingRectangle
+    $sBubble = (Find-Text $win "What appears on screen when a command is triggered.").Current.BoundingRectangle
+    # Moved cards use the same 20 px inner padding as all Hands-free cards; the shortcut card keeps 24 px.
+    Check "Settings puts Microphone, Silence grace and Floating bubble after the shortcuts card" ($sShortcut.Top -lt $sMic.Top -and $sMic.Top -lt $sGrace.Top -and $sGrace.Top -lt $sBubble.Top -and [Math]::Abs($sMic.Left - $sShortcut.Left) -le 8) ("shortcut=" + $sShortcut.Top + " mic=" + $sMic.Top + " grace=" + $sGrace.Top + " bubble=" + $sBubble.Top + " left=" + $sShortcut.Left + "/" + $sMic.Left)
+    Check "Settings hosts the moved controls (source picker, hear-yourself, position buttons, compact toggle)" (($null -ne (Find-ByName $win "Microphone source")) -and ($null -ne (Find-Button $win "Hear yourself back (5s)")) -and ($null -ne (Find-ByName $win "Listening bar position")) -and ($null -ne (Find-ByName $win "Compact volume bubble (less intrusive)")))
+    $settingsBar = Find-ByName $win "Page scroll"
+    $settingsView = $settingsBar.Current.BoundingRectangle
+    Check "the longer Settings page is scrollable (page scrollbar; content now extends below 1920x1080)" ($null -ne $settingsBar -and $sBubble.Bottom -gt $settingsView.Top) ("bubbleBottom=" + $sBubble.Bottom + " viewport=" + $settingsView.Top + ".." + $settingsView.Bottom)
+
     [QuietCap]::MoveWindow($hwnd, -3200, 40, 1080, 760, $true) | Out-Null
     Start-Sleep -Milliseconds 600
     Click-Button $win "Home"; Click-Button $win "Hands-free"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-hands-free.png") (Join-Path $shotDir "hands-free-1080.png") -Force -ErrorAction SilentlyContinue
     $mode1080 = (Find-Text $win "Hands-free mode").Current.BoundingRectangle
     $wake1080 = (Find-Text $win "Wake and stop phrases").Current.BoundingRectangle
-    $mic1080 = (Find-Text $win "Microphone").Current.BoundingRectangle
-    $bubble1080 = (Find-Text $win "Floating bubble").Current.BoundingRectangle
-    Check "1080x760 keeps the single-column order: mode, wake phrases, microphone, floating bubble" ([Math]::Abs($wake1080.Left - $mode1080.Left) -le 2 -and $wake1080.Top -gt $mode1080.Top -and $mic1080.Top -gt $wake1080.Top -and $bubble1080.Top -gt $mic1080.Top) ("mode=" + $mode1080.Top + " wake=" + $wake1080.Top + " mic=" + $mic1080.Top + " bubble=" + $bubble1080.Top)
+    $privacy1080 = (Find-Text $win "Privacy & audio").Current.BoundingRectangle
+    $pointer1080 = (Find-Text $win "Microphone, silence grace & bubble").Current.BoundingRectangle
+    Check "1080x760 keeps the single-column order: mode, wake phrases, privacy, Settings pointer" ([Math]::Abs($wake1080.Left - $mode1080.Left) -le 2 -and $wake1080.Top -gt $mode1080.Top -and $privacy1080.Top -gt $wake1080.Top -and $pointer1080.Top -gt $privacy1080.Top) ("mode=" + $mode1080.Top + " wake=" + $wake1080.Top + " privacy=" + $privacy1080.Top + " pointer=" + $pointer1080.Top)
+    Click-Button $win "Settings"; Start-Sleep -Milliseconds 800
+    Copy-Item (Join-Path $shotDir "page-settings.png") (Join-Path $shotDir "settings-1080.png") -Force -ErrorAction SilentlyContinue
+    Check "1080x760 Settings keeps the shortcut card first and the moved cards stacked in order" ((Find-Text $win "Push-to-talk shortcut").Current.BoundingRectangle.Top -lt (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle.Top -and (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle.Top -lt (Find-Text $win "What appears on screen when a command is triggered.").Current.BoundingRectangle.Top)
+
     [QuietCap]::MoveWindow($hwnd, -3200, 40, 980, 680, $true) | Out-Null
     Start-Sleep -Milliseconds 600
     Click-Button $win "Home"; Click-Button $win "Hands-free"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-hands-free.png") (Join-Path $shotDir "hands-free-980.png") -Force -ErrorAction SilentlyContinue
-    Check "980x680 keeps wake phrases ahead of microphone" ((Find-Text $win "Wake and stop phrases").Current.BoundingRectangle.Top -lt (Find-Text $win "Microphone").Current.BoundingRectangle.Top)
+    Check "980x680 keeps wake phrases ahead of privacy and the Settings pointer" ((Find-Text $win "Wake and stop phrases").Current.BoundingRectangle.Top -lt (Find-Text $win "Privacy & audio").Current.BoundingRectangle.Top -and (Find-Text $win "Wake and stop phrases").Current.BoundingRectangle.Top -lt (Find-Text $win "Microphone, silence grace & bubble").Current.BoundingRectangle.Top)
+    Click-Button $win "Settings"; Start-Sleep -Milliseconds 800
+    Copy-Item (Join-Path $shotDir "page-settings.png") (Join-Path $shotDir "settings-980.png") -Force -ErrorAction SilentlyContinue
+    Check "980x680 Settings still shows the Microphone card after the shortcuts card" ((Find-Text $win "Push-to-talk shortcut").Current.BoundingRectangle.Top -lt (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle.Top)
+
     Click-Button $win "Commands"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-commands.png") (Join-Path $shotDir "commands-980.png") -Force -ErrorAction SilentlyContinue
     Click-Button $win "Updates"; Start-Sleep -Milliseconds 900

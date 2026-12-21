@@ -65,7 +65,17 @@ function Click-Button($ui,[string]$name) { $b=Find-Button $ui $name; if(-not $b)
 function Invoke-Nav($ui,[string]$name) { $el=Find-AnyByName $ui $name; if(-not $el){ throw ("Nav not found: " + $name) }; Invoke-UiControl $el; Start-Sleep -Milliseconds 600 }
 function Wait-UiText($pattern,[int]$seconds=15) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ try { $texts=All-Texts $script:mainUi } catch { $texts=@() }; foreach($t in $texts){ if($t -match $pattern){ return $t } }; Start-Sleep -Milliseconds 150 }; return $null }
 # One All-Texts pass per monitor read (UIA round-trips are slow): state label + both accessible percent labels.
-function Get-MonMonitor($ui) { $state=$null; $mic=-1; $play=-1; foreach($t in (All-Texts $ui)){ if(($t -match '^(Recording|Recording paused|Playing back|Playback paused)\s+.*\d+\.\d+\s*/\s*\d+\.\d+\s*s$') -or $t -eq 'Ready' -or $t -eq 'Playback finished' -or $t -eq 'Stopped'){ if(-not $state){ $state=$t } } elseif($t -match '^Microphone level (\d+) percent$'){ $mic=[int]$Matches[1] } elseif($t -match '^Playback level (\d+) percent$'){ $play=[int]$Matches[1] } }; $elapsed=-1; if($state -and ($state -match '(\d+\.\d+)\s*/\s*\d+\.\d+\s*s')){ $elapsed=[double]$Matches[1] }; return [pscustomobject]@{ State=$state; Elapsed=$elapsed; Mic=$mic; Play=$play } }
+$script:monElement = $null
+function Get-MonitorElement($ui) {
+    if($script:monElement){ try { if($script:monElement.Current.Name -eq 'Microphone test level monitor'){ return $script:monElement } } catch { $script:monElement=$null } }
+    $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,'Microphone test level monitor')
+    $all=$ui.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond)
+    if($all.Count -gt 0){ $script:monElement=$all[0]; return $script:monElement }
+    return $null
+}
+# 0.32: the Microphone card lives deep in Settings, so read only the monitor's own text children (3 elements) instead
+# of enumerating the whole page; this keeps the live Recording/Playing-back polling fast enough for the 5 s test.
+function Get-MonMonitor($ui) { $state=$null; $mic=-1; $play=-1; $names=@(); $mon=Get-MonitorElement $ui; if($mon){ try { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $els=$mon.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $els.Count;$i++){ $names += $els[$i].Current.Name } } catch {} }; if($names.Count -eq 0){ $names = All-Texts $ui }; foreach($t in $names){ if(($t -match '^(Recording|Recording paused|Playing back|Playback paused)\s+.*\d+\.\d+\s*/\s*\d+\.\d+\s*s$') -or $t -eq 'Ready' -or $t -eq 'Playback finished' -or $t -eq 'Stopped'){ if(-not $state){ $state=$t } } elseif($t -match '^Microphone level (\d+) percent$'){ $mic=[int]$Matches[1] } elseif($t -match '^Playback level (\d+) percent$'){ $play=[int]$Matches[1] } }; $elapsed=-1; if($state -and ($state -match '(\d+\.\d+)\s*/\s*\d+\.\d+\s*s')){ $elapsed=[double]$Matches[1] }; return [pscustomobject]@{ State=$state; Elapsed=$elapsed; Mic=$mic; Play=$play } }
 function Format-Mon($m) { if($null -eq $m){ return 'state=<none>' }; return ('state=' + $m.State + ' elapsed=' + $m.Elapsed + ' mic=' + $m.Mic + ' play=' + $m.Play) }
 function Wait-Mon($pattern,[int]$seconds=3) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ try { $m=Get-MonMonitor $script:mainUi } catch { $m=$null }; if($m -and $m.State -and ($m.State -match $pattern)){ return $m }; Start-Sleep -Milliseconds 40 }; return $null }
 function Find-TextMatching($ui,[string]$pattern) { foreach($t in (All-Texts $ui)){ if($t -match $pattern){ return $t } }; return $null }
@@ -102,7 +112,8 @@ try {
     $h = [Math]::Min(1120, [Math]::Max(760, $area.Height - 40))
     [HexMicCap]::MoveWindow($mainH, -3200, 40, 1100, $h, $true) | Out-Null
     Start-Sleep -Milliseconds 500
-    Invoke-Nav $script:mainUi "Hands-free"
+    # 0.32: the whole Microphone card (source picker, refresh, hear-yourself monitor) lives in Settings.
+    Invoke-Nav $script:mainUi "Settings"
     $loaded = Wait-UiText "Hex is using Fake USB Microphone" 12
     Check "microphone list loads from Hex and selects current source" ($null -ne $loaded) ((All-Texts $script:mainUi) -join " | ")
     $combo = Find-ComboBox $script:mainUi "Microphone source"
@@ -194,19 +205,22 @@ try {
     Check "level monitor and Pause/Stop controls start ready" ($idleMon.State -eq "Ready" -and $idleMon.Mic -eq 0 -and $idleMon.Play -eq 0 -and $null -ne $idlePause -and $null -ne $idleStop -and -not $idlePause.Current.IsEnabled -and -not $idleStop.Current.IsEnabled) (Format-Mon $idleMon)
 
     # Hear yourself back: recording -> playing back -> finished, button resets.
+    # 0.32: the monitor lives deep in Settings; wait on its fast live state first (not a full-page text poll), then
+    # grab the status wording so the 5-second recording window is not spent enumerating the whole page.
     Click-Button $script:mainUi "Hear yourself back (5s)"
-    $rec = Wait-UiText "speak now" 4
-    Check "hear-yourself test enters recording state" ($null -ne $rec) ((All-Texts $script:mainUi) -join " | ")
-    $recMon = Wait-Mon '^Recording\s+.*\d' 3
-    $micLevels=@(); for($i=0;$i -lt 4;$i++){ $m=Get-MonMonitor $script:mainUi; if($m.Mic -ge 0){ $micLevels += $m.Mic }; Start-Sleep -Milliseconds 70 }
+    $recMon = Wait-Mon '^Recording\s+.*\d' 5
+    $rec = Wait-UiText "speak now" 1
+    Check "hear-yourself test enters recording state" ($null -ne $recMon -and $null -ne $rec) (Format-Mon $recMon)
+    $micLevels=@(); if($recMon -and $recMon.Mic -ge 0){ $micLevels += $recMon.Mic }; for($i=0;$i -lt 3;$i++){ $m=Get-MonMonitor $script:mainUi; if($m.Mic -ge 0){ $micLevels += $m.Mic }; Start-Sleep -Milliseconds 40 }
     Check "level monitor shows the microphone picking up and moving while recording" ($null -ne $recMon -and $micLevels.Count -gt 0 -and (($micLevels | Measure-Object -Maximum).Maximum -gt 5) -and (@($micLevels | Select-Object -Unique)).Count -gt 1) ("start=" + (Format-Mon $recMon) + " mic=" + ($micLevels -join ","))
     $stopBtn = $null; $d=(Get-Date).AddSeconds(3); while((Get-Date) -lt $d -and -not $stopBtn){ $stopBtn = Find-Button $script:mainUi "Stop and play back"; if(-not $stopBtn){ Start-Sleep -Milliseconds 120 } }
     Check "test button changes to Stop and play back while recording" ($null -ne $stopBtn) ("texts=" + ((All-Texts $script:mainUi) -join " | "))
     Save-Shot "microphone-recording" $mainH
-    $play = Wait-UiText "Playing your recording|Playing back" 6
-    Check "hear-yourself test proceeds to playback" ($null -ne $play) ((All-Texts $script:mainUi) -join " | ")
-    $playMon = Wait-Mon '^Playing back\s+.*\d' 3
-    $playLevels=@(); for($i=0;$i -lt 4;$i++){ $m=Get-MonMonitor $script:mainUi; if($m.Play -ge 0){ $playLevels += $m.Play }; Start-Sleep -Milliseconds 70 }
+    $playMon = Wait-Mon '^Playing back\s+.*\d' 6
+    Check "hear-yourself test proceeds to playback" ($null -ne $playMon) (Format-Mon $playMon)
+    # Sample the live playback level straight away (starting from the first Playing-back sample) so the 4.5 s
+    # playback window is not spent on slow whole-page text polls.
+    $playLevels=@(); if($playMon -and $playMon.Play -ge 0){ $playLevels += $playMon.Play }; for($i=0;$i -lt 3;$i++){ $m=Get-MonMonitor $script:mainUi; if($m.Play -ge 0){ $playLevels += $m.Play }; Start-Sleep -Milliseconds 40 }
     Check "level monitor shows playback output moving while playing" ($null -ne $playMon -and $playLevels.Count -gt 0 -and (($playLevels | Measure-Object -Maximum).Maximum -gt 5) -and (@($playLevels | Select-Object -Unique)).Count -gt 1) ("start=" + (Format-Mon $playMon) + " play=" + ($playLevels -join ","))
     $done = Wait-UiText "Playback finished" 8
     Check "hear-yourself test finishes and reports playback" ($null -ne $done) ((All-Texts $script:mainUi) -join " | ")
@@ -218,8 +232,8 @@ try {
 
     # Early stop: Stop and play back still plays what was recorded.
     Click-Button $script:mainUi "Hear yourself back (5s)"
-    $rec2 = Wait-UiText "speak now" 4
-    Check "second test enters recording state" ($null -ne $rec2)
+    $rec2 = Wait-Mon '^Recording\s+.*\d' 5
+    Check "second test enters recording state" ($null -ne $rec2) (Format-Mon $rec2)
     Click-Button $script:mainUi "Stop and play back"
     $done2 = Wait-UiText "Playback finished" 8
     Check "Stop and play back still plays back the captured audio" ($null -ne $done2) ((All-Texts $script:mainUi) -join " | ")
@@ -227,7 +241,7 @@ try {
 
     # Pause/Resume during recording, then Stop: progress freezes, no playback, controls reset.
     Click-Button $script:mainUi "Hear yourself back (5s)"
-    $rec3 = Wait-UiText "speak now" 4
+    $rec3 = Wait-Mon '^Recording\s+.*\d' 5
     Click-Button $script:mainUi "Pause"
     $pausedRec = Wait-Mon '^Recording paused\s+.*\d' 3
     Check "Pause pauses recording and shows Recording paused with a Resume button" ($null -ne $pausedRec -and $null -ne (Find-Button $script:mainUi "Resume")) (Format-Mon $pausedRec)
@@ -251,7 +265,7 @@ try {
 
     # Pause/Resume during playback: progress freezes, then Resume finishes playback.
     Click-Button $script:mainUi "Hear yourself back (5s)"
-    $play4 = Wait-UiText "Playing your recording" 8
+    $play4 = Wait-Mon '^Playing back\s+.*\d' 9
     Click-Button $script:mainUi "Pause"
     $pausedPlay = Wait-Mon '^Playback paused\s+.*\d' 3
     Check "Pause pauses playback and shows Playback paused with a Resume button" ($null -ne $pausedPlay -and $null -ne (Find-Button $script:mainUi "Resume")) (Format-Mon $pausedPlay)
@@ -268,7 +282,7 @@ try {
 
     # Stop during playback: ends the test immediately, no finish message, controls reset.
     Click-Button $script:mainUi "Hear yourself back (5s)"
-    $play5 = Wait-UiText "Playing your recording" 8
+    $play5 = Wait-Mon '^Playing back\s+.*\d' 9
     Click-Button $script:mainUi "Stop"
     $stoppedPlay = Wait-UiText "Microphone test stopped" 4
     Start-Sleep -Milliseconds 350
@@ -283,15 +297,20 @@ try {
     Click-Button $script:mainUi "Start assistant"
     $listening = Wait-UiText "Assistant listening" 10
     Check "assistant starts for gating check" ($null -ne $listening)
-    Invoke-Nav $script:mainUi "Hands-free"
+    Invoke-Nav $script:mainUi "Settings"
     Start-Sleep -Milliseconds 700
     $comboActive = Find-ComboBox $script:mainUi "Microphone source"
     Check "microphone combo disabled while assistant is active" ($null -ne $comboActive -and -not $comboActive.Current.IsEnabled)
     $testActive = Find-Button $script:mainUi "Hear yourself back (5s)"
     Check "hear-yourself button disabled while assistant is active" ($null -ne $testActive -and -not $testActive.Current.IsEnabled)
+    # Stop assistant stays on the Hands-free page now that the microphone card is in Settings.
+    Invoke-Nav $script:mainUi "Hands-free"
+    Start-Sleep -Milliseconds 700
     $stopAssistant = Find-Button $script:mainUi "Stop assistant"
     if($stopAssistant){ [HexMicCap]::PostMessage([IntPtr]$stopAssistant.Current.NativeWindowHandle,0x00F5,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null }
     Start-Sleep -Milliseconds 1500
+    Invoke-Nav $script:mainUi "Settings"
+    Start-Sleep -Milliseconds 700
     $comboStopped = Find-ComboBox $script:mainUi "Microphone source"
     Check "microphone combo re-enabled after stopping" ($null -ne $comboStopped -and $comboStopped.Current.IsEnabled)
 }
