@@ -101,6 +101,8 @@ internal interface IWindowPlatform
     bool SetWindowPos(long hwnd, WindowBounds bounds);
     bool SetForegroundWindow(long hwnd);
     bool BringWindowToTop(long hwnd);
+    bool IsTopmost(long hwnd);
+    bool SetTopmost(long hwnd, bool topmost);
     IReadOnlyList<MonitorInfo> GetMonitors();
 }
 
@@ -163,6 +165,17 @@ internal sealed class Win32WindowPlatform : IWindowPlatform
 
     public bool BringWindowToTop(long hwnd) => NativeMethods.BringWindowToTop(new IntPtr(hwnd));
 
+    public bool IsTopmost(long hwnd)
+    {
+        if (hwnd == 0) return false;
+        var exStyle = NativeMethods.GetWindowLongPtr(new IntPtr(hwnd), NativeMethods.GwlExStyle).ToInt64();
+        return (exStyle & NativeMethods.WsExTopmost) != 0;
+    }
+
+    public bool SetTopmost(long hwnd, bool topmost) =>
+        NativeMethods.SetWindowPos(new IntPtr(hwnd), topmost ? NativeMethods.HwndTopmost : NativeMethods.HwndNotTopmost,
+            0, 0, 0, 0, NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
+
     public IReadOnlyList<MonitorInfo> GetMonitors() =>
         Screen.AllScreens.Select(screen =>
         {
@@ -210,6 +223,8 @@ internal sealed class SystemWindowManager
     public WindowOpResult RestoreActive() => WithActive((hwnd, name) => Restore(hwnd, name, activate: false));
     public WindowOpResult SnapActive(bool left) => WithActive((hwnd, name) => Snap(hwnd, name, left));
     public WindowOpResult MoveActive(int? monitorNumber, int direction) => WithActive((hwnd, name) => Move(hwnd, name, monitorNumber, direction));
+    public WindowOpResult CenterActive() => WithActive((hwnd, name) => Center(hwnd, name));
+    public WindowOpResult TopmostActive(bool on) => WithActive((hwnd, name) => Topmost(hwnd, name, on));
 
     // ----- named app variants (caller resolved a unique RunningAppCatalog match) -----
 
@@ -217,6 +232,8 @@ internal sealed class SystemWindowManager
     public WindowOpResult RestoreNamed(long hwnd, string displayName) => Restore(hwnd, displayName, activate: true);
     public WindowOpResult SnapNamed(long hwnd, string displayName, bool left) => Snap(hwnd, displayName, left);
     public WindowOpResult MoveNamed(long hwnd, string displayName, int? monitorNumber, int direction) => Move(hwnd, displayName, monitorNumber, direction);
+    public WindowOpResult CenterNamed(long hwnd, string displayName) => Center(hwnd, displayName);
+    public WindowOpResult TopmostNamed(long hwnd, string displayName, bool on) => Topmost(hwnd, displayName, on);
 
     private WindowOpResult WithActive(Func<long, string, WindowOpResult> operation)
     {
@@ -353,6 +370,51 @@ internal sealed class SystemWindowManager
                 MonitorNumber: targetIndex + 1,
                 MonitorCount: monitors.Count,
                 Bounds: _platform.GetWindowRect(hwnd));
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or EntryPointNotFoundException)
+        {
+            return Failed(display, ex.Message);
+        }
+    }
+
+    /// <summary>Restore if needed, then centre the restored/normal size on the current monitor's working area (clamped if larger).</summary>
+    private WindowOpResult Center(long hwnd, string display)
+    {
+        if (!_platform.IsWindow(hwnd)) return Failed(display, "That window is no longer open.");
+        try
+        {
+            if (!EnsureRestored(hwnd)) return Failed(display, "Windows did not restore the window before centring it.");
+            var normal = _platform.GetWindowRect(hwnd);
+            var monitors = _platform.GetMonitors();
+            if (monitors.Count == 0) return Failed(display, "No monitors were found.");
+            var index = WindowLayoutMath.MonitorIndexForRect(monitors, normal);
+            if (index < 0) index = 0;
+            var target = WindowLayoutMath.CenteredClamped(normal, monitors[Math.Clamp(index, 0, monitors.Count - 1)]);
+            if (!_platform.SetWindowPos(hwnd, target)) return Failed(display, "Windows refused to centre the window.");
+            var matched = WaitFor(() => WindowLayoutMath.BoundsMatch(_platform.GetWindowRect(hwnd), target));
+            if (!matched) return Failed(display, "The window did not centre on the working area.");
+            return new WindowOpResult(WindowOpOutcome.Success, display, Bounds: _platform.GetWindowRect(hwnd));
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or EntryPointNotFoundException)
+        {
+            return Failed(display, ex.Message);
+        }
+    }
+
+    /// <summary>Sets/clears WS_EX_TOPMOST via SetWindowPos(HWND_TOPMOST/HWND_NOTOPMOST) and verifies the extended style.</summary>
+    private WindowOpResult Topmost(long hwnd, string display, bool on)
+    {
+        if (!_platform.IsWindow(hwnd)) return Failed(display, "That window is no longer open.");
+        try
+        {
+            if (_platform.IsTopmost(hwnd) == on)
+                return new WindowOpResult(WindowOpOutcome.Success, display, Bounds: _platform.GetWindowRect(hwnd));
+            if (!_platform.SetTopmost(hwnd, on))
+                return Failed(display, on ? "Windows refused to keep the window on top." : "Windows refused to unpin the window.");
+            var matched = WaitFor(() => _platform.IsTopmost(hwnd) == on);
+            if (!matched)
+                return Failed(display, on ? "The window did not stay on top." : "The window is still on top.");
+            return new WindowOpResult(WindowOpOutcome.Success, display, Bounds: _platform.GetWindowRect(hwnd));
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or EntryPointNotFoundException)
         {

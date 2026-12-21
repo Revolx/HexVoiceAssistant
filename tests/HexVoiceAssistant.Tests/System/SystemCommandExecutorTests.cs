@@ -15,7 +15,10 @@ public class SystemCommandExecutorTests
         public bool PowerOk = true;
         public bool OpenOk = true;
         public bool ScreenshotOk = true;
+        public bool ClipboardOk = true;
+        public bool ScheduleOk = true;
         public string? ScreenshotPath = @"C:\Pictures\HexVoiceAssistant\Screenshot test.png";
+        public string? AllMonitorsPath = @"C:\Pictures\HexVoiceAssistant\Screenshot test (all monitors).png";
 
         public bool TryReadVolume(out VolumeState state) { state = new VolumeState(Volume, Muted); return VolumeOk; }
 
@@ -54,6 +57,11 @@ public class SystemCommandExecutorTests
         public bool EmptyRecycleBin() { Calls.Add("emptyRecycleBin"); return PowerOk; }
         public bool OpenTarget(string target) { Calls.Add("open:" + target); return OpenOk; }
         public string? SaveScreenshot() { Calls.Add("screenshot"); return ScreenshotOk ? ScreenshotPath : null; }
+        public string? SaveScreenshotAllMonitors() { Calls.Add("screenshotAll"); return ScreenshotOk ? AllMonitorsPath : null; }
+        public bool CopyScreenshotToClipboard() { Calls.Add("screenshotClipboard"); return ClipboardOk; }
+        public bool TurnOffScreen() { Calls.Add("turnOffScreen"); return PowerOk; }
+        public bool ScheduleShutdown(int seconds) { Calls.Add("scheduleShutdown:" + seconds); return ScheduleOk; }
+        public bool ScheduleRestart(int seconds) { Calls.Add("scheduleRestart:" + seconds); return ScheduleOk; }
     }
 
     private sealed class Rig
@@ -822,5 +830,452 @@ public class SystemCommandExecutorTests
         Assert.Contains(rig.Logs, line => line.StartsWith("WINDOW_MAXIMIZE_FAILED Fake Window:", StringComparison.Ordinal));
         Assert.Contains(rig.Notifications, message => message.Contains("couldn't change its window", StringComparison.Ordinal));
         Assert.False(rig.Records[^1].Success);
+    }
+
+    // ----- 0.30: screenshot suite -----
+
+    [Fact]
+    public async Task AllMonitorsScreenshot_DryRunAndReal_UsesAllCaptureAndLogsMonitorsAll()
+    {
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("take a screenshot of all monitors");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=screenshotAllMonitors", dry.Logs);
+        Assert.Contains("SCREENSHOT_ALL_MONITORS_DRY_RUN", dry.Logs);
+        Assert.Contains("All-monitors screenshot captured (dry run).", dry.Notifications);
+        Assert.Equal(("All-monitors screenshot taken", true, (string?)null), dry.Records[^1]);
+
+        var rig = new Rig().Build();
+        await rig.RunAsync("screenshot all screens");
+        Assert.Equal(new[] { "screenshotAll" }, rig.Actions.Calls);
+        Assert.Contains("SCREENSHOT_SAVED monitors=all " + rig.Actions.AllMonitorsPath, rig.Logs);
+        Assert.Contains("Screenshot saved to " + rig.Actions.AllMonitorsPath, rig.Notifications);
+        Assert.Equal(("Screenshot saved (all monitors)", true, rig.Actions.AllMonitorsPath), rig.Records[^1]);
+        Assert.Empty(rig.Confirmations);
+
+        var failed = new Rig().Build();
+        failed.Actions.ScreenshotOk = false;
+        await failed.RunAsync("capture all monitors");
+        Assert.Contains(failed.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=screenshotAllMonitors;", StringComparison.Ordinal));
+        Assert.Contains(failed.Notifications, message => message.Contains("all-monitors screenshot", StringComparison.Ordinal));
+        Assert.False(failed.Records[^1].Success);
+    }
+
+    [Fact]
+    public async Task ClipboardScreenshot_DryRunRealFailure_NoFileAndGracefulBusyMessage()
+    {
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("copy screenshot to clipboard");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=screenshotClipboard", dry.Logs);
+        Assert.Contains("SCREENSHOT_CLIPBOARD_DRY_RUN", dry.Logs);
+        Assert.Contains("Screenshot copied to clipboard (dry run).", dry.Notifications);
+        Assert.Equal(("Screenshot copied to clipboard", true, (string?)null), dry.Records[^1]);
+
+        var rig = new Rig().Build();
+        await rig.RunAsync("screenshot to clipboard");
+        Assert.Equal(new[] { "screenshotClipboard" }, rig.Actions.Calls);
+        Assert.Contains("SCREENSHOT_CLIPBOARD", rig.Logs);
+        Assert.Contains("Screenshot copied to clipboard.", rig.Notifications);
+        Assert.Equal(("Screenshot copied to clipboard", true, (string?)null), rig.Records[^1]);
+
+        var busy = new Rig().Build();
+        busy.Actions.ClipboardOk = false;
+        await busy.RunAsync("capture the screen to clipboard");
+        Assert.Contains(busy.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=screenshotClipboard;", StringComparison.Ordinal));
+        Assert.Contains(busy.Notifications, message => message.Contains("clipboard may be busy", StringComparison.Ordinal));
+        Assert.DoesNotContain("SCREENSHOT_CLIPBOARD", busy.Logs);
+        Assert.False(busy.Records[^1].Success);
+    }
+
+    [Fact]
+    public async Task ScheduledScreenshot_DryRun_ReschedulesCancelsAndReportsNone()
+    {
+        ScreenshotScheduler.ResetForTests();
+        try
+        {
+            var rig = new Rig { DryRun = true }.Build();
+            await rig.RunAsync("take a screenshot in 5 seconds");
+            Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=screenshotIn:5", rig.Logs);
+            Assert.Contains("SCREENSHOT_SCHEDULED seconds=5", rig.Logs);
+            Assert.Contains("Screenshot in 5 seconds...", rig.Notifications);
+            Assert.Equal(("Screenshot in 5 seconds", true, (string?)null), rig.Records[^1]);
+            Assert.True(ScreenshotScheduler.HasPending);
+            Assert.Empty(rig.Actions.Calls);
+            Assert.Empty(rig.Confirmations);
+
+            await rig.RunAsync("screenshot in 10 seconds");
+            Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=screenshotIn:10", rig.Logs);
+            Assert.Contains("SCREENSHOT_SCHEDULED seconds=10 replaced=true", rig.Logs);
+            Assert.Contains("Screenshot rescheduled for 10 seconds.", rig.Notifications);
+            Assert.Equal(("Screenshot rescheduled for 10 seconds", true, (string?)null), rig.Records[^1]);
+
+            await rig.RunAsync("take a screenshot in 1 minute");
+            Assert.Contains("Screenshot rescheduled for 1 minute.", rig.Notifications);
+            Assert.Equal(("Screenshot rescheduled for 1 minute", true, (string?)null), rig.Records[^1]);
+
+            await rig.RunAsync("cancel the screenshot timer");
+            Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=screenshotCancel", rig.Logs);
+            Assert.Contains("SCREENSHOT_SCHEDULED_CANCELLED", rig.Logs);
+            Assert.Contains("Screenshot cancelled.", rig.Notifications);
+            Assert.Equal(("Screenshot cancelled", true, (string?)null), rig.Records[^1]);
+            Assert.False(ScreenshotScheduler.HasPending);
+
+            await rig.RunAsync("cancel screenshot");
+            Assert.Contains("No screenshot is scheduled.", rig.Notifications);
+            Assert.Contains("SCREENSHOT_SCHEDULE_NONE", rig.Logs);
+            Assert.False(rig.Records[^1].Success);
+
+            // Out-of-range delays are rejected with a clear message, no pending timer.
+            await rig.RunAsync("screenshot in 0 seconds");
+            Assert.Contains(rig.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=screenshotSchedule;", StringComparison.Ordinal));
+            Assert.Contains(rig.Notifications, message => message.Contains("between 1 second and 10 minutes", StringComparison.Ordinal));
+            Assert.False(ScreenshotScheduler.HasPending);
+            await rig.RunAsync("screenshot in 11 minutes");
+            Assert.Contains(rig.Notifications, message => message.Contains("between 1 second and 10 minutes", StringComparison.Ordinal));
+            Assert.False(ScreenshotScheduler.HasPending);
+        }
+        finally
+        {
+            ScreenshotScheduler.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public async Task ScheduledScreenshot_RealFiresOnce_CapturesAndLogsSaved()
+    {
+        ScreenshotScheduler.ResetForTests();
+        try
+        {
+            var rig = new Rig().Build();
+            await rig.RunAsync("take a screenshot in 1 second");
+            Assert.Contains("Screenshot in 1 second...", rig.Notifications);
+            Assert.Equal(("Screenshot in 1 second", true, (string?)null), rig.Records[^1]);
+            Assert.True(ScreenshotScheduler.HasPending);
+            Assert.Empty(rig.Actions.Calls); // capture happens at fire time, not when scheduled
+
+            var deadline = DateTime.UtcNow.AddSeconds(6);
+            while (!rig.Actions.Calls.Contains("screenshot") && DateTime.UtcNow < deadline) await Task.Delay(25);
+            Assert.Contains("screenshot", rig.Actions.Calls);
+            deadline = DateTime.UtcNow.AddSeconds(2);
+            while (!rig.Logs.Any(l => l.StartsWith("SCREENSHOT_SAVED ", StringComparison.Ordinal)) && DateTime.UtcNow < deadline) await Task.Delay(25);
+            await Task.Delay(250);
+            Assert.True(rig.Logs.Contains("SCREENSHOT_TIMER_FIRED seconds=1"), "logs: " + string.Join(" | ", rig.Logs));
+            Assert.Contains("SCREENSHOT_SAVED " + rig.Actions.ScreenshotPath, rig.Logs);
+            Assert.Contains("Screenshot saved to " + rig.Actions.ScreenshotPath, rig.Notifications);
+            Assert.Equal(("Screenshot saved", true, rig.Actions.ScreenshotPath), rig.Records[^1]);
+            Assert.False(ScreenshotScheduler.HasPending);
+            Assert.Equal(1, rig.Actions.Calls.Count(c => c == "screenshot")); // no double fire
+            await Task.Delay(1300);
+            Assert.Equal(1, rig.Actions.Calls.Count(c => c == "screenshot"));
+            Assert.Single(rig.Logs.Where(l => l.StartsWith("SCREENSHOT_SAVED ", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            ScreenshotScheduler.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public async Task ScheduledScreenshot_CancelPreventsAnyCapture()
+    {
+        ScreenshotScheduler.ResetForTests();
+        try
+        {
+            var rig = new Rig().Build();
+            await rig.RunAsync("take a screenshot in 1 second");
+            await rig.RunAsync("stop the screenshot timer");
+            Assert.Contains("Screenshot cancelled.", rig.Notifications);
+            await Task.Delay(1400);
+            Assert.DoesNotContain("screenshot", rig.Actions.Calls);
+            Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SCREENSHOT_SAVED ", StringComparison.Ordinal));
+            Assert.False(ScreenshotScheduler.HasPending);
+        }
+        finally
+        {
+            ScreenshotScheduler.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public async Task ScreenshotScheduler_FiresOnce_Replaces_Cancels_DryRunNeverFires()
+    {
+        ScreenshotScheduler.ResetForTests();
+        try
+        {
+            var fires = 0;
+            var logs = new List<string>();
+            var notes = new List<string>();
+            var first = ScreenshotScheduler.Schedule(TimeSpan.FromMilliseconds(80), false, notes.Add, logs.Add, logs.Add,
+                () => { Interlocked.Increment(ref fires); return @"C:\fake\shot.png"; }, (_, _, _) => { });
+            Assert.False(first.Replaced);
+            await Task.Delay(400);
+            Assert.Equal(1, fires);
+            Assert.Contains(logs, l => l == "SCREENSHOT_TIMER_FIRED seconds=0");
+            Assert.Contains(logs, l => l == @"SCREENSHOT_SAVED C:\fake\shot.png");
+            Assert.Contains(notes, n => n == @"Screenshot saved to C:\fake\shot.png");
+            Assert.False(ScreenshotScheduler.HasPending);
+            await Task.Delay(160);
+            Assert.Equal(1, fires); // one-shot, no double fire
+
+            var cancelledFires = 0;
+            ScreenshotScheduler.Schedule(TimeSpan.FromMilliseconds(140), false, _ => { }, _ => { }, _ => { },
+                () => { Interlocked.Increment(ref cancelledFires); return "x"; });
+            Assert.True(ScreenshotScheduler.Cancel(_ => { }, out _));
+            Assert.False(ScreenshotScheduler.Cancel(_ => { }, out _));
+            await Task.Delay(300);
+            Assert.Equal(0, cancelledFires);
+
+            var firstFires = 0;
+            var secondFires = 0;
+            ScreenshotScheduler.Schedule(TimeSpan.FromMilliseconds(260), false, _ => { }, _ => { }, _ => { },
+                () => { Interlocked.Increment(ref firstFires); return "a"; });
+            var replaced = ScreenshotScheduler.Schedule(TimeSpan.FromMilliseconds(70), false, _ => { }, _ => { }, _ => { },
+                () => { Interlocked.Increment(ref secondFires); return "b"; });
+            Assert.True(replaced.Replaced);
+            await Task.Delay(430);
+            Assert.Equal(0, firstFires);
+            Assert.Equal(1, secondFires);
+
+            var dryFires = 0;
+            ScreenshotScheduler.Schedule(TimeSpan.FromMilliseconds(60), true, _ => { }, _ => { }, _ => { },
+                () => { Interlocked.Increment(ref dryFires); return "dry"; });
+            await Task.Delay(220);
+            Assert.Equal(0, dryFires);
+            Assert.True(ScreenshotScheduler.HasPending);
+            Assert.True(ScreenshotScheduler.Cancel(_ => { }, out _));
+            Assert.False(ScreenshotScheduler.HasPending);
+
+            var failedNotice = "";
+            ScreenshotScheduler.Schedule(TimeSpan.FromMilliseconds(40), false, n => failedNotice = n, _ => { }, _ => { }, () => null);
+            await Task.Delay(300);
+            Assert.Equal("I couldn't take the scheduled screenshot.", failedNotice);
+        }
+        finally
+        {
+            ScreenshotScheduler.ResetForTests();
+        }
+    }
+
+    // ----- 0.30: screen off -----
+
+    [Fact]
+    public async Task ScreenOff_DryRunRealAndFailure_NoConfirmation()
+    {
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("turn off the screen");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Empty(dry.Confirmations);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=screenOff", dry.Logs);
+        Assert.Contains("SCREEN_OFF", dry.Logs);
+        Assert.Contains("Turning off the screen...", dry.Notifications);
+        Assert.Equal(("Screen off", true, (string?)null), dry.Records[^1]);
+
+        var rig = new Rig().Build();
+        await rig.RunAsync("turn off monitors");
+        Assert.Equal(new[] { "turnOffScreen" }, rig.Actions.Calls);
+        Assert.Contains("SCREEN_OFF", rig.Logs);
+        Assert.Equal(("Screen off", true, (string?)null), rig.Records[^1]);
+
+        var failed = new Rig().Build();
+        failed.Actions.PowerOk = false;
+        await failed.RunAsync("screen off");
+        Assert.Contains(failed.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=screenOff;", StringComparison.Ordinal));
+        Assert.Contains("I couldn't turn off the screen.", failed.Notifications);
+        Assert.DoesNotContain("SCREEN_OFF", failed.Logs);
+        Assert.False(failed.Records[^1].Success);
+    }
+
+    // ----- 0.30: scheduled shutdown/restart -----
+
+    [Fact]
+    public async Task ScheduledShutdown_Confirms_DryRunAndRealUseShutdownTimer()
+    {
+        var rig = new Rig().Build();
+        await rig.RunAsync("shut down in 30 minutes");
+        var confirm = rig.Confirmations[^1];
+        Assert.Equal("Shut down in 30 minutes?", confirm.Title);
+        Assert.Equal("Shut down in 30 minutes", confirm.ConfirmLabel);
+        Assert.True(confirm.Danger);
+        Assert.Contains("Shutting down in 30 minutes.", confirm.Message);
+        Assert.Contains("Say \"cancel shutdown\" to stop it.", confirm.Message);
+        Assert.Equal(new[] { "scheduleShutdown:1800" }, rig.Actions.Calls);
+        Assert.Contains("SYSTEM_SHUTDOWN_SCHEDULED seconds=1800", rig.Logs);
+        Assert.Contains("Shutting down in 30 minutes. Say cancel shutdown to stop it.", rig.Notifications);
+        Assert.Equal(("Shutting down in 30 minutes", true, (string?)null), rig.Records[^1]);
+
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("turn off the computer in 20 minutes");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=shutdownScheduled:1200", dry.Logs);
+        Assert.Contains("SYSTEM_SHUTDOWN_SCHEDULED seconds=1200", dry.Logs);
+        Assert.Equal("Shut down in 20 minutes?", dry.Confirmations[^1].Title);
+        Assert.Equal(("Shutting down in 20 minutes", true, (string?)null), dry.Records[^1]);
+    }
+
+    [Fact]
+    public async Task ScheduledRestart_ConfirmsAndUsesRestartTimer()
+    {
+        var rig = new Rig().Build();
+        await rig.RunAsync("restart in 10 minutes");
+        var confirm = rig.Confirmations[^1];
+        Assert.Equal("Restart in 10 minutes?", confirm.Title);
+        Assert.Equal("Restart in 10 minutes", confirm.ConfirmLabel);
+        Assert.True(confirm.Danger);
+        Assert.Contains("Restarting in 10 minutes.", confirm.Message);
+        Assert.Equal(new[] { "scheduleRestart:600" }, rig.Actions.Calls);
+        Assert.Contains("SYSTEM_RESTART_SCHEDULED seconds=600", rig.Logs);
+        Assert.Contains("Restarting in 10 minutes. Say cancel shutdown to stop it.", rig.Notifications);
+        Assert.Equal(("Restarting in 10 minutes", true, (string?)null), rig.Records[^1]);
+
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("restart in 1 hour");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=restartScheduled:3600", dry.Logs);
+        Assert.Contains("SYSTEM_RESTART_SCHEDULED seconds=3600", dry.Logs);
+        Assert.Equal("Restart in 1 hour?", dry.Confirmations[^1].Title);
+        Assert.Equal(("Restarting in 1 hour", true, (string?)null), dry.Records[^1]);
+    }
+
+    [Fact]
+    public async Task ScheduledShutdown_CancelInvalidAndFailure_AreHandledBeforeAnyShutdown()
+    {
+        var cancelled = new Rig { ConfirmHandler = (_, _) => Task.FromResult(false) }.Build();
+        await cancelled.RunAsync("shutdown in 1 hour");
+        Assert.Empty(cancelled.Actions.Calls);
+        Assert.Contains(cancelled.Logs, line => line.StartsWith("SYSTEM_ACTION_CANCELLED: action=shutdownScheduled; reason=user-cancelled", StringComparison.Ordinal));
+        Assert.DoesNotContain(cancelled.Logs, line => line.StartsWith("SYSTEM_SHUTDOWN_SCHEDULED", StringComparison.Ordinal));
+
+        var tooSoon = new Rig().Build();
+        await tooSoon.RunAsync("shut down in 5 seconds");
+        Assert.Empty(tooSoon.Actions.Calls);
+        Assert.Empty(tooSoon.Confirmations); // rejected before asking for confirmation
+        Assert.Contains(tooSoon.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=shutdownScheduled;", StringComparison.Ordinal));
+        Assert.Contains(tooSoon.Notifications, message => message.Contains("between 10 seconds and 24 hours", StringComparison.Ordinal));
+        Assert.DoesNotContain(tooSoon.Logs, line => line.StartsWith("SYSTEM_SHUTDOWN_SCHEDULED", StringComparison.Ordinal));
+
+        var tooLate = new Rig().Build();
+        await tooLate.RunAsync("shutdown in 25 hours");
+        Assert.Empty(tooLate.Actions.Calls);
+        Assert.Contains(tooLate.Notifications, message => message.Contains("between 10 seconds and 24 hours", StringComparison.Ordinal));
+
+        var failed = new Rig().Build();
+        failed.Actions.ScheduleOk = false;
+        await failed.RunAsync("restart in 5 minutes");
+        Assert.Contains(failed.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=restartScheduled;", StringComparison.Ordinal));
+        Assert.DoesNotContain(failed.Logs, line => line.StartsWith("SYSTEM_RESTART_SCHEDULED", StringComparison.Ordinal));
+        Assert.False(failed.Records[^1].Success);
+    }
+
+    // ----- 0.30: extra info executor routing (kind only in logs) -----
+
+    private static SystemInfoSnapshot ExtrasInfoSnapshot() => InfoSnapshot() with
+    {
+        CpuName = "Intel(R) Core(TM) i7-9700 CPU @ 3.00GHz",
+        CpuUsagePercent = 12,
+        WindowsVersion = "Windows 11 Pro 24H2 (build 26100.1234)",
+        ComputerName = "DESKTOP-ABC123",
+        Drives = new[]
+        {
+            new SystemDriveInfo("C", (long)(500.0 * 1024 * 1024 * 1024), (long)(60.0 * 1024 * 1024 * 1024), Ready: true),
+            new SystemDriveInfo("D", 0, 0, Ready: false),
+        },
+        Display = new SystemDisplayInfo(2560, 1440, 2),
+    };
+
+    [Fact]
+    public async Task ExtraInfo_NotifiesRecords_AndLogsKindOnly()
+    {
+        var rig = new Rig { DryRun = true, InfoSnapshot = ExtrasInfoSnapshot }.Build();
+        await rig.RunAsync("what CPU do I have");
+        Assert.Contains("Your processor is Intel(R) Core(TM) i7-9700 CPU @ 3.00GHz.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=cpu", rig.Logs);
+        Assert.DoesNotContain(rig.Logs, l => l.Contains("i7-9700", StringComparison.Ordinal));
+
+        await rig.RunAsync("CPU usage");
+        Assert.Contains("CPU usage is 12%.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=cpuusage", rig.Logs);
+
+        await rig.RunAsync("what version of Windows");
+        Assert.Contains("This PC is running Windows 11 Pro 24H2 (build 26100.1234).", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=windowsversion", rig.Logs);
+
+        await rig.RunAsync("what's my computer name");
+        Assert.Contains("This PC is named DESKTOP-ABC123.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=computername", rig.Logs);
+        Assert.DoesNotContain(rig.Logs, l => l.Contains("DESKTOP-ABC123", StringComparison.Ordinal));
+
+        await rig.RunAsync("how much disk space is left on D:");
+        Assert.Contains("The D: drive isn't ready.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=drive", rig.Logs);
+        await rig.RunAsync("free space on the C drive");
+        Assert.Contains("C: has 60.0 GB free of 500.0 GB.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=drive", rig.Logs);
+        Assert.DoesNotContain(rig.Logs, l => l.Contains("60.0 GB", StringComparison.Ordinal));
+        await rig.RunAsync("how much disk space is left on Z:");
+        Assert.Contains("There is no Z: drive.", rig.Notifications);
+
+        await rig.RunAsync("screen resolution");
+        Assert.Contains("Display: 2560 × 1440 across 2 monitors.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=screen", rig.Logs);
+
+        // Existing readouts unchanged on the same extended snapshot.
+        await rig.RunAsync("what time is it");
+        Assert.Contains("It's 1:45 PM.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=time", rig.Logs);
+    }
+
+    // ----- 0.30: window center + always-on-top executor path -----
+
+    [Fact]
+    public async Task Window_CenterAndTopmost_RealManagerOps_RecordHistoryAndLogs()
+    {
+        var platform = new SystemWindowManagementTests.FakePlatform();
+        platform.Add(10, new WindowBounds(100, 100, 800, 600));
+        var rig = new Rig { WindowManager = new SystemWindowManager(platform) }.Build();
+        rig.Windows.Add(Window("Fake Window", "fake", "Fake Window", hwnd: 10, pid: 1234));
+
+        await rig.RunAsync("center fake window");
+        Assert.Equal(new WindowBounds(560, 220, 800, 600), platform.Windows[10].Bounds);
+        Assert.Contains("WINDOW_CENTER Fake Window (running)", rig.Logs);
+        Assert.Contains("Centered Fake Window.", rig.Notifications);
+        Assert.Equal(("Centered Fake Window (running)", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("pin fake window");
+        Assert.True(platform.Windows[10].Topmost);
+        Assert.Contains("WINDOW_TOPMOST_ON Fake Window (running)", rig.Logs);
+        Assert.Contains("Pinned Fake Window on top.", rig.Notifications);
+        Assert.Equal(("Pinned Fake Window on top (running)", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("unpin fake window");
+        Assert.False(platform.Windows[10].Topmost);
+        Assert.Contains("WINDOW_TOPMOST_OFF Fake Window (running)", rig.Logs);
+        Assert.Contains("Unpinned Fake Window.", rig.Notifications);
+        Assert.Equal(("Unpinned Fake Window (running)", true, (string?)null), rig.Records[^1]);
+    }
+
+    [Fact]
+    public async Task Window_CenterAndTopmost_DryRun_LogsPlannedActionsAndHistory()
+    {
+        var rig = new Rig { DryRun = true }.Build();
+        rig.Windows.Add(Window("Spotify", "Spotify", "Spotify", hwnd: 10, pid: 1001));
+
+        await rig.RunAsync("center spotify");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=windowCenter", rig.Logs);
+        Assert.Contains("WINDOW_CENTER Spotify (running)", rig.Logs);
+        Assert.Contains("Centered Spotify.", rig.Notifications);
+        Assert.Equal(("Centered Spotify (running)", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("keep spotify on top");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=windowTopmostOn", rig.Logs);
+        Assert.Contains("WINDOW_TOPMOST_ON Spotify (running)", rig.Logs);
+        Assert.Contains("Pinned Spotify on top.", rig.Notifications);
+        Assert.Equal(("Pinned Spotify on top (running)", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("always on top off spotify");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=windowTopmostOff", rig.Logs);
+        Assert.Contains("WINDOW_TOPMOST_OFF Spotify (running)", rig.Logs);
+        Assert.Contains("Unpinned Spotify.", rig.Notifications);
+        Assert.Equal(("Unpinned Spotify (running)", true, (string?)null), rig.Records[^1]);
     }
 }

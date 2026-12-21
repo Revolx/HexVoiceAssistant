@@ -36,7 +36,12 @@ internal interface ISystemActions
     bool Hibernate();
     bool EmptyRecycleBin();
     bool OpenTarget(string target);
+    bool TurnOffScreen();
+    bool ScheduleShutdown(int seconds);
+    bool ScheduleRestart(int seconds);
     string? SaveScreenshot();
+    string? SaveScreenshotAllMonitors();
+    bool CopyScreenshotToClipboard();
 }
 
 internal sealed class SystemActions : ISystemActions
@@ -231,11 +236,30 @@ internal sealed class SystemActions : ISystemActions
 
     public bool SignOut() => RunShutdown("/l");
 
-    public bool Restart() => RunShutdown("/r", "/t", "5");
+    public bool Restart() => ScheduleRestart(5);
 
-    public bool ShutDown() => RunShutdown("/s", "/t", "5");
+    public bool ShutDown() => ScheduleShutdown(5);
+
+    public bool ScheduleShutdown(int seconds) => RunShutdown("/s", "/t", Math.Max(0, seconds).ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    public bool ScheduleRestart(int seconds) => RunShutdown("/r", "/t", Math.Max(0, seconds).ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     public bool CancelShutdown() => RunShutdown("/a");
+
+    public bool TurnOffScreen()
+    {
+        try
+        {
+            // Broadcast WM_SYSCOMMAND / SC_MONITORPOWER with lParam 2 (monitor off), as the Windows power UI does.
+            var sent = NativeMethods.SendMessageTimeout(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2),
+                0x0002, 1000, out var result);
+            return sent != IntPtr.Zero;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     public bool Hibernate()
     {
@@ -299,34 +323,114 @@ internal sealed class SystemActions : ISystemActions
         }
     }
 
-    // ----- optional screenshot -----
+    // ----- screenshot suite (active monitor, all monitors, clipboard; scheduled capture via ScreenshotScheduler) -----
 
-    public string? SaveScreenshot()
+    /// <summary>Test seam: override the screenshot folder so harnesses never write into the user's real Pictures.</summary>
+    public const string ScreenshotDirectoryVariable = "HEXVOICE_E2E_SCREENSHOT_DIR";
+
+    internal static string ScreenshotDirectory()
+    {
+        var overridden = Environment.GetEnvironmentVariable(ScreenshotDirectoryVariable);
+        if (!string.IsNullOrWhiteSpace(overridden))
+        {
+            try { return Path.GetFullPath(overridden); } catch (ArgumentException) { }
+        }
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "HexVoiceAssistant");
+    }
+
+    public string? SaveScreenshot() => SaveScreenshotCore(allMonitors: false);
+
+    public string? SaveScreenshotAllMonitors() => SaveScreenshotCore(allMonitors: true);
+
+    private static string? SaveScreenshotCore(bool allMonitors)
     {
         try
         {
-            var foreground = NativeMethods.GetForegroundWindow();
-            var screen = foreground != IntPtr.Zero ? Screen.FromHandle(foreground) : Screen.PrimaryScreen;
-            var bounds = (screen ?? Screen.PrimaryScreen)?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
-            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
-            using var bitmap = new Bitmap(bounds.Width, bounds.Height);
-            using (var graphics = Graphics.FromImage(bitmap))
-            {
-                graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
-            }
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "HexVoiceAssistant");
+            using var bitmap = CaptureScreenshotBitmap(allMonitors);
+            if (bitmap is null) return null;
+            var directory = ScreenshotDirectory();
             Directory.CreateDirectory(directory);
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
-            var path = Path.Combine(directory, "Screenshot " + stamp + ".png");
+            var baseName = allMonitors ? "Screenshot " + stamp + " (all monitors)" : "Screenshot " + stamp;
+            var path = Path.Combine(directory, baseName + ".png");
             var suffix = 2;
             while (File.Exists(path))
-                path = Path.Combine(directory, "Screenshot " + stamp + " (" + suffix++ + ").png");
+                path = Path.Combine(directory, baseName + " (" + suffix++ + ").png");
             bitmap.Save(path, ImageFormat.Png);
             return path;
         }
         catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or Win32Exception)
         {
             return null;
+        }
+    }
+
+    private static Bitmap? CaptureScreenshotBitmap(bool allMonitors)
+    {
+        Bitmap? bitmap = null;
+        try
+        {
+            Rectangle bounds;
+            if (allMonitors)
+            {
+                bounds = SystemInformation.VirtualScreen; // union of every monitor's bounds (gaps black)
+            }
+            else
+            {
+                var foreground = NativeMethods.GetForegroundWindow();
+                var screen = foreground != IntPtr.Zero ? Screen.FromHandle(foreground) : Screen.PrimaryScreen;
+                bounds = (screen ?? Screen.PrimaryScreen)?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+            }
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+            bitmap = new Bitmap(bounds.Width, bounds.Height);
+            using (var graphics = Graphics.FromImage(bitmap))
+            {
+                graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+            }
+            return bitmap;
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or Win32Exception)
+        {
+            bitmap?.Dispose();
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Copies the active-monitor screenshot to the clipboard. Clipboard.SetImage requires an STA thread; the
+    /// executor runs on a worker thread, so a short-lived STA thread is used (with retries for a busy clipboard).
+    /// </summary>
+    public bool CopyScreenshotToClipboard()
+    {
+        try
+        {
+            using var bitmap = CaptureScreenshotBitmap(allMonitors: false);
+            if (bitmap is null) return false;
+            var copied = false;
+            var thread = new Thread(() =>
+            {
+                for (var attempt = 0; attempt < 4 && !copied; attempt++)
+                {
+                    try
+                    {
+                        Clipboard.SetImage(bitmap);
+                        copied = true;
+                    }
+                    catch (Exception ex) when (ex is ExternalException or ThreadStateException or ArgumentException)
+                    {
+                        Thread.Sleep(100);
+                    }
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.IsBackground = true;
+            thread.Start();
+            if (!thread.Join(4000)) return false;
+            return copied;
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or Win32Exception or ThreadStateException)
+        {
+            return false;
         }
     }
 }

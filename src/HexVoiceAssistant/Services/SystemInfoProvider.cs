@@ -3,8 +3,17 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security;
+using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace HexVoiceAssistant;
+
+/// <summary>One drive entry for drive-specific space queries. Exists=false entries are not added; not-ready drives have Ready=false.</summary>
+public sealed record SystemDriveInfo(string Letter, long TotalBytes, long FreeBytes, bool Ready = true);
+
+/// <summary>Primary display resolution and monitor count ("screen resolution" readout).</summary>
+public sealed record SystemDisplayInfo(int Width, int Height, int MonitorCount);
 
 /// <summary>Immutable values for one system-info readout (injected/faked in tests, real provider below).</summary>
 public sealed record SystemInfoSnapshot(
@@ -19,7 +28,13 @@ public sealed record SystemInfoSnapshot(
     bool HasBattery,
     int BatteryPercent,
     bool BatteryPluggedIn,
-    bool BatteryCharging)
+    bool BatteryCharging,
+    string? CpuName = null,
+    int? CpuUsagePercent = null,
+    string? WindowsVersion = null,
+    string? ComputerName = null,
+    IReadOnlyList<SystemDriveInfo>? Drives = null,
+    SystemDisplayInfo? Display = null)
 {
     public bool HasDisk => !string.IsNullOrWhiteSpace(SystemDriveLabel) && DiskTotalBytes > 0;
     public bool HasMemory => TotalMemoryBytes > 0;
@@ -30,7 +45,7 @@ public static class SystemInfoFormatter
 {
     private const double BytesPerGb = 1024d * 1024d * 1024d;
 
-    public static string Format(string? kind, SystemInfoSnapshot snapshot)
+    public static string Format(string? kind, SystemInfoSnapshot snapshot, string? parameter = null)
     {
         return (kind ?? string.Empty).Trim().ToLowerInvariant() switch
         {
@@ -42,8 +57,52 @@ public static class SystemInfoFormatter
             "uptime" => "This PC has been running for " + FormatDuration(snapshot.Uptime) + ".",
             "battery" => BatterySentence(snapshot),
             "status" => StatusSentence(snapshot),
+            "cpu" => CpuSentence(snapshot),
+            "cpuusage" => snapshot.CpuUsagePercent is int usage
+                ? "CPU usage is " + Math.Clamp(usage, 0, 100) + "%."
+                : "I couldn't read the CPU usage.",
+            "windowsversion" => WindowsVersionSentence(snapshot),
+            "computername" => string.IsNullOrWhiteSpace(snapshot.ComputerName)
+                ? "I couldn't read the computer name."
+                : "This PC is named " + snapshot.ComputerName!.Trim().TrimEnd('.') + ".",
+            "drive" => DriveSentence(snapshot, parameter),
+            "screen" => ScreenSentence(snapshot),
             _ => "I don't have that information.",
         };
+    }
+
+    // ----- 0.30 extra readouts (existing 8 kinds above stay byte-for-byte unchanged) -----
+
+    public static string CpuSentence(SystemInfoSnapshot snapshot)
+    {
+        var name = (snapshot.CpuName ?? string.Empty).Trim();
+        return name.Length == 0 ? "CPU information unavailable." : "Your processor is " + name.TrimEnd('.') + ".";
+    }
+
+    public static string WindowsVersionSentence(SystemInfoSnapshot snapshot)
+    {
+        var version = (snapshot.WindowsVersion ?? string.Empty).Trim();
+        return version.Length == 0 ? "Windows version information unavailable." : "This PC is running " + version.TrimEnd('.') + ".";
+    }
+
+    public static string DriveSentence(SystemInfoSnapshot snapshot, string? letterOrLabel)
+    {
+        var raw = (letterOrLabel ?? string.Empty).Trim().TrimEnd(':', '\\').Trim();
+        if (raw.Length == 0) return "I couldn't read that drive.";
+        var letter = raw[..1].ToUpperInvariant();
+        if (raw.Length != 1 || letter[0] < 'A' || letter[0] > 'Z') return "I couldn't read that drive.";
+        var drive = (snapshot.Drives ?? Array.Empty<SystemDriveInfo>()).FirstOrDefault(d => string.Equals(d.Letter, letter, StringComparison.OrdinalIgnoreCase));
+        if (drive is null) return "There is no " + letter + ": drive.";
+        if (!drive.Ready || drive.TotalBytes <= 0) return "The " + letter + ": drive isn't ready.";
+        return letter + ": has " + Gb(drive.FreeBytes) + " GB free of " + Gb(drive.TotalBytes) + " GB.";
+    }
+
+    public static string ScreenSentence(SystemInfoSnapshot snapshot)
+    {
+        var display = snapshot.Display;
+        if (display is null || display.Width <= 0 || display.Height <= 0) return "I couldn't read the display resolution.";
+        var count = Math.Max(1, display.MonitorCount);
+        return "Display: " + display.Width + " × " + display.Height + " across " + count + (count == 1 ? " monitor." : " monitors.");
     }
 
     public static string DiskSentence(SystemInfoSnapshot snapshot)
@@ -146,8 +205,147 @@ public static class SystemInfoProvider
             hasBattery,
             percent,
             plugged,
-            charging);
+            charging,
+            ReadCpuName(),
+            CpuUsagePercent: null,
+            ReadWindowsVersion(),
+            ReadComputerName(),
+            ReadDrives(),
+            ReadDisplay());
     }
+
+    // ----- 0.30 extra readouts -----
+
+    public static string? ReadCpuName()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            var value = (key?.GetValue("ProcessorNameString") as string)?.Trim();
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            return string.Join(" ", value.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    public static string? ReadWindowsVersion()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            var product = (key?.GetValue("ProductName") as string)?.Trim();
+            var display = Convert.ToString(key?.GetValue("DisplayVersion"), CultureInfo.InvariantCulture)?.Trim();
+            var build = (Convert.ToString(key?.GetValue("CurrentBuildNumber") ?? key?.GetValue("CurrentBuild"), CultureInfo.InvariantCulture) ?? string.Empty).Trim();
+            var ubr = (Convert.ToString(key?.GetValue("UBR"), CultureInfo.InvariantCulture) ?? string.Empty).Trim();
+            if (!string.IsNullOrWhiteSpace(product))
+            {
+                var text = product;
+                if (!string.IsNullOrWhiteSpace(display)) text += " " + display;
+                if (!string.IsNullOrWhiteSpace(build)) text += " (build " + build + (string.IsNullOrWhiteSpace(ubr) ? string.Empty : "." + ubr) + ")";
+                return text;
+            }
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            // fall through to Environment fallback
+        }
+        var fallback = Environment.OSVersion.VersionString?.Trim();
+        return string.IsNullOrWhiteSpace(fallback) ? null : fallback;
+    }
+
+    public static string? ReadComputerName()
+    {
+        try
+        {
+            var name = Environment.MachineName?.Trim();
+            return string.IsNullOrWhiteSpace(name) ? null : name;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    public static IReadOnlyList<SystemDriveInfo> ReadDrives()
+    {
+        var drives = new List<SystemDriveInfo>();
+        try
+        {
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    var letter = (drive.Name ?? string.Empty).TrimEnd('\\', ':').ToUpperInvariant();
+                    if (letter.Length != 1 || letter[0] < 'A' || letter[0] > 'Z') continue;
+                    var ready = false;
+                    long total = 0, free = 0;
+                    try
+                    {
+                        ready = drive.IsReady;
+                        if (ready) { total = drive.TotalSize; free = drive.AvailableFreeSpace; }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        ready = false;
+                    }
+                    drives.Add(new SystemDriveInfo(letter, ready ? total : 0, ready ? free : 0, ready && total > 0));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                {
+                    // skip this volume
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            // no drive list
+        }
+        drives.Sort((a, b) => string.CompareOrdinal(a.Letter, b.Letter));
+        return drives;
+    }
+
+    public static SystemDisplayInfo? ReadDisplay()
+    {
+        try
+        {
+            var primary = Screen.PrimaryScreen;
+            if (primary is null) return null;
+            var bounds = primary.Bounds;
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+            return new SystemDisplayInfo(bounds.Width, bounds.Height, Math.Max(1, Screen.AllScreens.Length));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ExternalException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Two GetSystemTimes samples ~250 ms apart; kernel time includes idle, so used% = (total-idle)/total.</summary>
+    public static int? ReadCpuUsagePercent(int sampleMilliseconds = 250)
+    {
+        try
+        {
+            if (!NativeMethods.GetSystemTimes(out var idle1, out var kernel1, out var user1)) return null;
+            Thread.Sleep(Math.Clamp(sampleMilliseconds, 50, 2000));
+            if (!NativeMethods.GetSystemTimes(out var idle2, out var kernel2, out var user2)) return null;
+            var idle = ToUlong(idle2) - ToUlong(idle1);
+            var kernel = ToUlong(kernel2) - ToUlong(kernel1);
+            var user = ToUlong(user2) - ToUlong(user1);
+            var total = kernel + user;
+            if (total == 0 || idle >= total) return 0;
+            var usage = (int)Math.Round((total - idle) * 100d / total, MidpointRounding.AwayFromZero);
+            return Math.Clamp(usage, 0, 100);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static ulong ToUlong(NativeMethods.SystemFileTime time) => ((ulong)time.HighDateTime << 32) | time.LowDateTime;
 
     private static (long Total, long Available) ReadMemory()
     {
