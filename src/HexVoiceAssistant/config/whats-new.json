@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.30.0",
+      "title": "Screenshots, window pinning and centering, scheduled power, more system info and a smarter System page",
+      "changes": [
+        "Screenshots by voice, your way: take a screenshot in 5 seconds (or 1 minute) for a timed capture, take a screenshot of all monitors for one wide image, or copy a screenshot to the clipboard instead of a file. Cancel screenshot cancels a pending delay; the original Take a screenshot still saves the active monitor exactly as before.",
+        "Window extras: center this window (or Center Spotify) to centre it on the current monitor, and keep this window on top / pin this window (or pin Spotify) to keep it above other windows; unpin this window / unpin Spotify turns it off. Existing maximize, full screen, restore, snap, move-monitor and minimize actions are unchanged. Faster repeated window changes and calmer startup: after a width is measured once, returning to it (normal <-> maximized, minimize -> restore -> maximize) reuses the recorded layout instead of re-measuring cards - typically 20-35% faster, with the biggest gains on the System and Hands-free pages. Startup hidden-page warm-up now waits about 1.2 seconds and pauses while you are using the window, so the first seconds after loading stay responsive. Voice controls card, docs and tests are updated; updates still stay in place.",
+        "More power and display control: Turn off the screen turns the monitors off (any key or mouse click wakes them). Shut down in 30 minutes / restart in 1 hour (10 seconds to 24 hours) ask first, run a real countdown, and can be stopped with Cancel shutdown; immediate Sleep / Restart / Shut down / Hibernate are unchanged.",
+        "More system info: What CPU do I have, How much CPU is being used, What version of Windows, What's my computer name, How much disk space is left on D:, and What's my screen resolution answer in the tray notification and Home history (local only; values not logged).",
+        "A smarter System page: CPU usage and your processor now appear under Resources and About this PC, and a live Timers card shows the active timer counting down with a Cancel timer button - no timer shows a hint instead. Timers still update every second only while the page is visible."
+      ]
+    },
+    {
       "version": "0.29.0",
       "title": "Window control by voice, built-in system tools, timers and a live System page",
       "changes": [
