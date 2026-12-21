@@ -252,10 +252,14 @@ internal sealed class HandsFreeRunner
                         return true;
                     }
 
-                    _report(AssistantState.Processing, "Command: " + Shorten(final.Command, 160));
+                    // Hands-free policy normalizes command text (punctuation stripped). Calculator symbols and raw
+                    // web-search query text only survive in the final transcript: calculators and web searches get
+                    // the verbatim post-wake command; every other command keeps the normalized text as before.
+                    var commandText = UtilityCommandText.PreserveVerbatim(transcript, final.Command);
+                    _report(AssistantState.Processing, "Command: " + Shorten(commandText, 160));
                     try
                     {
-                        await _execute(final.Command, token).ConfigureAwait(false);
+                        await _execute(commandText, token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested)
                     {

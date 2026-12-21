@@ -750,6 +750,31 @@ public sealed class VoiceAssistantService : IDisposable
             return;
         }
 
+        // Built-in offline utility commands: calculator readouts and web search. They run after the timer/system/
+        // info branches (so "what time is it", "what is my IP" and "what is the date" keep their readouts) and
+        // before the catalog/Start Menu fallbacks (so "what is 12 times 8" / "google 7zip" win over Unmatched).
+        if (CalculatorCommandParser.TryParse(transcript, out var calculatorCommand) && calculatorCommand is not null)
+        {
+            var calculation = CalculatorService.Evaluate(calculatorCommand);
+            if (!calculation.IsBare || calculatorCommand.AllowBare)
+            {
+                // Metadata only: never log the expression or its answer.
+                AppLog.Info(calculation.Success ? "CALCULATOR ok=true" : "CALCULATOR ok=false");
+                Notify(calculation.Message);
+                Record(calculation.Message, calculation.Success);
+                return;
+            }
+        }
+
+        if (WebSearchCommandParser.TryParse(transcript, out var webSearchCommand) && webSearchCommand is not null)
+        {
+            // Logs the provider only (plus dryRun=true); the query is never written to the activity log. With
+            // HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1 the browser is not opened and history/notify still run.
+            var webSearch = new WebSearchService(Notify, Record, dryRun: SystemCommandExecutor.IsDryRunRequested());
+            webSearch.Execute(webSearchCommand);
+            return;
+        }
+
         // Fallback for "open <app>" when the app is not in applications.json: launch an installed app by its
         // exact Start Menu shortcut name (filler words such as "browser" ignored). Close requests and arbitrary
         // phrases never reach this path, and there is no fuzzy fallback, so a stray utterance cannot open an
