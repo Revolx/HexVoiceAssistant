@@ -40,8 +40,11 @@ internal sealed partial class MainForm
     private Label _systemDisplayLabel = null!;
     private Label _systemCpuLabel = null!;
     private Label _systemCpuNameLabel = null!;
+    private Label _systemBrightnessLabel = null!;
     private Label _systemTimerCountdownLabel = null!;
     private Label _systemTimerDetailLabel = null!;
+    private Label _systemQuickStatus = null!;
+    private bool _systemQuickActionsDryRun;
 
     // Live dashboard state: one 1-second WinForms timer, started only while the System page is on screen and the
     // window is visible (never while hidden to tray or minimized), and disposed with the form.
@@ -52,14 +55,18 @@ internal sealed partial class MainForm
 
     /// <summary>
     /// Builds the "System" (This PC) page: a live clock/uptime/network/battery card, the live Timers card
-    /// (countdown + Cancel timer), resource usage (CPU/memory/system drive), About this PC (incl. CPU name), and a
-    /// small pointer to the built-in voice controls. Cards sit in the shared responsive card grid: one column at
-    /// 980/1080, two columns on wide screens (This PC | About this PC, Resources | Timers, Voice & windows below).
+    /// (countdown + Cancel timer), Quick actions (screenshot / lock / settings / Task Manager / logs), resource usage
+    /// (CPU/memory/system drive/brightness), About this PC (incl. CPU name), and a small pointer to the built-in voice
+    /// controls. Cards sit in the shared responsive card grid: one column at 980/1080, two columns on wide screens
+    /// (This PC | About this PC, Resources | Timers, Quick actions | Voice & windows).
     /// </summary>
     private void BuildSystemPage()
     {
         var page = CreatePage("System");
         _systemTickLogging = string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
+        // Test-only seam (HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN=1): Quick action buttons log QUICK_ACTION_DRY_RUN and
+        // perform no real screenshot/lock/process/log-folder action. Never set in normal runs.
+        _systemQuickActionsDryRun = string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN"), "1", StringComparison.Ordinal);
         // Test-only seam (HEXVOICE_E2E_SYSTEM_TIMER_SECONDS=600): seed one active timer at launch so the harness can
         // exercise the Timers card / Cancel timer without the fake voice API. Never set in normal runs.
         if (int.TryParse(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TIMER_SECONDS"), out var seededTimerSeconds) && seededTimerSeconds > 0)
@@ -116,6 +123,9 @@ internal sealed partial class MainForm
         _systemDriveLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
         _systemDriveLabel.AccessibleDescription = "Free and total space on the drive Windows is installed on.";
         AddSystemFact(resourceFacts, "System drive", _systemDriveLabel);
+        _systemBrightnessLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemBrightnessLabel.AccessibleDescription = "Monitor brightness reported by DDC/CI for the active display.";
+        AddSystemFact(resourceFacts, "Brightness", _systemBrightnessLabel);
         AddAutoRow(resourcesLayout, resourceFacts);
         var resourcesNote = MakeLabel("Read-only: nothing on this page changes your PC.", 8.5F, FontStyle.Regular, "muted");
         resourcesNote.Margin = new Padding(0, 8, 0, 0);
@@ -162,6 +172,24 @@ internal sealed partial class MainForm
         _systemCancelTimerButton.Click += OnSystemCancelTimerClicked;
         AddAutoRow(timersLayout, MakeButtonRow(_systemCancelTimerButton));
 
+        // ----- Quick actions: the same built-in actions the voice commands run, as plain buttons -----
+        var quick = new CardPanel { Height = 220, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        quick.AccessibleName = "Quick actions";
+        var quickLayout = NewCardLayout(quick);
+        AddCardTitle(quickLayout, "Quick actions", "The same built-in actions as the voice commands. Screenshot saves the active monitor; Lock is immediate.");
+        AddAutoRow(quickLayout, MakeButtonRow(
+            MakeSystemQuickActionButton("Take a screenshot", 150, "screenshot"),
+            MakeSystemQuickActionButton("Lock PC", 92, "lock"),
+            MakeSystemQuickActionButton("Windows settings", 140, "settings"),
+            MakeSystemQuickActionButton("Task Manager", 120, "taskmanager"),
+            MakeSystemQuickActionButton("Open logs", 100, "logs")));
+        _systemQuickStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _systemQuickStatus.AutoSize = true;
+        _systemQuickStatus.MaximumSize = new Size(540, 0);
+        _systemQuickStatus.Margin = new Padding(0, 4, 0, 0);
+        _systemQuickStatus.AccessibleDescription = "Result of the last Quick action.";
+        AddAutoRow(quickLayout, _systemQuickStatus);
+
         // ----- Voice & windows: pointer to the built-in voice controls (no duplication of that card) -----
         var voice = new CardPanel { Height = 170, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         voice.AccessibleName = "Voice and windows";
@@ -177,12 +205,13 @@ internal sealed partial class MainForm
 
         grid.AddCard(thisPc);
         grid.AddCard(timers);
+        grid.AddCard(quick);
         grid.AddCard(resources);
         grid.AddCard(about);
         grid.AddCard(voice);
-        // Single column (980/1080): This PC → Timers → Resources → About this PC → Voice & windows.
-        // Wide (two columns): This PC | About this PC, then Resources | Timers, then Voice & windows below.
-        grid.SetWideOrder(thisPc, about, resources, timers, voice);
+        // Single column (980/1080): This PC → Timers → Quick actions → Resources → About this PC → Voice & windows.
+        // Wide (two columns): This PC | About this PC, Resources | Timers, then Quick actions | Voice & windows.
+        grid.SetWideOrder(thisPc, about, resources, timers, quick, voice);
         page.Controls.Add(grid);
 
         _systemRefreshButton.Click += (_, _) => RefreshSystemSnapshot(manual: true);
@@ -249,7 +278,7 @@ internal sealed partial class MainForm
     {
         if (IsDisposed || _systemTimeLabel is null) return;
         SystemPageSnapshot? snapshot = null;
-        try { snapshot = SystemPageProvider.Capture(); }
+        try { snapshot = SystemPageProvider.Capture(forceBrightnessRefresh: manual); }
         catch (Exception ex) { AppLog.Warn("SYSTEM_INFO_FAILED: " + ex.GetType().Name); }
         ApplySystemSnapshot(snapshot);
         UpdateSystemTimersCard();
@@ -279,6 +308,7 @@ internal sealed partial class MainForm
             _systemDriveLabel.Text = "Unavailable";
             _systemCpuLabel.Text = "Unavailable";
             _systemCpuNameLabel.Text = "Unavailable";
+            _systemBrightnessLabel.Text = "Brightness unavailable";
             _systemPcNameLabel.Text = "Unavailable";
             _systemOsLabel.Text = "Unavailable";
             _systemArchLabel.Text = "Unavailable";
@@ -297,6 +327,7 @@ internal sealed partial class MainForm
         _systemCpuLabel.Text = SystemMetrics.FormatCpuUsage(snapshot.CpuUsagePercent, snapshot.CpuAvailable);
         _systemMemoryLabel.Text = SystemMetrics.FormatMemory(snapshot.MemoryUsedBytes, snapshot.MemoryTotalBytes);
         _systemDriveLabel.Text = SystemMetrics.FormatDrive(snapshot.DriveName, snapshot.DriveReady, snapshot.DriveFreeBytes, snapshot.DriveTotalBytes);
+        _systemBrightnessLabel.Text = SystemMetrics.FormatBrightness(snapshot.BrightnessPercent, snapshot.BrightnessAvailable);
         _systemPcNameLabel.Text = ValueOrUnavailable(snapshot.ComputerName);
         _systemOsLabel.Text = ValueOrUnavailable(snapshot.OperatingSystem);
         _systemArchLabel.Text = ValueOrUnavailable(snapshot.Architecture);
@@ -341,6 +372,115 @@ internal sealed partial class MainForm
         try { _service.CancelTimerFromUi(); }
         catch (Exception ex) { AppLog.Warn("SYSTEM_TIMER_CANCEL_FAILED: " + ex.GetType().Name); }
         UpdateSystemTimersCard();
+        if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
+    }
+
+    /// <summary>Builds one themed Quick action button: accessible name = visible text, keyboard focusable (TabStop).</summary>
+    private ModernButton MakeSystemQuickActionButton(string text, int width, string action)
+    {
+        var button = new ModernButton
+        {
+            Text = text,
+            Kind = ButtonKind.Secondary,
+            Size = new Size(width, 36),
+            Margin = new Padding(0, 0, 8, 8),
+            Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+        };
+        button.AccessibleName = text;
+        button.AccessibleDescription = action switch
+        {
+            "screenshot" => "Save a screenshot of the active monitor, then show where it was saved.",
+            "lock" => "Lock this PC immediately.",
+            "settings" => "Open the Windows Settings app.",
+            "taskmanager" => "Open Task Manager.",
+            _ => "Open the Hex Voice Assistant logs folder.",
+        };
+        button.Click += (_, _) => OnSystemQuickActionClicked(action);
+        return button;
+    }
+
+    /// <summary>
+    /// Runs one Quick action - the same built-in actions the voice commands use: screenshot via
+    /// SystemActions.SaveScreenshot (same folder/naming + SCREENSHOT_SAVED log), Lock via NativeMethods.LockWorkStation
+    /// (ACTION LOCK), Settings/Task Manager via AppLauncher.TryOpenShellTarget (ACTION SETTINGS / ACTION TASK_MANAGER),
+    /// logs via the existing Settings Open logs handler. With HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN=1 nothing real runs:
+    /// only QUICK_ACTION_DRY_RUN action=... is logged and the card shows a dry-run note.
+    /// </summary>
+    private void OnSystemQuickActionClicked(string action)
+    {
+        if (_systemQuickActionsDryRun)
+        {
+            AppLog.Info("QUICK_ACTION_DRY_RUN action=" + action);
+            SetSystemQuickStatus(action switch
+            {
+                "screenshot" => "Dry run: screenshot not saved.",
+                "lock" => "Dry run: PC not locked.",
+                "settings" => "Dry run: Windows settings not opened.",
+                "taskmanager" => "Dry run: Task Manager not opened.",
+                _ => "Dry run: logs folder not opened.",
+            });
+            return;
+        }
+
+        try
+        {
+            switch (action)
+            {
+                case "screenshot":
+                {
+                    var path = new SystemActions().SaveScreenshot();
+                    if (string.IsNullOrWhiteSpace(path))
+                    {
+                        AppLog.Warn("QUICK_ACTION_SCREENSHOT_FAILED: the screen could not be captured");
+                        SetSystemQuickStatus("Could not take a screenshot.", error: true);
+                        break;
+                    }
+                    AppLog.Info("SCREENSHOT_SAVED " + path);
+                    SetSystemQuickStatus("Screenshot saved to " + path);
+                    ShowBalloon("Screenshot saved to " + path);
+                    break;
+                }
+                case "lock":
+                    if (!NativeMethods.LockWorkStation())
+                        throw new InvalidOperationException("Windows refused the lock request.");
+                    AppLog.Info("ACTION LOCK");
+                    SetSystemQuickStatus("Lock requested.");
+                    break;
+                case "settings":
+                    if (!AppLauncher.TryOpenShellTarget("ms-settings:", out var settingsError))
+                        throw new InvalidOperationException(settingsError ?? "Could not open Settings.");
+                    AppLog.Info("ACTION SETTINGS");
+                    SetSystemQuickStatus("Opening Windows Settings...");
+                    ShowBalloon("Opening Settings");
+                    break;
+                case "taskmanager":
+                    if (!AppLauncher.TryOpenShellTarget("taskmgr.exe", out var taskManagerError))
+                        throw new InvalidOperationException(taskManagerError ?? "Could not open Task Manager.");
+                    AppLog.Info("ACTION TASK_MANAGER");
+                    SetSystemQuickStatus("Opening Task Manager...");
+                    ShowBalloon("Opening Task Manager");
+                    break;
+                case "logs":
+                    OpenLogsFolder();
+                    AppLog.Info("ACTION OPEN_LOGS");
+                    SetSystemQuickStatus("Opened the logs folder.");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("QUICK_ACTION_" + action.ToUpperInvariant() + "_FAILED: " + ex.Message);
+            SetSystemQuickStatus("That action failed: " + ex.Message, error: true);
+        }
+    }
+
+    /// <summary>Updates the status line under the Quick action buttons and re-fits the page if the text wraps.</summary>
+    private void SetSystemQuickStatus(string text, bool error = false)
+    {
+        if (_systemQuickStatus is null) return;
+        _systemQuickStatus.Text = text;
+        _systemQuickStatus.Tag = error ? "danger" : "muted";
+        _systemQuickStatus.ForeColor = error ? _palette.Danger : _palette.TextSecondary;
         if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
     }
 
