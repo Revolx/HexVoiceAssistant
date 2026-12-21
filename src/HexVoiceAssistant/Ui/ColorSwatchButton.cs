@@ -10,6 +10,9 @@ namespace HexVoiceAssistant;
 /// </summary>
 internal sealed class ColorSwatchButton : Button, IThemedControl
 {
+    /// <summary>Accessible description on the gradient-end swatch while the gradient is off (second colour disabled).</summary>
+    internal const string GradientOffDescription = "Gradient is off; turn on Gradient (two colours) to choose the second colour.";
+
     private ThemePalette? _palette;
     private Color _surface = SystemColors.Control;
     private Color _color = Color.White;
@@ -72,41 +75,60 @@ internal sealed class ColorSwatchButton : Button, IThemedControl
 
         var bounds = new RectangleF(0.5f, 0.5f, Math.Max(0f, Width - 1f), Math.Max(0f, Height - 1f));
         var radius = UiDrawing.PillRadius(Math.Max(0f, Height - 1f));
-        var first = _color;
-        var second = _showGradient && !_gradientEnd.IsEmpty ? _gradientEnd : _color;
+        var textBounds = new Rectangle(10, 0, Math.Max(0, Width - 20), Height);
+        const TextFormatFlags labelFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         if (!Enabled)
         {
-            first = UiDrawing.Blend(first, _surface, 0.5);
-            second = UiDrawing.Blend(second, _surface, 0.5);
+            // Unmistakably off: a neutral grey pill (no colour or gradient), muted grey label and low-contrast grey border.
+            // The owner sets Text to "Off" while disabled so it can never be mistaken for an enabled colour swatch.
+            var greyFill = NeutralGrey(UiDrawing.Blend(_surface, palette.TextPrimary, 0.18));
+            UiDrawing.FillRounded(graphics, bounds, greyFill, radius);
+            UiDrawing.DrawRounded(graphics, bounds, NeutralGrey(UiDrawing.Blend(palette.CardBorder, _surface, 0.25)), radius, 1f);
+            var disabledInk = NeutralGrey(UiDrawing.Blend(palette.DisabledText, greyFill, 0.10));
+            TextRenderer.DrawText(graphics, Text, Font, textBounds, disabledInk, labelFlags);
+            if (Focused && ShowFocusCues)
+            {
+                UiDrawing.DrawRounded(
+                    graphics,
+                    new RectangleF(2f, 2f, Math.Max(0f, Width - 4f), Math.Max(0f, Height - 4f)),
+                    UiDrawing.Blend(_surface, palette.DisabledText, 0.85),
+                    Math.Max(2f, radius - 2f),
+                    1.5f);
+            }
+            return;
         }
-        if (_showGradient && !_gradientEnd.IsEmpty && Enabled)
+
+        var first = _color;
+        var second = _showGradient && !_gradientEnd.IsEmpty ? _gradientEnd : _color;
+        if (_showGradient && !_gradientEnd.IsEmpty)
             UiDrawing.FillRoundedGradient(graphics, bounds, first, second, radius, LinearGradientMode.Horizontal);
         else
             UiDrawing.FillRounded(graphics, bounds, first, radius);
 
-        var border = Enabled
-            ? UiDrawing.Blend(palette.CardBorder, palette.TextPrimary, _hovered || _pressed ? 0.55 : 0.22)
-            : UiDrawing.Blend(palette.CardBorder, _surface, 0.35);
+        var border = UiDrawing.Blend(palette.CardBorder, palette.TextPrimary, _hovered || _pressed ? 0.55 : 0.22);
         UiDrawing.DrawRounded(graphics, bounds, border, radius, _hovered ? 1.5f : 1f);
 
         // The hex label uses whichever ink reads on the swatch (both ends when it is a gradient).
         var ink = ThemeColor.ChooseInk(first, second);
-        var textBounds = new Rectangle(10, 0, Math.Max(0, Width - 20), Height);
-        TextRenderer.DrawText(
-            graphics, Text, Font, textBounds, ink,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
-            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(graphics, Text, Font, textBounds, ink, labelFlags);
 
         if (Focused && ShowFocusCues)
         {
-            var focus = Enabled ? palette.Accent : palette.DisabledText;
             UiDrawing.DrawRounded(
                 graphics,
                 new RectangleF(2f, 2f, Math.Max(0f, Width - 4f), Math.Max(0f, Height - 4f)),
-                UiDrawing.Blend(_surface, focus, 0.85),
+                UiDrawing.Blend(_surface, palette.Accent, 0.85),
                 Math.Max(2f, radius - 2f),
                 1.5f);
         }
+    }
+
+    /// <summary>Fully desaturates a colour to a neutral grey (same luminance) for the unmistakable disabled swatch.</summary>
+    internal static Color NeutralGrey(Color colour)
+    {
+        var level = Math.Clamp((int)Math.Round((0.299 * colour.R) + (0.587 * colour.G) + (0.114 * colour.B)), 0, 255);
+        return Color.FromArgb(colour.A, level, level, level);
     }
 
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hovered = true; Invalidate(); }

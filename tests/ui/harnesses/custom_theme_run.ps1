@@ -162,6 +162,10 @@ try {
     Check "primary swatch button shows the saved accent" ($null -ne $primary -and $primary.Current.Name -eq "Primary colour #7C5CFF") ("name=" + $(if ($primary) { $primary.Current.Name } else { "<missing>" }))
     Check "gradient end swatch button shows the saved second colour" ($null -ne $gradient -and $gradient.Current.Name -eq "Gradient end #FF6FB5") ("name=" + $(if ($gradient) { $gradient.Current.Name } else { "<missing>" }))
     Check "gradient end swatch is disabled while single-colour mode is active" ($null -ne $gradient -and -not $gradient.Current.IsEnabled)
+    $pxOff = Sample-PageControl $shotBefore $hwnd $gradient 0.30 0.35
+    Check "disabled gradient end swatch is fully greyed out (neutral grey fill, no colour or gradient)" (($null -ne $pxOff) -and ([Math]::Abs([int]$pxOff[0] - [int]$pxOff[1]) -le 4) -and ([Math]::Abs([int]$pxOff[1] - [int]$pxOff[2]) -le 4) -and ([int]$pxOff[0] -gt 25) -and ([int]$pxOff[0] -lt 220)) ("pixel=" + (Format-Pixel $pxOff))
+    $offLabel = Find-TextContaining $script:win "Gradient end (off)"
+    Check "disabled gradient end carries an unmistakable off label ('Gradient end (off)' row label + grey 'Off' swatch)" ($null -ne $offLabel -and -not $gradient.Current.IsEnabled -and $gradient.Current.Name -eq "Gradient end #FF6FB5") ("label=" + ($null -ne $offLabel) + " enabled=" + $gradient.Current.IsEnabled + " name=" + $gradient.Current.Name)
     $toggle = Find-CheckBox $script:win "Gradient (two colours)"
     Check "gradient toggle exists and starts off" ($null -ne $toggle -and (Get-ToggleState $toggle) -eq "Off")
     $baseToggle = Find-CheckBox $script:win "Light base"
@@ -269,6 +273,10 @@ try {
     $pxL = Sample-PageControl $shotGradStart $hwnd $apply 0.12 0.25
     $pxR = Sample-PageControl $shotGradStart $hwnd $apply 0.88 0.25
     Check "primary button in the custom card is now a gradient" ((([int]$pxR[0] - [int]$pxL[0]) -gt 50) -and (([int]$pxL[1] - [int]$pxR[1]) -gt 15)) ("left=" + (Format-Pixel $pxL) + " right=" + (Format-Pixel $pxR))
+    $gradOn = Find-ButtonByPrefix $script:win "Gradient end "
+    $pxOn = Sample-PageControl $shotGradStart $hwnd $gradOn 0.18 0.30
+    $offLabelAfter = Find-TextContaining $script:win "Gradient end (off)"
+    Check "gradient end swatch is enabled again and shows its real #FF6FB5 colour (not grey) when gradient is on" (($null -ne $gradOn) -and $gradOn.Current.IsEnabled -and (Approx $pxOn 255 111 181 10) -and ($null -eq $offLabelAfter)) ("pixel=" + (Format-Pixel $pxOn) + " enabled=" + $gradOn.Current.IsEnabled + " offLabelGone=" + ($null -eq $offLabelAfter))
 
     # ---------- pick the gradient end colour ----------
     $gradient = Find-ButtonByPrefix $script:win "Gradient end "
