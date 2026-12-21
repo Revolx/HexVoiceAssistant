@@ -1069,6 +1069,11 @@ internal sealed partial class MainForm : Form
                                 grid.FitToWidth(width, MeasureAutoFitCard);
                                 continue;
                             }
+                            if (child is SystemDashboardPanel dashboard)
+                            {
+                                dashboard.FitToWidth(width, MeasureAutoFitCard);
+                                continue;
+                            }
                             if (child is not CardPanel { AutoFitHeight: true } card) continue;
                             var cardHeight = MeasureAutoFitCard(card, width);
                             if (card.Height != cardHeight) card.Height = cardHeight;
@@ -1123,6 +1128,7 @@ internal sealed partial class MainForm : Form
     private static int MeasurePageChildForLayout(Control child, int width)
     {
         if (child is CardGridPanel grid) return grid.FitToWidth(width, MeasureAutoFitCard);
+        if (child is SystemDashboardPanel dashboard) return dashboard.FitToWidth(width, MeasureAutoFitCard);
         if (child is CardPanel { AutoFitHeight: true } card) return MeasureAutoFitCard(card, width);
         return child.Height;
     }
@@ -1143,6 +1149,10 @@ internal sealed partial class MainForm : Form
     private bool TryApplyWidthSnapshot(ModernScrollPage page, PageLayoutCache cache, int fullWidth, int updateCardHeight, out int contentHeight)
     {
         contentHeight = 0;
+        // The System dashboard has variable column spans per card; cached card heights cannot restore its geometry,
+        // so it always re-measures (its grid itself caches nothing).
+        foreach (Control pageChild in page.Controls)
+            if (pageChild is SystemDashboardPanel) return false;
         WidthLayoutSnapshot? snapshot = null;
         for (var i = 0; i < cache.WidthSnapshots.Count; i++)
         {

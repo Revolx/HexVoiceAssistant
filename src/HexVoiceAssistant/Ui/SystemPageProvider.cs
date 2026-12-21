@@ -15,7 +15,7 @@ public sealed record DriveSnapshot(string Name, string VolumeLabel, string Kind,
 public sealed record GpuSnapshot(string Name, string DriverVersion, long DedicatedMemoryBytes);
 
 /// <summary>One process row for the Processes card (name, PID, CPU share of all cores, working set).</summary>
-public sealed record ProcessSnapshot(string Name, int Pid, double CpuPercent, long WorkingSetBytes);
+public sealed record ProcessSnapshot(string Name, int Pid, double CpuPercent, long WorkingSetBytes, int ThreadCount = 0);
 
 /// <summary>
 /// One read-only, point-in-time reading of this PC for the System page. All values are local; nothing is logged.
@@ -67,7 +67,13 @@ public sealed record SystemPageSnapshot(
     // 0.33: all readable processes (search source) + disk activity from PhysicalDisk(_Total) % Disk Time.
     IReadOnlyList<ProcessSnapshot>? AllProcesses = null,
     int? DiskActivityPercent = null,
-    bool DiskActivityAvailable = true);
+    bool DiskActivityAvailable = true,
+    // 0.34: per-logical-processor CPU load (16 entries on this PC) + process summary totals (threads / CPU / memory).
+    IReadOnlyList<int>? CoreUsagePercent = null,
+    bool CoreUsageAvailable = true,
+    int ProcessThreadCount = 0,
+    double ProcessTotalCpuPercent = 0,
+    long ProcessTotalMemoryBytes = 0);
 
 /// <summary>
 /// The System page's read-only data provider (unique to the System page; voice/PC info readouts elsewhere use their own provider).
@@ -85,6 +91,7 @@ public static class SystemPageProvider
         var battery = ReadBattery();
         var monitors = ReadMonitors();
         var cpu = ReadCpuUsage();
+        var cores = ReadCoreCpuUsage();
         var brightness = ReadBrightness(forceBrightnessRefresh);
         var drives = ReadDrivesCached(forceBrightnessRefresh);
         var gpus = ReadGpusCached();
@@ -134,7 +141,12 @@ public static class SystemPageProvider
             CpuBaseMhz: about.BaseMhz,
             AllProcesses: processes.All,
             DiskActivityPercent: disk.Percent,
-            DiskActivityAvailable: disk.Available);
+            DiskActivityAvailable: disk.Available,
+            CoreUsagePercent: cores.Values,
+            CoreUsageAvailable: cores.Available,
+            ProcessThreadCount: processes.ThreadCount,
+            ProcessTotalCpuPercent: processes.TotalCpuPercent,
+            ProcessTotalMemoryBytes: processes.TotalMemoryBytes);
     }
 
     private static string SafeString(Func<string> read)
@@ -371,6 +383,91 @@ public static class SystemPageProvider
             // Registry read blocked or key missing: the About card shows the fallback text.
         }
         return SystemMetrics.FormatCpuName(raw);
+    }
+
+    // ----- per-core CPU (NtQuerySystemInformation SystemProcessorPerformanceInformation, one entry per thread) -----
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessorPerformanceInfo
+    {
+        public long IdleTime;
+        public long KernelTime;
+        public long UserTime;
+        public long DpcTime;
+        public long InterruptTime;
+        public uint InterruptCount;
+        public uint Padding;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQuerySystemInformation(int infoClass, IntPtr buffer, int length, out int returnLength);
+
+    private sealed record CoreCounters(long[] Idle, long[] Kernel, long[] User);
+    private static readonly object CoreGate = new();
+    private static CoreCounters? _previousCores;
+    private static int[]? _lastCores;
+    private static readonly bool CoreLogging =
+        string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Real per-logical-processor load from NtQuerySystemInformation(SystemProcessorPerformanceInformation=8):
+    /// 16 entries on this 8-core / 16-thread PC. Keeps the previous Idle/Kernel/User counters between captures; the
+    /// first call is a baseline ("Measuring..." -> null). Kernel includes idle, so busy = kernel + user - idle, the
+    /// same formula as the aggregate CPU graph (the average across cores therefore tracks it). No sleeping, no
+    /// logging unless HEXVOICE_E2E_SYSTEM_TICKS=1; any failure -> (null, false) so the UI can hide the core grid.
+    /// </summary>
+    private static (IReadOnlyList<int>? Values, bool Available) ReadCoreCpuUsage()
+    {
+        try
+        {
+            var count = Environment.ProcessorCount;
+            if (count <= 0) return (null, false);
+            var stride = Marshal.SizeOf<ProcessorPerformanceInfo>();
+            var buffer = Marshal.AllocHGlobal(stride * count);
+            try
+            {
+                var status = NtQuerySystemInformation(8, buffer, stride * count, out var returned);
+                if (status != 0 || returned < stride * count) return (null, false);
+                var idle = new long[count];
+                var kernel = new long[count];
+                var user = new long[count];
+                for (var i = 0; i < count; i++)
+                {
+                    var info = Marshal.PtrToStructure<ProcessorPerformanceInfo>(buffer + i * stride);
+                    idle[i] = Math.Max(0, info.IdleTime);
+                    kernel[i] = Math.Max(0, info.KernelTime);
+                    user[i] = Math.Max(0, info.UserTime);
+                }
+                lock (CoreGate)
+                {
+                    var previous = _previousCores;
+                    _previousCores = new CoreCounters(idle, kernel, user);
+                    if (previous is null || previous.Idle.Length != count)
+                    {
+                        _lastCores = null;
+                        return (null, true); // first sample is only a baseline -> "Measuring..."
+                    }
+                    var values = new int[count];
+                    for (var i = 0; i < count; i++)
+                        values[i] = SystemMetrics.CoreUsageFromDeltas(idle[i] - previous.Idle[i], kernel[i] - previous.Kernel[i], user[i] - previous.User[i]);
+                    _lastCores = values;
+                    if (CoreLogging)
+                    {
+                        try { AppLog.Info("SYSTEM_CORES: n=" + count + " values=" + string.Join(",", values)); }
+                        catch { }
+                    }
+                    return (values, true);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+        catch
+        {
+            return (null, false);
+        }
     }
 
     // ----- monitor brightness (DDC/CI via dxva2; read-only; cached ~5 s; read on a background thread) ---------
@@ -825,9 +922,11 @@ public static class SystemPageProvider
         }
     }
 
-    // ----- processes: background sample every ~2 s (CPU% from TotalProcessorTime deltas, working set, PID) --------
+    // ----- processes: background sample every ~1 s (CPU% from TotalProcessorTime deltas, working set, threads, PID) ---
 
-    private const double ProcessSampleMilliseconds = 2000;
+    // Slightly under the 1 s cadence: on the 500 ms UI tick the next eligible capture is the one 1 s later
+    // (a 1000 ms TTL would slip to every second tick = ~1.5 s because of capture/completion timing jitter).
+    private const double ProcessSampleMilliseconds = 800;
     private const int ProcessTop = 15;
     private static readonly bool ProcessLogging =
         string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
@@ -836,24 +935,34 @@ public static class SystemPageProvider
     private static IReadOnlyList<ProcessSnapshot> _processAllRows = Array.Empty<ProcessSnapshot>();
     private static int _processCount;
     private static bool _processCpuSampled;
+    private static int _processThreadCount;
+    private static double _processTotalCpuPercent;
+    private static long _processTotalMemoryBytes;
     private static long _processSampleTicks;
     private static bool _processSampling;
     private static Dictionary<int, TimeSpan>? _processPrevious;
     private static DateTime _processSampleStartedAt;
 
-    private static (IReadOnlyList<ProcessSnapshot> Processes, IReadOnlyList<ProcessSnapshot> All, int Count, bool CpuSampled) ReadProcessesCached(bool force)
+    private static (IReadOnlyList<ProcessSnapshot> Processes, IReadOnlyList<ProcessSnapshot> All, int Count, bool CpuSampled,
+        int ThreadCount, double TotalCpuPercent, long TotalMemoryBytes) ReadProcessesCached(bool force)
     {
         bool start = false;
         IReadOnlyList<ProcessSnapshot> rows;
         IReadOnlyList<ProcessSnapshot> all;
         int count;
         bool sampled;
+        int threads;
+        double totalCpu;
+        long totalMemory;
         lock (ProcessGate)
         {
             rows = _processRows;
             all = _processAllRows;
             count = _processCount;
             sampled = _processCpuSampled;
+            threads = _processThreadCount;
+            totalCpu = _processTotalCpuPercent;
+            totalMemory = _processTotalMemoryBytes;
             var elapsed = (Stopwatch.GetTimestamp() - _processSampleTicks) * 1000.0 / Stopwatch.Frequency;
             if ((force || elapsed >= ProcessSampleMilliseconds) && !_processSampling)
             {
@@ -862,7 +971,7 @@ public static class SystemPageProvider
             }
         }
         if (start) _ = Task.Run(SampleProcesses);
-        return (rows, all, count, sampled);
+        return (rows, all, count, sampled, threads, totalCpu, totalMemory);
     }
 
     private static void SampleProcesses()
@@ -870,12 +979,17 @@ public static class SystemPageProvider
         try
         {
             var started = DateTime.UtcNow;
-            var raw = new List<(int Pid, string Name, TimeSpan Cpu, long WorkingSet)>();
+            var raw = new List<(int Pid, string Name, TimeSpan Cpu, long WorkingSet, int Threads)>();
             try
             {
                 foreach (var process in Process.GetProcesses())
                 {
-                    try { raw.Add((process.Id, process.ProcessName, process.TotalProcessorTime, process.WorkingSet64)); }
+                    try
+                    {
+                        var threads = 0;
+                        try { threads = process.Threads.Count; } catch { }
+                        raw.Add((process.Id, process.ProcessName, process.TotalProcessorTime, process.WorkingSet64, threads));
+                    }
                     catch { }
                     finally { process.Dispose(); }
                 }
@@ -894,7 +1008,16 @@ public static class SystemPageProvider
                     var cpu = 0.0;
                     if (previous is not null && previous.TryGetValue(p.Pid, out var before) && elapsed > TimeSpan.Zero)
                         cpu = SystemMetrics.ProcessCpuPercent(p.Cpu - before, elapsed, Environment.ProcessorCount);
-                    all.Add(new ProcessSnapshot(p.Name, p.Pid, cpu, Math.Max(0, p.WorkingSet)));
+                    all.Add(new ProcessSnapshot(p.Name, p.Pid, cpu, Math.Max(0, p.WorkingSet), Math.Max(0, p.Threads)));
+                }
+                var totalThreads = 0;
+                double totalCpu = 0;
+                long totalMemory = 0;
+                foreach (var row in all)
+                {
+                    totalThreads += row.ThreadCount;
+                    totalCpu += row.CpuPercent;
+                    totalMemory += row.WorkingSetBytes;
                 }
 
                 // Union of top-by-CPU and top-by-memory; the Processes card re-sorts this for whichever toggle is active.
@@ -909,6 +1032,9 @@ public static class SystemPageProvider
                 _processRows = chosen.Values.ToList();
                 _processAllRows = all;
                 _processCount = all.Count;
+                _processThreadCount = totalThreads;
+                _processTotalCpuPercent = Math.Clamp(totalCpu, 0.0, 100.0);
+                _processTotalMemoryBytes = Math.Max(0, totalMemory);
                 _processCpuSampled = previous is not null && previous.Count > 0;
                 _processSampleTicks = Stopwatch.GetTimestamp();
                 _processSampling = false;
