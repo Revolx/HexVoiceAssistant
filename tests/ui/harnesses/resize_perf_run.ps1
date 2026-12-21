@@ -18,7 +18,9 @@ public static class ResizePerfCap {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    public static IntPtr FindHidden(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
     public static IntPtr Find(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
     public static string Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return r.Left + "," + r.Top + " " + (r.Right - r.Left) + "x" + (r.Bottom - r.Top); }
     public static int Width(IntPtr h) { RECT r; GetWindowRect(h, out r); return r.Right - r.Left; }
@@ -36,7 +38,7 @@ $root = Join-Path $UiRunRoot ("resize-perf-" + $stamp)
 $data = Join-Path $root "data"
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu") | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
+$settings = @{ Theme="Dark"; MinimizeToTray=$true; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
 [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
 $OutDir = Join-Path $UiShots "resize-perf"
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
@@ -95,6 +97,7 @@ function Get-Phase([int]$from, [string]$visible, [double[]]$calls = @()) {
     $lines = @(Get-TimingSince $from)
     $acc = New-Object System.Collections.ArrayList; $cached = New-Object System.Collections.ArrayList; $prev = New-Object System.Collections.ArrayList
     $pre = New-Object System.Collections.ArrayList; $warm = New-Object System.Collections.ArrayList; $other = 0; $settle = 0; $end = 0
+    $imm = New-Object System.Collections.ArrayList; $immReasons = New-Object System.Collections.ArrayList; $trayShows = New-Object System.Collections.ArrayList; $minCount = 0
     $accRe = "UI_TIMING layout page=" + [regex]::Escape($visible) + " ms=([0-9.]+) width=[0-9]+ .* cached=([01])"
     foreach ($l in $lines) {
         if ($l -match "UI_TIMING resize-preview page=.*? ms=([0-9.]+)") { [void]$prev.Add([double]$Matches[1]) }
@@ -103,9 +106,12 @@ function Get-Phase([int]$from, [string]$visible, [double[]]$calls = @()) {
         elseif ($l -match "UI_TIMING prelayout-warm ms=([0-9.]+)") { [void]$warm.Add([double]$Matches[1]) }
         elseif ($l -match "UI_TIMING resize-settle ") { $settle += 1 }
         elseif ($l -match "UI_TIMING resize-end ") { $end += 1 }
+        elseif ($l -match "UI_TIMING resize-immediate page=.*? ms=([0-9.]+) width=[0-9]+ .*? reason=(\w+) state=(\w+)") { [void]$imm.Add([double]$Matches[1]); [void]$immReasons.Add([string]$Matches[2]) }
+        elseif ($l -match "UI_TIMING tray-show ") { [void]$trayShows.Add([string]$l) }
+        elseif ($l -match "UI_TIMING resize-minimized ") { $minCount += 1 }
         elseif ($l -match "UI_TIMING layout page=") { $other += 1 }
     }
-    return @{ Lines = $lines; Acc = @($acc); Cached = @($cached); Preview = @($prev); Prelayout = @($pre); Warm = @($warm); Other = $other; Settle = $settle; End = $end; Calls = @($calls) }
+    return @{ Lines = $lines; Acc = @($acc); Cached = @($cached); Preview = @($prev); Prelayout = @($pre); Warm = @($warm); Other = $other; Settle = $settle; End = $end; Calls = @($calls); Immediate = @($imm); ImmediateReasons = @($immReasons); TrayShows = @($trayShows); Minimized = $minCount }
 }
 function Wait-VisibleLayout([int]$from, [string]$pageName, [string]$width, [int]$seconds = 12) {
     $deadline = (Get-Date).AddSeconds($seconds)
@@ -134,6 +140,11 @@ function Wait-PrelayoutDone([int]$from, [int]$seconds = 45) {
     }
     return $false
 }
+function Wait-Iconic([IntPtr]$h, [bool]$want, [int]$ms = 4000) { $sw = [System.Diagnostics.Stopwatch]::StartNew(); while ($sw.ElapsedMilliseconds -lt $ms) { if ([ResizePerfCap]::IsIconic($h) -eq $want) { return $sw.ElapsedMilliseconds }; Start-Sleep -Milliseconds 20 }; return -1 }
+function Wait-Zoomed([IntPtr]$h, [bool]$want, [int]$ms = 4000) { $sw = [System.Diagnostics.Stopwatch]::StartNew(); while ($sw.ElapsedMilliseconds -lt $ms) { if ([ResizePerfCap]::IsZoomed($h) -eq $want) { return $sw.ElapsedMilliseconds }; Start-Sleep -Milliseconds 20 }; return -1 }
+function Wait-VisibleState([IntPtr]$h, [bool]$want, [int]$ms = 6000) { $sw = [System.Diagnostics.Stopwatch]::StartNew(); while ($sw.ElapsedMilliseconds -lt $ms) { if ([ResizePerfCap]::IsWindowVisible($h) -eq $want) { return $sw.ElapsedMilliseconds }; Start-Sleep -Milliseconds 25 }; return -1 }
+function Wait-TrayShow([int]$from, [int]$ms = 10000) { $deadline = (Get-Date).AddSeconds($ms / 1000.0); while ((Get-Date) -lt $deadline) { foreach ($l in @(Get-TimingSince $from)) { if ($l -match "UI_TIMING tray-show ") { return $l } }; Start-Sleep -Milliseconds 40 }; return $null }
+function Start-SecondInstance { $p2 = Start-Process -FilePath $UiApp -ArgumentList "--portable" -PassThru; $exited = $p2.WaitForExit(8000); return @{ Exited = $exited; Process = $p2 } }
 function Save-PageSnapshot([string]$nav, [string]$target) {
     $src = Join-Path $drawDir ("page-" + $nav.ToLowerInvariant() + ".png")
     Remove-Item -LiteralPath $src -ErrorAction SilentlyContinue
@@ -369,6 +380,215 @@ try {
     Check "rapid maximize->restore ends on the correct 1080x760 single-column layout without layout pile-up" $quickOk ("accurate=" + $qAcc.Count + " previews=" + @($qr.Preview).Count + " singleColumn=" + ([Math]::Abs($wr.Left - $mr.Left) -le 2) + " saveBottom=" + [int]$sr.Bottom + " viewportBottom=" + [int]$vr.Bottom + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left + " (" + $of.Name + ")")
     $null = Wait-PrelayoutDone $from 45
     Start-Sleep -Milliseconds 250
+
+    # ===== Window-state transitions: synchronous accurate layout + state preservation =====
+    # At this point: normal 1080x760 at -3200,40, Hands-free visible, prelayout settled.
+
+    # --- normal -> minimize -> restore: back to Normal with an accurate layout already applied ---
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 6) | Out-Null
+    $iconicAfter = Wait-Iconic $hwnd $true 3000
+    Start-Sleep -Milliseconds 220
+    $minPhase = Get-Phase $from "Hands-free"
+    Write-Host ("[timing] minimize: iconicAfter=" + $iconicAfter + "ms layouts=" + (@($minPhase.Acc).Count + @($minPhase.Cached).Count) + " minimizedLines=" + $minPhase.Minimized)
+    Check "minimize: window goes iconic, no page layout runs and pending coalescing is dropped" ($iconicAfter -ge 0 -and @($minPhase.Acc).Count -eq 0 -and @($minPhase.Cached).Count -eq 0 -and $minPhase.Minimized -ge 1) ("iconicAfter=" + $iconicAfter + "ms layouts=" + (@($minPhase.Acc).Count + @($minPhase.Cached).Count) + " minimizedLines=" + $minPhase.Minimized)
+
+    $from = @(Read-LogLines).Count
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    [ResizePerfCap]::ShowWindow($hwnd, 9) | Out-Null
+    $r1CallMs = $sw.ElapsedMilliseconds
+    $r1 = Get-Phase $from "Hands-free"
+    $r1Sync = ((@($r1.Acc).Count + @($r1.Cached).Count) -ge 1 -and @($r1.Immediate).Count -ge 1)
+    $r1Reason = @($r1.ImmediateReasons) -join ","
+    $uniconic = Wait-Iconic $hwnd $false 4000
+    Start-Sleep -Milliseconds 280
+    $r1After = Get-Phase $from "Hands-free"
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $save = Find-Button $win "Save phrases"; $bar = Find-ByName $win "Page scroll"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $sr = $save.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+    $of = Get-ContentRight $win $vr
+    $r1Ok = $r1Sync -and ($r1Reason -eq "state") -and ($uniconic -ge 0) -and (-not [ResizePerfCap]::IsZoomed($hwnd)) -and ([ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1080x760") -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and ($wr.Top -gt $mr.Top) -and ($sr.Bottom -le $vr.Bottom) -and $of.Ok
+    Write-Host ("[timing] minimize->restore: callMs=" + $r1CallMs + " immediateMs=" + (Fmt (Sum-Of $r1.Immediate)) + " syncAtReturn=" + $r1Sync + " reason=" + $r1Reason + " uniconicAfter=" + $uniconic + "ms previews=" + @($r1After.Preview).Count + " settles=" + $r1After.Settle)
+    Check "minimize -> restore: Normal state returns with the accurate 1080x760 layout already applied when ShowWindow returns" $r1Ok ("callMs=" + $r1CallMs + " immediateMs=" + (Fmt (Sum-Of $r1.Immediate)) + " syncAtReturn=" + $r1Sync + " reason=" + $r1Reason + " uniconicAfter=" + $uniconic + " rect=" + [ResizePerfCap]::Rect($hwnd) + " previews=" + @($r1After.Preview).Count + " settles=" + $r1After.Settle + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 200
+
+    # --- maximize: accurate layout synchronous inside ShowWindow, no stale-width first frame ---
+    $from = @(Read-LogLines).Count
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    [ResizePerfCap]::ShowWindow($hwnd, 3) | Out-Null
+    $maxCallMs = $sw.ElapsedMilliseconds
+    $mp = Get-Phase $from "Hands-free"
+    $maxW = [ResizePerfCap]::Width($hwnd); $maxPw = $maxW - 308; $maxRect = [ResizePerfCap]::Rect($hwnd)
+    $mSync = ((@($mp.Acc).Count + @($mp.Cached).Count) -ge 1 -and @($mp.Immediate).Count -ge 1)
+    $mReason = @($mp.ImmediateReasons) -join ","
+    Write-Host ("[timing] maximize(immediate): callMs=" + $maxCallMs + " immediateMs=" + (Fmt (Sum-Of $mp.Immediate)) + " syncAtReturn=" + $mSync + " reason=" + $mReason + " previews=" + @($mp.Preview).Count + " settles=" + $mp.Settle)
+    Check "maximize: the accurate full-width layout is applied synchronously - already laid out when ShowWindow returns" ($mSync -and ($mReason -eq "state") -and [ResizePerfCap]::IsZoomed($hwnd) -and ([ResizePerfCap]::Rect($hwnd) -eq $maxRect) -and @($mp.Preview).Count -eq 0 -and $mp.Settle -eq 0) ("callMs=" + $maxCallMs + " immediateMs=" + (Fmt (Sum-Of $mp.Immediate)) + " syncAtReturn=" + $mSync + " reason=" + $mReason + " rect=" + $maxRect + " previews=" + @($mp.Preview).Count + " settles=" + $mp.Settle)
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 280
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"; $privLink = Find-Button $win "How hands-free handles audio"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle; $pl = $privLink.Current.BoundingRectangle
+    $of = Get-ContentRight $win $vr
+    Check "maximize: two-column wide grid at full width, fits the screen and has no stale-width overflow" (($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and $pl.Top -ge $vr.Top -and $pl.Bottom -le $vr.Bottom -and $of.Ok) ("mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " privacyBottom=" + [int]$pl.Bottom + " viewport=" + [int]$vr.Top + ".." + [int]$vr.Bottom + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
+
+    # --- maximize -> minimize -> restore must come back maximized ---
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 6) | Out-Null
+    $iconic2 = Wait-Iconic $hwnd $true 3000
+    Start-Sleep -Milliseconds 220
+    $min2 = Get-Phase $from "Hands-free"
+    Check "maximize -> minimize: window goes iconic with no layout while minimized" ($iconic2 -ge 0 -and @($min2.Acc).Count -eq 0 -and @($min2.Cached).Count -eq 0 -and $min2.Minimized -ge 1) ("iconicAfter=" + $iconic2 + "ms layouts=" + (@($min2.Acc).Count + @($min2.Cached).Count))
+
+    $from = @(Read-LogLines).Count
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    [ResizePerfCap]::ShowWindow($hwnd, 9) | Out-Null
+    $r2CallMs = $sw.ElapsedMilliseconds
+    $r2 = Get-Phase $from "Hands-free"
+    $r2Sync = ((@($r2.Acc).Count + @($r2.Cached).Count) -ge 1 -and @($r2.Immediate).Count -ge 1)
+    $r2Reason = @($r2.ImmediateReasons) -join ","
+    $zoomed2 = Wait-Zoomed $hwnd $true 4000
+    Write-Host ("[timing] restore after maximize+minimize: callMs=" + $r2CallMs + " immediateMs=" + (Fmt (Sum-Of $r2.Immediate)) + " syncAtReturn=" + $r2Sync + " reason=" + $r2Reason + " zoomedAfter=" + $zoomed2 + "ms")
+    Check "restore after maximize + minimize comes back maximized (zoomed, full-size rect) with the accurate wide layout applied synchronously" ($r2Sync -and ($r2Reason -eq "state") -and ($zoomed2 -ge 0) -and [ResizePerfCap]::IsZoomed($hwnd) -and ([ResizePerfCap]::Rect($hwnd) -eq $maxRect) -and @($r2.Preview).Count -eq 0 -and $r2.Settle -eq 0) ("callMs=" + $r2CallMs + " immediateMs=" + (Fmt (Sum-Of $r2.Immediate)) + " syncAtReturn=" + $r2Sync + " reason=" + $r2Reason + " zoomedAfter=" + $zoomed2 + "ms rect=" + [ResizePerfCap]::Rect($hwnd))
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 280
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"; $privLink = Find-Button $win "How hands-free handles audio"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle; $pl = $privLink.Current.BoundingRectangle
+    $of = Get-ContentRight $win $vr
+    Check "maximize -> minimize -> restore: the two-column wide grid is restored with no overflow" (($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and $pl.Top -ge $vr.Top -and $pl.Bottom -le $vr.Bottom -and $of.Ok) ("mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
+
+    # --- maximize -> restore-down: Normal geometry immediately ---
+    $from = @(Read-LogLines).Count
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    [ResizePerfCap]::ShowWindow($hwnd, 9) | Out-Null
+    $rdCallMs = $sw.ElapsedMilliseconds
+    $rd = Get-Phase $from "Hands-free"
+    $rdSync = ((@($rd.Acc).Count + @($rd.Cached).Count) -ge 1 -and @($rd.Immediate).Count -ge 1)
+    $rdReason = @($rd.ImmediateReasons) -join ","
+    $unzoom = Wait-Zoomed $hwnd $false 4000
+    Start-Sleep -Milliseconds 300
+    $rdAfter = Get-Phase $from "Hands-free"
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $save = Find-Button $win "Save phrases"; $bar = Find-ByName $win "Page scroll"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $sr = $save.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+    $of = Get-ContentRight $win $vr
+    Write-Host ("[timing] restore-down: callMs=" + $rdCallMs + " immediateMs=" + (Fmt (Sum-Of $rd.Immediate)) + " syncAtReturn=" + $rdSync + " reason=" + $rdReason + " unzoomAfter=" + $unzoom + "ms")
+    Check "restore-down: accurate 1080x760 single-column layout already applied when ShowWindow returns" ($rdSync -and ($rdReason -eq "state") -and ($unzoom -ge 0) -and (-not [ResizePerfCap]::IsZoomed($hwnd)) -and ([ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1080x760") -and ([Math]::Abs($wr.Left - $mr.Left) -le 2) -and ($wr.Top -gt $mr.Top) -and ($sr.Bottom -le $vr.Bottom) -and $of.Ok) ("callMs=" + $rdCallMs + " immediateMs=" + (Fmt (Sum-Of $rd.Immediate)) + " syncAtReturn=" + $rdSync + " reason=" + $rdReason + " unzoomAfter=" + $unzoom + " rect=" + [ResizePerfCap]::Rect($hwnd) + " previews=" + @($rdAfter.Preview).Count + " settles=" + $rdAfter.Settle + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 200
+
+    # --- normal -> minimize -> maximize directly ---
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 6) | Out-Null
+    $iconic3 = Wait-Iconic $hwnd $true 3000
+    Start-Sleep -Milliseconds 200
+    $from = @(Read-LogLines).Count
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    [ResizePerfCap]::ShowWindow($hwnd, 3) | Out-Null
+    $m2CallMs = $sw.ElapsedMilliseconds
+    $m2 = Get-Phase $from "Hands-free"
+    $m2Sync = ((@($m2.Acc).Count + @($m2.Cached).Count) -ge 1 -and @($m2.Immediate).Count -ge 1)
+    $m2Reason = @($m2.ImmediateReasons) -join ","
+    $zoomed3 = Wait-Zoomed $hwnd $true 4000
+    Write-Host ("[timing] minimize->maximize: callMs=" + $m2CallMs + " immediateMs=" + (Fmt (Sum-Of $m2.Immediate)) + " syncAtReturn=" + $m2Sync + " reason=" + $m2Reason + " zoomedAfter=" + $zoomed3 + "ms")
+    Check "minimized -> maximize: unminimises straight to the maximized wide layout, laid out synchronously" ($iconic3 -ge 0 -and $m2Sync -and ($m2Reason -eq "state") -and ($zoomed3 -ge 0) -and [ResizePerfCap]::IsZoomed($hwnd) -and ([ResizePerfCap]::Rect($hwnd) -eq $maxRect) -and @($m2.Preview).Count -eq 0 -and $m2.Settle -eq 0) ("callMs=" + $m2CallMs + " immediateMs=" + (Fmt (Sum-Of $m2.Immediate)) + " syncAtReturn=" + $m2Sync + " reason=" + $m2Reason + " zoomedAfter=" + $zoomed3 + "ms rect=" + [ResizePerfCap]::Rect($hwnd))
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 280
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+    $of = Get-ContentRight $win $vr
+    Check "minimized -> maximize: wide two-column grid, full width and no overflow" (($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and $of.Ok) ("mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
+
+    # --- maximize -> minimize -> ShowFromTray (second instance / tray Open): state must stay maximized ---
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 6) | Out-Null
+    $iconic4 = Wait-Iconic $hwnd $true 3000
+    Start-Sleep -Milliseconds 220
+    $from = @(Read-LogLines).Count
+    $second = Start-SecondInstance
+    $trayLine = Wait-TrayShow $from 12000
+    $zoomed4 = Wait-Zoomed $hwnd $true 5000
+    Start-Sleep -Milliseconds 300
+    $tp = Get-Phase $from "Hands-free"
+    $nh = [ResizePerfCap]::Find($proc.Id, "Hex Voice Assistant"); if ($nh -ne [IntPtr]::Zero -and $nh -ne $hwnd) { $hwnd = $nh; $win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd) }
+    $trayLineText = $(if ($trayLine) { $trayLine -replace "^.*UI_TIMING ", "" } else { "<none>" })
+    Write-Host ("[timing] tray after max+min: secondExited=" + $second.Exited + " zoomedAfter=" + $zoomed4 + "ms trayLine=" + $trayLineText + " immediateMs=" + (Fmt (Sum-Of $tp.Immediate)) + " previews=" + @($tp.Preview).Count)
+    Check "tray restore after maximize + minimize keeps the maximized state (tray-show before=Minimized after=Maximized)" ($iconic4 -ge 0 -and $second.Exited -and $trayLine -and ($trayLine -match "after=Maximized") -and ($trayLine -match "restoreTo=Maximized") -and ($zoomed4 -ge 0) -and [ResizePerfCap]::IsZoomed($hwnd) -and ([ResizePerfCap]::Rect($hwnd) -eq $maxRect)) ("trayLine=" + $trayLineText + " zoomed=" + [ResizePerfCap]::IsZoomed($hwnd) + " rect=" + [ResizePerfCap]::Rect($hwnd))
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+    $of = Get-ContentRight $win $vr
+    Check "tray restore after minimize shows the accurate wide two-column layout (no stale pass, no overflow)" (@($tp.Immediate).Count -ge 1 -and @($tp.Preview).Count -eq 0 -and $tp.Settle -eq 0 -and ($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and $of.Ok) ("immediate=" + @($tp.Immediate).Count + " previews=" + @($tp.Preview).Count + " settles=" + $tp.Settle + " mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 250
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 9) | Out-Null
+    $null = Wait-Zoomed $hwnd $false 4000
+    $null = Wait-VisibleLayout $from "Hands-free" "772" 12
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 250
+
+    # --- maximize -> user close to tray (MinimizeToTray=true) -> ShowFromTray: maximized state preserved ---
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 3) | Out-Null
+    $null = Wait-VisibleLayout $from "Hands-free" ([string]$maxPw) 12
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 250
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::PostMessage($hwnd, 0x0112, 0xF060, [IntPtr]::Zero) | Out-Null   # WM_SYSCOMMAND SC_CLOSE = user clicking X
+    $hiddenAfter = Wait-VisibleState $hwnd $false 6000
+    Start-Sleep -Milliseconds 200
+    $closeLines = @(Read-LogLines); $userClose = @($closeLines | Where-Object { $_ -match "CLOSE_REQUEST: reason=UserClosing" })
+    Write-Host ("[timing] close-to-tray(maximized): hiddenAfter=" + $hiddenAfter + "ms alive=" + (-not $proc.HasExited) + " userCloseLines=" + $userClose.Count)
+    Check "maximized + user close with minimize-to-tray on hides to the tray (process stays alive)" ($hiddenAfter -ge 0 -and -not $proc.HasExited -and $userClose.Count -ge 1 -and -not [ResizePerfCap]::IsWindowVisible($hwnd)) ("hiddenAfter=" + $hiddenAfter + "ms alive=" + (-not $proc.HasExited) + " userCloseLines=" + $userClose.Count)
+
+    $from = @(Read-LogLines).Count
+    $second2 = Start-SecondInstance
+    $trayLine2 = Wait-TrayShow $from 12000
+    $visibleAfter = Wait-VisibleState $hwnd $true 6000
+    $zoomed5 = Wait-Zoomed $hwnd $true 5000
+    Start-Sleep -Milliseconds 300
+    $tp2 = Get-Phase $from "Hands-free"
+    $nh = [ResizePerfCap]::Find($proc.Id, "Hex Voice Assistant"); if ($nh -ne [IntPtr]::Zero -and $nh -ne $hwnd) { $hwnd = $nh; $win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd) }
+    $trayLine2Text = $(if ($trayLine2) { $trayLine2 -replace "^.*UI_TIMING ", "" } else { "<none>" })
+    Write-Host ("[timing] tray after close-to-tray(maximized): visibleAfter=" + $visibleAfter + "ms zoomedAfter=" + $zoomed5 + "ms trayLine=" + $trayLine2Text + " previews=" + @($tp2.Preview).Count)
+    Check "tray show after hiding a maximized window returns the maximized window at full size (not Normal)" ($second2.Exited -and $trayLine2 -and ($trayLine2 -match "after=Maximized") -and ($visibleAfter -ge 0) -and ($zoomed5 -ge 0) -and [ResizePerfCap]::IsZoomed($hwnd) -and ([ResizePerfCap]::Rect($hwnd) -eq $maxRect)) ("trayLine=" + $trayLine2Text + " visibleAfter=" + $visibleAfter + " zoomedAfter=" + $zoomed5 + " rect=" + [ResizePerfCap]::Rect($hwnd))
+    $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"; $privLink = Find-Button $win "How hands-free handles audio"
+    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle; $pl = $privLink.Current.BoundingRectangle
+    $of = Get-ContentRight $win $vr
+    Check "tray show after hiding a maximized window: wide two-column grid fits, no overflow" (($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and $pl.Top -ge $vr.Top -and $pl.Bottom -le $vr.Bottom -and $of.Ok) ("mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
+    Start-Sleep -Milliseconds 200
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 9) | Out-Null
+    $null = Wait-Zoomed $hwnd $false 4000
+    $null = Wait-VisibleLayout $from "Hands-free" "772" 12
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 200
+
+    # --- start-minimized --minimized -> ShowFromTray: Normal 1080x760, accurate Home layout ---
+    Close-App $proc $hwnd
+    Start-Sleep -Milliseconds 500
+    $app2From = @(Read-LogLines).Count
+    $proc = Start-Process -FilePath $UiApp -ArgumentList "--portable --minimized" -PassThru
+    $h2 = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(25)
+    while ((Get-Date) -lt $deadline) { $h2 = [ResizePerfCap]::FindHidden($proc.Id, "Hex Voice Assistant"); if ($h2 -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 100 }
+    # While the window is minimized the startup prelayout has not run (it is deferred until the window is shown);
+    # wait only for the hidden window/handle and let ShowFromTray's immediate layout + deferred warm-up do the rest.
+    Start-Sleep -Milliseconds 600
+    $visBefore = [ResizePerfCap]::IsWindowVisible($h2)
+    Write-Host ("[timing] start-minimized: hwnd=" + $h2 + " visibleBefore=" + $visBefore + " alive=" + (-not $proc.HasExited))
+    Check "start-minimized --minimized starts hidden in the tray (no window shown)" ($h2 -ne [IntPtr]::Zero -and -not $visBefore -and -not $proc.HasExited) ("hwnd=" + $h2 + " visibleBefore=" + $visBefore + " alive=" + (-not $proc.HasExited))
+
+    $from = @(Read-LogLines).Count
+    $second3 = Start-SecondInstance
+    $trayLine3 = Wait-TrayShow $from 30000
+    $visibleAfter2 = Wait-VisibleState $h2 $true 6000
+    Start-Sleep -Milliseconds 300
+    $sp = Get-Phase $from "Home"
+    $hwnd = $h2; $win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $trayLine3Text = $(if ($trayLine3) { $trayLine3 -replace "^.*UI_TIMING ", "" } else { "<none>" })
+    Write-Host ("[timing] tray after start-minimized: trayLine=" + $trayLine3Text + " rect=" + [ResizePerfCap]::Rect($hwnd) + " immediateMs=" + (Fmt (Sum-Of $sp.Immediate)))
+    Check "start-minimized -> ShowFromTray opens a Normal 1080x760 window at the quiet off-screen position (not maximized)" ($second3.Exited -and $trayLine3 -and ($trayLine3 -match "before=Minimized") -and ($trayLine3 -match "after=Normal") -and ($visibleAfter2 -ge 0) -and (-not [ResizePerfCap]::IsZoomed($hwnd)) -and ([ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1080x760")) ("trayLine=" + $trayLine3Text + " rect=" + [ResizePerfCap]::Rect($hwnd))
+    $startBtn2 = Find-Button $win "Start assistant"
+    $homeLayout = @($sp.Lines | Where-Object { $_ -match "UI_TIMING layout page=Home ms=[0-9.]+ width=772 " })
+    Check "start-minimized -> ShowFromTray applies the accurate 772-wide Home layout immediately and the page is interactive" (@($sp.Immediate).Count -ge 1 -and $homeLayout.Count -ge 1 -and @($sp.Preview).Count -eq 0 -and $sp.Settle -eq 0 -and $startBtn2 -ne $null) ("immediate=" + @($sp.Immediate).Count + " homeLayouts=" + $homeLayout.Count + " previews=" + @($sp.Preview).Count + " settles=" + $sp.Settle + " startButton=" + ($null -ne $startBtn2))
 
     # ===== Navigation smoke + final sanity =====
     $navFrom = @(Read-LogLines).Count
