@@ -98,6 +98,7 @@ function Get-Phase([int]$from, [string]$visible, [double[]]$calls = @()) {
     $acc = New-Object System.Collections.ArrayList; $cached = New-Object System.Collections.ArrayList; $prev = New-Object System.Collections.ArrayList
     $pre = New-Object System.Collections.ArrayList; $warm = New-Object System.Collections.ArrayList; $other = 0; $settle = 0; $end = 0
     $imm = New-Object System.Collections.ArrayList; $immReasons = New-Object System.Collections.ArrayList; $trayShows = New-Object System.Collections.ArrayList; $minCount = 0
+    $hits = New-Object System.Collections.ArrayList; $deferredCount = 0; $pausedCount = 0
     $accRe = "UI_TIMING layout page=" + [regex]::Escape($visible) + " ms=([0-9.]+) width=[0-9]+ .* cached=([01])"
     foreach ($l in $lines) {
         if ($l -match "UI_TIMING resize-preview page=.*? ms=([0-9.]+)") { [void]$prev.Add([double]$Matches[1]) }
@@ -109,9 +110,12 @@ function Get-Phase([int]$from, [string]$visible, [double[]]$calls = @()) {
         elseif ($l -match "UI_TIMING resize-immediate page=.*? ms=([0-9.]+) width=[0-9]+ .*? reason=(\w+) state=(\w+)") { [void]$imm.Add([double]$Matches[1]); [void]$immReasons.Add([string]$Matches[2]) }
         elseif ($l -match "UI_TIMING tray-show ") { [void]$trayShows.Add([string]$l) }
         elseif ($l -match "UI_TIMING resize-minimized ") { $minCount += 1 }
+        elseif ($l -match "UI_TIMING layout-cache-hit page=.*? ms=([0-9.]+)") { [void]$hits.Add([double]$Matches[1]) }
+        elseif ($l -match "UI_TIMING prelayout-deferred ") { $deferredCount += 1 }
+        elseif ($l -match "UI_TIMING prelayout-paused ") { $pausedCount += 1 }
         elseif ($l -match "UI_TIMING layout page=") { $other += 1 }
     }
-    return @{ Lines = $lines; Acc = @($acc); Cached = @($cached); Preview = @($prev); Prelayout = @($pre); Warm = @($warm); Other = $other; Settle = $settle; End = $end; Calls = @($calls); Immediate = @($imm); ImmediateReasons = @($immReasons); TrayShows = @($trayShows); Minimized = $minCount }
+    return @{ Lines = $lines; Acc = @($acc); Cached = @($cached); Preview = @($prev); Prelayout = @($pre); Warm = @($warm); Other = $other; Settle = $settle; End = $end; Calls = @($calls); Immediate = @($imm); ImmediateReasons = @($immReasons); TrayShows = @($trayShows); Minimized = $minCount; CacheHits = @($hits); Deferred = $deferredCount; Paused = $pausedCount }
 }
 function Wait-VisibleLayout([int]$from, [string]$pageName, [string]$width, [int]$seconds = 12) {
     $deadline = (Get-Date).AddSeconds($seconds)
@@ -181,18 +185,28 @@ try {
     $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
     Check "quiet resize test window opens" ($hwnd -ne [IntPtr]::Zero)
     if ($hwnd -eq [IntPtr]::Zero) { throw "main window not found" }
+    $windowShownClock = [System.Diagnostics.Stopwatch]::StartNew()
     [ResizePerfCap]::MoveWindow($hwnd, -3200, 40, 1080, 760, $true) | Out-Null
-    Start-Sleep -Milliseconds 700
+    Start-Sleep -Milliseconds 120
     $win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
     Check "window starts off-screen at 1080x760" ([ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1080x760") ([ResizePerfCap]::Rect($hwnd))
 
-    # ===== Startup warm-up (must finish before drag timing starts) =====
-    $warmDone = Wait-PrelayoutDone 0 60
+    # ===== Startup warm-up (delayed + idle-aware; must finish before drag timing starts) =====
+    $warmDone = $false
+    $firstPrelayoutMs = -1
+    $startupDeadline = (Get-Date).AddSeconds(70)
+    while ((Get-Date) -lt $startupDeadline) {
+        $tl = @(Get-TimingSince 0)
+        if ($firstPrelayoutMs -lt 0 -and @($tl | Where-Object { $_ -match "UI_TIMING (prelayout page=|prelayout-warm )" }).Count -gt 0) { $firstPrelayoutMs = [int]$windowShownClock.ElapsedMilliseconds }
+        if (@($tl | Where-Object { $_ -match "UI_TIMING prelayout page=.* remaining=0" }).Count -gt 0) { $warmDone = $true; break }
+        Start-Sleep -Milliseconds 80
+    }
     Start-Sleep -Milliseconds 400
     $startup = Get-Phase 0 "Home"
     $startupWarm = @($startup.Warm)
-    Write-Host ("[timing] startup prelayoutTicks=" + @($startup.Prelayout).Count + " warmSlices=" + $startupWarm.Count + " warmMaxMs=" + (Fmt (Max-Of $startupWarm)) + " warmTotalMs=" + (Fmt (Sum-Of $startupWarm)))
+    Write-Host ("[timing] startup prelayoutTicks=" + @($startup.Prelayout).Count + " warmSlices=" + $startupWarm.Count + " warmMaxMs=" + (Fmt (Max-Of $startupWarm)) + " warmTotalMs=" + (Fmt (Sum-Of $startupWarm)) + " firstPrelayoutMs=" + $firstPrelayoutMs)
     Check "startup hidden-page warm-up completes after the window is up" $warmDone ("prelayoutPages=" + @($startup.Prelayout).Count + " warmSlices=" + $startupWarm.Count)
+    Check "startup hidden-page prelayout is delayed until the freshly shown window has settled (first warm/page tick >= 700 ms after the window appears)" ($firstPrelayoutMs -ge 700) ("firstPrelayoutMs=" + $firstPrelayoutMs + " (the v0.29 startup sweep began ~100-500 ms after the window appeared)")
     Check "startup handle warming runs in budgeted slices (no warm slice over 80 ms)" ($startupWarm.Count -ge 2 -and (Max-Of $startupWarm) -le 80) ("slices=" + $startupWarm.Count + " maxMs=" + (Fmt (Max-Of $startupWarm)))
     Check "loading view is not present after startup" ($null -eq (Find-ByName $win "Loading Hex Voice Assistant"))
 
@@ -589,6 +603,54 @@ try {
     $startBtn2 = Find-Button $win "Start assistant"
     $homeLayout = @($sp.Lines | Where-Object { $_ -match "UI_TIMING layout page=Home ms=[0-9.]+ width=772 " })
     Check "start-minimized -> ShowFromTray applies the accurate 772-wide Home layout immediately and the page is interactive" (@($sp.Immediate).Count -ge 1 -and $homeLayout.Count -ge 1 -and @($sp.Preview).Count -eq 0 -and $sp.Settle -eq 0 -and $startBtn2 -ne $null) ("immediate=" + @($sp.Immediate).Count + " homeLayouts=" + $homeLayout.Count + " previews=" + @($sp.Preview).Count + " settles=" + $sp.Settle + " startButton=" + ($null -ne $startBtn2))
+
+    # ===== Per-width layout cache: repeated maximize/restore toggles restore the recorded layout =====
+    # The restarted app is on a fresh Home page at 1080x760: 772 was measured at startup, 2268 has not been seen yet.
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 250
+
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 3) | Out-Null
+    $null = Wait-VisibleLayout $from "Home" ([string]$maxPw) 12
+    $c1 = Get-Phase $from "Home"
+    $cacheMaxRect = [ResizePerfCap]::Rect($hwnd)
+    $c1Ms = 0.0; foreach ($x in @($c1.Acc)) { $c1Ms += $x }
+    Start-Sleep -Milliseconds 180
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 200
+
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 9) | Out-Null
+    $null = Wait-VisibleLayout $from "Home" "772" 12
+    $c2 = Get-Phase $from "Home"
+    Start-Sleep -Milliseconds 180
+
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 3) | Out-Null
+    $null = Wait-VisibleLayout $from "Home" ([string]$maxPw) 12
+    $c3 = Get-Phase $from "Home"
+    Start-Sleep -Milliseconds 280
+    $c3Ms = 0.0; foreach ($x in @($c3.Acc)) { $c3Ms += $x }
+    $hitMs = 0.0; foreach ($x in @($c2.CacheHits)) { $hitMs += $x }; foreach ($x in @($c3.CacheHits)) { $hitMs += $x }
+    Write-Host ("[timing] cache toggles (Home): firstMax=" + (Fmt $c1Ms) + "ms hits=" + @($c1.CacheHits).Count + " | restore=" + (Fmt (Sum-Of $c2.Acc)) + "ms hits=" + @($c2.CacheHits).Count + " | secondMax=" + (Fmt $c3Ms) + "ms hits=" + @($c3.CacheHits).Count + " | cacheHitMs=" + (Fmt $hitMs))
+    Check "repeat maximize/restore restores the recorded layout from the per-width cache (first visit measured, later visits hit the cache)" (@($c1.CacheHits).Count -eq 0 -and @($c2.CacheHits).Count -ge 1 -and @($c3.CacheHits).Count -ge 1) ("firstMaxHits=" + @($c1.CacheHits).Count + " restoreHits=" + @($c2.CacheHits).Count + " secondMaxHits=" + @($c3.CacheHits).Count)
+    # Correctness after a cache hit: same content height, wide Home layout, no horizontal overflow.
+    $howWide = Find-Text $win "How it works"; $tryWide = Find-Text $win "Try saying"
+    $bar = Find-ByName $win "Page scroll"; $homeWide = $false
+    if ($bar -and $howWide -and $tryWide) { $vr = $bar.Current.BoundingRectangle; $of = Get-ContentRight $win $vr; $homeWide = $of.Ok -and ([ResizePerfCap]::Rect($hwnd) -eq $cacheMaxRect) -and ([int]$tryWide.Current.BoundingRectangle.Left -gt [int]$howWide.Current.BoundingRectangle.Right) }
+    $homeLayoutLines = @($c3.Lines | Where-Object { $_ -match "UI_TIMING layout page=Home ms=[0-9.]+ width=2268 .* content=626" })
+    Check "a cached maximize still lays out the wide Home page correctly (content height 626, side-by-side cards, no overflow)" ($homeWide -and $homeLayoutLines.Count -ge 1) ("homeWide=" + $homeWide + " layoutWidth2268Content626=" + $homeLayoutLines.Count + " rect=" + [ResizePerfCap]::Rect($hwnd) + " expectedRect=" + $cacheMaxRect)
+
+    # Back to 1080x760 for the final sanity checks, and verify the restored Home layout is intact.
+    $from = @(Read-LogLines).Count
+    [ResizePerfCap]::ShowWindow($hwnd, 9) | Out-Null
+    $null = Wait-VisibleLayout $from "Home" "772" 12
+    Start-Sleep -Milliseconds 300
+    $bar = Find-ByName $win "Page scroll"; $of = Get-ContentRight $win $bar.Current.BoundingRectangle
+    $howNarrow = Find-Text $win "How it works"
+    Check "restore-down after cached toggles returns the 1080x760 Home layout intact and off-screen" (-not [ResizePerfCap]::IsZoomed($hwnd) -and [ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1080x760" -and $howNarrow -ne $null -and $of.Ok -and @($c2.CacheHits).Count -ge 1) ("rect=" + [ResizePerfCap]::Rect($hwnd) + " howItWorks=" + ($null -ne $howNarrow) + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$bar.Current.BoundingRectangle.Left)
+    $null = Wait-PrelayoutDone $from 45
+    Start-Sleep -Milliseconds 200
 
     # ===== Navigation smoke + final sanity =====
     $navFrom = @(Read-LogLines).Count

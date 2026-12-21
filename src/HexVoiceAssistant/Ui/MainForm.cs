@@ -109,6 +109,11 @@ internal sealed partial class MainForm : Form
     private const int PrelayoutAfterResizeQuietMs = 350;
     private const int PrelayoutWarmBudgetMs = 12;
     private const int PrelayoutWarmMaxControlsPerTick = 500;
+    // Startup warm-up waits ~1.2 s after the window is revealed, and any sweep (startup or after a resize) also waits
+    // for ~0.9 s without user mouse/keyboard input, so the expensive first Commands warm never competes with early use.
+    private const int PrelayoutAfterStartupQuietMs = 1200;
+    private const int PrelayoutIdleQuietMs = 900;
+    private const int PrelayoutIdleActivityMs = 250;
     private System.Windows.Forms.Timer? _resizeLayoutTimer;
     private System.Windows.Forms.Timer? _prelayoutDelayTimer;
     private ModernScrollPage? _resizeLayoutPage;
@@ -131,16 +136,54 @@ internal sealed partial class MainForm : Form
     private bool _interactiveResize;
     private FormWindowState _lastObservedWindowState = FormWindowState.Normal;
     private FormWindowState _lastNonMinimizedWindowState = FormWindowState.Normal;
+    // One measured layout per page width, kept in a small per-page LRU so repeated normal <-> maximized switches,
+    // repeated maximize/restore toggles and minimize -> restore -> maximize do not re-run the expensive auto-fit
+    // measuring. Entries live inside the page's PageLayoutCache, so every existing content/theme/commands
+    // invalidation (cache removal or a force layout) drops them together with the same-width cache.
+    private const int LayoutWidthCacheSize = 4;
+    private sealed class WidthLayoutSnapshot
+    {
+        public int FullWidth;
+        public int ContentHeight;
+        public int UpdateCardHeight = -1;
+        public int[] ChildHeights = System.Array.Empty<int>();
+        public int[] GridIndexes = System.Array.Empty<int>();
+        public int[][] GridCardHeights = System.Array.Empty<int[]>();
+    }
     private sealed class PageLayoutCache
     {
         public int Width = -1;
         public int ContentHeight;
         public int UpdateCardHeight = -1;
+        public readonly List<WidthLayoutSnapshot> WidthSnapshots = new();
+    }
+    /// <summary>Application-wide message filter: remembers the last real mouse/keyboard input so prelayout can wait for idle.</summary>
+    private sealed class InputActivityFilter : IMessageFilter
+    {
+        private static readonly HashSet<int> InputMessages = new()
+        {
+            // Deliberately NOT plain mouse-move/hover (WM_MOUSEMOVE / WM_NCMOUSEMOVE): the desktop can synthesize hover
+            // moves (e.g. when the window appears under the cursor), which would snooze prelayout forever. Clicks, wheel
+            // and key presses are the real "user is using the window" signal.
+            0x0201, 0x0202, 0x0203, 0x0204, 0x0205, 0x0206, 0x0207, 0x020A, 0x020E,
+            0x0100, 0x0101, 0x0102, 0x0104, 0x0105,
+            0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7, 0x00A8, 0x00A9,
+            0x00AA, 0x00AB, 0x00AC, 0x00AD, 0x00AE,
+        };
+        public long LastInputTimestamp;
+        public int LastInputMessage;
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (InputMessages.Contains(m.Msg)) { LastInputTimestamp = Stopwatch.GetTimestamp(); LastInputMessage = m.Msg; }
+            return false;
+        }
     }
     private readonly Dictionary<ModernScrollPage, PageLayoutCache> _pageLayoutCache = new();
     private readonly Queue<ModernScrollPage> _prelayoutQueue = new();
     private readonly Queue<Control> _warmQueue = new();
     private System.Windows.Forms.Timer? _prelayoutTimer;
+    private InputActivityFilter? _inputActivity;
+    private bool _inputActivityInstalled;
     private string? _commandsSourceStamp;
     private bool _exitRequested;
     private bool _allowClose;
@@ -222,6 +265,7 @@ internal sealed partial class MainForm : Form
     /// <summary>Builds the real workspace once the loading view has painted (or synchronously in tests/tray autostart).</summary>
     private void InitializeInterfaceCore()
     {
+        InstallInputActivityFilter();
         BuildLayout();
         _commandsSourceStamp = ReadCommandsSourceStamp();
         BuildTray();
@@ -236,16 +280,9 @@ internal sealed partial class MainForm : Form
             InstallationService.SyncStartWithWindows(_settings.StartWithWindows);
         _interfaceReady = true;
 
-        // Warm hidden pages once the window has real bounds (immediately when the workspace is built behind the
-        // loading view; on HandleCreated when tests/tray autostart build synchronously before the form is shown).
-        if (IsHandleCreated && _pageHost.ClientSize.Width > 0)
-        {
-            SchedulePagePrelayout();
-        }
-        else
-        {
-            HandleCreated += (_, _) => BeginInvoke(new Action(() => { if (!IsDisposed && _interfaceReady) SchedulePagePrelayout(); }));
-        }
+        // Startup warm-up is deliberately delayed and idle-aware (see DeferPrelayoutAfterResize): the first Commands
+        // warm is ~1.2 s, so it must not start while the freshly revealed window is still being used.
+        DeferPrelayoutAfterResize(PrelayoutAfterStartupQuietMs);
 
         // Load the microphone list in the background so opening Hands-free later shows a ready, responsive dropdown.
         _ = EnsureMicrophoneLoadedAsync();
@@ -363,7 +400,7 @@ internal sealed partial class MainForm : Form
             // Warm the hidden pages once the first real frame is on screen (after this paint turn).
             // Warm the hidden pages only after the first real frame has had time to settle: the first warm-up of the
             // Commands page is still ~1 s, so starting it 40 ms after the reveal would stutter the freshly shown UI.
-            BeginInvoke(new Action(() => { if (!IsDisposed && _interfaceReady) DeferPrelayoutAfterResize(); }));
+            BeginInvoke(new Action(() => { if (!IsDisposed && _interfaceReady) DeferPrelayoutAfterResize(PrelayoutAfterStartupQuietMs); }));
         }
         catch (Exception ex)
         {
@@ -759,6 +796,7 @@ internal sealed partial class MainForm : Form
     protected override void OnResizeBegin(EventArgs e)
     {
         _interactiveResize = true;
+        StopPrelayoutForResize();
         base.OnResizeBegin(e);
     }
 
@@ -767,6 +805,7 @@ internal sealed partial class MainForm : Form
         _interactiveResize = false;
         base.OnResizeEnd(e);
         FlushResizeLayout();
+        DeferPrelayoutAfterResize(); // a move-only gesture also restarts the warm-up after the drag goes quiet
     }
 
     /// <summary>
@@ -846,6 +885,14 @@ internal sealed partial class MainForm : Form
                 contentHeight = cache.ContentHeight;
                 page.ContentHeight = contentHeight;
             }
+            else if (!force
+                && cache.Width != fullWidth
+                && TryApplyWidthSnapshot(page, cache, fullWidth, updateCardHeight, out var snapshotHeight))
+            {
+                // This exact width was measured before (normal <-> maximized, repeated toggles): restore the recorded
+                // child/card heights (grid cards use their cached heights) instead of re-running GetPreferredSize.
+                contentHeight = snapshotHeight;
+            }
             else
             {
                 // Measure first. A state/status refresh usually changes text only, not the height of any card;
@@ -877,6 +924,9 @@ internal sealed partial class MainForm : Form
                     contentHeight = cache.ContentHeight;
                     page.ContentHeight = contentHeight;
                     cache.UpdateCardHeight = updateCardHeight;
+                    // Geometry at this width is unchanged; real content changes already dropped this page's cache through
+                    // the existing invalidation paths, so the other widths' snapshots stay valid. Refresh this width's.
+                    RememberWidthSnapshot(page, cache, fullWidth, contentHeight, updateCardHeight);
                 }
                 else
                 {
@@ -919,9 +969,10 @@ internal sealed partial class MainForm : Form
                         page.ResumeLayout(true);
                     }
 
-                    cache.Width = fullWidth;
-                    cache.ContentHeight = contentHeight;
-                    cache.UpdateCardHeight = updateCardHeight;
+                    // A forced/same-width rebuild means content may have changed: old measurements for every width are
+                    // suspect. A width-change miss (content unchanged) keeps the other widths' snapshots.
+                    if (force || cache.Width == fullWidth) cache.WidthSnapshots.Clear();
+                    RememberWidthSnapshot(page, cache, fullWidth, contentHeight, updateCardHeight);
                 }
             }
 
@@ -968,6 +1019,117 @@ internal sealed partial class MainForm : Form
         var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
         var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
         return Math.Max(64, preferred + card.Padding.Vertical + 2);
+    }
+
+    /// <summary>Restores the previously measured layout for this exact page width without re-running card measuring.</summary>
+    private bool TryApplyWidthSnapshot(ModernScrollPage page, PageLayoutCache cache, int fullWidth, int updateCardHeight, out int contentHeight)
+    {
+        contentHeight = 0;
+        WidthLayoutSnapshot? snapshot = null;
+        for (var i = 0; i < cache.WidthSnapshots.Count; i++)
+        {
+            if (cache.WidthSnapshots[i].FullWidth == fullWidth) { snapshot = cache.WidthSnapshots[i]; break; }
+        }
+        if (snapshot is null || snapshot.UpdateCardHeight != updateCardHeight) return false;
+        if (snapshot.ChildHeights.Length != page.Controls.Count) return false;
+        var width = Math.Max(280, fullWidth - page.Padding.Horizontal - 2);
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+        page.SuspendLayout();
+        // Setting a card's width and height normally runs its inner layout once per property change. Suspend each child
+        // for the restore and resume once, so a cached width switch pays one layout pass instead of two or three.
+        var suspended = new List<Control>();
+        try
+        {
+            for (var i = 0; i < page.Controls.Count; i++)
+            {
+                var child = page.Controls[i];
+                if (!child.Visible) continue;
+                if (child is CardGridPanel grid)
+                {
+                    var gridHeights = GridHeightsForSnapshot(snapshot, i);
+                    foreach (Control gridChild in grid.Controls)
+                    {
+                        if (!gridChild.Visible) continue;
+                        gridChild.SuspendLayout();
+                        suspended.Add(gridChild);
+                    }
+                    if (gridHeights is not null)
+                    {
+                        var cachedHeights = new Dictionary<CardPanel, int>();
+                        for (var j = 0; j < grid.Controls.Count && j < gridHeights.Length; j++)
+                            if (grid.Controls[j] is CardPanel card) cachedHeights[card] = gridHeights[j];
+                        grid.FitToWidth(width, (card, cardWidth) =>
+                            cachedHeights.TryGetValue(card, out var cachedHeight) ? cachedHeight : MeasureAutoFitCard(card, cardWidth));
+                        continue;
+                    }
+                    grid.FitToWidth(width, MeasureAutoFitCard);
+                    continue;
+                }
+                child.SuspendLayout();
+                suspended.Add(child);
+                child.Width = width;
+                var height = snapshot.ChildHeights[i];
+                if (height > 0 && child.Height != height) child.Height = height;
+            }
+            page.PerformLayout();
+            foreach (var child in suspended) child.ResumeLayout(true);
+            contentHeight = snapshot.ContentHeight;
+            page.ContentHeight = contentHeight;
+        }
+        finally
+        {
+            page.ResumeLayout(true);
+        }
+        cache.WidthSnapshots.Remove(snapshot);
+        cache.WidthSnapshots.Add(snapshot);
+        cache.Width = fullWidth;
+        cache.ContentHeight = contentHeight;
+        cache.UpdateCardHeight = updateCardHeight;
+        if (timing is not null)
+            UiTiming.Log("layout-cache-hit page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + fullWidth + " content=" + contentHeight + " entries=" + cache.WidthSnapshots.Count);
+        return true;
+    }
+
+    private static int[]? GridHeightsForSnapshot(WidthLayoutSnapshot snapshot, int childIndex)
+    {
+        for (var i = 0; i < snapshot.GridIndexes.Length; i++)
+            if (snapshot.GridIndexes[i] == childIndex) return snapshot.GridCardHeights[i];
+        return null;
+    }
+
+    /// <summary>Stores (or refreshes) the measured layout for the page's current width; the oldest width is evicted.</summary>
+    private static void RememberWidthSnapshot(ModernScrollPage page, PageLayoutCache cache, int fullWidth, int contentHeight, int updateCardHeight)
+    {
+        var childHeights = new int[page.Controls.Count];
+        var gridIndexes = new List<int>();
+        var gridHeights = new List<int[]>();
+        for (var i = 0; i < page.Controls.Count; i++)
+        {
+            var child = page.Controls[i];
+            childHeights[i] = child.Height;
+            if (child is CardGridPanel grid)
+            {
+                var heights = new int[grid.Controls.Count];
+                for (var j = 0; j < grid.Controls.Count; j++)
+                    heights[j] = grid.Controls[j] is CardPanel card ? card.Height : 0;
+                gridIndexes.Add(i);
+                gridHeights.Add(heights);
+            }
+        }
+        cache.WidthSnapshots.RemoveAll(s => s.FullWidth == fullWidth);
+        cache.WidthSnapshots.Add(new WidthLayoutSnapshot
+        {
+            FullWidth = fullWidth,
+            ContentHeight = contentHeight,
+            UpdateCardHeight = updateCardHeight,
+            ChildHeights = childHeights,
+            GridIndexes = gridIndexes.ToArray(),
+            GridCardHeights = gridHeights.ToArray(),
+        });
+        while (cache.WidthSnapshots.Count > LayoutWidthCacheSize) cache.WidthSnapshots.RemoveAt(0);
+        cache.Width = fullWidth;
+        cache.ContentHeight = contentHeight;
+        cache.UpdateCardHeight = updateCardHeight;
     }
 
     private PageLayoutCache GetPageLayoutCache(ModernScrollPage page)
@@ -1031,8 +1193,8 @@ internal sealed partial class MainForm : Form
         _prelayoutDelayTimer?.Stop();
     }
 
-    /// <summary>Schedules one hidden-page prelayout sweep after a quiet period following the final resize layout.</summary>
-    private void DeferPrelayoutAfterResize()
+    /// <summary>Schedules one hidden-page prelayout sweep after a quiet period following the final resize layout or startup reveal.</summary>
+    private void DeferPrelayoutAfterResize(int delayMs = PrelayoutAfterResizeQuietMs)
     {
         if (IsDisposed || !_interfaceReady || _prelayoutBusy) return;
         _prelayoutTimer?.Stop();
@@ -1043,14 +1205,42 @@ internal sealed partial class MainForm : Form
             _prelayoutDelayTimer = new System.Windows.Forms.Timer { Interval = PrelayoutAfterResizeQuietMs };
             _prelayoutDelayTimer.Tick += OnPrelayoutDelayTick;
         }
+        _prelayoutDelayTimer.Interval = Math.Max(50, delayMs);
         _prelayoutDelayTimer.Stop();
         _prelayoutDelayTimer.Start();
+    }
+
+    private double UserIdleMs()
+    {
+        if (_inputActivity is null || _inputActivity.LastInputTimestamp == 0) return double.MaxValue;
+        return (Stopwatch.GetTimestamp() - _inputActivity.LastInputTimestamp) * 1000.0 / Stopwatch.Frequency;
+    }
+
+    private void InstallInputActivityFilter()
+    {
+        if (_inputActivityInstalled) return;
+        _inputActivity ??= new InputActivityFilter();
+        Application.AddMessageFilter(_inputActivity);
+        _inputActivityInstalled = true;
     }
 
     private void OnPrelayoutDelayTick(object? sender, EventArgs e)
     {
         _prelayoutDelayTimer?.Stop();
-        if (!IsDisposed) SchedulePagePrelayout();
+        if (IsDisposed) return;
+        var idleMs = UserIdleMs();
+        if (idleMs < PrelayoutIdleQuietMs)
+        {
+            // The window is still being used: snooze until there is a real quiet gap before warming hidden pages.
+            if (_prelayoutDelayTimer is not null)
+            {
+                _prelayoutDelayTimer.Interval = 250;
+                _prelayoutDelayTimer.Start();
+            }
+            UiTiming.Log("prelayout-deferred idleMs=" + Math.Min(idleMs, 99999).ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " msg=0x" + (_inputActivity is null ? 0 : _inputActivity.LastInputMessage).ToString("X"));
+            return;
+        }
+        SchedulePagePrelayout();
     }
 
     private void OnPrelayoutTick(object? sender, EventArgs e)
@@ -1061,6 +1251,16 @@ internal sealed partial class MainForm : Form
             return;
         }
         if (_layoutInProgress || _pageSwitchInProgress || _prelayoutBusy) return;
+        if (UserIdleMs() < PrelayoutIdleActivityMs)
+        {
+            // The user touched the window mid-warm-up: stop and wait for another quiet period.
+            _prelayoutTimer?.Stop();
+            _prelayoutQueue.Clear();
+            _warmQueue.Clear();
+            UiTiming.Log("prelayout-paused idleMs=" + Math.Min(UserIdleMs(), 99999).ToString("F0", System.Globalization.CultureInfo.InvariantCulture));
+            DeferPrelayoutAfterResize();
+            return;
+        }
         // Native handles are created in small budgeted slices before any page is toggled visible for measuring,
         // so first-time handle creation no longer lands inside the page-visible prelayout tick.
         if (_warmQueue.Count > 0)
