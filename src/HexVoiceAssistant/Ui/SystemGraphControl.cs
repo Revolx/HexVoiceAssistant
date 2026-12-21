@@ -250,3 +250,131 @@ internal sealed class SystemGraphControl : Control, IThemedControl
         }
     }
 }
+
+/// <summary>
+/// Thin themed usage bar for one drive row in the Storage card: a rounded track with an accent fill (danger tone
+/// at >= 90% used). Colours follow ApplyTheme (Dark/Light/Custom), it never takes focus or handles clicks, and it
+/// exposes an accessible name like "C: usage 91 percent" (ProgressBar role) plus a description with free/total.
+/// </summary>
+internal sealed class SystemUsageBar : Control, IThemedControl
+{
+    private ThemePalette? _palette;
+    private Color _surface = SystemColors.Control;
+    private int _percent;
+    private string _driveName = "drive";
+    private string _detail = string.Empty;
+
+    public SystemUsageBar()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        TabStop = false;
+        Height = 8;
+        Margin = new Padding(0, 0, 0, 8);
+        AccessibleRole = AccessibleRole.ProgressBar;
+        AccessibleDescription = "Drive usage bar.";
+    }
+
+    public int Percent
+    {
+        get => _percent;
+        set
+        {
+            var clamped = Math.Clamp(value, 0, 100);
+            if (_percent == clamped) return;
+            _percent = clamped;
+            UpdateAccessibility();
+            Invalidate();
+        }
+    }
+
+    public void SetValue(int percent, string driveName, string detail)
+    {
+        _percent = Math.Clamp(percent, 0, 100);
+        _driveName = string.IsNullOrWhiteSpace(driveName) ? "drive" : driveName.Trim();
+        _detail = detail ?? string.Empty;
+        UpdateAccessibility();
+        Invalidate();
+    }
+
+    private void UpdateAccessibility()
+    {
+        // Drive names already end in ':' ("C:") -> "C: usage 92 percent" (no double colon).
+        var prefix = _driveName.EndsWith(":", StringComparison.Ordinal) ? _driveName + " usage " : _driveName + ": usage ";
+        AccessibleName = prefix + _percent.ToString(CultureInfo.InvariantCulture) + " percent";
+        // Mirror the name into Text: WinForms only surfaces a custom-painted Control's accessible object to UIA when
+        // the control has text (the graphs needed the same after their accessible-object override).
+        Text = AccessibleName;
+        AccessibleDescription = string.IsNullOrWhiteSpace(_detail)
+            ? "Disk usage " + _percent.ToString(CultureInfo.InvariantCulture) + " percent used."
+            : _detail;
+    }
+
+    public override Size GetPreferredSize(Size proposedSize) => new(proposedSize.Width > 0 ? proposedSize.Width : 320, Height);
+
+    protected override AccessibleObject CreateAccessibilityInstance() => new UsageBarAccessibleObject(this);
+
+    private sealed class UsageBarAccessibleObject : ControlAccessibleObject
+    {
+        private readonly SystemUsageBar _owner;
+
+        public UsageBarAccessibleObject(SystemUsageBar owner) : base(owner)
+        {
+            _owner = owner;
+        }
+
+        public override string? Name { get => _owner.AccessibleName; set { } }
+        public override string? Description => _owner.AccessibleDescription;
+        public override AccessibleRole Role => AccessibleRole.ProgressBar;
+    }
+
+    public void ApplyTheme(ThemePalette palette, Color surface)
+    {
+        _palette = palette;
+        _surface = surface;
+        BackColor = surface;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var palette = _palette;
+        if (palette is null)
+        {
+            g.Clear(BackColor);
+            return;
+        }
+        g.Clear(_surface);
+        if (Width <= 2 || Height <= 1) return;
+        var trackRect = new Rectangle(0, 0, Width - 1, Height - 1);
+        var radius = Math.Max(2f, Height / 2f);
+        using (var trackPath = RoundedRect(trackRect, radius))
+        using (var trackBrush = new SolidBrush(Color.FromArgb(palette.IsDark ? 58 : 42, palette.TextSecondary)))
+            g.FillPath(trackBrush, trackPath);
+        var fillWidth = (int)Math.Round((Width - 1) * (_percent / 100.0));
+        if (fillWidth <= 0) return;
+        var fillColor = _percent >= 90 ? palette.Danger : palette.Accent;
+        var fillRect = new Rectangle(0, 0, Math.Max(Height, fillWidth), Height - 1);
+        using var fillPath = RoundedRect(fillRect, radius);
+        using var fillBrush = new SolidBrush(fillColor);
+        g.FillPath(fillBrush, fillPath);
+    }
+
+    private static GraphicsPath RoundedRect(Rectangle rect, float radius)
+    {
+        var path = new GraphicsPath();
+        var d = Math.Min(radius * 2f, Math.Min(rect.Width, rect.Height));
+        if (d <= 0.1f)
+        {
+            path.AddRectangle(rect);
+            return path;
+        }
+        path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+        path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+        path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+        path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+}

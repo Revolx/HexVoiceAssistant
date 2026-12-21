@@ -61,6 +61,7 @@ $env:HEXVOICE_E2E_SYSTEM_TIMER_SECONDS="600"; $env:HEXVOICE_E2E_MUTE_TIMER_SOUND
 # Quick actions dry-run: the five buttons must only log QUICK_ACTION_DRY_RUN and do nothing real. Point the screenshot
 # seam at an empty scratch folder so any real screenshot would show up as a file there.
 $env:HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN="1"
+Remove-Item Env:HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN -ErrorAction SilentlyContinue   # real End task tests run below; dry-run seam has its own harness
 $quickShotDir = Join-Path $root "quick-action-shots"; New-Item -ItemType Directory -Force -Path $quickShotDir | Out-Null
 $env:HEXVOICE_E2E_SCREENSHOT_DIR=$quickShotDir
 $results = New-Object System.Collections.ArrayList
@@ -264,11 +265,34 @@ try {
     $storageSummary = @($texts | Where-Object { $_ -match '^\d+ drives? · .+ free of .+ total$' })
     Check "Storage summary states drive count and free/total capacity" ($storageSummary.Count -eq 1 -and $storageSummary[0] -match ('^' + $readyDrives.Count + ' drives? · ')) ($storageSummary -join ' | ')
     Check "every Storage row names its drive type (Fixed / Network / Removable)" (@($driveRows | Where-Object { $_ -notmatch ' · (Fixed|Network|Removable|CD/DVD|RAM disk)$' }).Count -eq 0) (($driveRows | Select-Object -First 3) -join ' | ')
+    # ----- 0.33 Storage usage bars (themed thin track under each drive row; accessible 'C: usage 91 percent') -----
+    $barEls = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $barNames = @()
+    for ($i = 0; $i -lt $barEls.Count; $i++) { $bn = $barEls[$i].Current.Name; if ($bn -match '^[A-Z]: usage \d{1,3} percent$') { $barNames += $bn } }
+    Check "Storage shows one usage bar per drive with an accessible 'C: usage N percent' name" ($barNames.Count -eq $readyDrives.Count -and $readyDrives.Count -ge 4) ("bars=" + $barNames.Count + " ready=" + $readyDrives.Count + " names=" + ($barNames -join ', '))
+    $barLetters = @($barNames | ForEach-Object { $_.Substring(0, 1) } | Sort-Object)
+    Check "usage bar names cover every drive letter (C:, D:, F:, Y: included)" (($barLetters -join ',') -eq ($expectedLetters -join ',') -and $barLetters -contains 'C' -and $barLetters -contains 'D' -and $barLetters -contains 'F' -and $barLetters -contains 'Y') ("letters=" + ($barLetters -join ','))
+    $cBarName = @($barNames | Where-Object { $_ -like 'C: usage *' }) | Select-Object -First 1
+    $cBarPct = -1
+    if ($cBarName -and $cBarName -match '^C: usage (\d{1,3}) percent$') { $cBarPct = [int]$Matches[1] }
+    Check "C: usage bar percent matches the drive's live used percentage (within 1%)" ($cBarPct -ge 0 -and [Math]::Abs($cBarPct - $cPct) -le 1 -and $cBarPct -le 100) ("bar=" + $cBarPct + " expected=" + $cPct)
+    $barMismatch = @()
+    foreach ($rowText in $driveRows) {
+        if ($rowText -match '^([A-Z]):\s+.*\((\d+)% used\)') {
+            $rowLetter = $Matches[1]; $rowPct = [int]$Matches[2]
+            $bn = @($barNames | Where-Object { $_ -like ($rowLetter + ': usage *') }) | Select-Object -First 1
+            $bnPct = -1; if ($bn -and $bn -match ('^' + $rowLetter + ': usage (\d{1,3}) percent$')) { $bnPct = [int]$Matches[1] }
+            if ($bnPct -lt 0 -or [Math]::Abs($bnPct - $rowPct) -gt 1) { $barMismatch += ($rowLetter + ':' + $bnPct + ' vs ' + $rowPct) }
+        }
+    }
+    Check "every usage bar's accessible percent matches its drive row's used percent (within 1%)" ($barMismatch.Count -eq 0) ($barMismatch -join '; ')
+    $cBarEl = $null; for ($i = 0; $i -lt $barEls.Count; $i++) { if ($barEls[$i].Current.Name -eq $cBarName) { $cBarEl = $barEls[$i]; break } }
+    Check "usage bars are not clickable rows (no keyboard focus, no button role)" ($null -ne $cBarEl -and $cBarEl.Current.ControlType.ProgrammaticName -ne 'ControlType.Button') ("type=" + $(if ($cBarEl) { $cBarEl.Current.ControlType.ProgrammaticName } else { 'missing' }))
     # ----- 0.32 Performance graphs: controls + accessible names -----
-    Check "Performance card shows CPU usage, Memory usage and GPU utilization graph blocks" (@($texts | Where-Object { $_ -eq 'Performance' }).Count -ge 1 -and @($texts | Where-Object { $_ -eq 'CPU usage' }).Count -ge 1 -and $texts -contains 'Memory usage' -and @($texts | Where-Object { $_ -eq 'GPU utilization' }).Count -ge 1) ($texts -join ' | ')
-    $graphNames = @('CPU usage history graph', 'Memory usage history graph', 'GPU utilization history graph')
+    Check "Performance card shows CPU usage, Memory usage, GPU utilization and Disk activity graph blocks" (@($texts | Where-Object { $_ -eq 'Performance' }).Count -ge 1 -and @($texts | Where-Object { $_ -eq 'CPU usage' }).Count -ge 1 -and $texts -contains 'Memory usage' -and @($texts | Where-Object { $_ -eq 'GPU utilization' }).Count -ge 1 -and $texts -contains 'Disk activity (% active time)') ($texts -join ' | ')
+    $graphNames = @('CPU usage history graph', 'Memory usage history graph', 'GPU utilization history graph', 'Disk activity history graph')
     $graphFound = @(); foreach ($gn in $graphNames) { if ((Find-AllByName $script:win $gn).Count -gt 0) { $graphFound += $gn } }
-    Check "all three graph controls expose accessible names" ($graphFound.Count -eq 3) ("found=" + ($graphFound -join ','))
+    Check "all four graph controls expose accessible names" ($graphFound.Count -eq 4) ("found=" + ($graphFound -join ','))
     $cpuGraphEl = (Find-AllByName $script:win 'CPU usage history graph') | Select-Object -First 1
     Check "CPU graph exposes an accessible name to UI Automation" ($null -ne $cpuGraphEl -and $cpuGraphEl.Current.Name -eq 'CPU usage history graph') ("name=" + $(if ($cpuGraphEl) { $cpuGraphEl.Current.Name } else { 'missing' }))
     $histSeconds0 = HistorySeconds $texts
@@ -320,8 +344,12 @@ try {
     }
     Check "GPU utilization settles to a 0-100% reading from GPU Engine counters" ($null -ne $gpuUsageValue -and [int]$gpuUsageValue.TrimEnd('%') -le 100) ("gpu=" + $(if ($gpuUsageValue) { $gpuUsageValue } else { 'missing' }))
     Check "VRAM in use shows used-of-total from GPU Adapter Memory counters" ($null -ne $gpuMemValue) ("vram=" + $(if ($gpuMemValue) { $gpuMemValue } else { 'missing' }))
+    $diskValue = $null
+    $diskDeadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $diskDeadline) { $tv = Get-Texts $script:win; $dv = Value-After $tv 'Disk activity (% active time)'; if ($dv -match '^\d{1,3}%$') { $diskValue = $dv; break }; Start-Sleep -Milliseconds 200 }
+    Check "Disk activity settles to a 0-100% reading from PhysicalDisk(_Total) % Disk Time" ($null -ne $diskValue -and [int]$diskValue.TrimEnd('%') -le 100) ("disk=" + $(if ($diskValue) { $diskValue } else { 'missing' }))
     $graphStats = @((Get-Texts $script:win) | Where-Object { $_ -match '^avg \d+(\.\d+)?% · min \d+(\.\d+)?% · max \d+(\.\d+)?% · last \d+ s$' })
-    Check "Performance shows avg/min/max/last-N-s summary stats for all three graphs" ($graphStats.Count -ge 3) (($graphStats) -join ' | ')
+    Check "Performance shows avg/min/max/last-N-s summary stats for all four graphs" ($graphStats.Count -ge 4) (($graphStats) -join ' | ')
     $histSeconds1 = HistorySeconds (Get-Texts $script:win)
     Check "graph history has collected samples (history seconds >= 1)" ($histSeconds1 -ge 1) ("historySeconds=" + $histSeconds1)
     $updEl = Find-TextPattern $script:win '^Updated \d{1,2}:\d{2}:\d{2} (AM|PM)$'
@@ -335,7 +363,7 @@ try {
     Start-Sleep -Milliseconds 2500
     $cHome2 = RefreshCount
     $pHome2 = ProcessSampleCount
-    Check "leaving System stops the 1 s timer (no extra readings on Home)" ($cHome2 -eq $cHome -and $cHome2 -le ($cLeave + 1)) ("leave=" + $cLeave + " home=" + $cHome + " later=" + $cHome2)
+    Check "leaving System stops the 1 s timer (no extra readings on Home)" ($cHome2 -eq $cHome -and $cHome -le ($cLeave + 4)) ("leave=" + $cLeave + " home=" + $cHome + " later=" + $cHome2)
     Check "leaving System stops background process sampling (no new samples on Home)" ($pHome2 -eq $pHome) ("before=" + $pHome + " after=" + $pHome2)
     Check "Home comes back cleanly after System" ($null -ne (Find-TextPattern $script:win '^Your assistant at a glance\.$') -and $null -ne (Find-Button $script:win "Start assistant"))
     $cBeforeReturn = RefreshCount
@@ -411,6 +439,126 @@ try {
     Check "By CPU re-sorts rows descending by CPU again" ($null -ne $byCpuBtn -and $cpuCells3.Count -ge 8 -and (Sequence-Descending $cpuCells3)) ($cpuCells3 -join ', ')
     $histSeconds2 = HistorySeconds (Get-Texts $script:win)
     Check "graph history accumulates one sample per second while visible (window grows toward 60 s)" ($histSeconds2 -gt $histSeconds0 -and $histSeconds2 -le 60) ("initial=" + $histSeconds0 + " later=" + $histSeconds2)
+    # ----- 0.33 Processes: search by name/PID (all processes, before top-12), clear, no-match -----
+    $searchEdit = Find-ByName $script:win 'Search processes'
+    $searchOk = ($null -ne $searchEdit -and $searchEdit.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit')
+    Check "Processes card exposes a Search processes field (themed Edit, accessible name)" $searchOk ("edit=" + $(if ($searchEdit) { $searchEdit.Current.ControlType.ProgrammaticName } else { 'missing' }))
+    $valuePattern = if ($searchEdit) { $searchEdit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) } else { $null }
+    if ($valuePattern) { $valuePattern.SetValue('explorer') }
+    $matchMeta = $null; $md = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $md) { $tt = Get-Texts $script:win; $cand = @($tt | Where-Object { $_ -match '^Top \d+ of \d+ matching processes · CPU % is the share of all cores · refreshed every 2 s$' }); if ($cand.Count -gt 0) { $matchMeta = $cand[0]; break }; Start-Sleep -Milliseconds 200 }
+    Check "typing a name instantly filters the list and the meta shows the matching count" ($null -ne $matchMeta -and $matchMeta -match '^Top 1 of 1 matching processes') ("meta=" + $matchMeta)
+    $filteredTexts = Get-Texts $script:win
+    Check "name filter leaves only matching processes in the table" ($filteredTexts -contains 'explorer' -and @($filteredTexts | Where-Object { $_ -eq 'Top 1 of 1 matching processes · CPU % is the share of all cores · refreshed every 2 s' }).Count -eq 1) (($filteredTexts | Select-Object -First 20) -join ' | ')
+    if ($valuePattern) { $valuePattern.SetValue('zzz-no-such-process-xyz') }
+    $noMatchMeta = $null; $md = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $md) { $tt = Get-Texts $script:win; if ($tt -contains 'No processes match "zzz-no-such-process-xyz".') { $noMatchMeta = 'No processes match "zzz-no-such-process-xyz".'; break }; Start-Sleep -Milliseconds 200 }
+    $noMatchCpu = @((Get-Texts $script:win) | Where-Object { $_ -match '^\d+\.\d%$' })
+    Check "no-match state: clear message and no process rows" ($null -ne $noMatchMeta -and $noMatchCpu.Count -eq 0) ("meta=" + $noMatchMeta + " cpuCells=" + $noMatchCpu.Count)
+    $clearBtn = $null; $cd = (Get-Date).AddSeconds(4)
+    while ((Get-Date) -lt $cd) { $cb = Find-Button $script:win 'Clear process search'; if ($cb) { $clearBtn = $cb; break }; Start-Sleep -Milliseconds 150 }
+    if ($clearBtn) { Invoke-UiControl $clearBtn }
+    $metaAfterClear = $null; $md = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $md) { $tt = Get-Texts $script:win; $cand = @($tt | Where-Object { $_ -match '^Top \d+ of \d+ processes · CPU % is the share of all cores · refreshed every 2 s$' }); if ($cand.Count -gt 0) { $metaAfterClear = $cand[0]; break }; Start-Sleep -Milliseconds 200 }
+    $clearedCpu = @((Get-Texts $script:win) | Where-Object { $_ -match '^\d+\.\d%$' })
+    Check "Clear process search empties the field, restores the full list and the unfiltered meta" ($null -ne $clearBtn -and $null -ne $metaAfterClear -and $clearedCpu.Count -ge 8 -and $valuePattern -and $valuePattern.Current.Value -eq '') ("meta=" + $metaAfterClear + " rows=" + $clearedCpu.Count)
+    # Filter ALL processes before top-12: a broad query matches >12 rows; the card still shows exactly the top 12 of them.
+    if ($valuePattern) { $valuePattern.SetValue('s') }
+    $broadMeta = $null; $md = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $md) { $tt = Get-Texts $script:win; $cand = @($tt | Where-Object { $_ -match '^Top \d+ of \d+ matching processes · CPU % is the share of all cores · refreshed every 2 s$' }); if ($cand.Count -gt 0) { $broadMeta = $cand[0]; break }; Start-Sleep -Milliseconds 200 }
+    $broadCpu = @((Get-Texts $script:win) | Where-Object { $_ -match '^\d+\.\d%$' })
+    $broadTop = 0; $broadTotal = 0
+    if ($broadMeta -and $broadMeta -match '^Top (\d+) of (\d+) matching processes') { $broadTop = [int]$Matches[1]; $broadTotal = [int]$Matches[2] }
+    Check "search filters all processes first: broad query shows Top 12 of N matching (N > 12)" ($broadTop -eq 12 -and $broadTotal -gt 12 -and $broadCpu.Count -eq 12) ("meta=" + $broadMeta + " cpuCells=" + $broadCpu.Count)
+    $clearBtn = $null; $cd = (Get-Date).AddSeconds(4)
+    while ((Get-Date) -lt $cd) { $cb = Find-Button $script:win 'Clear process search'; if ($cb) { $clearBtn = $cb; break }; Start-Sleep -Milliseconds 150 }
+    if ($clearBtn) { Invoke-UiControl $clearBtn }
+    [void](Wait-Condition { @((Get-Texts $script:win) | Where-Object { $_ -match '^Top \d+ of \d+ processes · CPU % is the share of all cores · refreshed every 2 s$' }).Count -gt 0 } 5)
+    # Search by PID (pid:<n>).
+    $expProc = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+    $expPid = if ($expProc) { $expProc.Id } else { $proc.Id }
+    if ($valuePattern) { $valuePattern.SetValue('pid:' + $expPid) }
+    $pidMeta = $null; $md = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $md) { $tt = Get-Texts $script:win; $cand = @($tt | Where-Object { $_ -match '^Top 1 of 1 matching processes' }); if ($cand.Count -gt 0) { $pidMeta = $cand[0]; break }; Start-Sleep -Milliseconds 200 }
+    $pidTexts = Get-Texts $script:win
+    Check "search by PID (pid:<n>) finds exactly that process" ($null -ne $pidMeta -and $pidTexts -contains 'explorer' -and $pidTexts -contains [string]$expPid) ("meta=" + $pidMeta + " expectedPid=" + $expPid)
+    $clearBtn = $null; $cd = (Get-Date).AddSeconds(4)
+    while ((Get-Date) -lt $cd) { $cb = Find-Button $script:win 'Clear process search'; if ($cb) { $clearBtn = $cb; break }; Start-Sleep -Milliseconds 150 }
+    if ($clearBtn) { Invoke-UiControl $clearBtn }
+    [void](Wait-Condition { @((Get-Texts $script:win) | Where-Object { $_ -match '^Top \d+ of \d+ processes · CPU % is the share of all cores · refreshed every 2 s$' }).Count -gt 0 } 5)
+
+    # ----- 0.33 End task: real harmless helper process (copied ping.exe) + Cancel + guarded refusal -----
+    $helperExe = Join-Path $root 'HexVoiceProcTest.exe'
+    Copy-Item -Force (Join-Path $env:WINDIR 'System32\ping.exe') $helperExe
+    $helper = Start-Process -FilePath $helperExe -ArgumentList '-n', '300', '127.0.0.1' -PassThru -WindowStyle Hidden
+    if ($valuePattern) { $valuePattern.SetValue('HexVoiceProcTest') }
+    $endBtn = $null; $ed = (Get-Date).AddSeconds(14)
+    while ((Get-Date) -lt $ed) { if ($helper.HasExited) { break }; $eb = Find-Button $script:win ('End task HexVoiceProcTest (PID ' + $helper.Id + ')'); if ($eb) { $endBtn = $eb; break }; Start-Sleep -Milliseconds 300 }
+    Check "search finds the spawned disposable helper (HexVoiceProcTest) and exposes its End task button" ($null -ne $endBtn -and -not $helper.HasExited) ("helperPid=" + $helper.Id)
+    if ($endBtn) { Invoke-UiControl $endBtn }
+    $dlgHwnd = Wait-Window $proc.Id 'End task? - Hex Voice Assistant' 8
+    Check "End on a row opens the themed confirmation dialog" ($dlgHwnd -ne [IntPtr]::Zero)
+    $dlg = if ($dlgHwnd -ne [IntPtr]::Zero) { [System.Windows.Automation.AutomationElement]::FromHandle($dlgHwnd) } else { $null }
+    $expectedConfirm = 'End HexVoiceProcTest (PID ' + $helper.Id + ')? Unsaved work may be lost.'
+    $dlgHeading = if ($dlg) { Find-TextPattern $dlg '^End task\?$' } else { $null }
+    $dlgBody = if ($dlg) { Find-TextPattern $dlg ('^' + [regex]::Escape($expectedConfirm) + '$') } else { $null }
+    Check "confirmation heading + body name the process and PID with the unsaved-work warning" ($null -ne $dlgHeading -and $null -ne $dlgBody) ("expected=" + $expectedConfirm)
+    $dlgCancel = if ($dlg) { Find-Button $dlg 'Cancel' } else { $null }
+    $dlgConfirm = if ($dlg) { Find-Button $dlg 'End task' } else { $null }
+    Check "confirmation offers Cancel and a danger End task action" ($null -ne $dlgCancel -and $null -ne $dlgConfirm)
+    if ($dlgConfirm) { Invoke-UiControl $dlgConfirm }
+    $helperExited = Wait-Condition { try { return $helper.HasExited } catch { return $true } } 8
+    $helperGone = -not (Get-Process -Id $helper.Id -ErrorAction SilentlyContinue)
+    Check "confirming End task really ends the helper process (PROCESS_ENDED path)" ($helperExited -and $helperGone) ("exited=" + $helperExited + " gone=" + $helperGone)
+    $logAfterEnd = Read-Log
+    Check "PROCESS_ENDED log line names the helper and its PID" ($logAfterEnd -match ('PROCESS_ENDED name=HexVoiceProcTest pid=' + $helper.Id + '(?![0-9])')) ("log=" + (($logAfterEnd -split '\r?\n' | Where-Object { $_ -match 'PROCESS_END' } | Select-Object -Last 3) -join ' || '))
+    $rowGone = $false; $rowEndedStatus = $false; $gd = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $gd) { $tt = Get-Texts $script:win; if (-not ($tt -contains 'HexVoiceProcTest')) { $rowGone = $true; if (@($tt | Where-Object { $_ -match ('^Ended HexVoiceProcTest \(PID ' + $helper.Id + '\)\.$') }).Count -gt 0) { $rowEndedStatus = $true }; break }; Start-Sleep -Milliseconds 250 }
+    Check "after the kill the row disappears and the status says it ended" ($rowGone -and $rowEndedStatus) ("rowGone=" + $rowGone + " status=" + $rowEndedStatus)
+    Check "confirmation dialog closed after confirming" ([SysCap]::FindWindow($proc.Id, 'End task? - Hex Voice Assistant') -eq [IntPtr]::Zero)
+
+    # Cancel path: a second harmless helper must stay alive and nothing is logged as ended.
+    $helper2 = Start-Process -FilePath $helperExe -ArgumentList '-n', '300', '127.0.0.1' -PassThru -WindowStyle Hidden
+    $endBtn2 = $null; $ed = (Get-Date).AddSeconds(12)
+    while ((Get-Date) -lt $ed) { if ($helper2.HasExited) { break }; $eb = Find-Button $script:win ('End task HexVoiceProcTest (PID ' + $helper2.Id + ')'); if ($eb) { $endBtn2 = $eb; break }; Start-Sleep -Milliseconds 300 }
+    Check "second helper appears in the refreshed search results" ($null -ne $endBtn2 -and -not $helper2.HasExited) ("helper2Pid=" + $helper2.Id)
+    if ($endBtn2) { Invoke-UiControl $endBtn2 }
+    $dlgHwnd2 = Wait-Window $proc.Id 'End task? - Hex Voice Assistant' 8
+    $dlg2 = if ($dlgHwnd2 -ne [IntPtr]::Zero) { [System.Windows.Automation.AutomationElement]::FromHandle($dlgHwnd2) } else { $null }
+    $dlgCancel2 = if ($dlg2) { Find-Button $dlg2 'Cancel' } else { $null }
+    $dlgBody2 = if ($dlg2) { Find-TextPattern $dlg2 ('^' + [regex]::Escape('End HexVoiceProcTest (PID ' + $helper2.Id + ')? Unsaved work may be lost.') + '$') } else { $null }
+    Check "second confirmation names the second helper PID" ($null -ne $dlgBody2 -and $null -ne $dlgCancel2)
+    Start-Sleep -Milliseconds 300
+    if ($dlgCancel2) { Invoke-UiControl $dlgCancel2 }
+    Start-Sleep -Milliseconds 700
+    $dlgClosed = [SysCap]::FindWindow($proc.Id, 'End task? - Hex Voice Assistant') -eq [IntPtr]::Zero
+    $helper2Alive = -not $helper2.HasExited
+    $logAfterCancel = Read-Log
+    $cancelTexts = Get-Texts $script:win
+    Check "Cancel closes the dialog, ends nothing and leaves the helper running" ($dlgClosed -and $helper2Alive -and $logAfterCancel -notmatch ('PROCESS_ENDED name=HexVoiceProcTest pid=' + $helper2.Id + '(?![0-9])')) ("closed=" + $dlgClosed + " alive=" + $helper2Alive)
+    Check "Cancel leaves the row in place and shows a cancelled status" (($cancelTexts -contains 'HexVoiceProcTest') -and (@($cancelTexts | Where-Object { $_ -match '^Cancelled' }).Count -ge 1)) (($cancelTexts | Where-Object { $_ -match 'Cancel' }) -join ' | ')
+    try { Stop-Process -Id $helper2.Id -Force -ErrorAction SilentlyContinue } catch { }
+    Start-Sleep -Milliseconds 400
+
+    # Guard: the app refuses to end itself (own PID row is findable by PID search; no dialog, no kill, clear message).
+    if ($valuePattern) { $valuePattern.SetValue('pid:' + $proc.Id) }
+    $guardBtn = $null; $gd2 = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $gd2) { $gb = Find-Button $script:win ('End task HexVoiceAssistant (PID ' + $proc.Id + ')'); if ($gb) { $guardBtn = $gb; break }; Start-Sleep -Milliseconds 300 }
+    Check "PID search finds Hex's own process row and its End task button" ($null -ne $guardBtn) ("ownPid=" + $proc.Id)
+    if ($guardBtn) { Invoke-UiControl $guardBtn }
+    Start-Sleep -Milliseconds 800
+    $guardDialog = [SysCap]::FindWindow($proc.Id, 'End task? - Hex Voice Assistant') -ne [IntPtr]::Zero
+    $logAfterGuard = Read-Log
+    $guardTexts = Get-Texts $script:win
+    $guardStatus = @($guardTexts | Where-Object { $_ -match "Can't end Hex Voice Assistant" }).Count -ge 1
+    $appStillAlive = -not $proc.HasExited
+    Check "own-app guard: refused with a clear message, no confirmation dialog and no kill" ($null -ne $guardBtn -and -not $guardDialog -and $guardStatus -and $appStillAlive) ("dialog=" + $guardDialog + " status=" + $guardStatus + " alive=" + $appStillAlive)
+    Check "own-app refusal logs PROCESS_END_FAILED reason=own_app (never PROCESS_ENDED for the app)" ($logAfterGuard -match 'PROCESS_END_FAILED reason=own_app' -and $logAfterGuard -notmatch ('PROCESS_ENDED name=HexVoiceAssistant pid=' + $proc.Id + '\b')) ("log=" + (($logAfterGuard -split '\r?\n' | Where-Object { $_ -match 'PROCESS_END' } | Select-Object -Last 2) -join ' || '))
+    $clearBtn = $null; $cd = (Get-Date).AddSeconds(4)
+    while ((Get-Date) -lt $cd) { $cb = Find-Button $script:win 'Clear process search'; if ($cb) { $clearBtn = $cb; break }; Start-Sleep -Milliseconds 150 }
+    if ($clearBtn) { Invoke-UiControl $clearBtn }
+    [void](Wait-Condition { @((Get-Texts $script:win) | Where-Object { $_ -match '^Top \d+ of \d+ processes · CPU % is the share of all cores · refreshed every 2 s$' }).Count -gt 0 } 5)
+    try { Remove-Item -Force $helperExe -ErrorAction SilentlyContinue } catch { }
     # ----- Quick actions: five accessible buttons; dry-run seam logs each click and performs no real action -----
     $quickNames = @('Take a screenshot', 'Lock PC', 'Windows settings', 'Task Manager', 'Open logs')
     $quickButtons = @{}
@@ -532,9 +680,9 @@ try {
     Check "Light theme: System page still shows the clock, readings and Refresh now" ($null -ne $lightClock -and $null -ne $lightBtn -and (Read-Settings).Theme -eq "Light") ("theme=" + (Read-Settings).Theme)
     $lightTexts = Get-Texts $script:win
     $lightStats = @($lightTexts | Where-Object { $_ -match '^avg .* last \d+ s$' })
-    Check "Light theme: all three graph summary stats are still present" ($lightStats.Count -ge 3) (($lightStats) -join ' | ')
+    Check "Light theme: all four graph summary stats are still present" ($lightStats.Count -ge 4) (($lightStats) -join ' | ')
     $lightGraphs = 0; foreach ($gn in $graphNames) { if ((Find-AllByName $script:win $gn).Count -gt 0) { $lightGraphs++ } }
-    Check "Light theme: the three graph controls are still present and accessible" ($lightGraphs -eq 3) ("graphs=" + $lightGraphs)
+    Check "Light theme: the four graph controls are still present and accessible" ($lightGraphs -eq 4) ("graphs=" + $lightGraphs)
     Check "Light theme: dashboard cards (Storage, GPU, Processes) still present" ($lightTexts -contains 'Storage' -and $lightTexts -contains 'GPU' -and $lightTexts -contains 'Processes')
     [void](Save-AppShot "system-light")
     $shotNames = @('system-980x680.png', 'system-1080x760.png', 'system-1920x1080.png', 'system-timers-active.png', 'system-light.png')

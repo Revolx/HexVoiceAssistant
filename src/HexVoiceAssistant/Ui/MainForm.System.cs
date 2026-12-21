@@ -92,6 +92,20 @@ internal sealed partial class MainForm
     private Label _systemTotalRamLabel = null!;
     private Label _systemWindowsEditionLabel = null!;
 
+    // ----- 0.33: disk activity graph, storage usage bars, process search + guarded End task -----
+    private readonly SystemHistory _diskHistory = new(SystemHistorySeconds);
+    private SystemGraphControl _systemDiskGraph = null!;
+    private Label _systemDiskNowLabel = null!;
+    private Label _systemDiskStatsLabel = null!;
+    private readonly List<SystemUsageBar> _systemDriveBars = new();
+    private ModernSearchBox _systemProcessSearch = null!;
+    private Label _systemProcessStatus = null!;
+    private string _systemProcessQuery = string.Empty;
+    private List<ProcessSnapshot> _systemProcessDisplayed = new();
+    private readonly List<ModernButton> _systemProcessEndButtons = new();
+    private bool _systemProcessDryRun;
+    private System.Windows.Forms.Timer? _systemProcessReloadTimer;
+
     // Live dashboard state: one 1-second WinForms timer, started only while the System page is on screen and the
     // window is visible (never while hidden to tray or minimized), and disposed with the form.
     private System.Windows.Forms.Timer? _systemTimer;
@@ -113,6 +127,9 @@ internal sealed partial class MainForm
         // Test-only seam (HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN=1): Quick action buttons log QUICK_ACTION_DRY_RUN and
         // perform no real screenshot/lock/process/log-folder action. Never set in normal runs.
         _systemQuickActionsDryRun = string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN"), "1", StringComparison.Ordinal);
+        // Test-only seam (HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN=1): Process End logs PROCESS_END_DRY_RUN name=... pid=...
+        // and performs no confirmation and no kill (the target process stays alive). Never set in normal runs.
+        _systemProcessDryRun = string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN"), "1", StringComparison.Ordinal);
         // Test-only seam (HEXVOICE_E2E_SYSTEM_TIMER_SECONDS=600): seed one active timer at launch so the harness can
         // exercise the Timers card / Cancel timer without the fake voice API. Never set in normal runs.
         if (int.TryParse(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TIMER_SECONDS"), out var seededTimerSeconds) && seededTimerSeconds > 0)
@@ -265,6 +282,8 @@ internal sealed partial class MainForm
         AddAutoRow(performanceLayout, MakeSystemGraphBlock("CPU usage", "CPU usage history graph", out _systemCpuNowLabel, out _systemCpuGraph, out _systemCpuStatsLabel));
         AddAutoRow(performanceLayout, MakeSystemGraphBlock("Memory usage", "Memory usage history graph", out _systemMemoryNowLabel, out _systemMemoryGraph, out _systemMemoryStatsLabel));
         AddAutoRow(performanceLayout, MakeSystemGraphBlock("GPU utilization", "GPU utilization history graph", out _systemGpuNowLabel, out _systemGpuGraph, out _systemGpuStatsLabel));
+        // Disk activity comes from PDH PhysicalDisk(_Total) "% Disk Time" - labelled truthfully as % active time.
+        AddAutoRow(performanceLayout, MakeSystemGraphBlock("Disk activity (% active time)", "Disk activity history graph", out _systemDiskNowLabel, out _systemDiskGraph, out _systemDiskStatsLabel));
 
         // ----- Storage: every ready drive, system drive first -----
         var storage = new CardPanel { Height = 360, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
@@ -310,7 +329,20 @@ internal sealed partial class MainForm
         var processes = new CardPanel { Height = 380, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         processes.AccessibleName = "Processes";
         var processesLayout = NewCardLayout(processes);
-        AddCardTitle(processesLayout, "Processes", "Top processes by CPU or memory — sampled in the background every 2 seconds while this page is open.");
+        AddCardTitle(processesLayout, "Processes", "Search by name or PID, sort by CPU or memory, and end a task (with confirmation). Sampled in the background every 2 seconds while this page is open.");
+        _systemProcessSearch = new ModernSearchBox
+        {
+            PlaceholderText = "Search processes by name or PID",
+            AccessibleName = "Search processes",
+            Height = 40,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 2, 0, 4),
+            ShowShortcutHint = false,
+        };
+        _systemProcessSearch.ApplyTheme(_palette, _palette.CardBackground);
+        _systemProcessSearch.ClearButton.AccessibleName = "Clear process search";
+        _systemProcessSearch.TextChanged += (_, _) => OnSystemProcessSearchChanged();
+        AddAutoRow(processesLayout, _systemProcessSearch);
         _systemProcessCpuButton = new ModernButton
         {
             Text = "By CPU",
@@ -345,6 +377,12 @@ internal sealed partial class MainForm
         _systemProcessMetaLabel.MaximumSize = new Size(560, 0);
         _systemProcessMetaLabel.AccessibleDescription = "How many processes are running, what the CPU percentage means, and the refresh interval.";
         AddAutoRow(processesLayout, _systemProcessMetaLabel);
+        _systemProcessStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _systemProcessStatus.AutoSize = true;
+        _systemProcessStatus.MaximumSize = new Size(560, 0);
+        _systemProcessStatus.Margin = new Padding(0, 4, 0, 0);
+        _systemProcessStatus.AccessibleDescription = "Result of the last process search or End task action.";
+        AddAutoRow(processesLayout, _systemProcessStatus);
 
         // ----- Voice & windows: pointer to the built-in voice controls (no duplication of that card) -----
         var voice = new CardPanel { Height = 170, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
@@ -436,12 +474,12 @@ internal sealed partial class MainForm
     }
 
     /// <summary>Records a fresh snapshot and updates every System label in place (UI thread only).</summary>
-    private void RefreshSystemSnapshot(bool manual = false)
+    private void RefreshSystemSnapshot(bool manual = false, bool resampleProcesses = false)
     {
         if (IsDisposed || _systemTimeLabel is null) return;
         var timing = _systemTickLogging ? Stopwatch.StartNew() : null;
         SystemPageSnapshot? snapshot = null;
-        try { snapshot = SystemPageProvider.Capture(forceBrightnessRefresh: manual); }
+        try { snapshot = SystemPageProvider.Capture(forceBrightnessRefresh: manual, forceProcessRefresh: resampleProcesses); }
         catch (Exception ex) { AppLog.Warn("SYSTEM_INFO_FAILED: " + ex.GetType().Name); }
         var captureMs = timing?.ElapsedMilliseconds ?? 0;
         ApplySystemSnapshot(snapshot);
@@ -734,21 +772,26 @@ internal sealed partial class MainForm
         var cpu = snapshot is { CpuAvailable: true } ? snapshot.CpuUsagePercent : null;
         var memory = snapshot is null ? null : SystemMetrics.MemoryPercent(snapshot.MemoryUsedBytes, snapshot.MemoryTotalBytes);
         var gpu = snapshot is { GpuUsageAvailable: true } ? snapshot.GpuUsagePercent : null;
+        var disk = snapshot is { DiskActivityAvailable: true } ? snapshot.DiskActivityPercent : null;
         if (snapshot is not null)
         {
             if (cpu is int c) _cpuHistory.Add(c);
             if (memory is int m) _memoryHistory.Add(m);
             if (gpu is int g) _gpuHistory.Add(g);
+            if (disk is int d) _diskHistory.Add(d);
         }
         _systemCpuNowLabel.Text = snapshot is null ? "Unavailable" : SystemMetrics.FormatCpuUsage(snapshot.CpuUsagePercent, snapshot.CpuAvailable);
         _systemMemoryNowLabel.Text = snapshot is null ? "Unavailable" : (memory is int mp ? mp.ToString(CultureInfo.InvariantCulture) + "%" : "Unavailable");
         _systemGpuNowLabel.Text = snapshot is null ? "Unavailable" : SystemMetrics.FormatGpuUsage(snapshot.GpuUsagePercent, snapshot.GpuUsageAvailable);
+        _systemDiskNowLabel.Text = snapshot is null ? "Unavailable" : SystemMetrics.FormatDiskActivity(snapshot.DiskActivityPercent, snapshot.DiskActivityAvailable);
         _systemCpuGraph.SetHistory(_cpuHistory.ToArray());
         _systemMemoryGraph.SetHistory(_memoryHistory.ToArray());
         _systemGpuGraph.SetHistory(_gpuHistory.ToArray());
+        _systemDiskGraph.SetHistory(_diskHistory.ToArray());
         _systemCpuStatsLabel.Text = snapshot is null ? "Collecting samples..." : SystemMetrics.FormatHistorySummary(_cpuHistory);
         _systemMemoryStatsLabel.Text = snapshot is null ? "Collecting samples..." : SystemMetrics.FormatHistorySummary(_memoryHistory);
         _systemGpuStatsLabel.Text = snapshot is null ? "Collecting samples..." : (snapshot.GpuUsageAvailable ? SystemMetrics.FormatHistorySummary(_gpuHistory) : "GPU utilization unavailable");
+        _systemDiskStatsLabel.Text = snapshot is null ? "Collecting samples..." : (snapshot.DiskActivityAvailable ? SystemMetrics.FormatHistorySummary(_diskHistory) : "Disk activity unavailable");
     }
 
     private void UpdateSystemStorage(SystemPageSnapshot? snapshot)
@@ -769,6 +812,7 @@ internal sealed partial class MainForm
                 _systemDriveRows.RowCount = 0;
                 foreach (var control in old) control.Dispose();
                 _systemDriveLabels.Clear();
+                _systemDriveBars.Clear();
                 _systemRelayoutDue = true;
                 foreach (var drive in drives)
                 {
@@ -777,11 +821,20 @@ internal sealed partial class MainForm
                     label.MaximumSize = new Size(620, 0);
                     label.Margin = new Padding(0, 3, 0, 3);
                     label.AccessibleDescription = "Drive " + drive.Name + " free space and usage.";
-                    var index = _systemDriveRows.RowCount;
-                    _systemDriveRows.RowCount = index + 1;
+                    var labelRow = _systemDriveRows.RowCount;
+                    _systemDriveRows.RowCount = labelRow + 1;
                     _systemDriveRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                    _systemDriveRows.Controls.Add(label, 0, index);
+                    _systemDriveRows.Controls.Add(label, 0, labelRow);
                     _systemDriveLabels.Add((drive.Name, label));
+
+                    // Thin themed usage bar under each drive row; accessible name comes from the live percent.
+                    var bar = new SystemUsageBar { Dock = DockStyle.Fill, Height = 8, Margin = new Padding(0, 0, 0, 9) };
+                    bar.ApplyTheme(_palette, _palette.CardBackground);
+                    var barRow = _systemDriveRows.RowCount;
+                    _systemDriveRows.RowCount = barRow + 1;
+                    _systemDriveRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    _systemDriveRows.Controls.Add(bar, 0, barRow);
+                    _systemDriveBars.Add(bar);
                 }
             }
             finally
@@ -791,8 +844,16 @@ internal sealed partial class MainForm
         }
         for (var i = 0; i < _systemDriveLabels.Count && i < drives.Count; i++)
         {
-            var text = SystemMetrics.FormatDriveRow(drives[i]);
+            var drive = drives[i];
+            var text = SystemMetrics.FormatDriveRow(drive);
             if (!string.Equals(_systemDriveLabels[i].Label.Text, text, StringComparison.Ordinal)) _systemDriveLabels[i].Label.Text = text;
+            if (i < _systemDriveBars.Count)
+            {
+                var usedPercent = SystemMetrics.DriveUsedPercent(drive.FreeBytes, drive.TotalBytes) ?? 0;
+                var barDetail = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name : drive.Name + " " + drive.VolumeLabel.Trim();
+                _systemDriveBars[i].SetValue(usedPercent, drive.Name, barDetail + " — " + usedPercent.ToString(CultureInfo.InvariantCulture) + "% used, " +
+                    SystemMetrics.FormatBytes(Math.Clamp(drive.FreeBytes, 0, Math.Max(0, drive.TotalBytes))) + " free of " + SystemMetrics.FormatBytes(drive.TotalBytes) + ".");
+            }
         }
         _systemStorageNote.Text = SystemMetrics.FormatStorageSummary(drives);
     }
@@ -846,19 +907,47 @@ internal sealed partial class MainForm
             SetSystemProcessRows(null);
             return;
         }
-        var rows = snapshot.Processes;
-        if (rows is null || rows.Count == 0)
+        // Search/rank runs over ALL readable live processes (not just the previous top-12), so a process outside the
+        // default top list is still findable by name or PID.
+        var all = snapshot.AllProcesses ?? snapshot.Processes;
+        if (all is null || all.Count == 0)
         {
             _systemProcessMetaLabel.Text = "Scanning processes...";
             SetSystemProcessRows(null);
             return;
         }
-        IEnumerable<ProcessSnapshot> ordered = _systemProcessSortByMemory
-            ? rows.OrderByDescending(p => p.WorkingSetBytes).ThenByDescending(p => p.CpuPercent).ThenBy(p => p.Pid)
-            : rows.OrderByDescending(p => p.CpuPercent).ThenByDescending(p => p.WorkingSetBytes).ThenBy(p => p.Pid);
-        var top = ordered.Take(SystemProcessRowsShown).ToList();
-        _systemProcessMetaLabel.Text = "Top " + top.Count + " of " + snapshot.ProcessCount + " processes · CPU % is the share of all cores · refreshed every 2 s";
+        var query = _systemProcessQuery;
+        var matched = SystemMetrics.FilterProcesses(all, query);
+        if (matched.Count == 0)
+        {
+            _systemProcessMetaLabel.Text = "No processes match \"" + query + "\".";
+            SetSystemProcessRows(null);
+            return;
+        }
+        var top = SystemMetrics.RankProcesses(matched, _systemProcessSortByMemory, SystemProcessRowsShown).ToList();
+        _systemProcessMetaLabel.Text = query.Length == 0
+            ? "Top " + top.Count + " of " + snapshot.ProcessCount + " processes · CPU % is the share of all cores · refreshed every 2 s"
+            : "Top " + top.Count + " of " + matched.Count + " matching processes · CPU % is the share of all cores · refreshed every 2 s";
         SetSystemProcessRows(top);
+    }
+
+    /// <summary>Search box text changed: filter the cached all-process list instantly (no new sampling) and refit.</summary>
+    private void OnSystemProcessSearchChanged()
+    {
+        if (_systemProcessSearch is null) return;
+        _systemProcessQuery = (_systemProcessSearch.Text ?? string.Empty).Trim();
+        UpdateSystemProcesses(_systemSnapshot);
+        if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
+    }
+
+    /// <summary>Muted/danger status line under the Processes table (search results stay in the meta line).</summary>
+    private void SetSystemProcessStatus(string text, bool error = false)
+    {
+        if (_systemProcessStatus is null) return;
+        _systemProcessStatus.Text = text;
+        _systemProcessStatus.Tag = error ? "danger" : "muted";
+        _systemProcessStatus.ForeColor = error ? _palette.Danger : _palette.TextSecondary;
+        if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
     }
 
     /// <summary>Toggles "By CPU" / "By memory": re-sorts the cached process rows immediately and restyles both buttons.</summary>
@@ -886,17 +975,23 @@ internal sealed partial class MainForm
     /// </summary>
     private void BuildSystemProcessTable()
     {
-        _systemProcessHeaderRow = MakeSystemProcessRowControl("Process", "PID", "CPU", "Memory", header: true, out _, out _, out _, out _);
+        _systemProcessHeaderRow = MakeSystemProcessRowControl("Process", "PID", "CPU", "Memory", header: true, out _, out _, out _, out _, out _);
         _systemProcessHeaderRow.Visible = false;
         AddSystemProcessTableRow(_systemProcessHeaderRow);
         for (var i = 0; i < SystemProcessRowsShown; i++)
         {
+            var rowIndex = i;
             var row = MakeSystemProcessRowControl(string.Empty, string.Empty, "0.0%", string.Empty, header: false,
-                out var nameLabel, out var pidLabel, out var cpuLabel, out var memoryLabel);
+                out var nameLabel, out var pidLabel, out var cpuLabel, out var memoryLabel, out var endButton);
             row.Visible = false;
             AddSystemProcessTableRow(row);
             _systemProcessRowPanels.Add(row);
             _systemProcessRowLabels.Add(new[] { nameLabel, pidLabel, cpuLabel, memoryLabel });
+            if (endButton is not null)
+            {
+                endButton.Click += (_, _) => OnSystemProcessEndClicked(rowIndex);
+                _systemProcessEndButtons.Add(endButton);
+            }
         }
     }
 
@@ -920,6 +1015,7 @@ internal sealed partial class MainForm
         _systemProcessSignature = signature;
         if (list.Count != _systemProcessVisibleCount) _systemRelayoutDue = true;
         _systemProcessVisibleCount = list.Count;
+        _systemProcessDisplayed = list.ToList();
         _systemProcessRows.SuspendLayout();
         try
         {
@@ -938,7 +1034,13 @@ internal sealed partial class MainForm
                 cells[1].Text = process.Pid.ToString(CultureInfo.InvariantCulture);
                 cells[2].Text = SystemMetrics.FormatProcessCpu(process.CpuPercent);
                 cells[3].Text = SystemMetrics.FormatProcessMemory(process.WorkingSetBytes);
-                cells[0].AccessibleDescription = "Process name " + process.Name + ".";
+                cells[0].AccessibleDescription = "Process name " + process.Name + " (PID " + process.Pid.ToString(CultureInfo.InvariantCulture) + ").";
+                if (i < _systemProcessEndButtons.Count)
+                {
+                    var endButton = _systemProcessEndButtons[i];
+                    endButton.AccessibleName = "End task " + process.Name + " (PID " + process.Pid.ToString(CultureInfo.InvariantCulture) + ")";
+                    endButton.AccessibleDescription = "End " + process.Name + " (PID " + process.Pid.ToString(CultureInfo.InvariantCulture) + "). Shows a confirmation first.";
+                }
                 panel.Visible = true;
             }
         }
@@ -949,18 +1051,19 @@ internal sealed partial class MainForm
     }
 
     private static TableLayoutPanel MakeSystemProcessRowControl(string name, string pid, string cpu, string memory, bool header,
-        out Label nameLabel, out Label pidLabel, out Label cpuLabel, out Label memoryLabel)
+        out Label nameLabel, out Label pidLabel, out Label cpuLabel, out Label memoryLabel, out ModernButton? endButton)
     {
         var row = new TableLayoutPanel
         {
             AutoSize = true,
             Dock = DockStyle.Fill,
-            ColumnCount = 4,
+            ColumnCount = 5,
             RowCount = 1,
             Margin = new Padding(0, header ? 0 : 1, 0, header ? 2 : 1),
             Padding = new Padding(0),
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -970,29 +1073,175 @@ internal sealed partial class MainForm
         nameLabel.AutoSize = false;
         nameLabel.Dock = DockStyle.Fill;
         nameLabel.AutoEllipsis = true;
-        nameLabel.Height = header ? 18 : 20;
-        nameLabel.Margin = new Padding(0, 0, 10, 0);
+        nameLabel.Height = header ? 18 : 24;
+        nameLabel.Margin = new Padding(0, header ? 0 : 3, 10, 0);
         if (!header) nameLabel.AccessibleDescription = "Process name " + name + ".";
         row.Controls.Add(nameLabel, 0, 0);
         pidLabel = MakeLabel(pid, size, style, header ? "muted" : null);
         pidLabel.AutoSize = true;
         pidLabel.TextAlign = ContentAlignment.MiddleRight;
-        pidLabel.Margin = new Padding(8, 0, 0, 0);
+        pidLabel.Margin = new Padding(8, header ? 0 : 4, 0, 0);
         pidLabel.MinimumSize = new Size(46, 0);
         row.Controls.Add(pidLabel, 1, 0);
         cpuLabel = MakeLabel(cpu, size, style, header ? "muted" : null);
         cpuLabel.AutoSize = true;
         cpuLabel.TextAlign = ContentAlignment.MiddleRight;
-        cpuLabel.Margin = new Padding(10, 0, 0, 0);
+        cpuLabel.Margin = new Padding(10, header ? 0 : 4, 0, 0);
         cpuLabel.MinimumSize = new Size(52, 0);
         row.Controls.Add(cpuLabel, 2, 0);
         memoryLabel = MakeLabel(memory, size, style, header ? "muted" : null);
         memoryLabel.AutoSize = true;
         memoryLabel.TextAlign = ContentAlignment.MiddleRight;
-        memoryLabel.Margin = new Padding(10, 0, 0, 0);
+        memoryLabel.Margin = new Padding(10, header ? 0 : 4, 0, 0);
         memoryLabel.MinimumSize = new Size(70, 0);
         row.Controls.Add(memoryLabel, 3, 0);
+        if (header)
+        {
+            var endHeader = MakeLabel("End task", size, FontStyle.Bold, "muted");
+            endHeader.AutoSize = true;
+            endHeader.TextAlign = ContentAlignment.MiddleRight;
+            endHeader.Margin = new Padding(10, 0, 0, 0);
+            endHeader.MinimumSize = new Size(50, 0);
+            row.Controls.Add(endHeader, 4, 0);
+            endButton = null;
+        }
+        else
+        {
+            endButton = new ModernButton
+            {
+                Text = "End",
+                Kind = ButtonKind.DangerSubtle,
+                Size = new Size(50, 24),
+                Margin = new Padding(10, 0, 0, 0),
+                Font = new Font("Segoe UI", 8.25F, FontStyle.Bold, GraphicsUnit.Point),
+                TabStop = true,
+                AccessibleName = "End task",
+                AccessibleDescription = "End this process after a confirmation.",
+            };
+            row.Controls.Add(endButton, 4, 0);
+        }
         return row;
+    }
+
+    // ----- 0.33: guarded End task (per-row button -> themed danger confirmation -> guards -> kill -> reload) -------
+
+    private static ProcessEndProbe ProbeSystemProcessForEnd(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            if (process.HasExited) return new ProcessEndProbe(false, null, -1);
+            return new ProcessEndProbe(true, process.ProcessName, process.SessionId);
+        }
+        catch
+        {
+            return new ProcessEndProbe(false, null, -1);
+        }
+    }
+
+    private static void KillSystemProcess(int pid)
+    {
+        using var process = Process.GetProcessById(pid);
+        process.Kill();
+        process.WaitForExit(3000);
+    }
+
+    /// <summary>
+    /// Row "End" button. Re-validates the current row against the displayed list (never ends on an empty/stale
+    /// selection), refuses this app, core Windows processes and session-0 processes with a clear status + 
+    /// PROCESS_END_FAILED reason=..., asks for confirmation through the themed ConfirmActionDialog naming process
+    /// and PID, then kills and reloads the process list. HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN=1 logs
+    /// PROCESS_END_DRY_RUN name=... pid=... and never asks or kills.
+    /// </summary>
+    private void OnSystemProcessEndClicked(int rowIndex)
+    {
+        if (rowIndex < 0 || rowIndex >= _systemProcessDisplayed.Count)
+        {
+            SetSystemProcessStatus("That process is no longer in the list. Search again.", error: true);
+            return;
+        }
+        var target = _systemProcessDisplayed[rowIndex];
+        var displayName = SystemMetrics.ProcessDisplayName(target.Name);
+        var safePid = target.Pid.ToString(CultureInfo.InvariantCulture);
+        var ownPid = Environment.ProcessId;
+
+        if (_systemProcessDryRun)
+        {
+            var dry = SystemMetrics.AttemptEndProcess(target.Pid, target.Name, ownPid, ProbeSystemProcessForEnd, KillSystemProcess, dryRun: true);
+            if (dry.LogLine is not null) AppLog.Info(dry.LogLine);
+            if (dry.Success) SetSystemProcessStatus("Dry run: would end " + displayName + " (PID " + safePid + "). Nothing was killed.");
+            else SetSystemProcessStatus(SystemMetrics.ProcessEndFailureText(dry.FailureReason, target.Name, target.Pid), error: true);
+            return;
+        }
+
+        var probe = ProbeSystemProcessForEnd(target.Pid);
+        if (!probe.Exists)
+        {
+            AppLog.Info(SystemMetrics.FormatProcessEndFailedLog("already_exited"));
+            SetSystemProcessStatus(SystemMetrics.ProcessEndFailureText("already_exited", target.Name, target.Pid), error: true);
+            ReloadSystemProcessesSoon();
+            return;
+        }
+        if (!string.Equals(probe.Name, target.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            AppLog.Info(SystemMetrics.FormatProcessEndFailedLog("stale"));
+            SetSystemProcessStatus(SystemMetrics.ProcessEndFailureText("stale", target.Name, target.Pid), error: true);
+            ReloadSystemProcessesSoon();
+            return;
+        }
+        var guard = SystemMetrics.ProcessEndGuardReason(target.Pid, probe.Name, probe.SessionId, ownPid);
+        if (guard is not null)
+        {
+            AppLog.Info(SystemMetrics.FormatProcessEndFailedLog(guard));
+            SetSystemProcessStatus(SystemMetrics.ProcessEndFailureText(guard, target.Name, target.Pid), error: true);
+            return;
+        }
+
+        using var confirm = new ConfirmActionDialog(
+            _palette,
+            "End task?",
+            SystemMetrics.FormatProcessEndConfirmation(target.Name, target.Pid),
+            "End task");
+        if (confirm.ShowDialog(this) != DialogResult.OK)
+        {
+            SetSystemProcessStatus("Cancelled — nothing was ended.");
+            return;
+        }
+
+        var attempt = SystemMetrics.AttemptEndProcess(target.Pid, target.Name, ownPid, ProbeSystemProcessForEnd, KillSystemProcess, dryRun: false);
+        if (attempt.LogLine is not null) AppLog.Info(attempt.LogLine);
+        if (attempt.Success)
+        {
+            SetSystemProcessStatus("Ended " + displayName + " (PID " + safePid + ").");
+            ReloadSystemProcessesSoon();
+        }
+        else
+        {
+            SetSystemProcessStatus(SystemMetrics.ProcessEndFailureText(attempt.FailureReason, target.Name, target.Pid), error: true);
+            if (attempt.FailureReason is "already_exited" or "stale") ReloadSystemProcessesSoon();
+        }
+    }
+
+    /// <summary>
+    /// Forces a fresh background process sample, refreshes now, then refreshes again ~0.5 s later so a just-ended
+    /// row disappears from the list immediately (the 2 s background cadence is not waited for).
+    /// </summary>
+    private void ReloadSystemProcessesSoon()
+    {
+        try { RefreshSystemSnapshot(resampleProcesses: true); } catch { }
+        if (_systemProcessReloadTimer is null)
+        {
+            _systemProcessReloadTimer = new System.Windows.Forms.Timer { Interval = 500 };
+            _systemProcessReloadTimer.Tick += OnSystemProcessReloadTick;
+        }
+        _systemProcessReloadTimer.Stop();
+        _systemProcessReloadTimer.Start();
+    }
+
+    private void OnSystemProcessReloadTick(object? sender, EventArgs e)
+    {
+        if (_systemProcessReloadTimer is not null) _systemProcessReloadTimer.Stop();
+        if (!IsDisposed && _currentPageName == "System" && Visible) RefreshSystemSnapshot();
     }
 
     private static string ValueOrUnavailable(string? value) =>
@@ -1046,15 +1295,31 @@ internal sealed partial class MainForm
     {
         var timer = _systemTimer;
         _systemTimer = null;
-        if (timer is null) return;
-        try
+        if (timer is not null)
         {
-            timer.Stop();
-            timer.Tick -= OnSystemTimerTick;
-            timer.Dispose();
+            try
+            {
+                timer.Stop();
+                timer.Tick -= OnSystemTimerTick;
+                timer.Dispose();
+            }
+            catch
+            {
+            }
         }
-        catch
+        var reload = _systemProcessReloadTimer;
+        _systemProcessReloadTimer = null;
+        if (reload is not null)
         {
+            try
+            {
+                reload.Stop();
+                reload.Tick -= OnSystemProcessReloadTick;
+                reload.Dispose();
+            }
+            catch
+            {
+            }
         }
     }
 }
