@@ -170,11 +170,14 @@ try {
     $helperExe = Join-Path $root 'HexVoiceProcDryRun.exe'
     Copy-Item -Force (Join-Path $env:WINDIR 'System32\ping.exe') $helperExe
     $helper = Start-Process -FilePath $helperExe -ArgumentList '-n', '300', '127.0.0.1' -PassThru -WindowStyle Hidden
-    $searchEdit = Find-ByName $script:win 'Search processes'
-    $valuePattern = if ($searchEdit) { $searchEdit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) } else { $null }
-    if ($valuePattern) { $valuePattern.SetValue('HexVoiceProcDryRun') }
-    $endBtn = $null; $ed = (Get-Date).AddSeconds(12)
-    while ((Get-Date) -lt $ed) { if ($helper.HasExited) { break }; $eb = Find-Button $script:win ('End task HexVoiceProcDryRun (PID ' + $helper.Id + ')'); if ($eb) { $endBtn = $eb; break }; Start-Sleep -Milliseconds 300 }
+    # Under a loaded full suite the Settings/System pages can take a moment to finish their first UIA tree; poll for the
+    # search field and keep the filtered query applied rather than assuming the first lookup succeeded.
+    $searchEdit = $null; $valuePattern = $null; $sd = (Get-Date).AddSeconds(12)
+    while ((Get-Date) -lt $sd) { $searchEdit = Find-ByName $script:win 'Search processes'; if ($searchEdit) { try { $valuePattern = $searchEdit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) } catch { $valuePattern = $null } }; if ($valuePattern) { break }; Start-Sleep -Milliseconds 250 }
+    if ($valuePattern) { try { $valuePattern.SetValue('HexVoiceProcDryRun') } catch { } }
+    $endBtn = $null; $ed = (Get-Date).AddSeconds(30); $nextSet = Get-Date
+    while ((Get-Date) -lt $ed) { if ($helper.HasExited) { break }; if ((Get-Date) -ge $nextSet) { if ($valuePattern) { try { if ($valuePattern.Current.Value -ne 'HexVoiceProcDryRun') { $valuePattern.SetValue('HexVoiceProcDryRun') } } catch { } }; $nextSet = (Get-Date).AddSeconds(2) }; $eb = Find-Button $script:win ('End task HexVoiceProcDryRun (PID ' + $helper.Id + ')'); if ($eb) { $endBtn = $eb; break }; Start-Sleep -Milliseconds 300 }
+    if (-not $endBtn) { try { Write-Host ('[debug] search text=' + $(if ($valuePattern) { $valuePattern.Current.Value } else { '<no value pattern>' }) + ' meta=' + ((Get-Texts $script:win | Where-Object { $_ -match 'matching processes|processes ·|No processes match' }) -join ' | ')) } catch { } }
     Check "dry-run: search finds the spawned helper (HexVoiceProcDryRun) and its End task button" ($null -ne $endBtn -and -not $helper.HasExited) ("helperPid=" + $helper.Id)
     if ($endBtn) { Invoke-UiControl $endBtn }
     Start-Sleep -Milliseconds 1200

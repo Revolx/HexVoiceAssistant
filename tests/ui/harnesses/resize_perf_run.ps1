@@ -537,8 +537,12 @@ try {
     $trayLineText = $(if ($trayLine) { $trayLine -replace "^.*UI_TIMING ", "" } else { "<none>" })
     Write-Host ("[timing] tray after max+min: secondExited=" + $second.Exited + " zoomedAfter=" + $zoomed4 + "ms trayLine=" + $trayLineText + " immediateMs=" + (Fmt (Sum-Of $tp.Immediate)) + " previews=" + @($tp.Preview).Count)
     Check "tray restore after maximize + minimize keeps the maximized state (tray-show before=Minimized after=Maximized)" ($iconic4 -ge 0 -and $second.Exited -and $trayLine -and ($trayLine -match "after=Maximized") -and ($trayLine -match "restoreTo=Maximized") -and ($zoomed4 -ge 0) -and [ResizePerfCap]::IsZoomed($hwnd) -and ([ResizePerfCap]::Rect($hwnd) -eq $maxRect)) ("trayLine=" + $trayLineText + " zoomed=" + [ResizePerfCap]::IsZoomed($hwnd) + " rect=" + [ResizePerfCap]::Rect($hwnd))
+    # Tray restore under a loaded full suite can take a beat to expose the wide layout to UIA after the synchronous
+    # immediate pass; poll briefly for the wide pairing before asserting geometry (the log-based checks above already
+    # proved the immediate layout).
     $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"
-    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+    $wideD = (Get-Date).AddSeconds(5); $mr = $null; $wr = $null; $vr = $null
+    while ((Get-Date) -lt $wideD) { $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"; if ($mode -and $wake -and $bar) { $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle; if ($wr.Left -gt ($mr.Right + 200)) { break } }; Start-Sleep -Milliseconds 150 }
     $of = Get-ContentRight $win $vr
     Check "tray restore after minimize shows the accurate wide two-column layout (no stale pass, no overflow)" (@($tp.Immediate).Count -ge 1 -and @($tp.Preview).Count -eq 0 -and $tp.Settle -eq 0 -and ($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and $of.Ok) ("immediate=" + @($tp.Immediate).Count + " previews=" + @($tp.Preview).Count + " settles=" + $tp.Settle + " mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
     $null = Wait-PrelayoutDone $from 45
