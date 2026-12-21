@@ -66,6 +66,25 @@ try {
     $scenario = @{
         name = "system-actions"
         sessions = @(
+            (New-Session "shot-schedule-5" ($fan + "take a screenshot in 5 seconds")),
+            (New-Session "shot-reschedule-10" ($fan + "screenshot in 10 seconds")),
+            (New-Session "shot-cancel" ($fan + "cancel screenshot")),
+            (New-Session "shot-cancel-none" ($fan + "cancel the screenshot timer")),
+            (New-Session "shot-all-monitors" ($fan + "take a screenshot of all monitors")),
+            (New-Session "shot-clipboard" ($fan + "copy screenshot to clipboard")),
+            (New-Session "screen-off" ($fan + "turn off the screen")),
+            (New-Session "sched-shutdown-cancel" ($fan + "shut down in 30 minutes")),
+            (New-Session "sched-shutdown-confirm" ($fan + "shut down in 30 minutes")),
+            (New-Session "sched-restart-confirm" ($fan + "restart in 10 minutes")),
+            (New-Session "info-cpu" ($fan + "what CPU do I have")),
+            (New-Session "info-cpuusage" ($fan + "CPU usage")),
+            (New-Session "info-windowsversion" ($fan + "what version of Windows")),
+            (New-Session "info-computername" ($fan + "what's my computer name")),
+            (New-Session "info-drive-c" ($fan + "how much disk space is left on C:")),
+            (New-Session "info-screen" ($fan + "screen resolution")),
+            (New-Session "window-center-spotify" ($fan + "center spotify")),
+            (New-Session "window-topmost-on-spotify" ($fan + "keep spotify on top")),
+            (New-Session "window-topmost-off-spotify" ($fan + "unpin spotify")),
             (New-Session "settings-windows" ($fan + "open Windows settings")),
             (New-Session "settings-bluetooth" ($fan + "open Bluetooth settings")),
             (New-Session "settings-wifi" ($fan + "open Wi-Fi settings")),
@@ -157,6 +176,9 @@ try {
 
     # Expected confirmation dialogs, in order. Dialog window titles are "<Heading> - Hex Voice Assistant".
     $expectedDialogs = @(
+        @{ title = "Shut down in 30 minutes? - Hex Voice Assistant"; button = "Cancel" },
+        @{ title = "Shut down in 30 minutes? - Hex Voice Assistant"; button = "Shut down in 30 minutes" },
+        @{ title = "Restart in 10 minutes? - Hex Voice Assistant"; button = "Restart in 10 minutes" },
         @{ title = "Empty Recycle Bin? - Hex Voice Assistant"; button = "Cancel" },
         @{ title = "Empty Recycle Bin? - Hex Voice Assistant"; button = "Empty Recycle Bin" },
         @{ title = "Hibernate this PC? - Hex Voice Assistant"; button = "Hibernate" },
@@ -170,7 +192,7 @@ try {
     $seenDialogs = New-Object System.Collections.ArrayList
     $historySeen = New-Object System.Collections.ArrayList
     $lastLogLength = -1
-    $deadline = (Get-Date).AddSeconds(200)
+    $deadline = (Get-Date).AddSeconds(280)
     while ((Get-Date) -lt $deadline) {
         if ($handled -lt $expectedDialogs.Count) {
             $want = $expectedDialogs[$handled]
@@ -244,7 +266,19 @@ try {
     Check "history text shows IP, uptime, battery and status readouts" (($histText -match "Your IP address|I couldn't find a network IP address") -and ($histText -match "This PC has been running for ") -and ($histText -match "Battery is \d+%|No battery is detected\.") -and ($histText -match "This PC is up ")) $histText.Substring(0, [Math]::Min(1100, $histText.Length))
     Check "history text shows window dry-run outcomes" (($histText -like "*Maximized Spotify (running)*") -and ($histText -like "*Snapped Spotify right*") -and ($histText -like "*Moved the active window to monitor 2 (active)*")) ($histText.Substring(0, [Math]::Min(800, $histText.Length)))
 
-    $dryActions = @("volumeUp", "volumeSet:30", "mute", "mediaNext", "mediaPlayPause", "screenshot", "shutdown", "cancelShutdown", "restart", "sleep", "signOut", "openSettingsPage:windows", "openSettingsPage:bluetooth", "openSettingsPage:wifi", "openSettingsPage:display", "openSystemFolder:documents", "openSystemFolder:recyclebin", "openSystemFolder:devicemanager", "emptyRecycleBin", "hibernate", "windowMaximize", "windowSnapRight", "windowMoveMonitor:2")
+    Check "scheduled screenshot dry-run logs (schedule/reschedule/cancel/none)" (($logtext -match "SCREENSHOT_SCHEDULED seconds=5") -and ($logtext -match "SCREENSHOT_SCHEDULED seconds=10 replaced=true") -and ($logtext -match "SCREENSHOT_SCHEDULED_CANCELLED") -and ($logtext -match "SCREENSHOT_SCHEDULE_NONE")) ([regex]::Matches($logtext, "SCREENSHOT_(SCHEDULED|SCHEDULE)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 8)
+    Check "screenshot all-monitors and clipboard dry-run (never capture/save, no clipboard write)" (($logtext -match "SYSTEM_ACTION_DRY_RUN: action=screenshotAllMonitors") -and ($logtext -match "SCREENSHOT_ALL_MONITORS_DRY_RUN") -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=screenshotClipboard") -and ($logtext -match "SCREENSHOT_CLIPBOARD_DRY_RUN") -and ($logtext -notmatch "SCREENSHOT_SAVED") -and ($logtext -notmatch "SCREENSHOT_CLIPBOARD(?=\r?\n)")) ([regex]::Matches($logtext, "SCREENSHOT_[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 12)
+    Check "screen off dry-run logged without confirmation" (($logtext -match "SYSTEM_ACTION_DRY_RUN: action=screenOff") -and ($logtext -match "SCREEN_OFF")) ([regex]::Matches($logtext, "SCREEN_OFF[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 2)
+    Check "scheduled shutdown/restart dry-run logs with cancel and delay" (($logtext -match "SYSTEM_ACTION_CANCELLED: action=shutdownScheduled; reason=user-cancelled") -and ($logtext -match "SYSTEM_SHUTDOWN_SCHEDULED seconds=1800") -and ($logtext -match "SYSTEM_RESTART_SCHEDULED seconds=600") -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=shutdownScheduled:1800") -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=restartScheduled:600")) ([regex]::Matches($logtext, "SYSTEM_(SHUTDOWN_SCHEDULED|RESTART_SCHEDULED)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 4)
+    $extraInfoKinds = @("cpu", "cpuusage", "windowsversion", "computername", "drive", "screen")
+    $missingExtraInfo = @($extraInfoKinds | Where-Object { $logtext -notmatch ("SYSTEM_INFO kind=" + [regex]::Escape($_) + "(\r?\n|$)") })
+    Check "extra info kinds all logged (kind only, values not logged)" (($missingExtraInfo.Count -eq 0) -and ($logtext -notmatch "Your processor is ") -and ($logtext -notmatch "This PC is named ") -and ($logtext -notmatch "Display: \d") -and ($logtext -notmatch "C: has \d")) (($missingExtraInfo -join ", ") + " | " + (([regex]::Matches($logtext, "SYSTEM_INFO kind=(cpu|cpuusage|windowsversion|computername|drive|screen)[^\r\n]*") | ForEach-Object { $_.Value }) -join " ; "))
+    Check "history text shows screenshot suite outcomes" (($histText -like "*Screenshot in 5 seconds*") -and ($histText -like "*Screenshot rescheduled for 10 seconds*") -and ($histText -like "*Screenshot cancelled*") -and ($histText -like "*No screenshot was scheduled*") -and ($histText -like "*All-monitors screenshot taken*") -and ($histText -like "*Screenshot copied to clipboard*") -and ($histText -like "*Screen off*")) $histText.Substring(0, [Math]::Min(1200, $histText.Length))
+    Check "history text shows scheduled shutdown/restart outcomes" (($histText -like "*Shutting down in 30 minutes*") -and ($histText -like "*Restarting in 10 minutes*")) $histText.Substring(0, [Math]::Min(700, $histText.Length))
+    Check "history text shows CPU, version, name, drive and screen readouts" (($histText -match "Your processor is ") -and ($histText -match "CPU usage is \d+%\.") -and ($histText -match "This PC is running ") -and ($histText -match "This PC is named ") -and ($histText -match "(C: has \d+\.\d GB free of \d+\.\d GB\.|There is no C: drive\.|The C: drive isn't ready\.)") -and ($histText -match "Display: \d+ \u00D7 \d+ across \d+ monitor")) $histText.Substring(0, [Math]::Min(1100, $histText.Length))
+    Check "history text shows window center/topmost dry-run outcomes" (($histText -like "*Centered Spotify (running)*") -and ($histText -like "*Pinned Spotify on top (running)*") -and ($histText -like "*Unpinned Spotify (running)*")) $histText.Substring(0, [Math]::Min(900, $histText.Length))
+
+    $dryActions = @("volumeUp", "volumeSet:30", "mute", "mediaNext", "mediaPlayPause", "screenshot", "shutdown", "cancelShutdown", "restart", "sleep", "signOut", "openSettingsPage:windows", "openSettingsPage:bluetooth", "openSettingsPage:wifi", "openSettingsPage:display", "openSystemFolder:documents", "openSystemFolder:recyclebin", "openSystemFolder:devicemanager", "emptyRecycleBin", "hibernate", "windowMaximize", "windowSnapRight", "windowMoveMonitor:2", "screenshotIn:5", "screenshotIn:10", "screenshotCancel", "screenshotAllMonitors", "screenshotClipboard", "screenOff", "shutdownScheduled:1800", "restartScheduled:600", "windowCenter", "windowTopmostOn", "windowTopmostOff")
     $missingDry = @($dryActions | Where-Object { $logtext -notmatch ("SYSTEM_ACTION_DRY_RUN: action=" + [regex]::Escape($_) + "(\r?\n|$)") })
     Check "dry-run seam logged every system/media/volume/power action (no real injection)" ($missingDry.Count -eq 0) ($missingDry -join ", ")
 

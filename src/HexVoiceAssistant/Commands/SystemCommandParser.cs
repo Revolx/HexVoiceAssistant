@@ -32,6 +32,16 @@ public enum SystemCommandKind
     EmptyRecycleBin,
     Hibernate,
     SystemInfo,
+    ScreenshotScheduled,
+    ScreenshotCancel,
+    ScreenshotAllMonitors,
+    ScreenshotClipboard,
+    ScreenOff,
+    ShutdownScheduled,
+    RestartScheduled,
+    WindowCenter,
+    WindowTopmostOn,
+    WindowTopmostOff,
 }
 
 /// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target or settings URI; Key: page/folder/info kind).</summary>
@@ -164,6 +174,13 @@ public static class SystemCommandParser
     private static readonly Regex Shutdown = new(@"^(?:shut\s+down|shut\s+down\s+(?:the\s+|my\s+)?(?:computer|pc)|turn\s+off\s+(?:the\s+|my\s+)?(?:pc|computer)|power\s+off|power\s+off\s+(?:the\s+|my\s+)?(?:pc|computer))$", RegexOptions.Compiled);
     private static readonly Regex CancelShutdown = new(@"^(?:cancel|abort|stop)\s+shutdown$", RegexOptions.Compiled);
     private static readonly Regex Screenshot = new(@"^(?:take\s+a?\s?screen\s?shot|capture\s+(?:the\s+)?screen|screenshot)$", RegexOptions.Compiled);
+    private static readonly Regex ScreenshotScheduledRegex = new(@"^(?:(?:take\s+)?(?:a\s+)?screenshot|capture\s+(?:the\s+)?screen)\s+(?:in|after)\s+(\d{1,5})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
+    private static readonly Regex ScreenshotCancelRegex = new(@"^(?:cancel|stop)\s+(?:the\s+)?screenshot(?:\s+timer)?$", RegexOptions.Compiled);
+    private static readonly Regex ScreenshotAllRegex = new(@"^(?:(?:take\s+)?(?:a\s+)?screenshot|capture(?:\s+the\s+screen)?)\s+(?:of\s+)?(?:all\s+(?:the\s+)?(?:monitors?|screens?|displays?)|all\s+screens?)$", RegexOptions.Compiled);
+    private static readonly Regex ScreenshotClipboardRegex = new(@"^(?:copy\s+(?:a\s+|the\s+)?screenshot(?:\s+to\s+(?:the\s+)?clipboard)?|screenshot\s+to\s+(?:the\s+)?clipboard|capture\s+(?:the\s+)?screen\s+to\s+(?:the\s+)?clipboard)$", RegexOptions.Compiled);
+    private static readonly Regex ScreenOffRegex = new(@"^(?:turn\s+off\s+(?:the\s+|my\s+)?(?:screen|monitor|monitors|display|displays)|(?:screen|monitor|monitors|display|displays)\s+off)$", RegexOptions.Compiled);
+    private static readonly Regex ScheduledShutdownRegex = new(@"^(?:shut\s*down|turn\s+off|power\s+off)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?\s+in\s+(\d{1,6})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
+    private static readonly Regex ScheduledRestartRegex = new(@"^(?:restart|reboot)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?\s+in\s+(\d{1,6})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
     private static readonly Regex Hibernate = new(@"^(?:hibernate|hibernate\s+(?:this\s+|the\s+|my\s+)?(?:computer|pc))$", RegexOptions.Compiled);
     private static readonly Regex EmptyRecycleBin = new(@"^(?:empty|clear)\s+(?:the\s+)?recycle\s+bin$", RegexOptions.Compiled);
 
@@ -178,6 +195,13 @@ public static class SystemCommandParser
     private static readonly Regex MoveActive = new(@"^move\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+to\s+(.+)$", RegexOptions.Compiled);
     private static readonly Regex MoveNamed = new(@"^move\s+(.+?)\s+to\s+(.+)$", RegexOptions.Compiled);
     private static readonly Regex MonitorNumberRegex = new(@"^(?:monitor|screen)(?:\s+number)?\s+(\d{1,2})$", RegexOptions.Compiled);
+    private static readonly Regex CenterActiveRegex = new(@"^(?:center|centre)\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window$", RegexOptions.Compiled);
+    private static readonly Regex CenterNamedRegex = new(@"^(?:center|centre)\s+(.+)$", RegexOptions.Compiled);
+    private static readonly Regex TopmostOnActiveRegex = new(@"^(?:keep\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+on\s+top|pin\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window|always\s+on\s+top\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window|(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+always\s+on\s+top)$", RegexOptions.Compiled);
+    private static readonly Regex TopmostOnNamedRegex = new(@"^(?:keep\s+(.+?)\s+on\s+top|pin\s+(.+)|always\s+on\s+top\s+(.+))$", RegexOptions.Compiled);
+    private static readonly Regex TopmostOffActiveRegex = new(@"^(?:unpin\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window|stop\s+keeping\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+on\s+top|take\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+off\s+top|turn\s+off\s+always\s+on\s+top|always\s+on\s+top\s+off)$", RegexOptions.Compiled);
+    private static readonly Regex TopmostOffNamedRegex = new(@"^(?:unpin\s+(.+)|stop\s+keeping\s+(.+?)\s+on\s+top|take\s+(.+?)\s+off\s+top|always\s+on\s+top\s+off\s+(.+))$", RegexOptions.Compiled);
+    private static readonly Regex DriveInfoRegex = new(@"^(?:(?:how\s+much\s+(?:disk\s+)?space\s+is\s+left\s+on|how\s+much\s+free\s+space\s+(?:is\s+)?(?:left\s+)?on|free\s+space\s+on)\s+(?:the\s+)?(?:drive\s+)?([a-z])(?:\s+drive)?|([a-z])\s+drive\s+free\s+space)$", RegexOptions.Compiled);
 
     private static readonly HashSet<string> GenericMediaTargets = new(StringComparer.Ordinal)
     {
@@ -252,6 +276,12 @@ public static class SystemCommandParser
         AddPhrases(map, "battery", "battery level", "what's my battery", "how much battery", "battery status");
         // "computer status" is reduced to "status" by VoiceCommandText's wake-word strip ("computer "), so accept both.
         AddPhrases(map, "status", "system status", "computer status", "status", "how is my pc doing", "how is my computer doing");
+        AddPhrases(map, "cpu", "what cpu do i have", "what processor do i have", "what's my cpu", "what is my processor", "what's my processor");
+        AddPhrases(map, "cpuusage", "how much cpu is being used", "cpu usage", "what's my cpu usage", "what is my cpu usage");
+        AddPhrases(map, "windowsversion", "what version of windows", "what windows version", "windows version", "what version of windows am i running");
+        // "computer name" is reduced to "name" by the wake-word strip, so accept both the full and stripped forms.
+        AddPhrases(map, "computername", "what's my computer name", "what is my computer name", "what's my pc name", "computer name", "what is my pc name", "name");
+        AddPhrases(map, "screen", "what's my screen resolution", "screen resolution", "what is my display resolution", "what's my display resolution");
         return map;
     }
 
@@ -299,9 +329,31 @@ public static class SystemCommandParser
         if (Sleep.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Sleep); return true; }
         if (Hibernate.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Hibernate); return true; }
         if (EmptyRecycleBin.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.EmptyRecycleBin); return true; }
+        var scheduledShutdown = ScheduledShutdownRegex.Match(text);
+        if (scheduledShutdown.Success && TryConvertDelayToSeconds(scheduledShutdown.Groups[1].Value, scheduledShutdown.Groups[2].Value, out var shutdownSeconds))
+        {
+            command = new SystemCommand(SystemCommandKind.ShutdownScheduled, shutdownSeconds);
+            return true;
+        }
+        var scheduledRestart = ScheduledRestartRegex.Match(text);
+        if (scheduledRestart.Success && TryConvertDelayToSeconds(scheduledRestart.Groups[1].Value, scheduledRestart.Groups[2].Value, out var restartSeconds))
+        {
+            command = new SystemCommand(SystemCommandKind.RestartScheduled, restartSeconds);
+            return true;
+        }
         if (SignOut.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.SignOut); return true; }
         if (Restart.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Restart); return true; }
         if (Shutdown.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Shutdown); return true; }
+        if (ScreenOffRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenOff); return true; }
+        if (ScreenshotCancelRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotCancel); return true; }
+        var scheduledScreenshot = ScreenshotScheduledRegex.Match(text);
+        if (scheduledScreenshot.Success && TryConvertDelayToSeconds(scheduledScreenshot.Groups[1].Value, scheduledScreenshot.Groups[2].Value, out var screenshotSeconds))
+        {
+            command = new SystemCommand(SystemCommandKind.ScreenshotScheduled, screenshotSeconds);
+            return true;
+        }
+        if (ScreenshotAllRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotAllMonitors); return true; }
+        if (ScreenshotClipboardRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotClipboard); return true; }
         if (Screenshot.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Screenshot); return true; }
 
         // ---- window management (active window or a named running app; never launches) ----
@@ -369,6 +421,29 @@ public static class SystemCommandParser
             }
         }
 
+        if (CenterActiveRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WindowCenter); return true; }
+        var centerNamed = CenterNamedRegex.Match(text);
+        if (centerNamed.Success)
+        {
+            var target = VoiceCommandText.CleanRequestedTarget(centerNamed.Groups[1].Value).Trim();
+            if (target.Length > 0) { command = new SystemCommand(SystemCommandKind.WindowCenter, AppTarget: target); return true; }
+        }
+        // OFF phrases are checked before ON phrases: "always on top off <app>" must not parse as ON <app>.
+        if (TopmostOffActiveRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WindowTopmostOff); return true; }
+        var topmostOffNamed = TopmostOffNamedRegex.Match(text);
+        if (topmostOffNamed.Success)
+        {
+            var target = FirstMatchedGroup(topmostOffNamed, 4);
+            if (target.Length > 0) { command = new SystemCommand(SystemCommandKind.WindowTopmostOff, AppTarget: target); return true; }
+        }
+        if (TopmostOnActiveRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WindowTopmostOn); return true; }
+        var topmostOnNamed = TopmostOnNamedRegex.Match(text);
+        if (topmostOnNamed.Success)
+        {
+            var target = FirstMatchedGroup(topmostOnNamed, 3);
+            if (target.Length > 0) { command = new SystemCommand(SystemCommandKind.WindowTopmostOn, AppTarget: target); return true; }
+        }
+
         // ---- settings pages / common folders / read-only system info (fixed normalized phrase dictionaries) ----
         var lookup = text.StartsWith("open the ", StringComparison.Ordinal) ? "open " + text[9..] : text;
         if (SettingsPhrases.TryGetValue(lookup, out var settingsKey) &&
@@ -387,7 +462,38 @@ public static class SystemCommandParser
             command = new SystemCommand(SystemCommandKind.SystemInfo, Key: infoKind);
             return true;
         }
+        var driveMatch = DriveInfoRegex.Match(text);
+        if (driveMatch.Success)
+        {
+            var letter = driveMatch.Groups[1].Success ? driveMatch.Groups[1].Value : driveMatch.Groups[2].Value;
+            command = new SystemCommand(SystemCommandKind.SystemInfo, Key: "drive", AppTarget: letter.ToUpperInvariant());
+            return true;
+        }
         return false;
+    }
+
+    private static string FirstMatchedGroup(Match match, int lastGroup)
+    {
+        for (var index = 1; index <= lastGroup && index < match.Groups.Count; index++)
+        {
+            if (match.Groups[index].Success)
+            {
+                var target = VoiceCommandText.CleanRequestedTarget(match.Groups[index].Value).Trim();
+                if (target.Length > 0) return target;
+            }
+        }
+        return string.Empty;
+    }
+
+    private static bool TryConvertDelayToSeconds(string countText, string unit, out int seconds)
+    {
+        seconds = 0;
+        if (!long.TryParse(countText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count)) return false;
+        var normalizedUnit = unit.Trim().ToLowerInvariant();
+        var multiplier = normalizedUnit.StartsWith("h", StringComparison.Ordinal) ? 3600L : normalizedUnit.StartsWith("m", StringComparison.Ordinal) ? 60L : 1L;
+        var total = count * multiplier;
+        seconds = total > int.MaxValue ? int.MaxValue : (int)Math.Max(0, total);
+        return true;
     }
 
     public static SystemCommand? Parse(string? transcript) => TryParse(transcript, out var command) ? command : null;

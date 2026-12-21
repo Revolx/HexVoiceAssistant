@@ -12,6 +12,7 @@ public class SystemWindowManagementTests
         public bool Visible = true;
         public bool Iconic;
         public bool Zoomed;
+        public bool Topmost;
         public string ClassName = "FakeClass";
         public string Title = "Fake Window";
         public uint Pid = 1234;
@@ -65,6 +66,15 @@ public class SystemWindowManagementTests
 
         public bool SetForegroundWindow(long hwnd) { Calls.Add("foreground:" + hwnd); return true; }
         public bool BringWindowToTop(long hwnd) { Calls.Add("top:" + hwnd); return true; }
+        public bool TopmostWorks = true;
+        public bool IsTopmost(long hwnd) => Windows.TryGetValue(hwnd, out var w) && w.Topmost;
+        public bool SetTopmost(long hwnd, bool topmost)
+        {
+            Calls.Add("topmost:" + hwnd + ":" + topmost);
+            if (!Windows.TryGetValue(hwnd, out var w)) return false;
+            if (TopmostWorks) w.Topmost = topmost;
+            return true;
+        }
 
         public FakeWindow Add(long hwnd, WindowBounds? bounds = null, bool zoomed = false, bool iconic = false)
         {
@@ -311,5 +321,116 @@ public class SystemWindowManagementTests
         var result = manager.RestoreNamed(999, "Gone App");
         Assert.Equal(SystemWindowManager.WindowOpOutcome.Failed, result.Outcome);
         Assert.Contains("no longer open", result.Detail);
+    }
+
+    // ----- 0.30: center + always-on-top -----
+
+    [Fact]
+    public void CenterNamed_CentresOnCurrentMonitorWorkingArea_KeepingSize()
+    {
+        var platform = new FakePlatform();
+        platform.Add(40, new WindowBounds(100, 100, 800, 600));
+        var manager = new SystemWindowManager(platform);
+        var result = manager.CenterNamed(40, "Fake Window");
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Success, result.Outcome);
+        Assert.Equal(new WindowBounds(560, 220, 800, 600), platform.Windows[40].Bounds); // (1920-800)/2, (1040-600)/2
+        Assert.Contains("setpos:40:560,220,800,600", platform.Calls);
+    }
+
+    [Fact]
+    public void CenterNamed_RestoresMaximizedFirst_ThenCentresNormalSize()
+    {
+        var platform = new FakePlatform();
+        platform.Add(41, new WindowBounds(100, 100, 800, 600), zoomed: true);
+        var manager = new SystemWindowManager(platform);
+        var result = manager.CenterNamed(41, "Fake Window");
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Success, result.Outcome);
+        Assert.False(platform.Windows[41].Zoomed);
+        Assert.Contains("show:41:9", platform.Calls);
+        Assert.Equal(new WindowBounds(560, 220, 800, 600), platform.Windows[41].Bounds);
+    }
+
+    [Fact]
+    public void CenterNamed_ClampsOversizeWindowToWorkingArea()
+    {
+        var platform = new FakePlatform();
+        platform.Add(42, new WindowBounds(0, 0, 3000, 2000));
+        var manager = new SystemWindowManager(platform);
+        var result = manager.CenterNamed(42, "Fake Window");
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Success, result.Outcome);
+        Assert.Equal(new WindowBounds(0, 0, 1920, 1040), platform.Windows[42].Bounds);
+    }
+
+    [Fact]
+    public void CenterNamed_WhenBoundsAreNotHonored_ReportsFailure()
+    {
+        var platform = new FakePlatform { AdjustBounds = _ => new WindowBounds(0, 0, 100, 100) };
+        platform.Add(43, new WindowBounds(100, 100, 800, 600));
+        var manager = new SystemWindowManager(platform);
+        var result = manager.CenterNamed(43, "Fake Window");
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Failed, result.Outcome);
+        Assert.Contains("did not centre", result.Detail);
+    }
+
+    [Fact]
+    public void TopmostNamed_OnThenOff_UsesExtendedStyleAndVerifies()
+    {
+        var platform = new FakePlatform();
+        platform.Add(50);
+        var manager = new SystemWindowManager(platform);
+        var on = manager.TopmostNamed(50, "Fake Window", on: true);
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Success, on.Outcome);
+        Assert.True(platform.Windows[50].Topmost);
+        Assert.Contains("topmost:50:True", platform.Calls);
+
+        var again = manager.TopmostNamed(50, "Fake Window", on: true); // already on top: no extra call
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Success, again.Outcome);
+        Assert.Equal(1, platform.Calls.Count(c => c == "topmost:50:True"));
+
+        var off = manager.TopmostNamed(50, "Fake Window", on: false);
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Success, off.Outcome);
+        Assert.False(platform.Windows[50].Topmost);
+        Assert.Contains("topmost:50:False", platform.Calls);
+    }
+
+    [Fact]
+    public void TopmostActive_AllowsForeground_RejectsShell()
+    {
+        var platform = new FakePlatform();
+        platform.Add(51, new WindowBounds(100, 100, 800, 600));
+        platform.Foreground = 51;
+        var manager = new SystemWindowManager(platform);
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Success, manager.TopmostActive(true).Outcome);
+        Assert.True(platform.Windows[51].Topmost);
+
+        platform.Add(52);
+        platform.Windows[52].ClassName = "Shell_TrayWnd";
+        platform.Windows[52].Title = "Taskbar";
+        platform.Foreground = 52;
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.ShellTarget, manager.TopmostActive(false).Outcome);
+    }
+
+    [Fact]
+    public void TopmostNamed_WhenWindowsDoesNotHonorIt_ReportsFailure()
+    {
+        var platform = new FakePlatform { TopmostWorks = false };
+        platform.Add(53);
+        var manager = new SystemWindowManager(platform);
+        var result = manager.TopmostNamed(53, "Fake Window", on: true);
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Failed, result.Outcome);
+        Assert.Contains("did not stay on top", result.Detail);
+    }
+
+    [Fact]
+    public void CenterActive_UsesForegroundWindow()
+    {
+        var platform = new FakePlatform();
+        platform.Add(60, new WindowBounds(10, 20, 800, 600));
+        platform.Foreground = 60;
+        var manager = new SystemWindowManager(platform);
+        var result = manager.CenterActive();
+        Assert.Equal(SystemWindowManager.WindowOpOutcome.Success, result.Outcome);
+        Assert.Equal(new WindowBounds(560, 220, 800, 600), platform.Windows[60].Bounds);
+        Assert.Equal("Fake Window", result.DisplayName);
     }
 }

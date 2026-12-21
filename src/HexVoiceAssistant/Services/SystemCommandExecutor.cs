@@ -119,7 +119,26 @@ internal sealed class SystemCommandExecutor
                 CancelShutdown();
                 break;
             case SystemCommandKind.Screenshot:
-                TakeScreenshot();
+                TakeScreenshot(allMonitors: false);
+                break;
+            case SystemCommandKind.ScreenshotScheduled:
+                ScheduleScreenshot(command);
+                break;
+            case SystemCommandKind.ScreenshotCancel:
+                CancelScreenshot();
+                break;
+            case SystemCommandKind.ScreenshotAllMonitors:
+                TakeScreenshot(allMonitors: true);
+                break;
+            case SystemCommandKind.ScreenshotClipboard:
+                CopyScreenshotToClipboard();
+                break;
+            case SystemCommandKind.ScreenOff:
+                TurnOffScreen();
+                break;
+            case SystemCommandKind.ShutdownScheduled:
+            case SystemCommandKind.RestartScheduled:
+                await ExecuteScheduledPowerAsync(command, token).ConfigureAwait(false);
                 break;
             case SystemCommandKind.Hibernate:
                 await ExecutePowerAsync(command, token).ConfigureAwait(false);
@@ -134,6 +153,9 @@ internal sealed class SystemCommandExecutor
             case SystemCommandKind.WindowMoveNextMonitor:
             case SystemCommandKind.WindowMovePreviousMonitor:
             case SystemCommandKind.WindowMoveMonitor:
+            case SystemCommandKind.WindowCenter:
+            case SystemCommandKind.WindowTopmostOn:
+            case SystemCommandKind.WindowTopmostOff:
                 ExecuteWindow(command);
                 break;
             case SystemCommandKind.OpenSettingsPage:
@@ -485,25 +507,213 @@ internal sealed class SystemCommandExecutor
         Record("Shutdown cancelled", true);
     }
 
-    private void TakeScreenshot()
+    // ----- screenshot suite: immediate active monitor, all monitors, clipboard, scheduled -----
+
+    private void TakeScreenshot(bool allMonitors)
+    {
+        var action = allMonitors ? "screenshotAllMonitors" : "screenshot";
+        if (_dryRun)
+        {
+            DryRun(action);
+            _logInfo(allMonitors ? "SCREENSHOT_ALL_MONITORS_DRY_RUN" : "SCREENSHOT_DRY_RUN");
+            _notify(allMonitors ? "All-monitors screenshot captured (dry run)." : "Screenshot captured (dry run).");
+            Record(allMonitors ? "All-monitors screenshot taken" : "Screenshot taken", true);
+            return;
+        }
+        var path = allMonitors ? _actions.SaveScreenshotAllMonitors() : _actions.SaveScreenshot();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            Fail(action, "the screen could not be captured", allMonitors ? "I couldn't take an all-monitors screenshot." : "I couldn't take a screenshot.");
+            return;
+        }
+        if (allMonitors)
+        {
+            _logInfo("SCREENSHOT_SAVED monitors=all " + path);
+            _notify("Screenshot saved to " + path);
+            Record("Screenshot saved (all monitors)", true, path);
+        }
+        else
+        {
+            _logInfo("SCREENSHOT_SAVED " + path);
+            _notify("Screenshot saved to " + path);
+            Record("Screenshot saved", true, path);
+        }
+    }
+
+    private void CopyScreenshotToClipboard()
     {
         if (_dryRun)
         {
-            DryRun("screenshot");
-            _logInfo("SCREENSHOT_DRY_RUN");
-            _notify("Screenshot captured (dry run).");
-            Record("Screenshot taken", true);
+            DryRun("screenshotClipboard");
+            _logInfo("SCREENSHOT_CLIPBOARD_DRY_RUN");
+            _notify("Screenshot copied to clipboard (dry run).");
+            Record("Screenshot copied to clipboard", true);
             return;
         }
-        var path = _actions.SaveScreenshot();
-        if (string.IsNullOrWhiteSpace(path))
+        if (!_actions.CopyScreenshotToClipboard())
         {
-            Fail("screenshot", "the screen could not be captured", "I couldn't take a screenshot.");
+            Fail("screenshotClipboard", "the clipboard did not accept the image (it may be busy)", "I couldn't copy the screenshot to the clipboard. The clipboard may be busy.");
             return;
         }
-        _logInfo("SCREENSHOT_SAVED " + path);
-        _notify("Screenshot saved to " + path);
-        Record("Screenshot saved", true, path);
+        _logInfo("SCREENSHOT_CLIPBOARD");
+        _notify("Screenshot copied to clipboard.");
+        Record("Screenshot copied to clipboard", true);
+    }
+
+    private void ScheduleScreenshot(SystemCommand command)
+    {
+        var seconds = command.Value;
+        if (seconds < 1 || seconds > 600)
+        {
+            Fail("screenshotSchedule", "delay " + seconds + " seconds is outside 1-600 seconds", "I can only schedule a screenshot between 1 second and 10 minutes.");
+            return;
+        }
+        var delayWords = FormatDelay(seconds);
+        if (_dryRun) DryRun("screenshotIn:" + seconds);
+        var result = ScreenshotScheduler.Schedule(TimeSpan.FromSeconds(seconds), _dryRun, _notify, _logInfo, _logWarn,
+            () => _actions.SaveScreenshot(), Record);
+        _logInfo("SCREENSHOT_SCHEDULED seconds=" + seconds + (result.Replaced ? " replaced=true" : string.Empty));
+        if (result.Replaced)
+        {
+            _notify("Screenshot rescheduled for " + delayWords + ".");
+            Record("Screenshot rescheduled for " + delayWords, true);
+        }
+        else
+        {
+            _notify("Screenshot in " + delayWords + "...");
+            Record("Screenshot in " + delayWords, true);
+        }
+    }
+
+    private void CancelScreenshot()
+    {
+        var hadPending = ScreenshotScheduler.Cancel(_logInfo, out _);
+        if (hadPending)
+        {
+            if (_dryRun) DryRun("screenshotCancel");
+            _notify("Screenshot cancelled.");
+            Record("Screenshot cancelled", true);
+        }
+        else
+        {
+            _logInfo("SCREENSHOT_SCHEDULE_NONE");
+            _notify("No screenshot is scheduled.");
+            Record("No screenshot was scheduled", false);
+        }
+    }
+
+    private void TurnOffScreen()
+    {
+        if (_dryRun)
+        {
+            DryRun("screenOff");
+            _logInfo("SCREEN_OFF");
+            _notify("Turning off the screen...");
+            Record("Screen off", true);
+            return;
+        }
+        if (!_actions.TurnOffScreen())
+        {
+            Fail("screenOff", "Windows refused the monitor-power request", "I couldn't turn off the screen.");
+            return;
+        }
+        _logInfo("SCREEN_OFF");
+        _notify("Turning off the screen...");
+        Record("Screen off", true);
+    }
+
+    // ----- scheduled shutdown/restart (confirmed like immediate power; shutdown.exe /t N) -----
+
+    private async Task ExecuteScheduledPowerAsync(SystemCommand command, CancellationToken token)
+    {
+        var restart = command.Kind == SystemCommandKind.RestartScheduled;
+        var seconds = command.Value;
+        var action = restart ? "restartScheduled" : "shutdownScheduled";
+        if (seconds < 10 || seconds > 24 * 60 * 60)
+        {
+            Fail(action, "delay " + seconds + " seconds is outside 10 seconds to 24 hours",
+                "I can only schedule a " + (restart ? "restart" : "shutdown") + " between 10 seconds and 24 hours.");
+            return;
+        }
+        var delayWords = FormatDelay(seconds);
+        var verb = restart ? "Restarting" : "Shutting down";
+        var title = (restart ? "Restart in " : "Shut down in ") + delayWords + "?";
+        var confirmLabel = (restart ? "Restart in " : "Shut down in ") + delayWords;
+        var message = verb + " in " + delayWords + ". Say \"cancel shutdown\" to stop it. Unsaved work may be lost.";
+        var notifyText = verb + " in " + delayWords + ". Say cancel shutdown to stop it.";
+        var history = verb + " in " + delayWords;
+        var logName = restart ? "SYSTEM_RESTART_SCHEDULED" : "SYSTEM_SHUTDOWN_SCHEDULED";
+        var dryAction = (restart ? "restartScheduled:" : "shutdownScheduled:") + seconds;
+
+        if (_confirm is null)
+        {
+            _logWarn("SYSTEM_ACTION_CANCELLED: action=" + action + "; reason=no-confirmation");
+            _notify("I need confirmation before doing that.");
+            Record("Not confirmed", false, "Confirmation is unavailable.");
+            return;
+        }
+
+        _setState(AssistantState.Processing, "Waiting for confirmation to " + (restart ? "restart" : "shut down") + " in " + delayWords + "...");
+        bool confirmed;
+        try
+        {
+            confirmed = await _confirm(new SystemConfirmation(title, message, confirmLabel, true), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _logWarn("SYSTEM_ACTION_CANCELLED: action=" + action + "; reason=assistant-stop");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logWarn("CONFIRM_FAILED: " + ex.Message);
+            confirmed = false;
+        }
+
+        if (!confirmed)
+        {
+            _logWarn("SYSTEM_ACTION_CANCELLED: action=" + action + "; reason=user-cancelled");
+            _notify("Cancelled.");
+            Record("Cancelled", true);
+            return;
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            _logWarn("SYSTEM_ACTION_CANCELLED: action=" + action + "; reason=assistant-stop");
+            token.ThrowIfCancellationRequested();
+        }
+
+        if (_dryRun)
+        {
+            DryRun(dryAction);
+        }
+        else
+        {
+            var ok = restart ? _actions.ScheduleRestart(seconds) : _actions.ScheduleShutdown(seconds);
+            if (!ok)
+            {
+                Fail(action, "Windows refused or failed the request", "I couldn't " + (restart ? "schedule the restart." : "schedule the shutdown."));
+                return;
+            }
+        }
+
+        _logInfo(logName + " seconds=" + seconds);
+        _notify(notifyText);
+        Record(history, true);
+    }
+
+    private static string FormatDelay(int seconds)
+    {
+        var total = Math.Max(0, seconds);
+        var parts = new List<string>();
+        var hours = total / 3600;
+        var minutes = (total % 3600) / 60;
+        var secs = total % 60;
+        if (hours > 0) parts.Add(hours + (hours == 1 ? " hour" : " hours"));
+        if (minutes > 0) parts.Add(minutes + (minutes == 1 ? " minute" : " minutes"));
+        if (secs > 0) parts.Add(secs + (secs == 1 ? " second" : " seconds"));
+        return parts.Count == 0 ? "0 seconds" : string.Join(", ", parts);
     }
 
     // ----- empty recycle bin (destructive -> themed confirmation) -----
@@ -647,8 +857,14 @@ internal sealed class SystemCommandExecutor
             Record("Couldn't read system information", false, ex.Message);
             return;
         }
-        var message = SystemInfoFormatter.Format(kind, snapshot);
-        _logInfo("SYSTEM_INFO kind=" + kind);
+        if (kind == "cpuusage" && snapshot.CpuUsagePercent is null)
+        {
+            // CPU usage needs two GetSystemTimes samples; only the cpuusage readout pays that ~250 ms cost.
+            try { snapshot = snapshot with { CpuUsagePercent = SystemInfoProvider.ReadCpuUsagePercent() }; }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException) { }
+        }
+        var message = SystemInfoFormatter.Format(kind, snapshot, command.AppTarget);
+        _logInfo("SYSTEM_INFO kind=" + kind); // metadata only: never logs the answer/IP/drive values
         _notify(message);
         Record(message, true);
     }
@@ -668,6 +884,9 @@ internal sealed class SystemCommandExecutor
             SystemCommandKind.WindowSnapRight => "windowSnapRight",
             SystemCommandKind.WindowMoveNextMonitor => "windowMoveNextMonitor",
             SystemCommandKind.WindowMovePreviousMonitor => "windowMovePreviousMonitor",
+            SystemCommandKind.WindowCenter => "windowCenter",
+            SystemCommandKind.WindowTopmostOn => "windowTopmostOn",
+            SystemCommandKind.WindowTopmostOff => "windowTopmostOff",
             _ => "windowMoveMonitor:" + command.Value,
         };
 
@@ -722,6 +941,9 @@ internal sealed class SystemCommandExecutor
                 SystemCommandKind.WindowSnapRight => _windowManager.SnapActive(false),
                 SystemCommandKind.WindowMoveNextMonitor => _windowManager.MoveActive(null, 1),
                 SystemCommandKind.WindowMovePreviousMonitor => _windowManager.MoveActive(null, -1),
+                SystemCommandKind.WindowCenter => _windowManager.CenterActive(),
+                SystemCommandKind.WindowTopmostOn => _windowManager.TopmostActive(true),
+                SystemCommandKind.WindowTopmostOff => _windowManager.TopmostActive(false),
                 _ => _windowManager.MoveActive(monitorNumber, 1),
             };
         }
@@ -735,6 +957,9 @@ internal sealed class SystemCommandExecutor
                 SystemCommandKind.WindowSnapRight => _windowManager.SnapNamed(hwnd, display, false),
                 SystemCommandKind.WindowMoveNextMonitor => _windowManager.MoveNamed(hwnd, display, null, 1),
                 SystemCommandKind.WindowMovePreviousMonitor => _windowManager.MoveNamed(hwnd, display, null, -1),
+                SystemCommandKind.WindowCenter => _windowManager.CenterNamed(hwnd, display),
+                SystemCommandKind.WindowTopmostOn => _windowManager.TopmostNamed(hwnd, display, true),
+                SystemCommandKind.WindowTopmostOff => _windowManager.TopmostNamed(hwnd, display, false),
                 _ => _windowManager.MoveNamed(hwnd, display, monitorNumber, 1),
             };
         }
@@ -752,6 +977,9 @@ internal sealed class SystemCommandExecutor
             SystemCommandKind.WindowRestore => "WINDOW_RESTORE_FAILED",
             SystemCommandKind.WindowSnapLeft => "WINDOW_SNAP_LEFT_FAILED",
             SystemCommandKind.WindowSnapRight => "WINDOW_SNAP_RIGHT_FAILED",
+            SystemCommandKind.WindowCenter => "WINDOW_CENTER_FAILED",
+            SystemCommandKind.WindowTopmostOn => "WINDOW_TOPMOST_ON_FAILED",
+            SystemCommandKind.WindowTopmostOff => "WINDOW_TOPMOST_OFF_FAILED",
             _ => "WINDOW_MOVE_MONITOR_FAILED",
         };
         _logWarn(failLog + " " + name + ": " + (result.Detail ?? result.Outcome.ToString()));
@@ -770,8 +998,17 @@ internal sealed class SystemCommandExecutor
                 Record("Couldn't change that window", false, result.Detail);
                 break;
             default:
-                _notify(active ? "I couldn't change the active window." : "I found " + name + " but couldn't change its window.");
-                Record("Couldn't change " + name, false, result.Detail);
+                if (kind is SystemCommandKind.WindowCenter or SystemCommandKind.WindowTopmostOn or SystemCommandKind.WindowTopmostOff)
+                {
+                    var verb = kind == SystemCommandKind.WindowCenter ? "centre" : kind == SystemCommandKind.WindowTopmostOn ? "pin" : "unpin";
+                    _notify(active ? "I couldn't " + verb + " the active window." : "I found " + name + " but couldn't " + verb + " its window.");
+                    Record("Couldn't " + verb + " " + name, false, result.Detail);
+                }
+                else
+                {
+                    _notify(active ? "I couldn't change the active window." : "I found " + name + " but couldn't change its window.");
+                    Record("Couldn't change " + name, false, result.Detail);
+                }
                 break;
         }
     }
@@ -800,6 +1037,21 @@ internal sealed class SystemCommandExecutor
                 Record("Snapped " + name + " " + side + (active ? " (active)" : string.Empty), true);
                 break;
             }
+            case SystemCommandKind.WindowCenter:
+                _logInfo("WINDOW_CENTER " + name + " (" + scope + ")");
+                _notify("Centered " + name + ".");
+                Record("Centered " + name + " (" + scope + ")", true);
+                break;
+            case SystemCommandKind.WindowTopmostOn:
+                _logInfo("WINDOW_TOPMOST_ON " + name + " (" + scope + ")");
+                _notify("Pinned " + name + " on top.");
+                Record("Pinned " + name + " on top (" + scope + ")", true);
+                break;
+            case SystemCommandKind.WindowTopmostOff:
+                _logInfo("WINDOW_TOPMOST_OFF " + name + " (" + scope + ")");
+                _notify("Unpinned " + name + ".");
+                Record("Unpinned " + name + " (" + scope + ")", true);
+                break;
             default:
             {
                 var where = monitorNumber > 0

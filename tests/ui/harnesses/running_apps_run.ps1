@@ -18,6 +18,8 @@ public static class HexRunAppsCap {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     public static int[] GetRect(IntPtr hWnd) { RECT r; if (!GetWindowRect(hWnd, out r)) return new int[4]; return new[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top }; }
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+    public static bool IsTopmost(IntPtr hWnd) { return (GetWindowLongPtr(hWnd, -20).ToInt64() & 8L) != 0; }
     public static IntPtr FindWindow(int processId, string title) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
@@ -109,6 +111,11 @@ $form.ShowInTaskbar = $false
     $scenario = @{
         name = "running-apps"
         sessions = @(
+            @{ name = "screenshot-scheduled"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc take a screenshot in 1 second"; tentative = "" }); finishTranscript = "hey pc take a screenshot in 1 second"; durationMs = 800 },
+            @{ name = "screenshot-all-monitors"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc take a screenshot of all monitors"; tentative = "" }); finishTranscript = "hey pc take a screenshot of all monitors"; durationMs = 800 },
+            @{ name = "window-center"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc center fake window"; tentative = "" }); finishTranscript = "hey pc center fake window"; durationMs = 800 },
+            @{ name = "window-topmost-on"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc keep fake window on top"; tentative = "" }); finishTranscript = "hey pc keep fake window on top"; durationMs = 800 },
+            @{ name = "window-topmost-off"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc unpin fake window"; tentative = "" }); finishTranscript = "hey pc unpin fake window"; durationMs = 800 },
             @{ name = "window-maximize"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc maximize fake window"; tentative = "" }); finishTranscript = "hey pc maximize fake window"; durationMs = 800 },
             @{ name = "window-restore"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc restore fake window"; tentative = "" }); finishTranscript = "hey pc restore fake window"; durationMs = 800 },
             @{ name = "window-snap-left"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc snap fake window left"; tentative = "" }); finishTranscript = "hey pc snap fake window left"; durationMs = 800 },
@@ -148,6 +155,9 @@ $form.ShowInTaskbar = $false
     $env:HEXVOICE_E2E_SKIP_LOADING = "1"
     $env:HEXVOICE_E2E_RUNNING_APPS = $runningAppsJson
     $env:HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN = "1"
+    $shotDir = Join-Path $root "screenshots"
+    New-Item -ItemType Directory -Force -Path $shotDir | Out-Null
+    $env:HEXVOICE_E2E_SCREENSHOT_DIR = $shotDir
     foreach ($k in @("HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_LEVEL_FAKE", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
 
     $serverArgs = @($UiFakeApi, "--discovery", $discovery, "--calls", $calls, "--events", $events, "--scenario", $scenarioPath)
@@ -171,9 +181,27 @@ $form.ShowInTaskbar = $false
     $snapRightChecked = $false; $snapRightOk = $false; $snapRightDetail = ""
     $moveChecked = $false; $preMoveScreen = -1; $postMoveScreen = -1
     $screenNames = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { $_.DeviceName })
-    $deadline = (Get-Date).AddSeconds(120)
+    $preCenter = [HexRunAppsCap]::GetRect($winHwnd)
+    $centerChecked = $false; $centerOk = $false; $centerDetail = ""
+    $topmostOnChecked = $false; $topmostOnOk = $false
+    $topmostOffChecked = $false; $topmostOffOk = $false
+    $allShotChecked = $false; $allShotPath = ""; $allShotDetail = ""
+    $scheduledChecked = $false; $scheduledPath = ""; $scheduledDetail = ""
+    $deadline = (Get-Date).AddSeconds(150)
     while ((Get-Date) -lt $deadline) {
         $logtext = Read-Log
+        if (-not $centerChecked -and $logtext -match "WINDOW_CENTER Fake Window") {
+            Start-Sleep -Milliseconds 200
+            $cwa = [System.Windows.Forms.Screen]::FromHandle($winHwnd).WorkingArea
+            $crect = [HexRunAppsCap]::GetRect($winHwnd)
+            $centerOk = ([Math]::Abs(($crect[0] + $crect[2] / 2) - ($cwa.Left + $cwa.Width / 2)) -le 3) -and ([Math]::Abs(($crect[1] + $crect[3] / 2) - ($cwa.Top + $cwa.Height / 2)) -le 3) -and ($crect[2] -eq $preCenter[2]) -and ($crect[3] -eq $preCenter[3])
+            $centerDetail = "pre=" + ($preCenter -join ",") + " actual=" + ($crect -join ",") + " wa=" + $cwa.Left + "," + $cwa.Top + "," + $cwa.Width + "," + $cwa.Height
+            $centerChecked = $true
+        }
+        if (-not $topmostOnChecked -and $logtext -match "WINDOW_TOPMOST_ON Fake Window") { Start-Sleep -Milliseconds 180; $topmostOnOk = [HexRunAppsCap]::IsTopmost($winHwnd); $topmostOnChecked = $true }
+        if (-not $topmostOffChecked -and $logtext -match "WINDOW_TOPMOST_OFF Fake Window") { Start-Sleep -Milliseconds 180; $topmostOffOk = [HexRunAppsCap]::IsTopmost($winHwnd); $topmostOffChecked = $true }
+        if (-not $allShotChecked -and $logtext -match "SCREENSHOT_SAVED monitors=all ([^\r\n]+\.png)") { $allShotPath = $Matches[1].Trim(); Start-Sleep -Milliseconds 150; $allShotChecked = (Test-Path -LiteralPath $allShotPath); $allShotDetail = $allShotPath }
+        if (-not $scheduledChecked -and $logtext -match "(?s)SCREENSHOT_TIMER_FIRED seconds=1.*?SCREENSHOT_SAVED (?!monitors=all)([^\r\n]+\.png)") { $scheduledPath = $Matches[1].Trim(); Start-Sleep -Milliseconds 150; $scheduledChecked = (Test-Path -LiteralPath $scheduledPath); $scheduledDetail = $scheduledPath }
         if ($null -eq $maxZoomed -and $logtext -match "WINDOW_MAXIMIZE Fake Window") { Start-Sleep -Milliseconds 180; $maxZoomed = [HexRunAppsCap]::IsZoomed($winHwnd) }
         if ($null -eq $restoreZoomed -and $logtext -match "WINDOW_RESTORE Fake Window") { Start-Sleep -Milliseconds 180; $restoreZoomed = [HexRunAppsCap]::IsZoomed($winHwnd) }
         if (-not $snapLeftChecked -and $logtext -match "WINDOW_SNAP_LEFT Fake Window") {
@@ -215,7 +243,8 @@ $form.ShowInTaskbar = $false
             }
         }
         $allWindowSamples = ($null -ne $maxZoomed) -and ($null -ne $restoreZoomed) -and $snapLeftChecked -and $snapRightChecked -and $moveChecked
-        if ($allWindowSamples -and ($logtext -match "FOCUS_RUNNING Fake Note") -and ($logtext -match "MINIMIZE_RUNNING Fake Window") -and ($logtext -match "CLOSE_RUNNING Fake Note")) { break }
+        $extrasDone = $centerChecked -and $topmostOnChecked -and $topmostOffChecked -and $allShotChecked -and $scheduledChecked
+        if ($extrasDone -and $allWindowSamples -and ($logtext -match "FOCUS_RUNNING Fake Note") -and ($logtext -match "MINIMIZE_RUNNING Fake Window") -and ($logtext -match "CLOSE_RUNNING Fake Note")) { break }
         if ($proc.HasExited) { break }
         Start-Sleep -Milliseconds 120
     }
@@ -223,6 +252,13 @@ $form.ShowInTaskbar = $false
     $logtext = Read-Log
 
     Check "app stayed running during scenario" (-not $proc.HasExited) ("exit=" + $(if ($proc.HasExited) { $proc.ExitCode } else { "running" }))
+    $shotPrefix = $shotDir.TrimEnd("\") + "\"
+    Check "center fake window -> centred on working area, size preserved" $centerOk $centerDetail
+    Check "keep fake window on top -> WS_EX_TOPMOST true" ($topmostOnOk -eq $true) ("topmost=" + $topmostOnOk)
+    Check "unpin fake window -> WS_EX_TOPMOST false" ($topmostOffOk -eq $false) ("topmost=" + $topmostOffOk)
+    Check "all-monitors screenshot saved in isolated folder" ($allShotChecked -and $allShotPath.StartsWith($shotPrefix, [System.StringComparison]::OrdinalIgnoreCase)) $allShotDetail
+    Check "scheduled screenshot fired and saved in isolated folder" ($scheduledChecked -and $scheduledPath.StartsWith($shotPrefix, [System.StringComparison]::OrdinalIgnoreCase) -and ($logtext -match "SCREENSHOT_TIMER_FIRED seconds=1") -and ($logtext -match "SCREENSHOT_SCHEDULED seconds=1")) $scheduledDetail
+    Check "center/topmost logs present" (($logtext -match "WINDOW_CENTER Fake Window") -and ($logtext -match "WINDOW_TOPMOST_ON Fake Window") -and ($logtext -match "WINDOW_TOPMOST_OFF Fake Window")) ([regex]::Matches($logtext, "WINDOW_(CENTER|TOPMOST)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 5)
     Check "maximize fake window -> IsZoomed true" ($maxZoomed -eq $true) ("isZoomed=" + $maxZoomed)
     Check "restore fake window -> IsZoomed false" ($restoreZoomed -eq $false) ("isZoomed=" + $restoreZoomed)
     Check "snap left matches working-area left half" $snapLeftOk $snapLeftDetail
