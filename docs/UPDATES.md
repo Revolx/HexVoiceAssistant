@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.27.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.28.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -59,9 +59,11 @@ Once verified, the version card turns green and says **Update vX.Y.Z is ready**.
 
 Windows locks a running executable, so the app cannot replace its own EXE in place. The update helper waits for the app to exit, then replaces it.
 
+**Updates stay in place (0.28.0 guarantee):** the helper replaces only the existing `HexVoiceAssistant.exe` inside your current install folder (usually `%LOCALAPPDATA%\Programs\HexVoiceAssistant`). It does not move the install, switch folders, or rewrite the install-location pointer, Start Menu/Desktop shortcuts, settings or command data.
+
 - **Minimize to system tray when closed is on (the default):** closing the window hides the app to the tray and shows a balloon that the update is ready. There is no prompt. Use **Exit** from the tray to fully exit and install the update, or **Restart to update**. Closing the window does not install it.
 - **Minimize to system tray when closed is off:** closing the window fully exits, stopping the assistant and launching the install-on-exit helper.
-- **Manual update actions are disabled while the assistant is running.** Stop the assistant (Home or tray) before checking for or applying an update. The note changes to "Stop the assistant to check for updates." An automatic launch download may still run while the assistant is active and does not interrupt listening; applying the update by exiting stops the assistant first.
+- **You can check for updates while the assistant is running (0.28.0).** **Check for updates** and the tray item stay enabled while Hands-free or push-to-talk is active and again after *"You are up to date"*, so you can recheck as often as you like without interrupting listening. Manual checks and downloads run in the background like launch checks. Only applying the update (**Restart to update**) still needs the assistant stopped, or use **Exit** to install the ready update; the Updates note now says you can check while running, and **Uninstall** still asks you to stop first.
 - **If the update cannot be applied at exit,** the failure is logged (there is no popup) and the update is offered again on the next launch when launch checks are enabled, or via **Check for updates**.
 - **If the updated app carries a changed license,** it shows the license agreement once before continuing. If the license text is unchanged, no new consent is required.
 
@@ -94,7 +96,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.27.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.27.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.27.0.0** and ProductVersion **0.27.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.28.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.28.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.28.0.0** and ProductVersion **0.28.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -116,15 +118,15 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.27.0",
-  "title": "Voice controls for media, volume and power - plus a mic-reactive speech bubble",
+  "version": "0.28.0",
+  "title": "Clean startup and smoother resizing, update checks while listening, and minimize/hide apps",
   "changes": [
-    "Built-in media controls (play/pause, next/skip, previous, stop, Play Spotify), system volume (up/down 10%, mute/unmute, exact set), confirmed power controls (sleep, sign out, restart, shut down with 5-second countdown and cancel shutdown), a Voice controls card on the Commands page, and a speech bubble animated by live microphone levels - all deterministic, no local AI needed.",
+    "Clean startup loading swap and smooth window resizing/maximizing, Check for updates while the assistant is running or up to date (in-place update, no path change), and Minimize/Hide <app> voice commands - plus the built-in media/volume/power controls, Voice controls card and mic-reactive bubble.",
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.27.0 release notes](#0270-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. The full list for the current release is also summarised under [0.28.0 release notes](#0280-release-notes).
 
 ### How the app decides what to show
 
@@ -145,8 +147,21 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.28.0 release notes
+
+**0.28.0 — current release**
+
+- **No more garbled/white startup frame.** The first visible frame is now the clean dark **Getting things ready** loading screen: during loading the main window temporarily uses `WS_EX_COMPOSITED` (removed right after the reveal), and the loading view stays covering while the workspace is built. The swap is atomic — after building, redraw is frozen, the loading view is removed, the whole tree is invalidated and painted synchronously (`RedrawWindow` with `ALLCHILDREN | UPDATENOW`), then the temporary composited style is dropped. Hidden-page prelayout is kept out of the reveal (deferred until after the first real frame has settled) so its ~1 s first Commands warm-up cannot stutter the newly shown UI. Visible-probe before: first frame solid white; after: every frame clean loading/dark → complete dark UI (45–115 frames sampled, no white/garble/partial frames).
+- **Smooth window resizing, maximizing and windowed↔full-screen transitions.** `page.Resize` no longer runs a full auto-fit layout on every WM_SIZE. Resize events are coalesced: during a drag the visible page does a throttled cheap width preview (stretch children + page layout + scroll range, max ~10/s), one accurate auto-fit layout runs after ~90 ms idle, and `ResizeEnd` flushes it immediately; maximize/restore uses the settle path. Preview invalidates the page cache width — fixing a real quick maximize→restore stale-cache overflow. Hidden-page prelayout is cancelled during a drag and restarted 350 ms after the final layout; handles are warmed in budgeted 12 ms slices before the visible-toggle measuring pass (Hands-free prelayout 412→~153 ms, Appearance 103→~51, Settings 206→~88, Updates 79→~31; Commands first warm remains ~1.1–1.3 s and is deferred). Measured on this VM: 40 drag steps 1080→1600 went from **39 accurate layouts / 41 MoveWindow calls 6360 ms (max 409)** to **1 accurate layout + 11–13 previews, 790–1100 ms (max 68–90)**, 0 prelayout ticks during drag; final layout verified at 980/1080/1600 (single column) and 1920 (two-column, full page fits) with no horizontal overflow and scroll position kept; maximize/restore 1 accurate + 1 preview, quick max→restore 1 accurate (~3 ms). No borderless full-screen mode exists; maximize/restore + 1920-wide are covered.
+- **Check for updates while the assistant is running — and when already up to date.** `Check for updates` (Updates page and tray) is now enabled while Hands-free/push-to-talk is active, and re-enables after *"You are up to date"* so you can check again as often as you like without stopping listening. `CheckForUpdatesAsync` no longer returns early when the assistant is active; the check/download runs in the background exactly like the launch check and never stops/restarts listening. Only **Restart to update** still needs the assistant stopped or the app exited (if reached while pending+active it explains this). The Updates note now reads *"You can check for updates while the assistant is running. Updates are downloaded from GitHub Releases and verified before they run."*; Uninstall still requires stopping first. New `update_check_run` harness (loopback 404 feed, installed-mode, hands-free active) verifies enabled button, up-to-date status, listening undisturbed, recheck and uninstall restriction (17 checks).
+- **Minimize / hide a named app.** **Minimize `<app>`**, **Minimise `<app>`** or **Hide `<app>`** (e.g. *Minimize Spotify*, *Hide Discord*) resolves a mapped app or a currently running window (same normalized matching/ambiguity/shell/system exclusions as open/close) and minimizes its best visible window via `ShowWindow(SW_MINIMIZE)` — **no confirmation**, no launch if it is not running, only that window. History/log: `Minimized <display> (running)` / `MINIMIZE_RUNNING`; not-running / ambiguous / failure get clear messages. Existing **minimize all**, **minimize this window**, **hide this window**, Show desktop, close/open/lock are unchanged. The Commands-page Voice controls card now lists **Minimize `<app>`** and **Hide `<app>`** in the Apps group. Tests: +48 parser/catalog unit tests; `running_apps_run` 12→19 with a real quiet WinForms helper window (`IsIconic` true, no dialog, no failure logs, history).
+- **Updates stay in place.** The update helper replaces only `HexVoiceAssistant.exe` inside the existing install folder; the install path, `install-location.txt`, Start Menu shortcut, settings and command mappings are not moved or rewritten. 0.28.0 adds a real old→new in-app update check that also asserts the install path and pointer are unchanged.
+- **Tests (0.28.0):** unit **1911 → 1959** (+48); quiet full suite **639 → 700 checks / 18 harnesses** (core 592 + extended 108): commands 105, microphone 49, ui_run **77**, custom_theme 69, speech_bubble 39, volume_history 16, audio_info 27, hotkey_guard 132, scrollbar 10, whats_new 12, quiet_polish 20, **resize_perf_run 36 (new, core)**, state 22, e2e 28, watchdog 7, **update_check_run 17 (new, extended)**, running_apps **19**, system_actions 15. Build 0 warnings/errors. Limits: resize drag is emulated via MoveWindow + posted WM_ENTER/EXITSIZEMOVE in quiet mode (not a real mouse drag on a visible desktop); startup/resize timings measured with HEXVOICE_E2E_TIMING=1 on this VM; WS_EX_COMPOSITED only during startup loading; 96 DPI; Commands first prelayout remains heavy and is deferred; full-borderless fullscreen not implemented/covered.
+- **Unchanged:** media/volume/power controls, Voice controls card (now with Minimize/Hide chips), mic-reactive bubble, command editor, running-app open/close, wake diagnostics, overlays, Hex hand-off hotfix, 0.24.0 endpoint/bubble features, themes/icons/mic monitor, license/fingerprint, SmartScreen unsigned.
+
 ## 0.27.0 release notes
 
+**0.27.0 — previous release**
 **0.27.0 — current release**
 
 - **Media and app control — deterministic, no local AI.** Built-in phrases: **Play**, **Resume**, **Pause**, **Play/pause**, **Play music**, **Pause music** → Windows Play/Pause media key; **Next song / Skip song / Skip track / Next**, **Previous song / Previous track / Last song**, **Stop music / Stop media** → Next/Previous/Stop media keys. **Play Spotify** / **Play <app>** (and **Pause Spotify** / **Pause <app>**) resolves the app from commands, a running window, or Start Menu/Store, focuses or launches it, waits for its window, then sends Play/Pause — if the app cannot be resolved/focused or its window is not ready, it says so and **never sends a blind media key**. No song search, no LLM, no network; the phrases are a local regex parser plus standard Windows keys. Play/Pause mapping is via `Commands/SystemCommandParser` + `Services/SystemCommandExecutor`; media key send in `NativeMethods.SendMediaKey`.
@@ -318,15 +333,15 @@ Earlier release milestones are summarised in [Releases](RELEASES.md#release-hist
 
 **No update is offered**
 
-- Confirm the running version on **Updates**. v0.27.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
-- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.27.1 is offered to a 0.27.0 app; v0.27.0 is not.
+- Confirm the running version on **Updates**. v0.28.0 is the current release; v0.6.0 was the initial release. Pushing to main alone does not publish a release.
+- Only a published, non-draft, non-prerelease release with a valid version tag and a strictly newer version is offered. For example, v0.28.1 is offered to a 0.28.0 app; v0.28.0 is not.
 - If the launch check is disabled, use **Updates → Check for updates** manually.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (SHA256SUMS.txt or the GitHub asset digest). If the EXE or checksum is missing, the check reports an update error.
 - A network failure or GitHub rate limit (HTTP 403) is reported in the version card. Try again later.
 
 **Update actions are disabled or an update will not apply**
 
-- Manual update actions are disabled while the assistant is running. Stop the assistant, then check for or apply updates. Automatic launch downloads may continue while listening.
+- **Check for updates works while listening (0.28.0); Restart to update needs the assistant stopped** (or exit the app to install a ready update). Uninstall still requires stopping the assistant.
 - In-app update installation works only for the installed copy, not --portable. In portable mode, download a newer release manually.
 - Handle errors with **Try again** or **Dismiss** in the version card. If the card says the updater could not start, the staged file is kept; choose **Restart to update** or **Check for updates** to retry. Details are in the activity log (%LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log).
 - If **Check for updates** finds that the staged update is no longer in %TEMP%, it says so and downloads it again. Cancelled downloads also require a fresh check.

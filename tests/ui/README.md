@@ -50,13 +50,13 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 
 ## Suites
 
-### Core (default, quiet) — 11 harnesses
+### Core (default, quiet) — 12 harnesses
 
 | Harness | Covers |
 | --- | --- |
-| `commands_run` | Commands page: search, real app icons + built-in glyph resolution, read-only **Voice controls** reference card (Media / Volume / Power / Apps phrases, no-AI note, power confirmations), modal Add/Edit command editor (sectioned layout, header naming the command, category chips + grouped All sections, List/Compact icon-tile app picker, Cancel/Escape, owner-monitor centering); add/edit/remove, restore defaults, corrupt-file recovery |
+| `commands_run` | Commands page: search, real app icons + built-in glyph resolution, read-only **Voice controls** reference card (Media / Volume / Power / Apps phrases incl. Minimize/Hide `<app>`, no-AI note, power confirmations), modal Add/Edit command editor (sectioned layout, header naming the command, category chips + grouped All sections, List/Compact icon-tile app picker, Cancel/Escape, owner-monitor centering); add/edit/remove, restore defaults, corrupt-file recovery |
 | `microphone_run` | Hands-free microphone picker, consent, fake hear-yourself recording/playback with live dBFS input/playback monitor, Pause/Resume/Stop, controls disabled while active |
-| `ui_run` | Main window, navigation, consent, start/stop, phrases/grace slider (UIA RangeValue + keyboard steps; 500 ms default), short-wake tip (visible for `test`, absent for two-word, reset clears), settings hints, hands-free/PTT states (no overlay while waiting), clickable Microphone header chip, wide two-column layout |
+| `ui_run` | Main window, navigation, consent, start/stop, phrases/grace slider (UIA RangeValue + keyboard steps; 500 ms default), short-wake tip (visible for `test`, absent for two-word, reset clears), settings hints, hands-free/PTT states (no overlay while waiting), update hint/enable state (new running-allowed note; portable stays installed-only), clickable Microphone header chip, wide two-column layout |
 | `speech_bubble_run` | Triggered Hex-style speech bubble (mic-reactive dot scope) + wake diagnostics (3 sessions): ambient `hello there` → discarded/log-only with no diagnostic on Home or Hands-free; near-miss `tests hello there` (wake `test`) → Hands-free-only diagnostic with HH:mm:ss, Home stays normal, no pre-wake text in UIA/log, replaced by wake confirmation; wake `test open example app` → hidden while waiting, compact 460×46 capsule, dot-scope animation follows mic levels: fake-API wake session alternates quiet (-60 dBFS) and loud (-10 dBFS) Recording; event-synced captures assert quiet calm dots vs loud brighter/larger/more-lit waves (39 checks; load-calibrated thresholds), animation between loud frames, off-screen, fades/hides, command ran, no compact wave in default mode; short-wake tip visible and notices clear |
 | `volume_history_run` | Hands-free fake-API run: wake/command/silence, compact wave only while triggered (hidden while waiting; speech bubble absent in compact mode), Start Menu fallback, Home history |
 | `audio_info_run` | "How hands-free handles audio" dialog (Close-only) and consent flow in off/busy/already-on states |
@@ -64,6 +64,7 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `scrollbar_run` | Themed page and installed-apps scrollbars (track clicks); all command rows inline, no nested command-list scrollbar, page scroll reveals lower rows and Add command |
 | `custom_theme_run` | Appearance: 8 themes incl. Custom; colour wheel picker (hex, invalid input, keyboard), single/gradient colours, Dark/Light base, persistence after restart, palette pixel checks |
 | `whats_new_run` | What's new summaries after updates, skipped versions, manual reopening, older `LastRunVersion` |
+| `resize_perf_run` | Smooth resize / maximize / restore: startup warm-up in budgeted slices; 40-step drag coalesced to previews + one accurate layout + ResizeEnd flush; 0 prelayout ticks during drag; UIA geometry/order/no horizontal overflow and final layout at 980/1080/1600/1920; scroll sanity; quick maximize→restore no stale cache overflow; deferred prelayout restarted; timing from `HEXVOICE_E2E_TIMING`; screenshots |
 | `quiet_polish_run` | Loading view + hold, quiet window properties (off-screen, no taskbar button, no focus steal), mic preload, Save phrases visible at 980/1080/1920 |
 
 ### Extended (quiet; `-Suite full`)
@@ -73,7 +74,8 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `state_run` (PS) | Assistant lifecycle against the fake API: stale consent, PTT default, unavailable local API |
 | `e2e_run.py` | Hands-free end-to-end wake/command/silence/stop scenarios, marker execution, log privacy checks |
 | `watchdog_run.py` | Stalled-model partial watchdog error, single error and cancel |
-| `running_apps_run` (PS) | Running-app support via deterministic `HEXVOICE_E2E_RUNNING_APPS` fixture + harmless ping helper: `open` focuses the existing window, `switch to` alias, `close` asks and closes the matched app, no duplicate launch/Start Menu fallback, Home history/log checks |
+| `running_apps_run` (PS) | Running-app support via deterministic `HEXVOICE_E2E_RUNNING_APPS` fixture + harmless ping helper + real quiet WinForms helper window: `open` focuses the existing window, `switch to` alias, `close` asks and closes the matched app, `minimize fake window`/`hide` sets `IsIconic(hwnd)` true with no dialog/launch, no duplicate launch/Start Menu fallback, Home history/log checks |
+| `update_check_run` (PS) | Installed-mode temp copy + loopback 404 update feed + fake API + hands-free active: Check for updates enabled while active and after up-to-date, click → up to date → enabled again; listening undisturbed (no stop/cancel); recheck works; uninstall still requires stopping |
 | `system_actions_run` (PS) | Built-in deterministic media/volume/system controls with `HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1` + a running-app Spotify fixture: volume up / exact set 30 / mute, next track, play Spotify focus + PlayPause, screenshot, shut-down dialog Cancel then Confirm, cancel shutdown, restart / sleep / sign-out confirmations, dry-run/action logs and Home history (no real keys, volume or power calls) |
 
 ### Interactive / VM only — never in the default core suite

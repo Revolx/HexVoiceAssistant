@@ -176,7 +176,7 @@ try {
         "Play / Pause", "Next song", "Skip song", "Previous song", "Stop music", "Play Spotify",
         "Volume up", "Volume down", "Mute", "Unmute", "Set volume to 40%",
         "Lock", "Sleep", "Sign out", "Restart", "Shut down", "Cancel shutdown",
-        "Switch to <app>", "Focus <app>", "Go to <app>", "Close <app>", "Open <app>"
+        "Switch to <app>", "Focus <app>", "Go to <app>", "Close <app>", "Open <app>", "Minimize <app>", "Hide <app>"
     )
     $missingPhrases = @(); foreach($phrase in $voicePhrases){ if(-not $textNames.Contains($phrase)){ $missingPhrases += $phrase } }
     Check "Voice controls lists every media, volume, power and app phrase as real text" ($missingPhrases.Count -eq 0) ("missing=" + ($missingPhrases -join " | "))

@@ -346,7 +346,9 @@ internal sealed partial class MainForm : Form
             RevealBuiltInterface();
             RunPostShowStartup();
             // Warm the hidden pages once the first real frame is on screen (after this paint turn).
-            BeginInvoke(new Action(() => { if (!IsDisposed && _interfaceReady) SchedulePagePrelayout(); }));
+            // Warm the hidden pages only after the first real frame has had time to settle: the first warm-up of the
+            // Commands page is still ~1 s, so starting it 40 ms after the reveal would stutter the freshly shown UI.
+            BeginInvoke(new Action(() => { if (!IsDisposed && _interfaceReady) DeferPrelayoutAfterResize(); }));
         }
         catch (Exception ex)
         {
