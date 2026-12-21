@@ -179,11 +179,13 @@ try {
         "Switch to <app>", "Focus <app>", "Go to <app>", "Minimize <app>", "Hide <app>", "Close <app>", "Open <app>",
         "Maximize <app>", "Restore <app>", "Snap <app> left", "Snap <app> right", "Center <app>", "Pin <app> on top", "Unpin <app>", "Move <app> to the next monitor",
         "Open Bluetooth settings", "Open display settings", "Open Documents", "Open Recycle Bin", "Empty Recycle Bin", "What time is it?", "How much disk space is left?", "System status", "Set a timer for 5 minutes", "Cancel timer",
+        "What's my GPU?", "GPU usage", "What's using my CPU?", "How many processes are running?", "List my drives", "How much RAM do I have?",
         "Take a screenshot", "Screenshot in 5 seconds", "Screenshot all monitors", "Copy screenshot to clipboard", "Cancel screenshot", "ShareX screenshot",
         "What is 12 times 8?", "What's 20% of 80?", "Calculate (12 + 8) * 3", "Google <query>", "YouTube <query>", "Open PowerShell", "Open Notepad", "Open Task Scheduler", "Open Terminal"
     )
     $missingPhrases = @(); foreach($phrase in $voicePhrases){ if(-not $textNames.Contains($phrase)){ $missingPhrases += $phrase } }
     Check "Voice controls lists every short phrase as real text" ($missingPhrases.Count -eq 0) ("missing=" + ($missingPhrases -join " | "))
+    Check "Voice controls phrase list is 71 items (System & info grew from 10 to 16)" ($voicePhrases.Count -eq 71 -and @($voicePhrases | Select-Object -Unique).Count -eq 71) ("count=" + $voicePhrases.Count + " unique=" + @($voicePhrases | Select-Object -Unique).Count)
     $notes = @{
         media = $false; volume = $false; power = $false; apps = $false; windows = $false; system = $false; screenshots = $false; utilities = $false
     }
@@ -194,7 +196,7 @@ try {
         if($tn -match "confirm first" -and $tn -match "Lock is immediate"){ $notes.power = $true }
         if($tn -match "Running apps by name" -and $tn -match "Close asks first"){ $notes.apps = $true }
         if($tn -match "Same words with .this window." -and $tn -match "active window"){ $notes.windows = $true }
-        if($tn -match "Settings pages, folders, info and timers" -and $tn -match "never logged"){ $notes.system = $true }
+        if($tn -match "Settings pages, folders, GPU/process/drive info and timers" -and $tn -match "never logged"){ $notes.system = $true }
         if($tn -match "Take a screenshot asks what to capture" -and $tn -match "ShareX"){ $notes.screenshots = $true }
         if($tn -match "Calculator" -and $tn -match "Google/YouTube opens your browser"){ $notes.utilities = $true }
         if($tn.Length -gt 90 -and $tn -match "command|voice|phrase"){ $compactNotes++ }

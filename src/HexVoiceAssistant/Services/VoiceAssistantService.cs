@@ -750,6 +750,21 @@ public sealed class VoiceAssistantService : IDisposable
             return;
         }
 
+        // Built-in System dashboard voice readouts: GPU/GPU usage/VRAM, top CPU & memory, process count, all drives,
+        // RAM and motherboard. Deterministic and local; runs after the timer/system/info branches so existing
+        // "what CPU do I have?", "CPU usage" and disk-space readouts keep their SystemCommandParser handler, and
+        // before calculator/web-search/catalog fallbacks. Activity log carries only kind + ok metadata (never values).
+        if (SystemVoiceInfoParser.TryParse(transcript, out var systemVoiceKind))
+        {
+            var voiceInfo = new SystemVoiceInfoService();
+            var voiceInfoResult = await voiceInfo.ReadAsync(systemVoiceKind, token).ConfigureAwait(false);
+            AppLog.Info(SystemVoiceInfoService.LogName + " kind=" + SystemVoiceInfoService.LogKey(systemVoiceKind) + " ok=" + (voiceInfoResult.Success ? "true" : "false"));
+            Notify(voiceInfoResult.Message);
+            Record(voiceInfoResult.Message, voiceInfoResult.Success);
+            return;
+        }
+
+        // Built-in offline utility commands: calculator readouts and web search. They run after the timer/system/
         // Built-in offline utility commands: calculator readouts and web search. They run after the timer/system/
         // info branches (so "what time is it", "what is my IP" and "what is the date" keep their readouts) and
         // before the catalog/Start Menu fallbacks (so "what is 12 times 8" / "google 7zip" win over Unmatched).
