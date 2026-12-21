@@ -1,240 +1,224 @@
 {
   "versions": [
     {
-      "version": "0.31.0",
-      "title": "Monitor brightness and utility commands: calculator, web search, more Windows tools, and System page quick actions",
+      "version": "0.32.0",
+      "title": "System dashboard, screenshot prompt and Settings cleanup",
       "changes": [
-        "Brightness by voice: Brightness up or Brightness down steps the active monitor by 10%, Set brightness to 50% sets an exact level (0-100), and What's my brightness? reads the current value. Uses the monitor's DDC/CI controls, reports unsupported monitors honestly, and never needs a confirmation.",
-        "Calculator by voice: ask What is 12 times 8, What's 20% of 80, How much is 25 plus 17, or calculate (12 + 8) * 3 - decimals, parentheses and division are handled locally, with clear messages for divide-by-zero and invalid sums. Answers appear in the tray notification and Home history.",
-        "Web search by voice: say Google <query>, Search Google for <query>, YouTube <query> or Search YouTube for <query> to open results in your default browser. The activity log records only the provider, never the query text.",
-        "More Windows tools and settings pages: open Windows Terminal, PowerShell, Command Prompt, Notepad, Calculator, Paint, Task Scheduler, Resource Monitor, Computer Management, Performance Monitor, System Information or Disk Cleanup; and open settings for default apps, camera, microphone/location privacy, VPN, proxy, advanced network, recovery, optional features, multitasking, clipboard, developers, sign-in options, accessibility, lock screen or personalization.",
-        "System page: a Brightness row shows the active monitor's level (updated every few seconds, read-only), and a new Quick actions card has buttons for Take a screenshot, Lock PC, Windows settings, Task Manager and Open logs - the same built-in actions as the voice commands. Voice controls card and docs list the new phrases; updates still stay in place in the existing install folder.",
+        "New: live CPU, memory and GPU graphs",
+        "All drives, GPU details and richer About",
+        "New: Task Manager-style process list",
+        "Screenshot prompt with ShareX option",
+        "Settings cleanup, smoother resizing, clearer gradient state"
+      ]
+    },
+    {
+      "version": "0.31.0",
+      "title": "Brightness, calculator and web search",
+      "changes": [
+        "Monitor brightness controls",
+        "New: calculator and web search",
+        "More Windows tools and settings",
+        "System page: brightness and quick actions",
+        "Voice controls and bug fixes"
       ]
     },
     {
       "version": "0.30.0",
-      "title": "Screenshots, window pinning and centering, scheduled power, more system info and a smarter System page",
+      "title": "Screenshots, window extras and system info",
       "changes": [
-        "Screenshots by voice, your way: take a screenshot in 5 seconds (or 1 minute) for a timed capture, take a screenshot of all monitors for one wide image, or copy a screenshot to the clipboard instead of a file. Cancel screenshot cancels a pending delay; the original Take a screenshot still saves the active monitor exactly as before.",
-        "Window extras: center this window (or Center Spotify) to centre it on the current monitor, and keep this window on top / pin this window (or pin Spotify) to keep it above other windows; unpin this window / unpin Spotify turns it off. Existing maximize, full screen, restore, snap, move-monitor and minimize actions are unchanged. Faster repeated window changes and calmer startup: after a width is measured once, returning to it (normal <-> maximized, minimize -> restore -> maximize) reuses the recorded layout instead of re-measuring cards - typically 20-35% faster, with the biggest gains on the System and Hands-free pages. Startup hidden-page warm-up now waits about 1.2 seconds and pauses while you are using the window, so the first seconds after loading stay responsive. Voice controls card, docs and tests are updated; updates still stay in place.",
-        "More power and display control: Turn off the screen turns the monitors off (any key or mouse click wakes them). Shut down in 30 minutes / restart in 1 hour (10 seconds to 24 hours) ask first, run a real countdown, and can be stopped with Cancel shutdown; immediate Sleep / Restart / Shut down / Hibernate are unchanged.",
-        "More system info: What CPU do I have, How much CPU is being used, What version of Windows, What's my computer name, How much disk space is left on D:, and What's my screen resolution answer in the tray notification and Home history (local only; values not logged).",
-        "A smarter System page: CPU usage and your processor now appear under Resources and About this PC, and a live Timers card shows the active timer counting down with a Cancel timer button - no timer shows a hint instead. Timers still update every second only while the page is visible."
+        "Timed, all-monitor and clipboard screenshots",
+        "Center and pin windows",
+        "Turn off screen; scheduled power",
+        "More PC info; System page CPU and timers",
+        "Faster repeat resizes and calmer startup"
       ]
     },
     {
       "version": "0.29.0",
-      "title": "Window control by voice, built-in system tools, timers and a live System page",
+      "title": "Window control, system tools and timers",
       "changes": [
-        "Cleaner minimize, restore and full-screen transitions: maximizing, restoring or coming back from minimized now lays the visible page out immediately before it is shown, so there is no stale narrow frame or stutter. Restoring from the tray or a second launch remembers whether the window was maximized or normal.",
-        "Window management by voice: Maximize or Full screen a named app (Maximize Spotify, Full screen Chrome), Restore Spotify, Snap Spotify left or right, and Move Spotify to the next monitor - the same phrases work with this window for the active window. Existing minimize, hide, minimize all, switch to and close actions are unchanged.",
-        "More built-in system tools: open Windows settings pages by voice (Bluetooth, Wi-Fi/network, display, sound, Windows Update, startup apps, notifications, power and sleep, storage, keyboard, mouse, installed apps, date and time, language, taskbar, privacy) and common folders/tools (Documents, Pictures, Videos, Music, Desktop, home folder, Recycle Bin, Control Panel, Device Manager, Services, Disk Management, Event Viewer). Empty Recycle Bin and Hibernate ask for confirmation first; nothing destructive happens without it.",
-        "System info and timers by voice: What time is it, What is the date, How much disk space is left, How much memory is free, What is my IP address, How long has my PC been running, Battery level (No battery is detected when there is none) and System status. Say Set a timer for 5 minutes (or 30 seconds, 1 hour 30 minutes), Timer status and Cancel timer - the expiry plays a notification sound and adds a Timer finished entry to Home history (timers last for the current session only).",
-        "New live System page: a This PC dashboard with the time and date, uptime, memory use, system drive space, network address, battery when present and About this PC details. It refreshes every second only while the page is visible and has a Refresh now button. Voice controls card and docs list the new Windows, System and Timer phrases; updates still stay in place in the existing install folder.",
-        "Voice controls, media/volume/power commands, minimize/hide apps, the mic-reactive bubble, command editor and Hex hand-off are unchanged; SmartScreen unsigned."
+        "Window management by voice",
+        "More system tools and info",
+        "New: voice timers",
+        "New: System page",
+        "Better minimize, restore and maximize"
       ]
     },
     {
       "version": "0.28.0",
-      "title": "Clean startup and smoother resizing, update checks while listening, and minimize/hide apps",
+      "title": "Cleaner startup, resizing and updates",
       "changes": [
-        "No more garbled loading frame: the Getting things ready screen now stays in front until the complete workspace has been painted, then swaps cleanly to the finished UI instead of exposing half-painted black/white blocks.",
-        "Smoother window resizing, maximizing and windowed-to-full-screen transitions: resize events are coalesced so cards follow the window with a cheap live stretch, one accurate auto-fit layout runs when the drag settles, and hidden-page warm-up is deferred until then. Final layouts stay correct from the 980 px minimum to 1920x1080 and scroll position is kept.",
-        "Check for updates any time: Check for updates (and the tray item) now works while the assistant is running and again after You are up to date - check as often as you like without stopping hands-free listening. Checks and downloads run in the background; Restart to update still needs the assistant stopped or the app exited. Updates stay in place: only HexVoiceAssistant.exe in the existing install folder is replaced; the install path, shortcuts, settings and data do not move.",
-        "Minimize or hide a named app: say Minimize Spotify, Minimise Chrome or Hide Discord to minimize that running window (mapped or matched by name; no confirmation, and nothing is launched if it is not running). Minimize all, minimize this window and hide this window still work as before; the Voice controls card lists Minimize <app> and Hide <app>.",
-        "Voice controls, media/volume/power commands, mic-reactive bubble, command editor, running apps and the Hex hand-off hotfix are unchanged; SmartScreen unsigned."
+        "Cleaner loading screen",
+        "Smoother window resizing",
+        "Update checks while listening",
+        "Minimize or hide apps by voice"
       ]
     },
     {
       "version": "0.27.0",
-      "title": "Voice controls for media, volume and power - plus a mic-reactive speech bubble",
+      "title": "Media, volume and power by voice",
       "changes": [
-        "Built-in media controls, no local AI or setup needed: Play, Pause, Play/pause, Next song / Skip song, Previous song, Stop music. Play Spotify (or Play any app) switches to that app and presses play; the commands use Windows' standard media keys and work offline.",
-        "System volume by voice: Volume up and Volume down in 10% steps, Mute, Unmute, and Set volume to 40% (exact) on the default output device. A clear notification and Home history entry show the new level; no audio is recorded or sent anywhere.",
-        "Power controls that always ask first: Sleep, Sign out, Restart and Shut down (Turn off PC). A themed confirmation warns that unsaved work may be lost; Restart and Shut down wait 5 seconds, and saying Cancel shutdown aborts them. Lock and Show desktop stay as before. Also: Take a screenshot saves the active screen to Pictures\\HexVoiceAssistant.",
-        "A new Voice controls card on the Commands page lists every built-in control (Media, Volume, Power, Apps) so you can discover them. System commands are built into the app - deterministic Windows controls, not a language model; app commands such as Switch to / Focus / Go to app and Close app work on running apps as before.",
-        "The floating speech bubble now visibly follows your microphone: the dot scope draws a live waveform from recent input levels instead of a fixed sine wave - quiet speech leaves a calm flat line, loud speech opens larger lit waves. The compact volume wave and the transcribing/processing shimmer are unchanged."
+        "Media, volume and power by voice",
+        "New: Voice controls card",
+        "Mic-reactive speech bubble"
       ]
     },
     {
       "version": "0.26.0",
-      "title": "Running-app open/close, a proper command editor with app categories, quieter wake hints, and overlays on the right monitor",
+      "title": "Running apps and command editor",
       "changes": [
-        "Open and close apps that are already running: say open <app name> to switch to its existing window, or close <app name> to confirm and close it, matching running window titles, program names and app names - no command mapping needed. switch to, focus and go to also work, and a configured open never launches a duplicate when the app is already open.",
-        "Start Menu fixes: open Roblox now skips stale shortcuts whose target no longer exists and uses the valid Roblox Player shortcut; other apps with an old shortcut version benefit from the same candidate-aware fallback.",
-        "The command editor is now a full 960x820 modal window, centred on the monitor where the main window is, with a clear EDITING COMMAND header, app icon, section cards and polished styling; Edit opens this new window rather than an inline form. The app picker gains category chips (All, Browsers, Communication, Games, Media, Productivity, Utilities, Other) with grouped counts and a List / Compact view toggle (4-column icon grid). Search and categories combine; both views are keyboard accessible. Cancel or Escape changes nothing.",
-        "Wake diagnostics are quieter: the Heard speech notice now appears only when an utterance was a likely wake-phrase near miss (for example ref... for rev, or tests... for test), stays 8 seconds and is shown only on the Hands-free page - ordinary ambient speech is log-only and Home status is never overwritten. The wake-phrase confirmation is Hands-free-only too. Same privacy: outcome, wake phrase and time only; never pre-wake words, never logged.",
-        "Floating bubbles now appear on the active monitor: the speech bubble, compact wave and push-to-talk volume bubble follow the foreground window monitor (cursor fallback), so on a second screen the bubble shows there at your chosen corner. Topmost is re-asserted and DPI changes re-fit. No other behaviour changes; SmartScreen unsigned."
+        "Running-app voice controls",
+        "New: full command editor",
+        "Quieter wake diagnostics",
+        "Bubble on the active monitor"
       ]
     },
     {
       "version": "0.25.0",
-      "title": "Faster automatic hands-free ending (0.50 s default) and wake diagnostics",
+      "title": "Faster hands-free ending",
       "changes": [
-        "Hands-free commands end even sooner: the default silence grace is now 0.50 s (was 0.75 s). The 0.25-10 s slider is unchanged, and installs still on the old 0.75 s default move to 0.50 s once; other values are kept. Stop phrase and the 30-second limit are unchanged.",
-        "Wake diagnostics: if speech is heard while waiting for the wake phrase but does not start with it, Hands-free shows a privacy-safe note - e.g. Heard speech, but it did not start with the wake phrase \"test\". Say it first, then your command. (08:18:54) - plus the same in Home status. It clears on the next wake or stop and never shows or logs what was said before the wake phrase.",
-        "When the wake phrase is heard, a brief Wake phrase heard at HH:mm:ss. confirmation appears for a few seconds, replacing any wake-failure note. Results are shown in the morning time format HH:mm:ss.",
-        "Short wake-phrase tip: a single short word such as test or hey now shows a tip under Wake phrase suggesting a distinctive two-word phrase (ordinary speech is more likely to match a short one). Saving is never blocked; two-word phrases such as hey computer show no tip.",
-        "No adaptive early-finish path: Hex live partials do not reliably mark end of utterance, so the 0.50 s default + slider is the tuning. No other changes; license unchanged; SmartScreen unsigned."
+        "Faster hands-free ending",
+        "Wake diagnostics and short-wake tip"
       ]
     },
     {
       "version": "0.24.1",
-      "title": "Hex shortcut hand-off reliability: release recovery, hook re-arm, lone-Alt safety",
+      "title": "Hex shortcut hand-off fixes",
       "changes": [
-        "Hex dictation hand-off no longer waits forever for the shortcut release: while Hex is dictating, the app also checks the physical shortcut keys and Hex's own capture state, so a missed key-up (for example after Hex restarts its keyboard listener) ends the hand-off and hands-free resumes promptly.",
-        "The hand-off hook is re-installed after Hex's HUD is restored or hidden, and swaps above Hex's hook every 250 ms (Hex re-arms its own keyboard hooks on foreground changes), so the next Hex-shortcut press is still seen instead of the shortcut seeming blocked.",
-        "Modifier-only shortcuts now behave like Hex's own: default Left Alt waits until it is held alone, so Alt+Tab, Alt+F4 and other joined chords pass through and do not start a hand-off; a quick lone tap does nothing and opens no menu.",
-        "A watchdog bounds the wait after Hex dictation starts: if nothing brings it back, the hand-off fails safely, logs why, and hands-free resumes. Stop assistant cancels in every stage. No other behavior changes."
+        "Reliable Hex shortcut hand-off",
+        "Lone-Alt and hook re-arm safety"
       ]
     },
     {
       "version": "0.24.0",
-      "title": "Automatic hands-free ending, a Hex-style speech bubble, and Hex's shortcut stays usable",
+      "title": "Automatic ending and speech bubble",
       "changes": [
-        "Hands-free commands now end automatically when you stop speaking: the default silence grace is 0.75 s instead of waiting 3-10 s for a preset. The Silence grace setting is a themed slider from 0.25 s to 10 s in 250 ms steps, so you can raise it if it ever cuts you off. The wake phrase, stop phrase and 30-second limit are unchanged; old preset values are replaced by the new default.",
-        "The permanent hands-free status panel is gone. A compact Hex-style speech bubble (an animated dot scope plus the live caption) fades in only after the wake phrase triggers a command, stays through transcribing and processing, then fades out. Waiting for the wake phrase shows nothing. The compact volume option is also shown only while you are actually speaking.",
-        "Hex's own dictation shortcut now works while Hands-free is on. Pressing it (for example Left Alt / left-option) briefly pauses hands-free, shows Hex's own recording HUD, lets Hex dictate and paste as usual, then resumes Hands-free automatically. Hold mode stops on release; Toggle mode stops on the next press. Stop assistant cancels the hand-off cleanly. The hook ignores injected keys and is not installed in tests.",
-        "No settings reset and license unchanged; SmartScreen is still unsigned."
+        "Automatic hands-free ending",
+        "New: speech bubble overlay",
+        "Hex shortcut works while listening"
       ]
     },
     {
       "version": "0.23.1",
-      "title": "Shortcut fix: push-to-talk and Hex's dictation shortcut stay separate",
+      "title": "Shortcut separation fix",
       "changes": [
-        "Push-to-talk and Hex's own dictation shortcut are never set to the same keys. The same-shortcut sync toggle is gone.",
-        "Hex dictation shortcut is now a separate control in Settings: it shows Hex's current shortcut (for example Left Alt) and lets you change it independently. A shortcut that overlaps push-to-talk is rejected in the capture dialog and again at save, so the two cannot share keys; Use Hex default (Left Alt) restores Hex's default in one click.",
-        "The push-to-talk default is now Ctrl + Alt (either Alt key); the old Ctrl + Left Alt default migrates automatically. Pressing a single key in the capture dialog sets Ctrl + that key (K becomes Ctrl + K); F1-F24 alone still work and multi-key chords use the recorder.",
-        "If an existing install still has the same shortcut in both places, Settings shows a conflict warning and you can fix it with Use Hex default (Left Alt) or by choosing another chord; the guard continues to park conflicts while the assistant runs.",
-        "No other app changes; license unchanged; SmartScreen is still unsigned."
+        "Push-to-talk and Hex shortcuts stay separate",
+        "Ctrl + Alt default; shortcut guards"
       ]
     },
     {
       "version": "0.23.0",
-      "title": "Your shortcut, real app icons, your own colours, and a tidier Hands-free page",
+      "title": "Your shortcut, icons and colours",
       "changes": [
-        "Push-to-talk shortcut is now yours: Settings → Push-to-talk shortcut → Change shortcut captures a new chord (default Ctrl + Left Alt) with Reset to default. Turn on \"Also set Hex's dictation shortcut to this shortcut\" to keep Hex's own shortcut in sync; conflicting Hex shortcuts are still moved aside while the assistant runs and restored on stop.",
-        "Commands show real application icons (Discord, Steam, Chrome, Edge, Notepad, Calculator, VS Code, Task Manager, OP Auto Clicker and more) and meaningful symbols for built-in actions instead of D/E letter tiles. The Add command app picker also shows icons.",
-        "New Custom theme in Appearance: a colour wheel and hex field pick a single accent colour or a two-colour gradient on a Dark or Light base, and the whole app follows it. Ocean, Forest and Blossom remain available.",
-        "The microphone test input meter now uses a dBFS scale so ordinary speech fills the bar (instead of ~2%), and playback uses the same scale. The Hands-free page is tidier: one mode toggle, wake/stop phrases near the top, compact cards, a clickable Microphone off/on header chip that jumps to the Microphone card, and two-column cards on wide or full-screen windows.",
-        "No settings, commands-file, microphone, shortcut or update behavior changes beyond the new options; SmartScreen is still unsigned."
+        "Custom push-to-talk shortcut",
+        "Real app icons",
+        "New: Custom theme",
+        "Tidier Hands-free page"
       ]
     },
     {
       "version": "0.22.1",
-      "title": "The noncommercial license now covers the whole project; changelog moved to the docs",
+      "title": "License update and docs changelog",
       "changes": [
-        "The Hex Voice Assistant Noncommercial License 1.0.0 now applies across the whole project — source code, tests, documentation, release assets, and all releases and distributions — instead of starting from v0.9.0. The MIT exception for v0.8.0 and earlier has been removed from the project documentation.",
-        "Because the license text changed, this first launch after updating shows the updated agreement once and asks you to accept it again. Your settings, commands, microphone, shortcuts and history are unchanged.",
-        "The version-by-version change logs were removed from the README. The full changelog and release notes now live in docs/UPDATES.md, with detailed release history in docs/RELEASES.md; the README links to them.",
-        "No app behavior changes beyond the updated license text; SmartScreen is still unsigned."
+        "License now covers the whole project",
+        "Changelog moved to docs"
       ]
     },
     {
       "version": "0.22.0",
-      "title": "Hear yourself back monitor, every app in Add command, and hands-free that hears you",
+      "title": "Hear-yourself monitor and app list",
       "changes": [
-        "Hear yourself back now has a live visual monitor: the microphone input level while recording and the playback level during playback, plus elapsed time and percent. Pause/Resume and Stop buttons control both recording and playback; nothing is saved or sent.",
-        "Add command now lists every installed app: Start Menu shortcuts plus Microsoft Store apps such as Spotify, with no 60-app cap. Typing filters the full list; picking a Store app fills its shell:AppsFolder launch target, and saying \"open Spotify\" works without adding a command.",
-        "Hands-free now hears commands reliably: \"hey pc\" also matches \"Hey, P.C.\" and \"hey p c\", and when Hex's final fallback transcript drops the wake phrase after live partials woke the session, the command is still used (or the last live caption when the final is empty). Stop phrase, ambient rejection and the 30-second limit are unchanged.",
-        "Cleaner hands-free popups: Hex's own floating recording HUD (the Hex symbol) is hidden while hands-free listens and restored on stop or next launch; start and success tray-notification duplicates are suppressed while the single on-screen bubble is showing. Errors still notify you, and the bubble stays at your chosen position.",
-        "No settings, commands-file, microphone or shortcut format changes; SmartScreen is still unsigned."
+        "Hear-yourself live monitor",
+        "Every installed app in Add command",
+        "Better hands-free wake reliability"
       ]
     },
     {
       "version": "0.21.2",
-      "title": "Dismiss the microphone menu on scroll; quieter grace and toggle",
+      "title": "Microphone menu and grace fixes",
       "changes": [
-        "Scrolling the mouse wheel while the microphone-source menu is open now simply closes the menu — it no longer scrolls the page underneath or moves the menu. Wheel over the popup itself closes it too.",
-        "Home and Hands-free layout tracking is now separate and only considers labels whose text can change geometry: changing silence grace with hands-free on triggers no page layout at all, toggling hands-free does one measure-only pass, and fixed-height status text never triggers layout.",
-        "Reviewed the running app: one self-contained 63 MB EXE, no child processes, four small data files (~20 KB); after 60 page switches, 20 popup open/close cycles, 8 hands-free toggles and 20 pill clicks, handles stayed flat (~392–404), GDI 53→56 and no popup windows were left behind.",
-        "No settings, commands, microphone, shortcut or update behavior changes; SmartScreen is still unsigned."
+        "Mic menu closes on scroll",
+        "Faster grace and toggle updates"
       ]
     },
     {
       "version": "0.21.1",
-      "title": "No more flashes when clicking buttons",
+      "title": "No more click flashes",
       "changes": [
-        "Stopped the full page re-layout that ran on every state refresh: clicking Refresh, the overlay/grace buttons, Save phrases, Check for updates and other actions now updates only what actually changed — the page no longer flashes or looks like it is loading again.",
-        "State refreshes now compare a layout signature first, and a forced relayout measures card heights before touching anything: if nothing moved, the page is not resized or repainted. Buttons are only re-themed when their selected/kind state changes.",
-        "The Updates card now re-lays out the page only when its height actually changes; What's new and download progress still expand as needed.",
-        "No settings, commands, microphone, shortcut or update behavior changes; SmartScreen is still unsigned."
+        "No more button-click flashes",
+        "Faster state refreshes"
       ]
     },
     {
       "version": "0.21.0",
-      "title": "Commands list and search fields, done properly",
+      "title": "Commands list and search",
       "changes": [
-        "The Commands list now shows every command inline on the page — the cramped nested scroll box is gone, and the smooth page scroll handles the list. Rows have a leading glyph, a clearer two-line summary, a soft hover highlight and pill Edit / Remove actions.",
-        "Searching commands is instant: rows are built once and simply filtered as you type, with no disk reads or control rebuilds on each keystroke.",
-        "Search fields are properly designed now: a leading magnifier, a softly tinted custom placeholder, a rounded elevated bar, accent focus ring and a clear × button (plus a keyboard hint) — in Commands and in the command editor's app search.",
-        "No settings, commands, microphone, shortcut or update behavior changes; SmartScreen is still unsigned."
+        "Inline commands list",
+        "New: command search",
+        "Clearer empty states"
       ]
     },
     {
       "version": "0.20.0",
-      "title": "Skydive-inspired polish: custom inputs, instant pages, silky scrolling",
+      "title": "Inputs, pages and scrolling polish",
       "changes": [
-        "The microphone source is now a fully themed rounded dropdown, and every text field (Commands search, wake/stop phrases, the command editor and installer path) matches it — no more native white borders or arrows.",
-        "Pages switch immediately when clicked: layouts are prepared ahead of time and navigation no longer waits on a full repaint.",
-        "Scrolling now glides: the mouse wheel moves the page in short eased steps wherever you point, scrollbar track clicks glide, and dragging stays responsive.",
-        "A Skydive-inspired refresh: calmer near-black surfaces, softer borders, pill-shaped actions and navigation, rounder cards, cleaner headings and a subtle blue accent glow across all seven themes."
+        "Themed input fields",
+        "Instant page switches",
+        "Smooth scrolling"
       ]
     },
     {
       "version": "0.19.1",
-      "title": "No more white flashes",
+      "title": "White flash fixes",
       "changes": [
-        "Fixed the brief white blocks and strips that appeared on Updates while checking for updates or toggling What's new, and when switching pages. Pages now scroll with the themed scrollbar only — a native WinForms scrollbar can no longer flash or leave a white ghost over the dark page.",
-        "The Commands list and installed-apps list now repaint immediately when their own native scrollbar is hidden, so filtering and opening the command editor do not flash either.",
-        "Keeps your scroll position while the page re-fits; no settings, commands, microphone or shortcut changes."
+        "Fixed white scrollbar flashes",
+        "Smoother page reflow"
       ]
     },
     {
       "version": "0.19.0",
-      "title": "Loading screen, smoother microphone dropdown, responsive layout, quieter testing",
+      "title": "Loading screen and responsive layout",
       "changes": [
-        "A brief themed loading view appears when the app opens while the workspace is built, so the first frame no longer shows unthemed text boxes or scrollbars.",
-        "The microphone list preloads in the background and the microphone dropdown opens smoothly and immediately.",
-        "Card heights now fit their content, so Save phrases and other buttons no longer clip at full-screen or other window sizes.",
-        "Automated UI tests can run in a quiet off-screen mode with no taskbar button or focus stealing, so testing no longer takes over the desktop; harnesses and docs are organised under tests/ui and docs/.",
-        "README is now a short overview, with detailed guides moved under docs/; source and tests are organised into feature folders."
+        "New: loading screen",
+        "Responsive card layout",
+        "Faster microphone list",
+        "Quiet UI testing mode"
       ]
     },
     {
       "version": "0.18.0",
-      "title": "Updates stay in the version box, with release notes",
+      "title": "Updates inside the version card",
       "changes": [
-        "Update progress, ready state, errors, and Restart to update now live in the version box at the top of Updates — no second update card.",
-        "After an update, a short What's new summary lists the changes, including versions you skipped; reopen it any time from What's new.",
-        "Cancel download, Try again, and Dismiss stay inline in the same box; the version box stays compact when nothing is happening."
+        "Updates stay in the version card",
+        "New: What's new summaries",
+        "Inline update errors"
       ]
     },
     {
       "version": "0.17.0",
-      "title": "Themed dropdowns and menus, audio-driven listening wave, command search",
+      "title": "Themed menus and listening wave",
       "changes": [
-        "The microphone source, installed-apps list, and tray menu now share one themed style: rounded fields and lists, accent selection, and a themed tray menu with a Commands... entry.",
-        "The compact listening wave is a 126×30 dotted waveform driven by real audio: Hex local API levels in hands-free and an in-memory RMS monitor during push-to-talk.",
-        "The Commands page can search by phrase, target, alias, or close process; Esc clears the search."
+        "Themed microphone, app and tray menus",
+        "Audio-driven listening wave",
+        "Command search"
       ]
     },
     {
       "version": "0.16.0",
-      "title": "In-app command editor, fixed audio dialog, wave positions, shortcut guard",
+      "title": "Command editor and listening positions",
       "changes": [
-        "Commands are edited inside the app: add, edit, remove, or restore defaults, search installed Start Menu apps, and fill targets and close processes — no JSON or Notepad.",
-        "The How hands-free handles audio dialog's Turn on button now works when hands-free is off and the assistant is stopped, hides when it is already on, and explains why while push-to-talk is running.",
-        "Listening bar position offers six screen positions (Top/Bottom × left/middle/right) for the wave bar and the full bubble.",
-        "Hex shortcut guard temporarily moves colliding Ctrl+Alt Hex shortcuts to F18 (or off) while push-to-talk runs and restores them when you stop."
+        "In-app command editor",
+        "Fixed audio dialog button",
+        "New: listening bar positions",
+        "Hex shortcut guard"
       ]
     },
     {
       "version": "0.15.0",
-      "title": "Microphone source and hear-yourself test",
+      "title": "Microphone source and hear-yourself",
       "changes": [
-        "Choose the microphone Hex uses on Hands-free → Microphone (or System default), and hear yourself back with a 5-second local test through your speakers.",
-        "The microphone choice writes Hex's own setting for both push-to-talk and hands-free; test audio stays in memory only."
+        "Choose the microphone source",
+        "Hear-yourself test"
       ]
     }
   ]
