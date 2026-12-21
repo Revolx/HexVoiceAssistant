@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.30.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.31.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -33,7 +33,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.30.0**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.30.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.31.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -158,7 +158,7 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.30.0.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.31.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.
@@ -188,6 +188,15 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - **A system-info question:** the answer appears in the tray notification and in **Recent voice commands** on Home. While the open-mic bubble mode is active, the app's existing rule suppresses non-failure tray balloons, so the answer is still in Home history (and the activity log records only `SYSTEM_INFO kind=...`, never the IP or other values). **Battery** says *No battery is detected.* on a desktop; **disk space** is the system drive; **memory** is physical RAM; **IP** means active non-loopback IPv4 addresses. Nothing is sent over the network.
 - **Timers:** timers are **session-only** — closing/exiting the app drops them; there is one active timer and setting another **resets** it; the maximum is 24 hours. Expiry plays a notification sound and adds **Timer finished ...** to Home history (the tray balloon follows the same open-mic suppression rule as other notifications). Timers keep running while the assistant is stopped. **Timer status** shows the remaining time; **Cancel timer** / **Stop timer** cancels. Bare "stop"/"cancel" still mean the normal command cancel, not timer cancel. Timer phrases are built-in and not editable custom commands.
 - **System page:** read-only live values update once a second only while the page is visible as the current page and the window is not minimized; leaving the page, hiding to the tray, or minimizing pauses the updates, and returning/restoring refreshes immediately. **Refresh now** updates at once. CPU load is not shown; battery appears only when a battery exists; network shows **No network address** when there is no active non-loopback IPv4; disk is the system drive. Values are local only and not logged.
+
+## Brightness, calculator, web search, more tools, and System page quick actions (0.31.0)
+
+- **Brightness didn't change / says unsupported:** brightness uses **DDC/CI** on the monitor containing the foreground window (fallback primary). Some monitors, virtual displays, TVs and remote sessions do not support it; the app then says *This monitor doesn't support brightness control.* / *I couldn't change the brightness.* (log BRIGHTNESS_FAILED). **Brightness up/down** changes by 10 points, **Set brightness to 50%** sets 0–100, **What's my brightness?** reads it; add *on all monitors* (e.g. **Set brightness on all monitors to 50%**) to apply to every supported physical monitor. Readback is verified (±2); logs BRIGHTNESS_UP, BRIGHTNESS_DOWN, SET_BRIGHTNESS value=N, BRIGHTNESS_STATUS percent=N. The **System page -> Resources -> Brightness** row is read-only, reads the active monitor on a background task, shows **Measuring...** on first read, caches for ~5 s (plus **Refresh now**), and shows **Brightness unavailable** when DDC/CI is unsupported. This PC reports 100% on both monitors.
+- **Calculator:** supported: numbers/decimals, + - × ÷ (words times, multiplied by, plus, minus, divided by, over; symbols * / × ÷), parentheses, unary minus, percent-of (20% of 80 / 20 percent of 80). "what is 5" alone is not answered; say **calculate 5** for a bare number. **What is my IP?** / **What time is it?** / **What is the date?** keep their info readouts. Divide-by-zero: *I can't divide by zero.* Invalid/too-long/too-deep: *I couldn't work out that calculation.* Results are in the tray notification and Home history; the activity log stores only CALCULATOR ok=true|false (never the expression/result). Punctuation/math symbols survive the hands-free normalizer because utility commands use the verbatim post-wake transcript.
+- **Web search:** **Google "query"**, **Google for ...**, **Google search ...**, **Search Google for ...**, **Search the web for ...**, **YouTube "query"**, **YouTube for ...**, **YouTube search ...**, **Search YouTube for ...** open fixed Google/YouTube search results in the **default browser** (query URL-encoded; 1–300 chars). Bare "search for ..." and "open YouTube"/"open Google" keep their previous behavior. The activity log records only WEB_SEARCH provider=google|youtube (never the query). If the browser cannot launch: *I couldn't open a web search.* + WEB_SEARCH_FAILED. The quiet harness runs these with HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1 so no browser opens.
+- **More Windows tools/settings failed to open:** the fixed whitelist now includes Windows Terminal (**wt.exe**), PowerShell, Command Prompt, Notepad, Calculator, Paint, Task Scheduler, Resource Monitor, Computer Management, Performance Monitor, System Information and Disk Cleanup, plus settings pages for default apps, camera, microphone/location privacy, VPN, proxy, advanced network, recovery, optional features, multitasking, clipboard, developers, sign-in options, accessibility, lock screen and personalization. No arbitrary path/URL from speech is accepted. If a tool is not installed (e.g. Windows Terminal on an older PC), the app reports a failure rather than launching something else. Logs OPEN_SETTINGS_PAGE / OPEN_SYSTEM_FOLDER; see [USAGE](USAGE.md#system-tools-by-voice).
+- **System page Quick actions:** **Take a screenshot**, **Lock PC**, **Windows settings**, **Task Manager**, **Open logs** call the same built-in actions as the voice commands and show a status line under the buttons. Screenshot saves the active monitor to Pictures\HexVoiceAssistant and notifies the path; Lock happens immediately; failures show an error status / QUICK_ACTION_*_FAILED log. In tests (HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN=1) each button only logs QUICK_ACTION_DRY_RUN action=... and performs no real action. The real quick-action paths are NOT exercised by the quiet suite (they would lock the session/open windows); they reuse the voice-action code paths.
+- **Layout/order changed:** single column is now This PC -> Timers -> Quick actions -> Resources -> About this PC -> Voice & windows; at 1920 it is a 2×3 grid (This PC | About this PC; Resources | Timers; Quick actions | Voice & windows). Brightness read is background/cached, so the first value can appear one tick after opening the page.
 
 ## Screenshots, window extras, screen/power, extra info, System page CPU + timers (0.30.0)
 

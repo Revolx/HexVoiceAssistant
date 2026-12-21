@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.30.0** on Windows. It covers installing and first-run setup, the seven pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.31.0** on Windows. It covers installing and first-run setup, the seven pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -19,6 +19,8 @@ For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and micr
 - [Window control by voice](#window-control-by-voice)
 - [Screenshot tools by voice](#screenshot-tools-by-voice)
 - [System tools by voice](#system-tools-by-voice)
+- [Brightness and display by voice](#brightness-and-display-by-voice)
+- [Calculator and web search by voice](#calculator-and-web-search-by-voice)
 - [System info and timers by voice](#system-info-and-timers-by-voice)
 - [System page](#system-page)
 - [Updates](#updates)
@@ -395,7 +397,7 @@ For reference, the file shape is:
 
 ## Voice controls for media, volume, power, windows, system, info and timers
 
-![Voice controls card on the Commands page: Media, Volume, Power, Apps, Windows and System groups](images/voice-controls.png)
+![Voice controls card on the Commands page — Windows, System, Screenshots, PC info, Display and Utilities groups shown (Media, Volume, Power and Apps are above)](images/voice-controls.png)
 
 These commands are built into the app and work **offline with no local AI model and no setup**. They are deterministic Windows controls (media keys, the default output volume, fixed OS power calls), not a language model. They are checked before your custom commands, so built-in control wording is reserved — do not name a custom command "Restart", "Mute" or "Play" and expect it to open an app. Everything else on the [Commands](#commands) page keeps working; the **Voice controls** card there lists the same commands for reference.
 
@@ -444,10 +446,10 @@ History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, 
 
 **Windows settings pages** open directly (local `ms-settings:` pages; no network, no admin):
 
-- **Open Windows settings** → Windows Settings home; **Open Bluetooth settings**; **Open Wi-Fi settings** / **Open WiFi settings** / **Open network settings**; **Open display settings**; **Open sound settings** / **Open audio settings**; **Open Windows Update settings**; **Open startup apps settings**; **Open notification settings** / **Open notifications settings**; **Open power settings** / **Open power and sleep settings**; **Open storage settings**; **Open keyboard settings**; **Open mouse settings**; **Open installed apps** / **Open apps and features**; **Open date and time settings**; **Open language settings**; **Open taskbar settings**; **Open privacy settings**.
+- **Open Windows settings** → Windows Settings home; **Open Bluetooth settings**; **Open Wi-Fi settings** / **Open WiFi settings** / **Open network settings**; **Open display settings**; **Open sound settings** / **Open audio settings**; **Open Windows Update settings**; **Open startup apps settings**; **Open notification settings** / **Open notifications settings**; **Open power settings** / **Open power and sleep settings**; **Open storage settings**; **Open keyboard settings**; **Open mouse settings**; **Open installed apps** / **Open apps and features**; **Open date and time settings**; **Open language settings**; **Open taskbar settings**; **Open privacy settings**. Also: **Open default apps settings**, **Open camera settings**, **Open microphone privacy settings**, **Open location privacy settings**, **Open VPN settings**, **Open proxy settings**, **Open advanced network settings**, **Open recovery settings**, **Open optional features**, **Open multitasking settings**, **Open clipboard settings**, **Open developer settings**, **Open sign-in options**, **Open accessibility settings**, **Open lock screen settings**, **Open personalization settings**.
 - Bare **Settings** / **Open settings** still opens the app's own Settings page; **Open Downloads**, **Open File Explorer**, **Open Task Manager** and **Lock** are unchanged.
 
-**Common folders and tools:** **Open Documents**, **Open Pictures**, **Open Videos**/**Open movies**, **Open Music**, **Open Desktop**, **Open home folder**/**Open user folder**, **Open Recycle Bin**, **Open Control Panel**, **Open Device Manager**, **Open Services**, **Open Disk Management**, **Open Event Viewer**. Targets are a fixed whitelist of known folders and Windows tools; no arbitrary paths or URLs are accepted. History/log: **Opened Bluetooth settings**, `OPEN_SETTINGS_PAGE bluetooth`; **Opened Documents**, `OPEN_SYSTEM_FOLDER documents`.
+**Common folders and tools:** **Open Documents**, **Open Pictures**, **Open Videos**/**Open movies**, **Open Music**, **Open Desktop**, **Open home folder**/**Open user folder**, **Open Recycle Bin**, **Open Control Panel**, **Open Device Manager**, **Open Services**, **Open Disk Management**, **Open Event Viewer**. Targets are a fixed whitelist of known folders and Windows tools; no arbitrary paths or URLs are accepted. History/log: **Opened Bluetooth settings**, `OPEN_SETTINGS_PAGE bluetooth`; **Opened Documents**, `OPEN_SYSTEM_FOLDER documents`. **More Windows tools (0.31.0):** **Open Windows Terminal** / **Open terminal** / **Open wt**, **Open PowerShell**, **Open Command Prompt** / **Open cmd**, **Open Notepad**, **Open Calculator**, **Open Paint**, **Open Task Scheduler**, **Open Resource Monitor**, **Open Computer Management**, **Open Performance Monitor**, **Open System Information**, **Open Disk Cleanup**. Targets are fixed System32 executables/snap-ins (absolute paths where present; Windows Terminal falls back to `wt.exe` and reports honestly if missing); no arbitrary paths or URLs.
 
 **Turn off the screen** / **Turn off the monitor** / **Screen off** sends the standard monitor-power command to the displays; any key or mouse click wakes them. No confirmation (reversible). Log `SCREEN_OFF`, history **Screen off**.
 
@@ -462,6 +464,26 @@ History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, 
 - **Take a screenshot in 5 seconds**, **Screenshot in 10 seconds**, **Take a screenshot after 5 seconds**, **Capture the screen in 1 minute** — waits (seconds or minutes; 1–600 s), shows *Screenshot in 5 seconds...*, then captures the active monitor just like an immediate screenshot. Scheduling another replaces the pending one (*Screenshot rescheduled for 10 seconds.*). **Cancel screenshot** / **Cancel the screenshot timer** stops a pending delayed capture (*Screenshot cancelled.*, or *No screenshot is scheduled.*). Screenshot logs: `SCREENSHOT_SCHEDULED`, `SCREENSHOT_CANCELLED`, `SCREENSHOT_SAVED`. Works while other commands run and while the assistant is stopped.
 - **Take a screenshot of all monitors** / **Screenshot all monitors** / **Screenshot all screens** — captures the whole virtual desktop (all monitors as one image) to `Pictures\HexVoiceAssistant\Screenshot yyyy-MM-dd HH-mm-ss (all monitors).png`; log `SCREENSHOT_SAVED monitors=all`.
 - **Copy screenshot to clipboard** / **Copy a screenshot** / **Screenshot to clipboard** — captures the active monitor and puts the image on the Windows clipboard, notifies **Screenshot copied to clipboard.**, logs `SCREENSHOT_CLIPBOARD`, and writes no file. If the clipboard is busy, a clear failure is shown; nothing crashes.
+
+## Brightness and display by voice
+
+0.31.0 controls monitor brightness through the monitor's **DDC/CI** controls on the **monitor containing the foreground window** (falling back to the primary monitor). No confirmation is needed. If a monitor does not expose brightness control (or the read fails), the app says so instead of pretending: *This monitor doesn't support brightness control.* / *I couldn't change the brightness.*
+
+| Say | What happens |
+| --- | --- |
+| **Brightness up**, **Increase brightness**, **Turn up brightness**, **Turn brightness up**, **Brighter**, **Raise brightness** | Raises the active monitor's brightness by 10 percentage points (clamped at 100). |
+| **Brightness down**, **Decrease brightness**, **Turn down brightness**, **Turn brightness down**, **Dimmer**, **Lower brightness** | Lowers it by 10 percentage points (clamped at 0). |
+| **Set brightness to 50%** (any 0–100; also *brightness 50*, *brightness to 50 percent*, *set the brightness to 50%*) | Sets the active monitor to that exact level (clamped 0–100). |
+| **What's my brightness?**, **Brightness level**, **Brightness status**, **What's the brightness?** | Reads the current level: e.g. *Brightness is 100%.* |
+| *…on all monitors* — e.g. **Brightness up on all monitors**, **Set brightness on all monitors to 50%**, **Set all monitors brightness to 50%** | Applies the step/set to every physical monitor that supports DDC/CI; unsupported ones are reported rather than silently skipped. |
+
+Results are verified by reading the level back and shown in the tray notification and Home history: e.g. **Brightness 60%** / **Brightness up: 60%**; logs `BRIGHTNESS_UP`, `BRIGHTNESS_DOWN`, `SET_BRIGHTNESS value=60`, `BRIGHTNESS_STATUS percent=60`; failures log `BRIGHTNESS_FAILED`. **Turn off the screen** is now listed under display alongside brightness: **Turn off the screen / monitor(s) / displays**, **Screen off** — no confirmation, any key/mouse wakes; `SCREEN_OFF`, history **Screen off** (see the display section above).
+
+## Calculator and web search by voice
+
+**Calculator (offline, 0.31.0).** Say **What is 12 times 8?**, **What's 12 * 8?**, **How much is 25 plus 17?**, **What is 20% of 80?**, **What is 20 percent of 80?**, **What's 15 divided by 4?**, **What is 2.5 plus 1.25?**, **Calculate (12 + 8) * 3** or **calculate the value of 42**. Supported: integers/decimals, + − × ÷ (words *times, multiplied by, plus, minus, divided by, over*, and symbols x/×/÷), parentheses, unary minus, percent-of (*N% of M* / *N percent of M*). A plain **what is 5?** is left alone (only *calculate 5* answers a bare number). Answers appear in the tray notification and Home history, e.g. *12 × 8 = 96.*, *20% of 80 = 16.*, *15 ÷ 4 = 3.75.*; integers print without decimals, decimals up to 4 places; divide-by-zero says *I can't divide by zero.*; invalid/too-long/too-deep expressions say *I couldn't work out that calculation.* The activity log records only `CALCULATOR ok=true|false` (not the expression/result). No network, no LLM.
+
+**Web search (0.31.0).** Say **Google `<query>`**, **Google for `<query>`**, **Google search `<query>`**, **Search Google for `<query>`**, **Search the web for `<query>`**, **YouTube `<query>`**, **YouTube for `<query>`**, **YouTube search `<query>`**, or **Search YouTube for `<query>`**. The app URL-encodes the query and opens a fixed search URL (`google.com/search?q=...` or `youtube.com/results?search_query=...`) in your **default browser**; nothing is scraped or sent by the app itself. Queries must be 1–300 characters; bare "search for ..." and "open YouTube"/"open Google" keep their previous behavior. Notification/history show **Searching Google for …**; the activity log records only `WEB_SEARCH provider=google|youtube` (never the query text). If the browser cannot be launched: *I couldn't open a web search.* / `WEB_SEARCH_FAILED`.
 
 ## System info and timers by voice
 
@@ -493,12 +515,14 @@ Read-only answers are shown in the tray notification and recorded in **Recent vo
 The **System** page (sidebar: Home, System, Hands-free, Appearance, Commands, Updates, Settings) is a read-only live view of this PC:
 
 - **This PC** — large clock with seconds and the date; uptime; IPv4 address(es) (or **No network address**); battery when a battery is present (this desktop reports **No battery detected**); a muted **Updated HH:mm:ss** line and a **Refresh now** button.
-- **Resources** — **CPU usage** (aggregate, sampled each second; the first tick may say **Measuring...**), memory used of total and percentage; the system drive free of total (e.g. **C: 49.5 GB free of 464.6 GB**); a "Read-only: nothing on this page changes your PC." note.
+- **Resources** — **CPU usage** (aggregate, sampled each second; the first tick may say **Measuring...**), memory used of total and percentage; the system drive free of total (e.g. **C: 49.5 GB free of 464.6 GB**); a "Read-only: nothing on this page changes your PC." note. **Brightness** (read-only DDC/CI level of the active monitor, e.g. **100%**; **Measuring...** while the first read runs; updates at most every ~5 s and on **Refresh now**; **Brightness unavailable** when the monitor has no DDC/CI control).
 - **About this PC** — computer name, **Processor** (CPU name), Windows version, architecture, .NET runtime, app version, and display size/monitor count.
 - **Timers** — the active voice timer with a live countdown (e.g. **Timer: 9 minutes 56 seconds left.**, **Set for 10 minutes.**) and an enabled **Cancel timer** button; with no timer it says **No timer is running.** and suggests *Say: set a timer for 5 minutes.* Cancelling from the button behaves like saying "cancel timer" (logs `TIMER_CANCELLED`, notifies, adds Home history).
+- **Quick actions** — five themed buttons: **Take a screenshot** (active monitor, same file/notify/log as voice), **Lock PC** (immediate lock), **Windows settings** (opens Settings), **Task Manager**, and **Open logs**. A muted status line shows the last result. The same built-in actions as the voice commands.
+
 - **Voice & windows** — a pointer to **Commands → Voice controls** for the built-in phrase list.
 
-The page refreshes once a second **only while it is the current page, the window is visible and not minimized**; leaving the page, hiding to the tray or minimizing pauses the timer, and returning/restoring refreshes immediately. **Refresh now** recomputes straight away. Nothing on the page is logged or sent anywhere. See `images/system-page.png`.
+The page refreshes once a second **only while it is the current page, the window is visible and not minimized**; leaving the page, hiding to the tray or minimizing pauses the timer, and returning/restoring refreshes immediately. **Refresh now** recomputes straight away. Nothing on the page is logged or sent anywhere. Card order: This PC → Timers → Quick actions → Resources → About this PC → Voice & windows (single column; 2×3 at wide widths). See `images/system-page.png`.
 
 ## Updates
 
@@ -545,6 +569,8 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 **Microphone menu and the wheel (0.21.2).** Scrolling the wheel while the **Microphone source** menu is open just closes it — the menu no longer moves with the page and the page does not scroll underneath. Wheel over the popup also closes it. Changing a silence-grace pill with hands-free on no longer re-fits the Hands-free page at all, and toggling hands-free does only a measure-only pass.
 
 **No button-click flashes (0.21.1).** Clicking **Refresh**, a listening-bar position pill, a silence-grace pill, **Save phrases**, **Check for updates** or other controls no longer re-lays out and repaints the whole page; only the values that changed update, and a re-fit is skipped when the measured heights are unchanged. The Updates card still expands for What's new and download progress, but does not re-lay out the page for status text that fits the same height.
+
+**Brightness, calculator, web search, more Windows tools/settings, System page quick actions (0.31.0).** **Brightness up/down** (±10%), **Set brightness to 50%**, **What's my brightness?** and *on all monitors* variants via DDC/CI on the active monitor; offline **calculator** (What is 12 times 8?, 20% of 80, (12+8)*3; + − × ÷, parentheses, decimals); **Google/YouTube** web search in your default browser (query never logged). More Windows tools (Windows Terminal, PowerShell, Command Prompt, Notepad, Calculator, Paint, Task Scheduler, Resource Monitor, Computer Management, Performance Monitor, System Information, Disk Cleanup) and settings pages (default apps, camera, mic/location privacy, VPN, proxy, advanced network, recovery, optional features, multitasking, clipboard, developers, sign-in options, accessibility, lock screen, personalization). System page: read-only **Brightness** row, **Quick actions** card (Take a screenshot, Lock PC, Windows settings, Task Manager, Open logs). Voice controls card gains Display and Utilities groups; docs/tests updated.
 
 **Screenshot suite, window center/topmost, screen off, scheduled power, more PC info, System page CPU + timer card, faster repeat toggles (0.30.0).** Timed screenshots (**Screenshot in 5 seconds**, cancel), **Screenshot all monitors**, **Copy screenshot to clipboard**; **Center this window / Center `<app>`**; **Pin this window / Pin `<app>` on top** with unpin; **Turn off the screen**; **Shut down in 30 minutes / Restart in 1 hour** with confirmation + Cancel shutdown; new readouts for CPU name/usage, Windows version, computer name, drive-specific free space and screen resolution. The System page gains CPU usage, processor name and a live **Timers** card with **Cancel timer**. Layout cache per width and quieter startup prelayout. Voice controls card is now eight groups (Screenshots and PC info added; Hibernate/scheduled power/Center/Pin phrases listed).
 

@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.30.0**.
+Current version: **0.31.0**.
 
 ## How speech is handled at a glance
 
@@ -111,6 +111,14 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **Window center / always-on-top are local window calls only.** They read window/monitor rectangles and set the topmost flag on the foreground window or matched running app window; the activity log records the action and app display name, not window titles or process paths. Topmost is not persisted across app restarts.
 - **Turn off the screen and scheduled power.** Screen-off broadcasts a standard Windows monitor-power message. Scheduled shut down/restart use the existing themed confirmation and fixed-argument `shutdown.exe /s|/r /t N`; the delay is shown in the dialog and history/log (`SYSTEM_SHUTDOWN_SCHEDULED seconds=N`). No extra network or data.
 - **Extra readouts and System page CPU.** CPU name (registry processor name), aggregate CPU usage (GetSystemTimes sampled briefly), Windows version, computer name, drive-specific free space and screen resolution are read locally and displayed only to you; as with the existing info readouts, only `SYSTEM_INFO kind=...` is logged — no values. The System page CPU row samples aggregate CPU times; the Timers card reads the in-memory timer service. Cancelling from the card follows the same local notification/history/log path as a voice cancel. The per-width layout cache is in-memory only and discarded on exit.
+
+## Brightness, calculator, web search, extra tools and System page actions (0.31.0)
+
+- **Brightness** is set through the monitor's DDC/CI controls (dxva2) for the active/foreground monitor (or all monitors with the *on all monitors* phrase). Only the brightness level (0–100) and monitor handles are read/written; no other monitor data is stored, and values are not logged except a test-only brightness-read counter. The System page brightness row is read-only, runs on a background task, is cached ~5 s, and never logs the level.
+- **Calculator** is a local deterministic arithmetic evaluator (no eval, no LLM, no network). Only CALCULATOR ok=true|false is written to the activity log — the expression and result are not logged. The answer appears in the tray notification and Home history like the other readouts.
+- **Web search** happens only on explicit Google/YouTube phrases: the app URL-encodes the query and opens a fixed Google or YouTube search URL in your default browser. The app makes no search request itself and sends nothing else; the browser's own privacy policy applies once it opens. The activity log records only WEB_SEARCH provider=google|youtube (never the query); the query necessarily appears in the tray message/Home history and in your browser's URL. Bare "search for" is not intercepted. The dry-run test seam skips opening the browser.
+- **More Windows tools and settings** use the same fixed key-to-target whitelist (System32 executables/snap-ins, ms-settings pages, known folders); speech never becomes a command line, argument or arbitrary URL. Opening PowerShell, Command Prompt, Windows Terminal or management consoles starts those local tools with no arguments and no elevation; whatever you type there is outside the app. The app reads no contents of opened tools.
+- **System page Quick actions** reuse the existing local actions only: Take a screenshot (active monitor to Pictures\HexVoiceAssistant, same path/notify/log as voice), Lock PC (LockWorkStation), Windows settings (ms-settings:), Task Manager (taskmgr.exe) and Open logs (the existing logs-folder opener). Nothing new is sent or stored; the test-only HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN=1 seam logs the button action and performs no real action.
 
 ## Network and telemetry
 
