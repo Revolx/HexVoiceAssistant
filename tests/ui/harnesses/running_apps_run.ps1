@@ -82,6 +82,7 @@ $form.ClientSize = New-Object System.Drawing.Size(360, 180)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
 $form.Location = New-Object System.Drawing.Point(40, 40)
 $form.ShowInTaskbar = $false
+$form.Add_Shown({ try { $form.Activate() } catch { } })
 [System.Windows.Forms.Application]::Run($form)
 '@
     [System.IO.File]::WriteAllText($helperScript, $helperSource, $utf8)
