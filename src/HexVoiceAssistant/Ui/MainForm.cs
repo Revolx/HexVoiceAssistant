@@ -1814,7 +1814,6 @@ internal sealed partial class MainForm : Form
         rows.Controls.Add(MakeSettingRow("Start listening when this app opens", "Begin listening automatically when the app launches, using hands-free when it is on.", _startToggle), 0, 1);
         rows.Controls.Add(MakeSettingRow("Start with Windows (runs minimized to the tray)", "Open this app automatically when you sign in.", _startWithWindowsToggle), 0, 2);
         AddAutoRow(behaviorLayout, rows);
-        page.Controls.Add(behavior);
 
         var shortcut = new CardPanel { Height = 560, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         shortcut.AccessibleName = "Push-to-talk shortcut";
@@ -1914,6 +1913,13 @@ internal sealed partial class MainForm : Form
             "muted");
         UpdatePushToTalkUi(_service.IsActive);
         page.Controls.Add(shortcut);
+
+        // ----- listening & overlays (moved from Hands-free in 0.32): microphone incl. hear-yourself, silence grace,
+        // floating bubble. They live here regardless of whether hands-free mode is on. -----
+        page.Controls.Add(BuildMicrophoneCard());
+        page.Controls.Add(BuildSilenceGraceCard());
+        page.Controls.Add(BuildFloatingBubbleCard());
+        page.Controls.Add(behavior);
 
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var advancedLayout = NewCardLayout(advanced);
@@ -2152,7 +2158,6 @@ internal sealed partial class MainForm : Form
                 case "Hands-free":
                     _pageTitle.Text = "Hands-free";
                     _pageSubtitle.Text = "Wake-phrase commands with live captions.";
-                    _ = EnsureMicrophoneLoadedAsync();
                     break;
                 case "Appearance":
                     _pageTitle.Text = "Appearance";
@@ -2173,7 +2178,8 @@ internal sealed partial class MainForm : Form
                     break;
                 case "Settings":
                     _pageTitle.Text = "Settings";
-                    _pageSubtitle.Text = "Startup behavior and advanced tools.";
+                    _pageSubtitle.Text = "Listening, shortcuts, startup behavior and advanced tools.";
+                    _ = EnsureMicrophoneLoadedAsync();
                     _ = RefreshHexDictationAsync();
                     break;
                 default:
