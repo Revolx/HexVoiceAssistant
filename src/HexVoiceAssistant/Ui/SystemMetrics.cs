@@ -134,6 +134,31 @@ public static class SystemMetrics
         return collapsed.Length == 0 ? "CPU information unavailable" : collapsed;
     }
 
+    /// <summary>
+    /// Maps a DDC/CI brightness reading (GetMonitorBrightness minimum/current/maximum) to a 0..100 percentage.
+    /// current is clamped to min..max, the result is clamped 0..100 and rounded half away from zero. Returns null for
+    /// an invalid range (max &lt;= min) so the UI can say "Brightness unavailable".
+    /// </summary>
+    public static int? BrightnessPercentFromDdc(int min, int current, int max)
+    {
+        if (max <= min) return null;
+        var clamped = Math.Clamp(current, min, max);
+        var percent = (clamped - (double)min) * 100.0 / (max - min);
+        if (double.IsNaN(percent) || double.IsInfinity(percent)) return null;
+        return (int)Math.Round(Math.Clamp(percent, 0.0, 100.0), MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>
+    /// "100%" for a brightness reading, "Measuring..." while the first background DDC/CI read is in flight, or
+    /// "Brightness unavailable" when the monitor does not expose DDC/CI brightness.
+    /// </summary>
+    public static string FormatBrightness(int? percent, bool available = true)
+    {
+        if (!available) return "Brightness unavailable";
+        if (percent is null) return "Measuring...";
+        return Math.Clamp(percent.Value, 0, 100).ToString(CultureInfo.InvariantCulture) + "%";
+    }
+
     /// <summary>Local 12-hour clock with seconds, for example "1:45:20 PM" (invariant, so tests are deterministic).</summary>
     public static string FormatLocalTime(DateTimeOffset atLocal) =>
         atLocal.ToString("h:mm:ss tt", CultureInfo.InvariantCulture);

@@ -27,7 +27,9 @@ internal sealed class SystemCommandExecutor
     private readonly TimeSpan _mediaReadyPollInterval;
     private readonly SystemWindowManager _windowManager;
     private readonly Func<SystemInfoSnapshot> _readSystemInfo;
+    private readonly MonitorBrightnessService _brightnessService;
     private int _dryVolumePercent = 50;
+    private int _dryBrightnessPercent = 50;
     private bool _dryMuted;
 
     public SystemCommandExecutor(
@@ -47,7 +49,8 @@ internal sealed class SystemCommandExecutor
         TimeSpan? mediaReadyTimeout = null,
         TimeSpan? mediaReadyPollInterval = null,
         SystemWindowManager? windowManager = null,
-        Func<SystemInfoSnapshot>? readSystemInfo = null)
+        Func<SystemInfoSnapshot>? readSystemInfo = null,
+        MonitorBrightnessService? brightnessService = null)
     {
         _actions = actions;
         _dryRun = dryRun;
@@ -70,6 +73,7 @@ internal sealed class SystemCommandExecutor
         _mediaReadyPollInterval = mediaReadyPollInterval ?? TimeSpan.FromMilliseconds(100);
         _windowManager = windowManager ?? new SystemWindowManager();
         _readSystemInfo = readSystemInfo ?? (() => SystemInfoProvider.ReadSnapshot());
+        _brightnessService = brightnessService ?? new MonitorBrightnessService();
     }
 
     public static bool IsDryRunRequested() =>
@@ -166,6 +170,18 @@ internal sealed class SystemCommandExecutor
                 break;
             case SystemCommandKind.SystemInfo:
                 ExecuteSystemInfo(command);
+                break;
+            case SystemCommandKind.BrightnessUp:
+                AdjustBrightness(command, +1);
+                break;
+            case SystemCommandKind.BrightnessDown:
+                AdjustBrightness(command, -1);
+                break;
+            case SystemCommandKind.BrightnessSet:
+                SetBrightness(command);
+                break;
+            case SystemCommandKind.BrightnessStatus:
+                StatusBrightness(command);
                 break;
         }
     }
@@ -1062,6 +1078,125 @@ internal sealed class SystemCommandExecutor
                 Record("Moved " + name + " to " + where + (active ? " (active)" : string.Empty), true);
                 break;
             }
+        }
+    }
+
+    // ----- monitor brightness (DDC/CI; active monitor, optional all-monitors) -----
+
+    private void AdjustBrightness(SystemCommand command, int direction)
+    {
+        var all = command.AllMonitors;
+        var up = direction > 0;
+        var dryAction = up ? (all ? "brightnessUpAll" : "brightnessUp") : (all ? "brightnessDownAll" : "brightnessDown");
+        if (_dryRun)
+        {
+            DryRun(dryAction);
+            _dryBrightnessPercent = Math.Clamp(_dryBrightnessPercent + direction * MonitorBrightnessService.StepPoints, 0, 100);
+            ReportBrightnessSuccess(up ? BrightnessOperation.Up : BrightnessOperation.Down, new[] { _dryBrightnessPercent }, 0, all);
+            return;
+        }
+        HandleBrightnessResult(up ? _brightnessService.Increase(all) : _brightnessService.Decrease(all), all);
+    }
+
+    private void SetBrightness(SystemCommand command)
+    {
+        var all = command.AllMonitors;
+        var percent = Math.Clamp(command.Value, 0, 100);
+        if (_dryRun)
+        {
+            DryRun((all ? "setBrightnessAll:" : "setBrightness:") + percent);
+            _dryBrightnessPercent = percent;
+            ReportBrightnessSuccess(BrightnessOperation.Set, new[] { percent }, 0, all);
+            return;
+        }
+        HandleBrightnessResult(_brightnessService.Set(percent, all), all);
+    }
+
+    private void StatusBrightness(SystemCommand command)
+    {
+        var all = command.AllMonitors;
+        if (_dryRun)
+        {
+            DryRun(all ? "brightnessStatusAll" : "brightnessStatus");
+            ReportBrightnessSuccess(BrightnessOperation.Status, new[] { _dryBrightnessPercent }, 0, all);
+            return;
+        }
+        HandleBrightnessResult(_brightnessService.Status(all), all);
+    }
+
+    private void HandleBrightnessResult(BrightnessResult result, bool all)
+    {
+        if (!result.Success)
+        {
+            var action = result.Operation switch
+            {
+                BrightnessOperation.Up => "brightnessUp",
+                BrightnessOperation.Down => "brightnessDown",
+                BrightnessOperation.Set => "setBrightness",
+                _ => "brightnessStatus",
+            };
+            var message = result.FailureKind switch
+            {
+                "unsupported" => all ? "No monitors support brightness control." : "This monitor doesn't support brightness control.",
+                "read" => "I couldn't read the brightness.",
+                _ => "I couldn't change the brightness.",
+            };
+            _logWarn("BRIGHTNESS_FAILED: action=" + action + "; detail=" + Clip(result.Detail ?? result.FailureKind ?? "unknown"));
+            _notify(message);
+            Record(all ? "Couldn't change brightness on all monitors" : "Couldn't change the brightness", false, result.Detail);
+            return;
+        }
+        ReportBrightnessSuccess(result.Operation, result.Levels, result.SkippedMonitors, all);
+    }
+
+    private void ReportBrightnessSuccess(BrightnessOperation operation, IReadOnlyList<int> levels, int skipped, bool all)
+    {
+        var levelTexts = levels.Select(v => v + "%").ToList();
+        var joined = string.Join(", ", levelTexts);
+        var first = (levels.Count > 0 ? levels[0] : 0) + "%";
+        var logName = operation switch
+        {
+            BrightnessOperation.Up => "BRIGHTNESS_UP",
+            BrightnessOperation.Down => "BRIGHTNESS_DOWN",
+            BrightnessOperation.Set => "SET_BRIGHTNESS",
+            _ => "BRIGHTNESS_STATUS",
+        };
+        var logValues = all ? string.Join(",", levels) : (levels.Count > 0 ? levels[0].ToString() : "0");
+        _logInfo(logName + " value=" + logValues + (all ? " monitors=all" : string.Empty) + (skipped > 0 ? " skipped=" + skipped : string.Empty));
+
+        var suffix = skipped > 0
+            ? " " + skipped + (skipped == 1 ? " monitor doesn't" : " monitors don't") + " support brightness control."
+            : string.Empty;
+
+        if (operation == BrightnessOperation.Status)
+        {
+            var text = all ? "Brightness is " + joined + " on all monitors." : "Brightness is " + first + ".";
+            _notify(text + suffix);
+            Record(all ? "Brightness is " + joined + " on all monitors" : "Brightness is " + first, true);
+            return;
+        }
+
+        if (all)
+        {
+            var prefix = operation switch
+            {
+                BrightnessOperation.Up => "Brightness up: ",
+                BrightnessOperation.Down => "Brightness down: ",
+                _ => "Brightness ",
+            };
+            _notify(prefix + joined + " on all monitors." + suffix);
+            Record("Brightness " + joined + " on all monitors", true);
+        }
+        else
+        {
+            var prefix = operation switch
+            {
+                BrightnessOperation.Up => "Brightness up: ",
+                BrightnessOperation.Down => "Brightness down: ",
+                _ => "Brightness ",
+            };
+            _notify(prefix + first + ".");
+            Record("Brightness " + first, true);
         }
     }
 

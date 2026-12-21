@@ -269,5 +269,71 @@ public class SystemMetricsTests
         Assert.Equal("23%", SystemMetrics.FormatCpuUsage(snapshot.CpuUsagePercent, snapshot.CpuAvailable));
         Assert.Equal("AMD Ryzen 7 5800X 8-Core Processor", SystemMetrics.FormatCpuName(snapshot.CpuName));
     }
+
+    // ------------------------------------------------------------------ brightness (DDC/CI, 0.31)
+
+    [Theory]
+    [InlineData(0, 100, 100, 100)]   // this PC reports min 0, current 100, max 100
+    [InlineData(0, 50, 100, 50)]
+    [InlineData(0, 0, 100, 0)]
+    [InlineData(20, 60, 80, 67)]     // (60-20)/(80-20) = 66.67% -> 67
+    [InlineData(10, 51, 90, 51)]     // 41/80 = 51.25% -> 51
+    [InlineData(0, 1, 8, 13)]        // 12.5% -> 13 (half away from zero)
+    [InlineData(0, -5, 100, 0)]      // current below min clamps to 0%
+    [InlineData(0, 150, 100, 100)]   // current above max clamps to 100%
+    [InlineData(50, 40, 100, 0)]     // current below a non-zero min clamps to 0%
+    public void BrightnessPercentFromDdc_MapsClampsAndRounds(int min, int current, int max, int expected)
+    {
+        Assert.Equal(expected, SystemMetrics.BrightnessPercentFromDdc(min, current, max));
+    }
+
+    [Fact]
+    public void BrightnessPercentFromDdc_InvalidRangeIsUnavailable()
+    {
+        Assert.Null(SystemMetrics.BrightnessPercentFromDdc(0, 0, 0));
+        Assert.Null(SystemMetrics.BrightnessPercentFromDdc(100, 100, 0));
+        Assert.Null(SystemMetrics.BrightnessPercentFromDdc(80, 50, 80));
+    }
+
+    [Theory]
+    [InlineData(null, true, "Measuring...")]
+    [InlineData(null, false, "Brightness unavailable")]
+    [InlineData(100, true, "100%")]
+    [InlineData(0, true, "0%")]
+    [InlineData(37, true, "37%")]
+    [InlineData(150, true, "100%")]
+    [InlineData(-4, true, "0%")]
+    [InlineData(100, false, "Brightness unavailable")]
+    public void FormatBrightness_ShowsMeasuringUnavailableOrClampedPercent(int? percent, bool available, string expected)
+    {
+        Assert.Equal(expected, SystemMetrics.FormatBrightness(percent, available));
+    }
+
+    [Fact]
+    public void FormatBrightness_DefaultsToAvailable()
+    {
+        Assert.Equal("Measuring...", SystemMetrics.FormatBrightness(null));
+        Assert.Equal("64%", SystemMetrics.FormatBrightness(64));
+    }
+
+    [Fact]
+    public void SnapshotBrightnessFields_DefaultToMeasuring_AndFormatWhenInjected()
+    {
+        var noReading = new SystemPageSnapshot(
+            CapturedAtLocal: At, Uptime: TimeSpan.Zero, MemoryUsedBytes: 0, MemoryTotalBytes: 0,
+            DriveName: "", DriveReady: false, DriveFreeBytes: 0, DriveTotalBytes: 0,
+            IPv4Addresses: Array.Empty<string>(), BatteryPresent: false, BatteryPercent: null, BatteryOnAc: false,
+            ComputerName: "", OperatingSystem: "", Architecture: "", RuntimeVersion: "", AppVersion: "",
+            MonitorCount: 0, PrimaryDisplay: "");
+        Assert.Null(noReading.BrightnessPercent);
+        Assert.True(noReading.BrightnessAvailable);
+        Assert.Equal("Measuring...", SystemMetrics.FormatBrightness(noReading.BrightnessPercent, noReading.BrightnessAvailable));
+
+        var withBrightness = noReading with { BrightnessPercent = 100, BrightnessAvailable = true };
+        Assert.Equal("100%", SystemMetrics.FormatBrightness(withBrightness.BrightnessPercent, withBrightness.BrightnessAvailable));
+        var unavailable = noReading with { BrightnessAvailable = false };
+        Assert.Equal("Brightness unavailable", SystemMetrics.FormatBrightness(unavailable.BrightnessPercent, unavailable.BrightnessAvailable));
+    }
 }
+
 

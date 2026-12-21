@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.31.0",
+      "title": "Monitor brightness and utility commands: calculator, web search, more Windows tools, and System page quick actions",
+      "changes": [
+        "Brightness by voice: Brightness up or Brightness down steps the active monitor by 10%, Set brightness to 50% sets an exact level (0-100), and What's my brightness? reads the current value. Uses the monitor's DDC/CI controls, reports unsupported monitors honestly, and never needs a confirmation.",
+        "Calculator by voice: ask What is 12 times 8, What's 20% of 80, How much is 25 plus 17, or calculate (12 + 8) * 3 - decimals, parentheses and division are handled locally, with clear messages for divide-by-zero and invalid sums. Answers appear in the tray notification and Home history.",
+        "Web search by voice: say Google <query>, Search Google for <query>, YouTube <query> or Search YouTube for <query> to open results in your default browser. The activity log records only the provider, never the query text.",
+        "More Windows tools and settings pages: open Windows Terminal, PowerShell, Command Prompt, Notepad, Calculator, Paint, Task Scheduler, Resource Monitor, Computer Management, Performance Monitor, System Information or Disk Cleanup; and open settings for default apps, camera, microphone/location privacy, VPN, proxy, advanced network, recovery, optional features, multitasking, clipboard, developers, sign-in options, accessibility, lock screen or personalization.",
+        "System page: a Brightness row shows the active monitor's level (updated every few seconds, read-only), and a new Quick actions card has buttons for Take a screenshot, Lock PC, Windows settings, Task Manager and Open logs - the same built-in actions as the voice commands. Voice controls card and docs list the new phrases; updates still stay in place in the existing install folder.",
+      ]
+    },
+    {
       "version": "0.30.0",
       "title": "Screenshots, window pinning and centering, scheduled power, more system info and a smarter System page",
       "changes": [
