@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -28,7 +29,11 @@ public sealed record SystemPageSnapshot(
     string RuntimeVersion,
     string AppVersion,
     int MonitorCount,
-    string PrimaryDisplay);
+    string PrimaryDisplay,
+    // 0.30 additions. Defaults keep existing construction call sites (tests) compiling and injectable.
+    int? CpuUsagePercent = null,
+    string CpuName = "",
+    bool CpuAvailable = true);
 
 /// <summary>
 /// The System page's read-only data provider (unique to the System page; voice/PC info readouts elsewhere use their own provider).
@@ -45,6 +50,7 @@ public static class SystemPageProvider
         var drive = ReadSystemDrive();
         var battery = ReadBattery();
         var monitors = ReadMonitors();
+        var cpu = ReadCpuUsage();
         return new SystemPageSnapshot(
             CapturedAtLocal: now,
             Uptime: TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64)),
@@ -64,7 +70,10 @@ public static class SystemPageProvider
             RuntimeVersion: SafeString(() => RuntimeInformation.FrameworkDescription),
             AppVersion: SafeString(() => AppInfo.VersionText),
             MonitorCount: monitors.Count,
-            PrimaryDisplay: monitors.Primary);
+            PrimaryDisplay: monitors.Primary,
+            CpuUsagePercent: cpu.Percent,
+            CpuName: ReadCpuName(),
+            CpuAvailable: cpu.Available);
     }
 
     private static string SafeString(Func<string> read)
@@ -204,6 +213,103 @@ public static class SystemPageProvider
         {
             return (false, null, false);
         }
+    }
+
+    // ----- CPU (GetSystemTimes deltas; only computed while the System page is polling) -------------------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileTime
+    {
+        public uint LowDateTime;
+        public uint HighDateTime;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetSystemTimes(out FileTime idleTime, out FileTime kernelTime, out FileTime userTime);
+
+    private sealed record CpuCounters(ulong Idle, ulong Kernel, ulong User, long Timestamp);
+
+    // The previous GetSystemTimes sample is kept between captures. First call = baseline ("Measuring..."); the
+    // 1 s System-page timer's next call (~1 s later) computes the aggregate CPU load from the deltas. No sleeping.
+    private static readonly object CpuGate = new();
+    private static CpuCounters? _previousCpu;
+    private static int? _lastCpuPercent;
+    private static bool _cpuUnavailable;
+
+    private static (int? Percent, bool Available) ReadCpuUsage()
+    {
+        try
+        {
+            if (!GetSystemTimes(out var idleTime, out var kernelTime, out var userTime))
+                return (null, false);
+            var idle = ToUlong(idleTime);
+            var kernel = ToUlong(kernelTime);
+            var user = ToUlong(userTime);
+            var now = Stopwatch.GetTimestamp();
+            lock (CpuGate)
+            {
+                if (_cpuUnavailable)
+                {
+                    // Recovered after a failure: start from a fresh baseline instead of a bogus delta.
+                    _cpuUnavailable = false;
+                    _previousCpu = null;
+                    _lastCpuPercent = null;
+                }
+                var previous = _previousCpu;
+                _previousCpu = new CpuCounters(idle, kernel, user, now);
+                if (previous is null) return (null, true);
+                var elapsedMs = (now - previous.Timestamp) * 1000.0 / Stopwatch.Frequency;
+                if (elapsedMs > 10000)
+                {
+                    // Page was hidden/minimized for a while: the old baseline is stale, so start a new one.
+                    return (null, true);
+                }
+                if (elapsedMs < 200)
+                {
+                    // Refresh now immediately after a tick: reuse the last reading rather than a noisy tiny delta.
+                    return (_lastCpuPercent, true);
+                }
+                var idleDelta = SignedDelta(previous.Idle, idle);
+                var kernelDelta = SignedDelta(previous.Kernel, kernel);
+                var userDelta = SignedDelta(previous.User, user);
+                var usage = SystemMetrics.CpuUsageFromDeltas(idleDelta, kernelDelta, userDelta);
+                if (usage is not null) _lastCpuPercent = usage;
+                return (usage ?? _lastCpuPercent, true);
+            }
+        }
+        catch
+        {
+            lock (CpuGate)
+            {
+                _cpuUnavailable = true;
+                _previousCpu = null;
+                _lastCpuPercent = null;
+            }
+            return (null, false);
+        }
+    }
+
+    private static ulong ToUlong(FileTime time) => ((ulong)time.HighDateTime << 32) | time.LowDateTime;
+
+    // A counter reset makes the delta negative; -1 tells the pure formula to report "no reading".
+    private static long SignedDelta(ulong from, ulong to) =>
+        to >= from ? (long)Math.Min(to - from, (ulong)long.MaxValue) : -1;
+
+    private static string ReadCpuName()
+    {
+        string? raw = null;
+        try
+        {
+            raw = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                "ProcessorNameString",
+                null) as string;
+        }
+        catch
+        {
+            // Registry read blocked or key missing: the About card shows the fallback text.
+        }
+        return SystemMetrics.FormatCpuName(raw);
     }
 
     // ----- displays -----------------------------------------------------------------------------------

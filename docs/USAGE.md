@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.29.0** on Windows. It covers installing and first-run setup, the seven pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.30.0** on Windows. It covers installing and first-run setup, the seven pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -17,6 +17,7 @@ For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and micr
 - [Commands](#commands)
 - [Voice controls for media, volume, power, windows, system, info and timers](#voice-controls-for-media-volume-power-windows-system-info-and-timers)
 - [Window control by voice](#window-control-by-voice)
+- [Screenshot tools by voice](#screenshot-tools-by-voice)
 - [System tools by voice](#system-tools-by-voice)
 - [System info and timers by voice](#system-info-and-timers-by-voice)
 - [System page](#system-page)
@@ -432,10 +433,12 @@ These commands are built into the app and work **offline with no local AI model 
 | **Maximize this window**, **Maximize the window**, **Maximize current/active window**, **Full screen this window** | Maximizes the active window; success is verified with Windows. "Full screen" means maximize (there is no separate borderless full-screen mode). |
 | **Restore this window**, **Unmaximize this window**, **Unminimize this window** | Restores/un-maximizes or un-minimizes the active window. |
 | **Snap this window left**, **Snap this window right** (also "snap to the left/right", "snap left/right") | Restores the window if needed, then snaps it to the left/right half of the current monitor's working area. |
+| **Center this window**, **Centre this window** (also current/active) and **Center `<app>`** | Restores a minimized/maximized window if needed, then centres it on its monitor's working area at its normal size (clamped if needed). Verified; no confirmation. |
+| **Pin this window**, **Keep this window on top**, **Always on top this window** and **Pin `<app>`**, **Keep `<app>` on top**, **Always on top `<app>`** | Sets the window topmost so it stays above others (SetWindowPos; WS_EX_TOPMOST verified). **Unpin this window** / **Stop keeping this window on top** / **Take this window off top** / **Turn off always on top** / **Unpin `<app>`** turns it off. No confirmation. |
 | **Move this window to the next monitor**, **...the other screen**, **...the previous monitor**, **...monitor 2** (1-based) | Restores the window if needed and moves it to that monitor, centred with a size clamped to the work area. Next/previous wrap around; an invalid monitor number says how many monitors there are and does nothing. |
 | **Maximize `<app>`**, **Full screen `<app>`**, **Restore `<app>`**, **Snap `<app>` left/right**, **Move `<app>` to the next monitor/monitor 2** | Same actions for a running app, e.g. **Maximize Spotify**, **Snap Chrome right**, **Move Discord to the next monitor**. Restore also brings the app to the front. If the app is not running, ambiguous, or Windows refuses the requested size, you get a clear message and no other app is touched. |
 
-History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, **Moved Notepad to monitor 2**, with `WINDOW_MAXIMIZE`, `WINDOW_RESTORE`, `WINDOW_SNAP_LEFT/RIGHT`, `WINDOW_MOVE_MONITOR` log lines. Existing **minimize**, **hide**, **minimize all**, **minimize this window**, **hide this window**, **Show desktop**, **restore all windows**, switch-to and close are unchanged. Snap uses the monitor's working area (so the taskbar is not covered); UWP/Store-hosted windows are excluded from named matching like the other running-app actions, while the active-window phrases can act on a foreground UWP window. Window actions verify the resulting state; a refusal is reported as `WINDOW_*_FAILED`, never as success.
+History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, **Moved Notepad to monitor 2**, with `WINDOW_MAXIMIZE`, `WINDOW_RESTORE`, `WINDOW_SNAP_LEFT/RIGHT`, `WINDOW_MOVE_MONITOR`, `WINDOW_CENTER`, `WINDOW_TOPMOST_ON/OFF` log lines. **Centered Spotify (running)** and **Pinned Spotify on top (running)** are recorded for the new actions. Existing **minimize**, **hide**, **minimize all**, **minimize this window**, **hide this window**, **Show desktop**, **restore all windows**, switch-to and close are unchanged. Snap uses the monitor's working area (so the taskbar is not covered); UWP/Store-hosted windows are excluded from named matching like the other running-app actions, while the active-window phrases can act on a foreground UWP window. Window actions verify the resulting state; a refusal is reported as `WINDOW_*_FAILED`, never as success.
 
 ## System tools by voice
 
@@ -446,11 +449,25 @@ History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, 
 
 **Common folders and tools:** **Open Documents**, **Open Pictures**, **Open Videos**/**Open movies**, **Open Music**, **Open Desktop**, **Open home folder**/**Open user folder**, **Open Recycle Bin**, **Open Control Panel**, **Open Device Manager**, **Open Services**, **Open Disk Management**, **Open Event Viewer**. Targets are a fixed whitelist of known folders and Windows tools; no arbitrary paths or URLs are accepted. History/log: **Opened Bluetooth settings**, `OPEN_SETTINGS_PAGE bluetooth`; **Opened Documents**, `OPEN_SYSTEM_FOLDER documents`.
 
+**Turn off the screen** / **Turn off the monitor** / **Screen off** sends the standard monitor-power command to the displays; any key or mouse click wakes them. No confirmation (reversible). Log `SCREEN_OFF`, history **Screen off**.
+
+**Scheduled power:** **Shut down in 30 minutes**, **Shut down in 1 hour**, **Turn off the computer in 20 minutes**, **Restart in 10 minutes**, **Reboot in 2 hours**, etc. (10 seconds up to 24 hours). Like the immediate power actions they always ask first in a themed confirmation and show a real countdown via Windows (`shutdown /s /t N` or `/r /t N`); **Cancel shutdown** stops it. History/log: **Shutting down in 30 minutes** / `SYSTEM_SHUTDOWN_SCHEDULED seconds=1800`; **Restarting in 10 minutes** / `SYSTEM_RESTART_SCHEDULED`. Invalid, zero or over-24-hour delays are rejected with a message.
+
 **Empty Recycle Bin** / **Empty the Recycle Bin** / **Clear Recycle Bin** always ask first in a themed danger confirmation. Confirming permanently deletes everything in the Recycle Bin; **Cancel** does nothing. Success: **Recycle Bin emptied.** (`EMPTY_RECYCLE_BIN` log); errors are reported. **Hibernate** / **Hibernate this PC** also asks first (like Sleep) and then hibernates Windows (`SYSTEM_HIBERNATE`); if hibernation is disabled on your PC, a clear failure is shown and nothing else happens.
+
+## Screenshot tools by voice
+
+0.30.0 adds to the original **Take a screenshot** / **Screenshot** / **Capture screen** (immediately saves the active monitor to `Pictures\HexVoiceAssistant\Screenshot yyyy-MM-dd HH-mm-ss.png`):
+
+- **Take a screenshot in 5 seconds**, **Screenshot in 10 seconds**, **Take a screenshot after 5 seconds**, **Capture the screen in 1 minute** — waits (seconds or minutes; 1–600 s), shows *Screenshot in 5 seconds...*, then captures the active monitor just like an immediate screenshot. Scheduling another replaces the pending one (*Screenshot rescheduled for 10 seconds.*). **Cancel screenshot** / **Cancel the screenshot timer** stops a pending delayed capture (*Screenshot cancelled.*, or *No screenshot is scheduled.*). Screenshot logs: `SCREENSHOT_SCHEDULED`, `SCREENSHOT_CANCELLED`, `SCREENSHOT_SAVED`. Works while other commands run and while the assistant is stopped.
+- **Take a screenshot of all monitors** / **Screenshot all monitors** / **Screenshot all screens** — captures the whole virtual desktop (all monitors as one image) to `Pictures\HexVoiceAssistant\Screenshot yyyy-MM-dd HH-mm-ss (all monitors).png`; log `SCREENSHOT_SAVED monitors=all`.
+- **Copy screenshot to clipboard** / **Copy a screenshot** / **Screenshot to clipboard** — captures the active monitor and puts the image on the Windows clipboard, notifies **Screenshot copied to clipboard.**, logs `SCREENSHOT_CLIPBOARD`, and writes no file. If the clipboard is busy, a clear failure is shown; nothing crashes.
 
 ## System info and timers by voice
 
-Read-only answers are shown in the tray notification and recorded in **Recent voice commands** on Home. Values are read locally at the moment you ask; nothing is sent anywhere, and IP values are never written to the activity log.
+## System info and timers by voice
+
+Read-only answers are shown in the tray notification and recorded in **Recent voice commands** on Home. Values are read locally at the moment you ask; nothing is sent anywhere, and values (including IP addresses) are never written to the activity log.
 
 | Say | Answer |
 | --- | --- |
@@ -462,16 +479,23 @@ Read-only answers are shown in the tray notification and recorded in **Recent vo
 | **How long has my PC been running?**, **System uptime**, **Uptime** | e.g. *This PC has been running for 5 hours, 12 minutes.* |
 | **Battery level**, **What's my battery?**, **How much battery?** | *Battery is 82% (plugged in).* / *No battery is detected.* on a desktop |
 | **System status**, **Computer status**, **How is my PC doing?** | Short summary: uptime, memory, system-drive space, and battery only when a battery exists. |
+| **What CPU do I have?**, **What processor do I have?**, **What's my CPU?** | e.g. *Your processor is 11th Gen Intel(R) Core(TM) i7-11700K @ 3.60GHz.* (from the Windows processor name; clear fallback if unavailable) |
+| **How much CPU is being used?**, **CPU usage**, **What's my CPU usage?** | e.g. *CPU usage is 12%.* (aggregate sample over ~0.25 s; 0–100%) |
+| **What version of Windows?**, **Windows version** | e.g. *This PC is running Microsoft Windows 10.0.26300.* |
+| **What's my computer name?**, **Computer name** | e.g. *This PC is named MATTSDESKTOP.* |
+| **How much disk space is left on D:?**, **Free space on the D drive**, **D drive free space** | e.g. *D: has 2.1 TB free of 3.7 TB.* for that drive; invalid letter / not-ready drives get clear messages |
+| **What's my screen resolution?**, **Screen resolution**, **What is my display resolution?** | e.g. *Display: 2560 × 1440 across 2 monitors.* (primary resolution + monitor count) |
 
-**Timers (0.29.0).** Say **Set a timer for 5 minutes**, **Set timer for 30 seconds**, **Start a timer for 10 minutes**, **Set a timer for 1 hour 30 minutes**, **Timer for 2 minutes**, **Set a 5 minute timer**, or **Set a 30 second timer**. Hours/minutes/seconds combine, number words one–ninety and "a minute"/"half an hour" work too. The maximum is **24 hours** (longer requests are set to 24 hours with a message). Only one timer runs at a time: setting another **resets** it (*Timer reset for 5 minutes.*). Ask **Timer status** / **How much time is left on the timer?** (*Timer: 3 minutes 20 seconds left.*) or say **Cancel timer** / **Stop the timer**. When time is up, a notification sound plays, **Timer finished: 5 minutes** appears in Home history (and a tray balloon when Windows/app notifications are not suppressed by the open-mic bubble mode), and `TIMER_FIRED` is logged. Timers are **session-only** (closing the app drops them), continue while the assistant is stopped, and disappear on exit. There are no named, multiple or pause/resume timers.
+**Timers (0.29.0).** Say **Set a timer for 5 minutes**, **Set timer for 30 seconds**, **Start a timer for 10 minutes**, **Set a timer for 1 hour 30 minutes**, **Timer for 2 minutes**, **Set a 5 minute timer**, or **Set a 30 second timer**. Hours/minutes/seconds combine, number words one–ninety and "a minute"/"half an hour" work too. The maximum is **24 hours** (longer requests are set to 24 hours with a message). Only one timer runs at a time: setting another **resets** it (*Timer reset for 5 minutes.*). Ask **Timer status** / **How much time is left on the timer?** (*Timer: 3 minutes 20 seconds left.*) or say **Cancel timer** / **Stop the timer**. When time is up, a notification sound plays, **Timer finished: 5 minutes** appears in Home history (and a tray balloon when Windows/app notifications are not suppressed by the open-mic bubble mode), and `TIMER_FIRED` is logged. Timers are **session-only** (closing the app drops them), continue while the assistant is stopped, and disappear on exit. There are no named, multiple or pause/resume timers. The **System** page also shows a live **Timers** card with the countdown and a **Cancel timer** button (0.30.0).
 
 ## System page
 
 The **System** page (sidebar: Home, System, Hands-free, Appearance, Commands, Updates, Settings) is a read-only live view of this PC:
 
 - **This PC** — large clock with seconds and the date; uptime; IPv4 address(es) (or **No network address**); battery when a battery is present (this desktop reports **No battery detected**); a muted **Updated HH:mm:ss** line and a **Refresh now** button.
-- **Resources** — memory used of total and percentage; the system drive free of total (e.g. **C: 49.5 GB free of 464.6 GB**); a "Read-only: nothing on this page changes your PC." note. CPU load is not shown.
-- **About this PC** — computer name, Windows version, architecture, .NET runtime, app version, and display size/monitor count.
+- **Resources** — **CPU usage** (aggregate, sampled each second; the first tick may say **Measuring...**), memory used of total and percentage; the system drive free of total (e.g. **C: 49.5 GB free of 464.6 GB**); a "Read-only: nothing on this page changes your PC." note.
+- **About this PC** — computer name, **Processor** (CPU name), Windows version, architecture, .NET runtime, app version, and display size/monitor count.
+- **Timers** — the active voice timer with a live countdown (e.g. **Timer: 9 minutes 56 seconds left.**, **Set for 10 minutes.**) and an enabled **Cancel timer** button; with no timer it says **No timer is running.** and suggests *Say: set a timer for 5 minutes.* Cancelling from the button behaves like saying "cancel timer" (logs `TIMER_CANCELLED`, notifies, adds Home history).
 - **Voice & windows** — a pointer to **Commands → Voice controls** for the built-in phrase list.
 
 The page refreshes once a second **only while it is the current page, the window is visible and not minimized**; leaving the page, hiding to the tray or minimizing pauses the timer, and returning/restoring refreshes immediately. **Refresh now** recomputes straight away. Nothing on the page is logged or sent anywhere. See `images/system-page.png`.
@@ -514,11 +538,15 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 
 **Clean startup swap and smooth resizing (0.28.0).** The **Getting things ready** loading screen now stays covering the window while the workspace is built, and the finished UI is fully painted before it is revealed (no white flash or half-painted black/white skeleton), including the case where the window first appears. Window resizing, maximizing and windowed↔full-screen transitions are coalesced: cards follow the drag with a cheap live stretch, one accurate auto-fit layout runs after the resize settles (plus a final pass on resize end), and hidden-page warm-up is deferred — so there are no repeated full-layout/handle-warm storms. Final layouts remain correct from the 980 px minimum to 1920×1080, with the scroll offset kept.
 
+**Faster repeat toggles and calmer startup (0.30.0).** Page layouts are measured once per width and kept in a small per-page cache (up to four widths). Returning to a measured width — normal ↔ maximized toggles, restore-down, minimize → restore → maximize, or a page you already viewed — reuses the recorded heights instead of re-running auto-fit measuring: measured **20–35% faster** (e.g. System max 300→~120 ms, Hands-free max 165→~155 ms, Home max ~130→~100 ms; the rest is WinForms child layout). Content, theme and command changes still invalidate the cache; previews invalidate the width as before. Hidden-page warm-up after startup now waits ~1.2 s and pauses/snoozes while you are using the window (real input only; hover does not count), so the first seconds after the loading screen stay responsive; it resumes after a quiet gap. Interactive drag previews are unchanged.
+
 **Minimize, restore and full-screen transitions (0.29.0).** Window-state changes are no longer treated like a drag: maximizing, restoring down, or coming back from minimized/minimized-to-fullscreen runs the accurate visible-page layout immediately (before paint) rather than waiting for the 35 ms coalescing timer, so there is no stale narrow frame. Restoring from the tray or via a second launch remembers whether the window was **Maximized** or **Normal** before it was minimized and returns it to that state instead of always Normal. Interactive edge dragging still uses the cheap previews + one settle layout from 0.28.0.
 
 **Microphone menu and the wheel (0.21.2).** Scrolling the wheel while the **Microphone source** menu is open just closes it — the menu no longer moves with the page and the page does not scroll underneath. Wheel over the popup also closes it. Changing a silence-grace pill with hands-free on no longer re-fits the Hands-free page at all, and toggling hands-free does only a measure-only pass.
 
 **No button-click flashes (0.21.1).** Clicking **Refresh**, a listening-bar position pill, a silence-grace pill, **Save phrases**, **Check for updates** or other controls no longer re-lays out and repaints the whole page; only the values that changed update, and a re-fit is skipped when the measured heights are unchanged. The Updates card still expands for What's new and download progress, but does not re-lay out the page for status text that fits the same height.
+
+**Screenshot suite, window center/topmost, screen off, scheduled power, more PC info, System page CPU + timer card, faster repeat toggles (0.30.0).** Timed screenshots (**Screenshot in 5 seconds**, cancel), **Screenshot all monitors**, **Copy screenshot to clipboard**; **Center this window / Center `<app>`**; **Pin this window / Pin `<app>` on top** with unpin; **Turn off the screen**; **Shut down in 30 minutes / Restart in 1 hour** with confirmation + Cancel shutdown; new readouts for CPU name/usage, Windows version, computer name, drive-specific free space and screen resolution. The System page gains CPU usage, processor name and a live **Timers** card with **Cancel timer**. Layout cache per width and quieter startup prelayout. Voice controls card is now eight groups (Screenshots and PC info added; Hibernate/scheduled power/Center/Pin phrases listed).
 
 **Window control, system tools, timers and a live System page (0.29.0).** Window-state transitions (minimize → restore → maximize/full screen, tray/second-instance restore) lay out immediately and remember maximized vs normal. New voice controls: **maximize / full screen / restore / snap left-right / move to next monitor** for this window or a named app; open Windows settings pages and common folders/tools; **Empty Recycle Bin** and **Hibernate** with confirmation; **system info readouts** (time, date, disk, memory, IP, uptime, battery, system status); **timers** (set/status/cancel, expiry sound + history, session-only). A new read-only live **System** page shows This PC status with **Refresh now**. Voice controls card gains Windows and System groups; docs list all phrases.
 

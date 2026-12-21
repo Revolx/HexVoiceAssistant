@@ -14,6 +14,14 @@ internal sealed partial class MainForm
         Margin = new Padding(12, 0, 0, 0),
         Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
     };
+    private readonly ModernButton _systemCancelTimerButton = new()
+    {
+        Text = "Cancel timer",
+        Kind = ButtonKind.Secondary,
+        Size = new Size(128, 36),
+        Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+        Enabled = false,
+    };
 
     private CardGridPanel _systemCardGrid = null!;
     private Label _systemTimeLabel = null!;
@@ -30,6 +38,10 @@ internal sealed partial class MainForm
     private Label _systemRuntimeLabel = null!;
     private Label _systemAppVersionLabel = null!;
     private Label _systemDisplayLabel = null!;
+    private Label _systemCpuLabel = null!;
+    private Label _systemCpuNameLabel = null!;
+    private Label _systemTimerCountdownLabel = null!;
+    private Label _systemTimerDetailLabel = null!;
 
     // Live dashboard state: one 1-second WinForms timer, started only while the System page is on screen and the
     // window is visible (never while hidden to tray or minimized), and disposed with the form.
@@ -39,15 +51,22 @@ internal sealed partial class MainForm
     private bool _systemTickLogging;
 
     /// <summary>
-    /// Builds the read-only "System" (This PC) page: a live clock/uptime/network/battery card, resource usage
-    /// (memory + system drive), About this PC, and a small pointer to the built-in voice controls. The cards sit in
-    /// the shared responsive card grid: one column at 980/1080, two columns (This PC | About, Resources | Voice)
-    /// on wide screens.
+    /// Builds the "System" (This PC) page: a live clock/uptime/network/battery card, the live Timers card
+    /// (countdown + Cancel timer), resource usage (CPU/memory/system drive), About this PC (incl. CPU name), and a
+    /// small pointer to the built-in voice controls. Cards sit in the shared responsive card grid: one column at
+    /// 980/1080, two columns on wide screens (This PC | About this PC, Resources | Timers, Voice & windows below).
     /// </summary>
     private void BuildSystemPage()
     {
         var page = CreatePage("System");
         _systemTickLogging = string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
+        // Test-only seam (HEXVOICE_E2E_SYSTEM_TIMER_SECONDS=600): seed one active timer at launch so the harness can
+        // exercise the Timers card / Cancel timer without the fake voice API. Never set in normal runs.
+        if (int.TryParse(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TIMER_SECONDS"), out var seededTimerSeconds) && seededTimerSeconds > 0)
+        {
+            try { _service.StartTimerForTest(TimeSpan.FromSeconds(Math.Min(seededTimerSeconds, 86400))); }
+            catch (Exception ex) { AppLog.Warn("SYSTEM_TIMER_SEED_FAILED: " + ex.GetType().Name); }
+        }
         var grid = new CardGridPanel { Width = 760 };
         _systemCardGrid = grid;
 
@@ -88,6 +107,9 @@ internal sealed partial class MainForm
         var resourcesLayout = NewCardLayout(resources);
         AddCardTitle(resourcesLayout, "Resources", "Memory and storage as reported by Windows.");
         var resourceFacts = MakeSystemFactTable();
+        _systemCpuLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemCpuLabel.AccessibleDescription = "Aggregate CPU usage for this PC.";
+        AddSystemFact(resourceFacts, "CPU usage", _systemCpuLabel);
         _systemMemoryLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
         _systemMemoryLabel.AccessibleDescription = "Physical memory in use out of the total installed.";
         AddSystemFact(resourceFacts, "Memory", _systemMemoryLabel);
@@ -111,6 +133,9 @@ internal sealed partial class MainForm
         AddSystemFact(aboutFacts, "Windows", _systemOsLabel);
         _systemArchLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
         AddSystemFact(aboutFacts, "Architecture", _systemArchLabel);
+        _systemCpuNameLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemCpuNameLabel.AccessibleDescription = "The processor model reported by Windows.";
+        AddSystemFact(aboutFacts, "Processor", _systemCpuNameLabel);
         _systemRuntimeLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
         AddSystemFact(aboutFacts, ".NET runtime", _systemRuntimeLabel);
         _systemAppVersionLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
@@ -118,6 +143,24 @@ internal sealed partial class MainForm
         _systemDisplayLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
         AddSystemFact(aboutFacts, "Display", _systemDisplayLabel);
         AddAutoRow(aboutLayout, aboutFacts);
+
+        // ----- Timers: live countdown for the single voice timer + Cancel timer (same service as voice commands) -----
+        var timers = new CardPanel { Height = 190, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        timers.AccessibleName = "Timers";
+        var timersLayout = NewCardLayout(timers);
+        AddCardTitle(timersLayout, "Timers", "The voice timer you set from hands-free commands.");
+        _systemTimerCountdownLabel = MakeLabel("No timer is running.", 14F, FontStyle.Bold);
+        _systemTimerCountdownLabel.Margin = new Padding(0, 4, 0, 2);
+        _systemTimerCountdownLabel.MaximumSize = new Size(520, 0);
+        _systemTimerCountdownLabel.AccessibleDescription = "Countdown for the active voice timer, or a note that no timer is running.";
+        AddAutoRow(timersLayout, _systemTimerCountdownLabel);
+        _systemTimerDetailLabel = MakeLabel("Say: set a timer for 5 minutes.", 9F, FontStyle.Regular, "muted");
+        _systemTimerDetailLabel.Margin = new Padding(0, 0, 0, 8);
+        _systemTimerDetailLabel.MaximumSize = new Size(520, 0);
+        AddAutoRow(timersLayout, _systemTimerDetailLabel);
+        _systemCancelTimerButton.AccessibleDescription = "Cancel the active timer now; same as saying cancel timer.";
+        _systemCancelTimerButton.Click += OnSystemCancelTimerClicked;
+        AddAutoRow(timersLayout, MakeButtonRow(_systemCancelTimerButton));
 
         // ----- Voice & windows: pointer to the built-in voice controls (no duplication of that card) -----
         var voice = new CardPanel { Height = 170, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
@@ -133,12 +176,13 @@ internal sealed partial class MainForm
         AddAutoRow(voiceLayout, voiceNote);
 
         grid.AddCard(thisPc);
+        grid.AddCard(timers);
         grid.AddCard(resources);
         grid.AddCard(about);
         grid.AddCard(voice);
-        // Single column (980/1080): This PC → Resources → About → Voice & windows.
-        // Wide (two columns): This PC | About this PC, then Resources | Voice & windows.
-        grid.SetWideOrder(thisPc, about, resources, voice);
+        // Single column (980/1080): This PC → Timers → Resources → About this PC → Voice & windows.
+        // Wide (two columns): This PC | About this PC, then Resources | Timers, then Voice & windows below.
+        grid.SetWideOrder(thisPc, about, resources, timers, voice);
         page.Controls.Add(grid);
 
         _systemRefreshButton.Click += (_, _) => RefreshSystemSnapshot(manual: true);
@@ -208,6 +252,7 @@ internal sealed partial class MainForm
         try { snapshot = SystemPageProvider.Capture(); }
         catch (Exception ex) { AppLog.Warn("SYSTEM_INFO_FAILED: " + ex.GetType().Name); }
         ApplySystemSnapshot(snapshot);
+        UpdateSystemTimersCard();
         _systemRefreshCount++;
         if (_systemTickLogging)
         {
@@ -232,6 +277,8 @@ internal sealed partial class MainForm
             _systemBatteryLabel.Text = "Unavailable";
             _systemMemoryLabel.Text = "Unavailable";
             _systemDriveLabel.Text = "Unavailable";
+            _systemCpuLabel.Text = "Unavailable";
+            _systemCpuNameLabel.Text = "Unavailable";
             _systemPcNameLabel.Text = "Unavailable";
             _systemOsLabel.Text = "Unavailable";
             _systemArchLabel.Text = "Unavailable";
@@ -247,15 +294,54 @@ internal sealed partial class MainForm
         _systemUptimeLabel.Text = SystemMetrics.FormatUptime(snapshot.Uptime);
         _systemNetworkLabel.Text = SystemMetrics.FormatNetwork(snapshot.IPv4Addresses);
         _systemBatteryLabel.Text = SystemMetrics.FormatBattery(snapshot.BatteryPresent, snapshot.BatteryPercent, snapshot.BatteryOnAc);
+        _systemCpuLabel.Text = SystemMetrics.FormatCpuUsage(snapshot.CpuUsagePercent, snapshot.CpuAvailable);
         _systemMemoryLabel.Text = SystemMetrics.FormatMemory(snapshot.MemoryUsedBytes, snapshot.MemoryTotalBytes);
         _systemDriveLabel.Text = SystemMetrics.FormatDrive(snapshot.DriveName, snapshot.DriveReady, snapshot.DriveFreeBytes, snapshot.DriveTotalBytes);
         _systemPcNameLabel.Text = ValueOrUnavailable(snapshot.ComputerName);
         _systemOsLabel.Text = ValueOrUnavailable(snapshot.OperatingSystem);
         _systemArchLabel.Text = ValueOrUnavailable(snapshot.Architecture);
+        _systemCpuNameLabel.Text = SystemMetrics.FormatCpuName(snapshot.CpuName);
         _systemRuntimeLabel.Text = ValueOrUnavailable(snapshot.RuntimeVersion);
         _systemAppVersionLabel.Text = ValueOrUnavailable(snapshot.AppVersion);
         _systemDisplayLabel.Text = SystemMetrics.FormatDisplay(snapshot.MonitorCount, snapshot.PrimaryDisplay);
         _systemUpdatedLabel.Text = SystemMetrics.FormatUpdated(snapshot.CapturedAtLocal);
+    }
+
+    /// <summary>
+    /// Updates the Timers card from the service's single active timer (read-only snapshot): active countdown +
+    /// "Set for ..." detail + enabled Cancel timer, or "No timer is running." + hint + disabled button. Called on
+    /// every refresh (1 s tick, page show, Refresh now) and right after the Cancel timer button is clicked.
+    /// </summary>
+    private void UpdateSystemTimersCard()
+    {
+        if (_systemTimerCountdownLabel is null || _systemCancelTimerButton is null) return;
+        SystemTimerService.TimerSnapshot? timer = null;
+        try { timer = _service.CurrentTimer; } catch { }
+        if (timer is null)
+        {
+            const string none = "No timer is running.";
+            const string hint = "Say: set a timer for 5 minutes.";
+            if (!string.Equals(_systemTimerCountdownLabel.Text, none, StringComparison.Ordinal)) _systemTimerCountdownLabel.Text = none;
+            if (!string.Equals(_systemTimerDetailLabel.Text, hint, StringComparison.Ordinal)) _systemTimerDetailLabel.Text = hint;
+            if (_systemCancelTimerButton.Enabled) _systemCancelTimerButton.Enabled = false;
+            return;
+        }
+        _systemTimerCountdownLabel.Text = "Timer: " + TimerCommandParser.FormatCountdown(timer.Remaining) + " left.";
+        _systemTimerDetailLabel.Text = "Set for " + TimerCommandParser.FormatDuration(timer.Duration) + ".";
+        if (!_systemCancelTimerButton.Enabled) _systemCancelTimerButton.Enabled = true;
+    }
+
+    /// <summary>
+    /// Cancel timer button: cancels the active voice timer through the service (same TIMER_CANCELLED log, notification
+    /// and Home-history entry as saying "cancel timer"), then updates the card immediately. If the timer already
+    /// fired or was cancelled in the meantime the service returns false (TIMER_CANCEL_NONE) and the card shows none.
+    /// </summary>
+    private void OnSystemCancelTimerClicked(object? sender, EventArgs e)
+    {
+        try { _service.CancelTimerFromUi(); }
+        catch (Exception ex) { AppLog.Warn("SYSTEM_TIMER_CANCEL_FAILED: " + ex.GetType().Name); }
+        UpdateSystemTimersCard();
+        if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
     }
 
     private static string ValueOrUnavailable(string? value) =>

@@ -6,7 +6,7 @@ namespace HexVoiceAssistant;
 
 /// <summary>
 /// Read-only "Voice controls" reference card for the Commands page. It lists the built-in media, volume, power, app,
-/// window, system, info and timer phrases — which are not editable command mappings — as accessible pill chips in six labelled groups. The
+/// window, screenshot, system, PC info and timer phrases — which are not editable command mappings — as accessible pill chips in eight labelled groups. The
 /// card is purely presentational: nothing here executes a command, and the Commands search never filters it.
 /// </summary>
 internal static class ControlsReferenceCard
@@ -17,21 +17,27 @@ internal static class ControlsReferenceCard
     internal const string AppsGlyph = "\uE8A9";
     internal const string WindowsGlyph = "\uE7F4";
     internal const string SystemGlyph = "\uE713";
+    internal const string ScreenshotsGlyph = "\uE722";
+    internal const string PcInfoGlyph = "\uE946";
 
     internal const string MediaNote = "Play Spotify switches to Spotify and presses play; \"play <app>\" works for other apps. There is no song search.";
     internal const string VolumeNote = "Up/down step by 10%; ask for any exact level from 0 to 100.";
-    internal const string PowerNote = "Sleep, sign out, restart and shut down always ask for confirmation first.\nRestart and shut down: 5-second countdown. \"cancel shutdown\" aborts.\nLock happens immediately.";
+    internal const string PowerNote = "Sleep, sign out, restart, shut down, hibernate and scheduled shut down/restart always ask for confirmation first.\nRestart and shut down: 5-second countdown; scheduled ones use the delay you say. \"cancel shutdown\" aborts.\nLock and Turn off the screen happen immediately (any key or mouse click wakes the screen).";
     internal const string AppsNote = "Switch to, focus and go to jump to an app that's already running.\nMinimize or hide it without a prompt. Close asks first.\nOpen starts any app, or switches to it if already open.";
-    internal const string WindowsNote = "For the window you are using: Maximize this window, Restore this window, Snap this window left/right, or move it to another monitor.\nOr name an app: Maximize Spotify, Restore Spotify, Snap Chrome left, Move Discord to the next monitor.\nFull screen means maximize; Restore also brings back a minimized app.";
-    internal const string SystemNote = "Open Windows settings pages and common folders; info readouts appear in the tray balloon and Home history.\nEmpty Recycle Bin and Hibernate always confirm first. Timers are session-only and can run while the assistant is stopped.";
-    internal const string Description = "Media, volume, power, app, window, system, info and timer controls are built in: no local AI model is needed and no setup is required. Say these phrases out loud — they are not editable commands.";
+    internal const string WindowsNote = "For the window you are using: Maximize this window, Restore this window, Snap this window left/right, Center this window, Pin this window on top or Unpin this window, and move it to another monitor.\nOr name an app: Maximize Spotify, Snap Chrome left, Center Discord, Pin Spotify on top, Move Spotify to the next monitor.\nFull screen means maximize; Restore also brings back a minimized app.";
+    internal const string SystemNote = "Open Windows settings pages and common folders; answers appear in the tray balloon and Home history.\nEmpty Recycle Bin and Hibernate always confirm first. Timers are session-only and can run while the assistant is stopped.";
+    internal const string ScreenshotsNote = "Screenshot in 5 seconds waits, then saves the active monitor; Screenshot all monitors makes one wide image.\nCopy screenshot puts the image on the clipboard instead of a file. Cancel screenshot cancels a pending delay.";
+    internal const string PcInfoNote = "Answers appear in the tray notification and Home history; local only, and values are never logged.\nDisk space asks about the system drive unless you name another drive letter.";
+    internal const string Description = "Media, volume, power, app, window, screenshot, system, PC info and timer controls are built in: no local AI model is needed and no setup is required. Say these phrases out loud — they are not editable commands.";
 
     internal static readonly string[] MediaPhrases = { "Play / Pause", "Next song", "Skip song", "Previous song", "Stop music", "Play Spotify" };
     internal static readonly string[] VolumePhrases = { "Volume up", "Volume down", "Mute", "Unmute", "Set volume to 40%" };
-    internal static readonly string[] PowerPhrases = { "Lock", "Sleep", "Sign out", "Restart", "Shut down", "Cancel shutdown" };
+    internal static readonly string[] PowerPhrases = { "Lock", "Sleep", "Sign out", "Restart", "Shut down", "Cancel shutdown", "Hibernate", "Shut down in 30 minutes", "Restart in 1 hour", "Turn off the screen" };
     internal static readonly string[] AppsPhrases = { "Switch to <app>", "Focus <app>", "Go to <app>", "Close <app>", "Open <app>", "Minimize <app>", "Hide <app>" };
-    internal static readonly string[] WindowsPhrases = { "Maximize <app>", "Restore <app>", "Snap <app> left", "Snap <app> right", "Move <app> to the next monitor", "Maximize this window", "Snap this window left", "Move this window to the next monitor" };
-    internal static readonly string[] SystemPhrases = { "Open Bluetooth settings", "Open display settings", "Open Documents", "Empty Recycle Bin", "Hibernate", "What time is it?", "How much disk space is left?", "System status", "Set a timer for 5 minutes", "Cancel timer" };
+    internal static readonly string[] WindowsPhrases = { "Maximize <app>", "Restore <app>", "Snap <app> left", "Snap <app> right", "Center <app>", "Pin <app> on top", "Unpin <app>", "Move <app> to the next monitor", "Maximize this window", "Snap this window left", "Center this window", "Pin this window on top", "Unpin this window", "Move this window to the next monitor" };
+    internal static readonly string[] SystemPhrases = { "Open Bluetooth settings", "Open display settings", "Open Documents", "Open Recycle Bin", "Empty Recycle Bin", "What time is it?", "How much disk space is left?", "System status", "Set a timer for 5 minutes", "Cancel timer" };
+    internal static readonly string[] ScreenshotsPhrases = { "Take a screenshot", "Screenshot in 5 seconds", "Screenshot all monitors", "Copy screenshot to clipboard", "Cancel screenshot" };
+    internal static readonly string[] PcInfoPhrases = { "What CPU do I have?", "CPU usage", "What version of Windows?", "What's my computer name?", "How much disk space is left on D:?", "What's my screen resolution?" };
 
     internal static CardPanel Build(ThemePalette palette)
     {
@@ -73,20 +79,24 @@ internal static class ControlsReferenceCard
         AddRow(layout, description);
         AddRow(layout, new Panel { Height = 1, Dock = DockStyle.Fill, BackColor = palette.Divider, Tag = "divider", Margin = new Padding(0, 0, 0, 12) });
 
-        // Six labelled groups: 2 x 3 at normal widths, which also stays compact on full-screen pages.
-        var groups = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Margin = new Padding(0), Padding = new Padding(0), BackColor = palette.CardBackground };
+        // Eight labelled groups: 2 x 4 at normal widths, which also stays compact on full-screen pages.
+        var groups = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4, Margin = new Padding(0), Padding = new Padding(0), BackColor = palette.CardBackground };
         groups.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         groups.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        groups.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         groups.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         groups.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         groups.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         groups.Controls.Add(BuildGroup(palette, "Media", MediaGlyph, MediaPhrases, MediaNote, 38, new Padding(0, 0, 16, 14)), 0, 0);
         groups.Controls.Add(BuildGroup(palette, "Volume", VolumeGlyph, VolumePhrases, VolumeNote, 26, new Padding(0, 0, 0, 14)), 1, 0);
-        groups.Controls.Add(BuildGroup(palette, "Power", PowerGlyph, PowerPhrases, PowerNote, 80, new Padding(0, 0, 16, 0)), 0, 1);
+        groups.Controls.Add(BuildGroup(palette, "Power", PowerGlyph, PowerPhrases, PowerNote, 96, new Padding(0, 0, 16, 14)), 0, 1);
         groups.Controls.Add(BuildGroup(palette, "Apps", AppsGlyph, AppsPhrases, AppsNote, 56, new Padding(0, 0, 0, 14)), 1, 1);
-        // Row 2: window management and system/info/timer controls.
-        groups.Controls.Add(BuildGroup(palette, "Windows", WindowsGlyph, WindowsPhrases, WindowsNote, 70, new Padding(0, 0, 16, 0)), 0, 2);
-        groups.Controls.Add(BuildGroup(palette, "System", SystemGlyph, SystemPhrases, SystemNote, 56, new Padding(0, 0, 0, 0)), 1, 2);
+        // Row 2: window management and system/timer controls.
+        groups.Controls.Add(BuildGroup(palette, "Windows", WindowsGlyph, WindowsPhrases, WindowsNote, 112, new Padding(0, 0, 16, 14)), 0, 2);
+        groups.Controls.Add(BuildGroup(palette, "System", SystemGlyph, SystemPhrases, SystemNote, 56, new Padding(0, 0, 0, 14)), 1, 2);
+        // Row 3: screenshot tools and extra PC info readouts.
+        groups.Controls.Add(BuildGroup(palette, "Screenshots", ScreenshotsGlyph, ScreenshotsPhrases, ScreenshotsNote, 56, new Padding(0, 0, 16, 0)), 0, 3);
+        groups.Controls.Add(BuildGroup(palette, "PC info", PcInfoGlyph, PcInfoPhrases, PcInfoNote, 62, new Padding(0, 0, 0, 0)), 1, 3);
         AddRow(layout, groups);
         return card;
     }

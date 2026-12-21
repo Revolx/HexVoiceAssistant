@@ -772,6 +772,12 @@ internal sealed partial class MainForm
     {
         if (disposing)
         {
+            if (_inputActivityInstalled && _inputActivity is not null)
+            {
+                Application.RemoveMessageFilter(_inputActivity);
+                _inputActivityInstalled = false;
+                _inputActivity = null;
+            }
             try
             {
                 _service.StatusChanged -= OnServiceStatusChanged;

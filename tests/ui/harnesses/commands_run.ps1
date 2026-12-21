@@ -170,33 +170,39 @@ try {
     $builtInText = $false; $noAiText = $false; $noSetupText = $false; $notEditableText = $false
     foreach($tn in $textNames){ if($tn -match "built in" -and $tn -match "no local AI model" -and $tn -match "no setup" -and $tn -match "not editable commands"){ $builtInText = $true }; if($tn -match "no local AI model"){ $noAiText = $true }; if($tn -match "no setup"){ $noSetupText = $true }; if($tn -match "not editable commands"){ $notEditableText = $true } }
     Check "Voice controls says it is built in: no local AI model, no setup, not editable commands" ($builtInText -and $noAiText -and $noSetupText -and $notEditableText) ("builtIn=" + $builtInText + " noAi=" + $noAiText + " noSetup=" + $noSetupText + " notEditable=" + $notEditableText)
-    $missingHeads = @(); foreach($h in @("Media", "Volume", "Power", "Apps", "Windows", "System")){ if(-not $textNames.Contains($h)){ $missingHeads += $h } }
-    Check "Voice controls groups are Media, Volume, Power, Apps, Windows and System" ($missingHeads.Count -eq 0) ("missing=" + ($missingHeads -join ","))
+    $missingHeads = @(); foreach($h in @("Media", "Volume", "Power", "Apps", "Windows", "System", "Screenshots", "PC info")){ if(-not $textNames.Contains($h)){ $missingHeads += $h } }
+    Check "Voice controls groups are Media, Volume, Power, Apps, Windows, System, Screenshots and PC info" ($missingHeads.Count -eq 0) ("missing=" + ($missingHeads -join ","))
     $voicePhrases = @(
         "Play / Pause", "Next song", "Skip song", "Previous song", "Stop music", "Play Spotify",
         "Volume up", "Volume down", "Mute", "Unmute", "Set volume to 40%",
-        "Lock", "Sleep", "Sign out", "Restart", "Shut down", "Cancel shutdown",
+        "Lock", "Sleep", "Sign out", "Restart", "Shut down", "Cancel shutdown", "Hibernate", "Shut down in 30 minutes", "Restart in 1 hour", "Turn off the screen",
         "Switch to <app>", "Focus <app>", "Go to <app>", "Close <app>", "Open <app>", "Minimize <app>", "Hide <app>",
-        "Maximize <app>", "Restore <app>", "Snap <app> left", "Snap <app> right", "Move <app> to the next monitor", "Maximize this window", "Snap this window left", "Move this window to the next monitor",
-        "Open Bluetooth settings", "Open display settings", "Open Documents", "Empty Recycle Bin", "Hibernate", "What time is it?", "How much disk space is left?", "System status", "Set a timer for 5 minutes", "Cancel timer"
+        "Maximize <app>", "Restore <app>", "Snap <app> left", "Snap <app> right", "Center <app>", "Pin <app> on top", "Unpin <app>", "Move <app> to the next monitor", "Maximize this window", "Snap this window left", "Center this window", "Pin this window on top", "Unpin this window", "Move this window to the next monitor",
+        "Open Bluetooth settings", "Open display settings", "Open Documents", "Open Recycle Bin", "Empty Recycle Bin", "Hibernate", "What time is it?", "How much disk space is left?", "System status", "Set a timer for 5 minutes", "Cancel timer",
+        "Take a screenshot", "Screenshot in 5 seconds", "Screenshot all monitors", "Copy screenshot to clipboard", "Cancel screenshot",
+        "What CPU do I have?", "CPU usage", "What version of Windows?", "What's my computer name?", "How much disk space is left on D:?", "What's my screen resolution?"
     )
     $missingPhrases = @(); foreach($phrase in $voicePhrases){ if(-not $textNames.Contains($phrase)){ $missingPhrases += $phrase } }
-    Check "Voice controls lists every media, volume, power, app, window, system, info and timer phrase as real text" ($missingPhrases.Count -eq 0) ("missing=" + ($missingPhrases -join " | "))
-    $mediaNote = $false; $volumeNote = $false; $powerNote = $false; $appsNote = $false; $windowsNote = $false; $systemNote = $false
+    Check "Voice controls lists every media, volume, power, app, window, screenshot, system, PC info and timer phrase as real text" ($missingPhrases.Count -eq 0) ("missing=" + ($missingPhrases -join " | "))
+    $mediaNote = $false; $volumeNote = $false; $powerNote = $false; $appsNote = $false; $windowsNote = $false; $systemNote = $false; $screenshotsNote = $false; $pcInfoNote = $false
     foreach($tn in $textNames){
         if($tn -match "presses play" -and $tn -match "no song search"){ $mediaNote = $true }
         if($tn -match "step by 10%" -and $tn -match "0 to 100"){ $volumeNote = $true }
-        if($tn -match "confirmation first" -and $tn -match "5-second countdown" -and $tn -match "cancel shutdown.*aborts" -and $tn -match "Lock happens immediately"){ $powerNote = $true }
+        if($tn -match "confirmation first" -and $tn -match "5-second countdown" -and $tn -match "scheduled ones use the delay" -and $tn -match "cancel shutdown.*aborts" -and $tn -match "Lock and Turn off the screen happen immediately" -and $tn -match "any key or mouse click wakes"){ $powerNote = $true }
         if($tn -match "already running" -and $tn -match "Close asks first" -and $tn -match "Open starts any app"){ $appsNote = $true }
         if($tn -match "Maximize this window" -and $tn -match "Full screen means maximize" -and $tn -match "Restore also brings back a minimized app"){ $windowsNote = $true }
         if($tn -match "Empty Recycle Bin and Hibernate always confirm first" -and $tn -match "session-only" -and $tn -match "can run while the assistant is stopped"){ $systemNote = $true }
+        if($tn -match "Screenshot in 5 seconds waits" -and $tn -match "all monitors makes one wide image" -and $tn -match "clipboard instead of a file" -and $tn -match "Cancel screenshot cancels a pending delay"){ $screenshotsNote = $true }
+        if($tn -match "tray notification and Home history" -and $tn -match "never logged" -and $tn -match "system drive unless you name another drive letter"){ $pcInfoNote = $true }
     }
     Check "Media note explains Play Spotify, any app and no song search" $mediaNote
     Check "Volume note explains 10% steps and exact 0-100 levels" $volumeNote
-    Check "Power note covers confirmation, 5-second countdown, cancelling shutdown and immediate Lock" $powerNote
+    Check "Power note covers confirmations, delayed countdown, cancel shutdown, immediate Lock and screen off" $powerNote
     Check "Apps note covers already-running switching, close confirmation and open" $appsNote
     Check "Windows note covers active-window, named-app, full screen and minimized restore wording" $windowsNote
     Check "System note covers settings/folders/info, confirmations, session-only timers and stopped-assistant timers" $systemNote
+    Check "Screenshots note covers delayed/all-monitor capture, clipboard and cancel" $screenshotsNote
+    Check "PC info note covers notification+history, local values never logged and named drives" $pcInfoNote
 
     # Command search filters the list without touching the file.
     Set-Value $script:win "Search commands" "chrome"

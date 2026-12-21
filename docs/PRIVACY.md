@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.29.0**.
+Current version: **0.30.0**.
 
 ## How speech is handled at a glance
 
@@ -104,6 +104,13 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **Windows settings pages, folders and tools are plain local opens.** "Open Bluetooth settings", "Open Documents", "Open Disk Management", etc. start a fixed whitelist of Windows `ms-settings:` pages, known folders, or built-in management consoles through the shell. No URLs or paths from your speech are accepted, no data is sent, and the app does not read the contents of opened folders or tools. **Empty Recycle Bin** only runs after a themed confirmation, using the Windows shell API. **Hibernate** only runs after confirmation and uses the standard Windows power API.
 - **System info readouts and the System page are local reads.** Time/date, uptime, memory, system-drive space, active non-loopback IPv4 addresses, battery state, computer name, Windows/.NET version, display size and app version are read from Windows on this PC and shown only to you (tray notification and Home history, or the System page). Nothing is sent over the network. The IP address is shown in the answer/history but is **not written to the activity log** — only `SYSTEM_INFO kind=...` / `SYSTEM_REFRESH` counts are logged. The System page reads live values once a second only while it is the current page and the window is visible/not minimized; no values are logged or saved.
 - **Timers stay in memory.** A timer is just a duration you say; it is kept for the current app session (lost when the app exits) and is never written to settings or logs beyond countdown/fired events (`TIMER_STARTED seconds=...` etc. — no transcript text). Expiry uses a local Windows notification sound.
+
+## Screenshots, window extras, extra info and System page CPU/timers (0.30.0)
+
+- **Screenshots and clipboard are explicit only.** Delayed screenshots run only after you say *Screenshot in N seconds*; all-monitor screenshots capture the full virtual desktop only on that phrase; **Copy screenshot to clipboard** puts the captured image on the Windows clipboard instead of saving a file. The clipboard is shared with other apps while it holds the image (until replaced/cleared or the app exits); the app never reads the clipboard. Screenshot paths are logged (`SCREENSHOT_SAVED`), clipboard captures log only `SCREENSHOT_CLIPBOARD`. Nothing is uploaded.
+- **Window center / always-on-top are local window calls only.** They read window/monitor rectangles and set the topmost flag on the foreground window or matched running app window; the activity log records the action and app display name, not window titles or process paths. Topmost is not persisted across app restarts.
+- **Turn off the screen and scheduled power.** Screen-off broadcasts a standard Windows monitor-power message. Scheduled shut down/restart use the existing themed confirmation and fixed-argument `shutdown.exe /s|/r /t N`; the delay is shown in the dialog and history/log (`SYSTEM_SHUTDOWN_SCHEDULED seconds=N`). No extra network or data.
+- **Extra readouts and System page CPU.** CPU name (registry processor name), aggregate CPU usage (GetSystemTimes sampled briefly), Windows version, computer name, drive-specific free space and screen resolution are read locally and displayed only to you; as with the existing info readouts, only `SYSTEM_INFO kind=...` is logged — no values. The System page CPU row samples aggregate CPU times; the Timers card reads the in-memory timer service. Cancelling from the card follows the same local notification/history/log path as a voice cancel. The per-width layout cache is in-memory only and discarded on exit.
 
 ## Network and telemetry
 

@@ -55,6 +55,9 @@ Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue; Remove-I
 $env:HEXVOICE_E2E_QUIET="1"; $env:HEXVOICE_E2E_SKIP_LOADING="1"
 $shotDir = Join-Path $UiShots "system"; New-Item -ItemType Directory -Force -Path $shotDir | Out-Null
 $env:HEXVOICE_E2E_SHOT_DIR=$shotDir; $env:HEXVOICE_E2E_SYSTEM_TICKS="1"
+# Test-only seams: seed a 10-minute voice timer at launch (so the Timers card is active without the fake voice API), and
+# mute the expiry sound. The harness cancels it through the UI; the voice/sound path itself is covered by timer_run.
+$env:HEXVOICE_E2E_SYSTEM_TIMER_SECONDS="600"; $env:HEXVOICE_E2E_MUTE_TIMER_SOUND="1"
 $results = New-Object System.Collections.ArrayList
 function Check([string]$n, [bool]$c, $d = "") { [void]$results.Add(@{ n=$n; ok=$c; d=$d }); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
 function Wait-Window([int]$procId, [string]$title, [int]$seconds = 20) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { $h = [SysCap]::FindWindow($procId, $title); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 100 }; return [IntPtr]::Zero }
@@ -95,6 +98,14 @@ function Save-AppShot([string]$name, [int]$seconds = 8) {
 function Read-Log { Get-Content -Raw (Join-Path $data "logs\activity.log") -ErrorAction SilentlyContinue }
 function RefreshCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_REFRESH: ')).Count } else { return 0 } }
 function ManualCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_REFRESH_MANUAL: ')).Count } else { return 0 } }
+function CountdownSeconds([string]$text) {
+    $total = 0
+    foreach ($m in [regex]::Matches($text, '(\d+) (hour|minute|second)')) {
+        $v = [int]$m.Groups[1].Value
+        switch ($m.Groups[2].Value) { 'hour' { $total += $v * 3600 } 'minute' { $total += $v * 60 } 'second' { $total += $v } }
+    }
+    return $total
+}
 $timePattern = '^\d{1,2}:\d{2}:\d{2} (AM|PM)$'
 $datePattern = '^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) \d{4}$'
 $uptimePattern = '^(Less than a minute|\d+ (minutes?|hours?|days?)(, \d+ (minutes?|hours?))?)$'
@@ -122,6 +133,7 @@ try {
     Check "System page header: title 'System' + subtitle 'A live look at this PC.'" ($null -ne $subtitle -and $null -ne (Find-Button $script:win "System"))
     Start-Sleep -Milliseconds 400
     [void](Save-AppShot "system-1080x760")
+    Copy-Item -Force (Join-Path $OutDir "system-1080x760.png") (Join-Path $OutDir "system-timers-active.png")
     $texts = Get-Texts $script:win
     $timeEl = Find-TextPattern $script:win $timePattern
     $dateEl = Find-TextPattern $script:win $datePattern
@@ -139,6 +151,9 @@ try {
     Check "IPv4 row shows active address(es) or 'No network address'" ($null -ne $networkEl)
     $batteryEl = Find-TextPattern $script:win '^No battery detected$|^Battery .+'
     Check "battery row shows charge or 'No battery detected'" ($null -ne $batteryEl)
+    $cpuCaption = Find-TextPattern $script:win '^CPU usage$'
+    $cpuEl = Find-TextPattern $script:win '^(?:\d{1,3}%|Measuring\.\.\.|CPU usage unavailable)$'
+    Check "Resources shows a CPU usage row (percent, Measuring... or unavailable)" ($null -ne $cpuCaption -and $null -ne $cpuEl) ($texts -join ' | ')
     $pcName = Find-TextPattern $script:win ('^' + [regex]::Escape([Environment]::MachineName) + '$')
     Check "About this PC shows the computer name" ($null -ne $pcName) ("machine=" + [Environment]::MachineName)
     $osEl = Find-TextPattern $script:win 'Windows'
@@ -148,7 +163,13 @@ try {
     Check "About this PC shows Windows, architecture, .NET runtime and app version" ($null -ne $osEl -and $null -ne $archEl -and $null -ne $rtEl -and $null -ne $verEl) ($texts -join ' | ')
     $dispEl = Find-TextPattern $script:win 'monitors?$|^Display information unavailable$'
     Check "display row shows monitor count/resolution" ($null -ne $dispEl)
-    Check "'This PC', 'Resources', 'About this PC' and 'Voice & windows' sections are present" ($texts -contains 'This PC' -and $texts -contains 'Resources' -and $texts -contains 'About this PC' -and $texts -contains 'Voice & windows') ($texts -join ' | ')
+    $procCaption = Find-TextPattern $script:win '^Processor$'
+    $regCpu = $null
+    try { $regCpu = (Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -ErrorAction Stop).ProcessorNameString } catch { }
+    $expectedCpu = if ($regCpu -and $regCpu.Trim()) { (($regCpu.Trim() -split '\s+') -join ' ') } else { 'CPU information unavailable' }
+    $cpuNameEl = Find-TextPattern $script:win ('^' + [regex]::Escape($expectedCpu) + '$')
+    Check "About this PC shows the processor name (registry name or fallback)" ($null -ne $procCaption -and $null -ne $cpuNameEl) ("expected=" + $expectedCpu + " | " + ($texts -join ' | '))
+    Check "'This PC', 'Timers', 'Resources', 'About this PC' and 'Voice & windows' sections are present" ($texts -contains 'This PC' -and $texts -contains 'Timers' -and $texts -contains 'Resources' -and $texts -contains 'About this PC' -and $texts -contains 'Voice & windows') ($texts -join ' | ')
     $refreshBtn = Find-Button $script:win "Refresh now"
     Check "Refresh now button is present, enabled and named for accessibility" ($null -ne $refreshBtn -and $refreshBtn.Current.IsEnabled -and $refreshBtn.Current.Name -eq "Refresh now")
     # ----- Live timer + Refresh now + pause when leaving -----
@@ -160,6 +181,9 @@ try {
     $tAfter = (Find-TextPattern $script:win $timePattern).Current.Name
     Check "1 s live timer refreshes while System is visible" ($c1 -ge ($c0 + 2)) ("before=" + $c0 + " after=" + $c1)
     Check "clock label updates as time passes" ($tAfter -ne $tBefore) ("before=" + $tBefore + " after=" + $tAfter)
+    $cpuNumeric = Wait-TextPattern $script:win '^\d{1,3}%$' 4
+    $cpuValue = if ($cpuNumeric) { [int]$cpuNumeric.Current.Name.TrimEnd('%') } else { -1 }
+    Check "CPU usage settles to a 0-100% reading from GetSystemTimes deltas" ($null -ne $cpuNumeric -and $cpuValue -ge 0 -and $cpuValue -le 100) ("cpu=" + $(if ($cpuNumeric) { $cpuNumeric.Current.Name } else { 'missing' }))
     $m0 = ManualCount; $rBefore = RefreshCount
     Invoke-UiControl $refreshBtn; Start-Sleep -Milliseconds 350
     $m1 = ManualCount; $rAfter = RefreshCount
@@ -182,6 +206,36 @@ try {
     Start-Sleep -Milliseconds 1600
     $cReturnLater = RefreshCount
     Check "live timer resumes after returning to System" ($cReturnLater -gt $cReturn) ("after=" + $cReturn + " later=" + $cReturnLater)
+    # ----- Timers card: active countdown + Cancel timer (600 s timer seeded at launch via test seam) -----
+    $timerEl = Find-TextPattern $script:win '^Timer: .+ left\.$'
+    Check "Timers card shows the live countdown for the active timer" ($null -ne $timerEl) ((Get-Texts $script:win) -join ' | ')
+    $timerDetail = Find-TextPattern $script:win '^Set for 10 minutes\.$'
+    Check "Timers card shows the timer's original duration" ($null -ne $timerDetail)
+    $cancelBtn = Find-Button $script:win "Cancel timer"
+    Check "Cancel timer button is present and enabled while a timer is active" ($null -ne $cancelBtn -and $cancelBtn.Current.IsEnabled -and $cancelBtn.Current.Name -eq "Cancel timer")
+    $countBefore = CountdownSeconds $timerEl.Current.Name
+    Start-Sleep -Milliseconds 2400
+    $timerEl2 = Find-TextPattern $script:win '^Timer: .+ left\.$'
+    $countAfter = if ($timerEl2) { CountdownSeconds $timerEl2.Current.Name } else { -1 }
+    Check "countdown ticks down each second" ($null -ne $timerEl2 -and $countBefore -gt 0 -and $countAfter -lt $countBefore -and $countAfter -ge ($countBefore - 5)) ("before=" + $countBefore + " after=" + $countAfter)
+    # Cancel through the themed button: same service/log/history as saying "cancel timer".
+    Invoke-UiControl $cancelBtn
+    Start-Sleep -Milliseconds 600
+    $noneEl = Wait-TextPattern $script:win '^No timer is running\.$' 5
+    Check "clicking Cancel timer cancels immediately and shows no timer" ($null -ne $noneEl) ((Get-Texts $script:win) -join ' | ')
+    $hintEl = Find-TextPattern $script:win '^Say: set a timer for 5 minutes\.$'
+    Check "Timers card shows the set-a-timer hint while idle" ($null -ne $hintEl)
+    $cancelAfter = Find-Button $script:win "Cancel timer"
+    Check "Cancel timer is disabled when no timer is active" ($null -ne $cancelAfter -and -not $cancelAfter.Current.IsEnabled)
+    $logAtCancel = Read-Log
+    Check "Cancel timer logs TIMER_CANCELLED (same as the voice command)" ($logAtCancel -match 'TIMER_CANCELLED' -and $logAtCancel -notmatch 'TIMER_CANCEL_NONE') ("cancelled=" + ([regex]::Matches($logAtCancel, 'TIMER_CANCELLED')).Count)
+    Click-Nav "Home"
+    Start-Sleep -Milliseconds 600
+    $homeTextsAfterCancel = Get-Texts $script:win
+    $cancelledHistory = @($homeTextsAfterCancel | Where-Object { $_ -like '*Timer cancelled*' })
+    Check "Home history records 'Timer cancelled' after the button cancel" ($cancelledHistory.Count -gt 0) ($homeTextsAfterCancel -join ' | ')
+    Click-Nav "System"
+    Start-Sleep -Milliseconds 500
     # ----- Minimized window: the timer pauses completely and resumes + refreshes on restore -----
     [SysCap]::ShowWindow($hwnd, 6) | Out-Null   # SW_MINIMIZE
     Start-Sleep -Milliseconds 500
@@ -216,6 +270,7 @@ try {
         $thisLbl = Find-TextPattern $script:win '^This PC$'
         $aboutLbl = Find-TextPattern $script:win '^About this PC$'
         $resLbl = Find-TextPattern $script:win '^Resources$'
+        $timersLbl = Find-TextPattern $script:win '^Timers$'
         $voiceLbl = Find-TextPattern $script:win '^Voice & windows$'
         if ($thisLbl -and $aboutLbl) {
             if ($w -ge 1500) {
@@ -224,8 +279,12 @@ try {
                 Check ("${tag}: single-column layout stacks About this PC below This PC") ($aboutLbl.Current.BoundingRectangle.Top -gt $thisLbl.Current.BoundingRectangle.Top -and [Math]::Abs($aboutLbl.Current.BoundingRectangle.Left - $thisLbl.Current.BoundingRectangle.Left) -le 2) ("this=" + [int]$thisLbl.Current.BoundingRectangle.Left + "," + [int]$thisLbl.Current.BoundingRectangle.Top + " about=" + [int]$aboutLbl.Current.BoundingRectangle.Left + "," + [int]$aboutLbl.Current.BoundingRectangle.Top)
             }
         }
+        if ($resLbl -and $timersLbl) {
+            if ($w -ge 1500) { Check ("${tag}: Resources and Timers share the second wide row") ($timersLbl.Current.BoundingRectangle.Left -gt ($resLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($timersLbl.Current.BoundingRectangle.Top - $resLbl.Current.BoundingRectangle.Top) -le 20) ("res=" + [int]$resLbl.Current.BoundingRectangle.Left + "," + [int]$resLbl.Current.BoundingRectangle.Top + " timers=" + [int]$timersLbl.Current.BoundingRectangle.Left + "," + [int]$timersLbl.Current.BoundingRectangle.Top) }
+            else { Check ("${tag}: Timers card sits below This PC and above Resources in the single column") ($timersLbl.Current.BoundingRectangle.Top -gt $thisLbl.Current.BoundingRectangle.Top -and $timersLbl.Current.BoundingRectangle.Top -lt $resLbl.Current.BoundingRectangle.Top) ("timers=" + [int]$timersLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
+        }
         if ($resLbl -and $voiceLbl) {
-            if ($w -ge 1500) { Check ("${tag}: Resources and Voice & windows share the second wide row") ($voiceLbl.Current.BoundingRectangle.Left -gt ($resLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($voiceLbl.Current.BoundingRectangle.Top - $resLbl.Current.BoundingRectangle.Top) -le 20) }
+            if ($w -ge 1500) { Check ("${tag}: Voice & windows follows on the third wide row") ($voiceLbl.Current.BoundingRectangle.Top -gt ($resLbl.Current.BoundingRectangle.Top + 100) -and [Math]::Abs($voiceLbl.Current.BoundingRectangle.Left - $thisLbl.Current.BoundingRectangle.Left) -le 2) ("voice=" + [int]$voiceLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
             else { Check ("${tag}: Voice & windows follows Resources in the single column") ($voiceLbl.Current.BoundingRectangle.Top -gt $resLbl.Current.BoundingRectangle.Top) }
         }
         # Clean snapshot at this size: re-show the page so the app's DrawToBitmap capture fires at these bounds.
