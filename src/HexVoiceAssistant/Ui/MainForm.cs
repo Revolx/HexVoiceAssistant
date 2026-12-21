@@ -490,14 +490,14 @@ internal sealed partial class MainForm : Form
         var navFlow = new FlowLayoutPanel
         {
             Location = new Point(12, 94),
-            Size = new Size(196, 300),
+            Size = new Size(196, 350),
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             Margin = new Padding(0),
             Padding = new Padding(0),
             Tag = "sidebar",
         };
-        var navButtons = new[] { _navHome, _navHandsFree, _navAppearance, _navCommands, _navUpdates, _navSettings };
+        var navButtons = new[] { _navHome, _navSystem, _navHandsFree, _navAppearance, _navCommands, _navUpdates, _navSettings };
         foreach (var nav in navButtons)
         {
             nav.Size = new Size(196, 44);
@@ -505,6 +505,7 @@ internal sealed partial class MainForm : Form
             navFlow.Controls.Add(nav);
         }
         _navHome.Click += (_, _) => ShowPage("Home");
+        _navSystem.Click += (_, _) => ShowPage("System");
         _navHandsFree.Click += (_, _) => ShowPage("Hands-free");
         _navAppearance.Click += (_, _) => ShowPage("Appearance");
         _navCommands.Click += (_, _) => ShowPage("Commands");
@@ -516,6 +517,7 @@ internal sealed partial class MainForm : Form
     private void BuildPages()
     {
         BuildHomePage();
+        BuildSystemPage();
         BuildHandsFreePage();
         BuildAppearancePage();
         BuildCommandsPage();
@@ -1828,6 +1830,12 @@ internal sealed partial class MainForm : Form
 
             switch (pageName)
             {
+                case "System":
+                    _pageTitle.Text = "System";
+                    _pageSubtitle.Text = "A live look at this PC.";
+                    // Immediate first reading; the 1 s timer (started below) keeps it live while the page is visible.
+                    RefreshSystemSnapshot();
+                    break;
                 case "Hands-free":
                     _pageTitle.Text = "Hands-free";
                     _pageSubtitle.Text = "Wake-phrase commands with live captions.";
@@ -1862,6 +1870,7 @@ internal sealed partial class MainForm : Form
             }
 
             _navHome.Selected = pageName == "Home";
+            _navSystem.Selected = pageName == "System";
             _navHandsFree.Selected = pageName == "Hands-free";
             _navAppearance.Selected = pageName == "Appearance";
             _navCommands.Selected = pageName == "Commands";
@@ -1880,6 +1889,8 @@ internal sealed partial class MainForm : Form
         LayoutPageCore(page, force: refreshCommands);
         if (pageName == "Updates") RelayoutUpdateCard();
         if (pageName == "Commands") _commandsSourceStamp = ReadCommandsSourceStamp();
+        // Only the System page runs the 1 s live timer; showing any other page (or leaving System) stops it.
+        SyncSystemTimer();
         if (timing is not null)
         {
             UiTiming.Log("showpage page=" + pageName + " totalMs=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " layouts=" + _layoutPasses + " layoutMs=" + _layoutMsTotal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));

@@ -93,6 +93,7 @@ $catalog = @(
     [pscustomobject]@{ Name = "scrollbar_run"; Tier = "core"; Type = "ps1"; File = "scrollbar_run.ps1"; What = "Themed page / installed-apps scrollbars; inline Commands list" },
     [pscustomobject]@{ Name = "whats_new_run"; Tier = "core"; Type = "ps1"; File = "whats_new_run.ps1"; What = "What's new summaries after updates and for older LastRunVersion" },
     [pscustomobject]@{ Name = "quiet_polish_run"; Tier = "core"; Type = "ps1"; File = "quiet_polish_run.ps1"; What = "Loading view, quiet window properties, mic preload, Save phrases at 980/1080/1920" },
+    [pscustomobject]@{ Name = "system_page_run"; Tier = "core"; Type = "ps1"; File = "system_page_run.ps1"; What = "System (This PC) page: live clock/uptime/memory/disk/network/battery, About this PC, Refresh now, 1 s timer only while visible, 980/1080/1920 layout, Light theme" },
 [pscustomobject]@{ Name = "resize_perf_run"; Tier = "core"; Type = "ps1"; File = "resize_perf_run.ps1"; What = "Smooth window resize/maximize: coalesced layout previews, deferred prelayout, final layout at 980/1080/1600/1920, scroll sanity" },
     [pscustomobject]@{ Name = "state_run"; Tier = "extended"; Type = "ps1"; File = "state_run.ps1"; What = "Assistant lifecycle against the fake API: stale consent, PTT, unavailable" },
     [pscustomobject]@{ Name = "e2e_run"; Tier = "extended"; Type = "py"; File = "e2e_run.py"; What = "Hands-free end-to-end wake/command/silence/stop scenarios via the fake API" },
