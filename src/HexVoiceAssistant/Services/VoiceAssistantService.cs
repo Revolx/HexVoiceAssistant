@@ -1,4 +1,5 @@
 using System.Media;
+using System.Globalization;
 
 namespace HexVoiceAssistant;
 
@@ -48,6 +49,8 @@ public sealed class VoiceAssistantService : IDisposable
     private HandsFreeHexShortcutListener? _hexShortcutListener;
     private AssistantState _state = AssistantState.Stopped;
     private bool _disposed;
+    // Built-in one-shot voice timers (session-only, one active timer). Independent of Start/Stop; disposed with the service.
+    private readonly SystemTimerService _timers;
 
     public event Action<AssistantStatus>? StatusChanged;
     public event Action<string>? NotificationRequested;
@@ -60,6 +63,12 @@ public sealed class VoiceAssistantService : IDisposable
 
     /// <summary>Themed confirmation for sleep / sign out / restart / shut down. Null means "do not perform".</summary>
     public Func<SystemConfirmation, CancellationToken, Task<bool>>? ConfirmSystemActionRequested { get; set; }
+
+    public VoiceAssistantService()
+    {
+        _timers = new SystemTimerService();
+        _timers.Fired += OnTimerFired;
+    }
 
     public AssistantState State
     {
@@ -233,6 +242,8 @@ public sealed class VoiceAssistantService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _timers.Fired -= OnTimerFired;
+        _timers.Dispose();
         try { _runCts?.Cancel(); }
         catch (ObjectDisposedException) { }
         _runCts?.Dispose();
@@ -724,6 +735,15 @@ public sealed class VoiceAssistantService : IDisposable
         // Built-in system/media/power controls are deterministic OS controls (no LLM, no network). They run before
         // the catalog and Start Menu fallbacks so the new phrases win over Unmatched; bare "stop"/"cancel",
         // "close X" and "lock" are intentionally not matched here and keep their existing paths.
+        // Built-in one-shot voice timers: deterministic and session-only. They run before the system/catalog
+        // fallbacks so "timer status", "cancel the timer" and "set a timer ..." never look like app commands;
+        // ordinary commands and the system phrases above are unaffected.
+        if (TimerCommandParser.TryParse(transcript, out var timerCommand) && timerCommand is not null)
+        {
+            HandleTimerCommand(timerCommand, Record);
+            return;
+        }
+
         if (SystemCommandParser.TryParse(transcript, out var systemCommand) && systemCommand is not null)
         {
             await ExecuteSystemCommandAsync(systemCommand, token, Record).ConfigureAwait(false);
@@ -954,6 +974,106 @@ public sealed class VoiceAssistantService : IDisposable
             record,
             SetState);
         await executor.ExecuteAsync(command, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Built-in one-shot timer commands: start/replace, status and cancel. One active timer; a new one resets it.</summary>
+    private void HandleTimerCommand(TimerCommand command, Action<string, bool, string?> record)
+    {
+        switch (command.Kind)
+        {
+            case TimerCommandKind.Start:
+            {
+                var duration = command.Duration;
+                var label = TimerCommandParser.FormatDuration(duration);
+                var seconds = ((long)Math.Round(duration.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+                var replaced = _timers.Start(duration);
+                var capped = command.Capped;
+                AppLog.Info("TIMER_STARTED seconds=" + seconds + (replaced ? " replaced=true" : string.Empty) + (capped ? " capped=true" : string.Empty));
+                string message;
+                string result;
+                if (replaced)
+                {
+                    message = capped ? "Timers can be at most 24 hours — timer reset for 24 hours." : "Timer reset for " + label + ".";
+                    result = "Timer reset for " + label;
+                }
+                else
+                {
+                    message = capped ? "Timers can be at most 24 hours — timer set for 24 hours." : "Timer set for " + label + ".";
+                    result = "Timer set for " + label;
+                }
+                Notify(message);
+                record(result, true, null);
+                break;
+            }
+            case TimerCommandKind.Status:
+            {
+                var snapshot = _timers.Current;
+                if (snapshot is null)
+                {
+                    AppLog.Info("TIMER_STATUS secondsLeft=none");
+                    Notify("No timer is running.");
+                    record("No timer is running", true, null);
+                    break;
+                }
+                var remaining = snapshot.Remaining;
+                var left = TimerCommandParser.FormatCountdown(remaining);
+                var leftSeconds = remaining > TimeSpan.Zero ? (long)Math.Ceiling(remaining.TotalSeconds) : 0;
+                AppLog.Info("TIMER_STATUS secondsLeft=" + leftSeconds.ToString(CultureInfo.InvariantCulture));
+                var statusMessage = "Timer: " + left + " left.";
+                Notify(statusMessage);
+                record(statusMessage, true, null);
+                break;
+            }
+            case TimerCommandKind.Cancel:
+            {
+                if (_timers.Cancel())
+                {
+                    AppLog.Info("TIMER_CANCELLED");
+                    Notify("Timer cancelled.");
+                    record("Timer cancelled", true, null);
+                }
+                else
+                {
+                    AppLog.Info("TIMER_CANCEL_NONE");
+                    Notify("No timer is running.");
+                    record("No timer is running", true, null);
+                }
+                break;
+            }
+        }
+    }
+
+    /// <summary>Raised by SystemTimerService on a timer thread; Notify/CommandRecorded handlers marshal to the UI.</summary>
+    private void OnTimerFired(TimeSpan duration)
+    {
+        if (_disposed) return;
+        var label = TimerCommandParser.FormatDuration(duration);
+        var seconds = ((long)Math.Round(duration.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        AppLog.Info("TIMER_FIRED seconds=" + seconds);
+        Notify("Timer finished — " + label + " is up.");
+        RecordTimerHistory("Timer", "Timer finished: " + label, true);
+        try
+        {
+            // Quiet harness runs can mute the notification sound; a missing/blocked sound device must never fail the timer.
+            if (string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_MUTE_TIMER_SOUND"), "1", StringComparison.Ordinal))
+                AppLog.Info("TIMER_SOUND muted=true");
+            else
+                SystemSounds.Exclamation.Play();
+        }
+        catch (Exception ex) { AppLog.Warn("TIMER_SOUND_FAILED: " + ex.Message); }
+    }
+
+    /// <summary>Adds a timer-originated Home history entry (the expiry has no spoken transcript).</summary>
+    private void RecordTimerHistory(string transcript, string result, bool success, string? detail = null)
+    {
+        var handlers = CommandRecorded;
+        if (handlers is null) return;
+        var entry = new VoiceCommandHistoryEntry(DateTimeOffset.Now, "Timer", transcript, result, success, detail);
+        foreach (Action<VoiceCommandHistoryEntry> handler in handlers.GetInvocationList())
+        {
+            try { handler(entry); }
+            catch (Exception ex) { AppLog.Warn("HISTORY_HANDLER_FAILED: " + ex.Message); }
+        }
     }
 
     /// <summary>
