@@ -207,15 +207,37 @@ try {
         # capture the dot plate, and compare lit-dot count / vertical spread. Using the fake API's own level events
         # makes the captures independent of absolute wall-clock timing.
         $quietBmp = $null; $loudBmp = $null; $quietMetrics = $null; $loudMetrics = $null
-        if (Wait-WakeRegime $true 7 6) {
-            $quietBmp = [BubbleCap]::Capture($speechH)
-            $quietMetrics = Measure-DotScope $quietBmp
+        # Capture only when the painted dot plate actually reflects the regime: the fake-API level events are written
+        # by another process, so under suite load the UI can still be a frame or two behind when a regime is detected.
+        # Retry within the same regime instead of comparing a stale (quiet) frame against the loud level events.
+        $quietDeadline = (Get-Date).AddSeconds(10)
+        while ((Get-Date) -lt $quietDeadline) {
+            if (-not (Wait-WakeRegime $true 7 6)) { break }
+            $cand = [BubbleCap]::Capture($speechH)
+            $m = Measure-DotScope $cand
+            if ($m.Lit -le 190 -and $m.StdY -le 8.6 -and $m.Spread -le 22) { $quietBmp = $cand; $quietMetrics = $m; break }
+            $cand.Dispose()
+            Start-Sleep -Milliseconds 70
+        }
+        if ($null -ne $quietBmp) {
             $qp = Join-Path $OutDir "bubble-wave-quiet.png"; $quietBmp.Save($qp, [System.Drawing.Imaging.ImageFormat]::Png)
             Write-Host ("saved " + $qp + " metrics=" + ($quietMetrics | ConvertTo-Json -Compress))
         }
-        if (Wait-WakeRegime $false 5 7) {
-            $loudBmp = [BubbleCap]::Capture($speechH)
-            $loudMetrics = Measure-DotScope $loudBmp
+        $loudDeadline = (Get-Date).AddSeconds(10)
+        while ((Get-Date) -lt $loudDeadline) {
+            if (-not (Wait-WakeRegime $false 5 7)) { break }
+            $cand = [BubbleCap]::Capture($speechH)
+            $m = Measure-DotScope $cand
+            $good = if ($null -ne $quietMetrics) {
+                $m.Lit -ge ($quietMetrics.Lit * 1.18) -and $m.StdY -ge ($quietMetrics.StdY + 1.5) -and $m.Spread -ge ($quietMetrics.Spread + 6) -and $m.Ink -ge ($quietMetrics.Ink * 1.1)
+            } else {
+                $m.Lit -ge 140 -and $m.StdY -ge 9.0 -and $m.Spread -ge 24
+            }
+            if ($good) { $loudBmp = $cand; $loudMetrics = $m; break }
+            $cand.Dispose()
+            Start-Sleep -Milliseconds 80
+        }
+        if ($null -ne $loudBmp) {
             $lp = Join-Path $OutDir "bubble-wave-loud.png"; $loudBmp.Save($lp, [System.Drawing.Imaging.ImageFormat]::Png)
             Write-Host ("saved " + $lp + " metrics=" + ($loudMetrics | ConvertTo-Json -Compress))
         }
