@@ -18,6 +18,7 @@ public static class ResizePerfCap {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int cmd);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int index);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     public static IntPtr FindHidden(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
@@ -99,6 +100,7 @@ function Get-Phase([int]$from, [string]$visible, [double[]]$calls = @()) {
     $pre = New-Object System.Collections.ArrayList; $warm = New-Object System.Collections.ArrayList; $other = 0; $settle = 0; $end = 0
     $imm = New-Object System.Collections.ArrayList; $immReasons = New-Object System.Collections.ArrayList; $trayShows = New-Object System.Collections.ArrayList; $minCount = 0
     $hits = New-Object System.Collections.ArrayList; $deferredCount = 0; $pausedCount = 0
+    $snapOn = New-Object System.Collections.ArrayList; $snapOff = New-Object System.Collections.ArrayList; $snapMs = New-Object System.Collections.ArrayList
     $accRe = "UI_TIMING layout page=" + [regex]::Escape($visible) + " ms=([0-9.]+) width=[0-9]+ .* cached=([01])"
     foreach ($l in $lines) {
         if ($l -match "UI_TIMING resize-preview page=.*? ms=([0-9.]+)") { [void]$prev.Add([double]$Matches[1]) }
@@ -113,9 +115,11 @@ function Get-Phase([int]$from, [string]$visible, [double[]]$calls = @()) {
         elseif ($l -match "UI_TIMING layout-cache-hit page=.*? ms=([0-9.]+)") { [void]$hits.Add([double]$Matches[1]) }
         elseif ($l -match "UI_TIMING prelayout-deferred ") { $deferredCount += 1 }
         elseif ($l -match "UI_TIMING prelayout-paused ") { $pausedCount += 1 }
+        elseif ($l -match "UI_TIMING drag-snapshot page=on ms=([0-9.]+) width=") { [void]$snapOn.Add([double]$Matches[1]); [void]$snapMs.Add([double]$Matches[1]) }
+        elseif ($l -match "UI_TIMING drag-snapshot page=off") { $snapOff += 1 }
         elseif ($l -match "UI_TIMING layout page=") { $other += 1 }
     }
-    return @{ Lines = $lines; Acc = @($acc); Cached = @($cached); Preview = @($prev); Prelayout = @($pre); Warm = @($warm); Other = $other; Settle = $settle; End = $end; Calls = @($calls); Immediate = @($imm); ImmediateReasons = @($immReasons); TrayShows = @($trayShows); Minimized = $minCount; CacheHits = @($hits); Deferred = $deferredCount; Paused = $pausedCount }
+    return @{ Lines = $lines; Acc = @($acc); Cached = @($cached); Preview = @($prev); Prelayout = @($pre); Warm = @($warm); Other = $other; Settle = $settle; End = $end; Calls = @($calls); Immediate = @($imm); ImmediateReasons = @($immReasons); TrayShows = @($trayShows); Minimized = $minCount; CacheHits = @($hits); Deferred = $deferredCount; Paused = $pausedCount; SnapshotOn = @($snapOn); SnapshotOff = $snapOff; SnapshotMs = @($snapMs) }
 }
 function Wait-VisibleLayout([int]$from, [string]$pageName, [string]$width, [int]$seconds = 12) {
     $deadline = (Get-Date).AddSeconds($seconds)
@@ -226,14 +230,22 @@ try {
     }
     [ResizePerfCap]::PostMessage($hwnd, 0x0232, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     $dragFinal = Wait-VisibleLayout $from "Home" "1292" 12
+    Start-Sleep -Milliseconds 250 # let ResizeEnd finish removing/repainting the snapshot before reading the phase log
     $drag = Get-Phase $from "Home" @($calls)
     $dAcc = @($drag.Acc); $dPrev = @($drag.Preview); $dPre = @($drag.Prelayout); $dCalls = @($drag.Calls)
-    Write-Host ("[timing] drag40: accurate=" + $dAcc.Count + " sumMs=" + (Fmt (Sum-Of $dAcc)) + " maxMs=" + (Fmt (Max-Of $dAcc)) + " previews=" + $dPrev.Count + " previewSumMs=" + (Fmt (Sum-Of $dPrev)) + " previewMaxMs=" + (Fmt (Max-Of $dPrev)) + " prelayoutTicks=" + $dPre.Count + " resizeEnd=" + $drag.End + " resizeSettle=" + $drag.Settle + " calls=" + $dCalls.Count + " callSumMs=" + (Fmt (Sum-Of $dCalls)) + " callMaxMs=" + (Fmt (Max-Of $dCalls)))
+    $dSnapOn = @($drag.SnapshotOn); $dSnapMs = @($drag.SnapshotMs)
+    Write-Host ("[timing] drag40: accurate=" + $dAcc.Count + " sumMs=" + (Fmt (Sum-Of $dAcc)) + " maxMs=" + (Fmt (Max-Of $dAcc)) + " previews=" + $dPrev.Count + " previewSumMs=" + (Fmt (Sum-Of $dPrev)) + " previewMaxMs=" + (Fmt (Max-Of $dPrev)) + " snapshots=" + $dSnapOn.Count + " snapshotMs=" + (Fmt (Sum-Of $dSnapMs)) + " prelayoutTicks=" + $dPre.Count + " resizeEnd=" + $drag.End + " resizeSettle=" + $drag.Settle + " calls=" + $dCalls.Count + " callSumMs=" + (Fmt (Sum-Of $dCalls)) + " callMaxMs=" + (Fmt (Max-Of $dCalls)))
     Check "drag: 40 resize steps are coalesced into at most 8 accurate visible layouts" ($dAcc.Count -ge 1 -and $dAcc.Count -le 8) ("accurate=" + $dAcc.Count + " sumMs=" + (Fmt (Sum-Of $dAcc)) + " maxMs=" + (Fmt (Max-Of $dAcc)) + " (baseline: 39 layouts, 2130 ms)")
-    Check "drag: intermediate steps use cheap width previews, far fewer than the 40 steps" ($dPrev.Count -ge 1 -and $dPrev.Count -le 30) ("previews=" + $dPrev.Count + " sumMs=" + (Fmt (Sum-Of $dPrev)) + " maxMs=" + (Fmt (Max-Of $dPrev)))
+    Check "drag: intermediate steps use a cheap preview (scaled snapshot overlay) instead of 40 child relayouts" ((($dSnapOn.Count -ge 1 -and $dSnapOn.Count -le 6) -or ($dPrev.Count -ge 1 -and $dPrev.Count -le 30)) -and ($dPrev.Count -le 30)) ("snapshots=" + $dSnapOn.Count + " snapshotMs=" + (Fmt (Sum-Of $dSnapMs)) + " fallbackPreviews=" + $dPrev.Count + " previewSumMs=" + (Fmt (Sum-Of $dPrev)))
+    Check "drag: snapshot overlay is shown for the drag and removed on ResizeEnd (balanced on/off)" ($dSnapOn.Count -ge 1 -and @($drag.SnapshotOff).Count -ge 1 -and @($drag.SnapshotOff).Count -eq $dSnapOn.Count) ("on=" + $dSnapOn.Count + " off=" + @($drag.SnapshotOff).Count)
+    Check "drag: while the snapshot is up no width-preview relayout storm runs (<= 4 late previews)" ($dSnapOn.Count -ge 1 -and $dPrev.Count -le 4) ("previews=" + $dPrev.Count + " snapshotOn=" + $dSnapOn.Count)
+    Check "drag: snapshot capture is quick (max <= 250 ms)" ($dSnapOn.Count -ge 1 -and (Max-Of $dSnapMs) -le 250) ("captureMs=" + (Fmt (Sum-Of $dSnapMs)) + " maxMs=" + (Fmt (Max-Of $dSnapMs)))
+    Check "drag: resize-end snapshot removal leaves the real content painted (final layout already accurate)" ($dragFinal -ne $null -and @($drag.SnapshotOff).Count -ge 1 -and [ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1600x1000") ("rect=" + [ResizePerfCap]::Rect($hwnd) + " off=" + @($drag.SnapshotOff).Count)
     Check "drag: no hidden-page prelayout runs while the drag is live" ($dPre.Count -eq 0 -and @($drag.Lines | Where-Object { $_ -match "UI_TIMING prelayout" }).Count -eq 0) ("prelayoutTicks=" + $dPre.Count)
     Check "drag: ResizeEnd flushes the accurate final layout immediately" ($drag.End -ge 1 -and $dragFinal -ne $null) ("resizeEnd=" + $drag.End + " resizeSettle=" + $drag.Settle)
     Check "drag: MoveWindow calls stay responsive (total <= 4500 ms, max <= 450 ms)" ((Sum-Of $dCalls) -le 4500 -and (Max-Of $dCalls) -le 450) ("calls=" + $dCalls.Count + " totalMs=" + (Fmt (Sum-Of $dCalls)) + " maxMs=" + (Fmt (Max-Of $dCalls)) + " (baseline: 6360 ms total, 409 ms max)")
+    $dragExStyle = [ResizePerfCap]::GetWindowLong($hwnd, -20)
+    Check "drag: no temporary WS_EX_COMPOSITED or other drag-time window style is left on after ResizeEnd" (($dragExStyle -band 0x02000000) -eq 0) ("exStyle=0x" + $dragExStyle.ToString("X8"))
     Check "drag: final 1600x1000 layout is accurate (page width 1292)" ($dragFinal -ne $null -and [ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1600x1000") ("rect=" + [ResizePerfCap]::Rect($hwnd) + " layout=" + $(if ($dragFinal) { $dragFinal -replace "^.*UI_TIMING ", "" } else { "<none>" }))
     $dragWarm = Wait-PrelayoutDone $from 45
     $afterDrag = Get-Phase $from "Home"

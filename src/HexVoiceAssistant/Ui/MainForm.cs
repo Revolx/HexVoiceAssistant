@@ -70,6 +70,7 @@ internal sealed partial class MainForm : Form
     private ThemeCard? _customThemeCard;
     private ColorSwatchButton _primarySwatch = null!;
     private ColorSwatchButton _gradientSwatch = null!;
+    private Label _gradientEndLabel = null!;
     private ToggleSwitch _gradientToggle = null!;
     private ToggleSwitch _lightBaseToggle = null!;
     private ModernButton _applyCustomButton = null!;
@@ -79,6 +80,11 @@ internal sealed partial class MainForm : Form
 
     private Panel _sidebar = null!;
     private Panel _pageHost = null!;
+    private TableLayoutPanel? _contentPanel;
+    // Drag-time snapshot overlay: a stretched bitmap of the content shown over the page while the user drags a window
+    // edge, so boxes never repaint at intermediate widths; removed and replaced by the real accurate layout on ResizeEnd.
+    private DragPreviewPanel? _dragPreviewOverlay;
+    private Bitmap? _dragPreviewImage;
     private ModernScrollBar _pageScrollBar = null!;
     private bool _syncingPageScroll;
     private PictureBox _brandIconBox = null!;
@@ -157,6 +163,32 @@ internal sealed partial class MainForm : Form
         public int UpdateCardHeight = -1;
         public readonly List<WidthLayoutSnapshot> WidthSnapshots = new();
     }
+    /// <summary>Double-buffered scaled snapshot shown over the content while a border drag is live (one paint pass per
+    /// resize, no child re-layout; the accurate layout replaces it on ResizeEnd).</summary>
+    private sealed class DragPreviewPanel : Panel
+    {
+        private readonly Image _image;
+        private readonly Color _surface;
+
+        public DragPreviewPanel(Image image, Color surface)
+        {
+            _image = image;
+            _surface = surface;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = surface;
+            TabStop = false;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var graphics = e.Graphics;
+            graphics.Clear(_surface);
+            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+            graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            graphics.DrawImage(_image, new Rectangle(0, 0, ClientSize.Width, ClientSize.Height));
+        }
+    }
+
     /// <summary>Application-wide message filter: remembers the last real mouse/keyboard input so prelayout can wait for idle.</summary>
     private sealed class InputActivityFilter : IMessageFilter
     {
@@ -479,6 +511,7 @@ internal sealed partial class MainForm : Form
             Padding = new Padding(28, 18, 28, 22),
             Tag = "page",
         };
+        _contentPanel = content;
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -632,6 +665,7 @@ internal sealed partial class MainForm : Form
         {
             CancelPendingResizeLayout();
             _interactiveResize = false;
+            RemoveDragPreviewOverlay();
             _lastObservedWindowState = state;
             UiTiming.Log("resize-minimized page=" + page.Name + " width=" + page.ClientSize.Width + " height=" + page.ClientSize.Height);
             return;
@@ -674,6 +708,7 @@ internal sealed partial class MainForm : Form
     private void RunImmediateResizeLayout(ModernScrollPage page, string reason)
     {
         CancelPendingResizeLayout();
+        RemoveDragPreviewOverlay();
         if (IsDisposed || page.IsDisposed || !page.Visible) return;
         if (_layoutInProgress || _pageSwitchInProgress || _prelayoutBusy) return;
         var fullWidth = page.ClientSize.Width;
@@ -724,6 +759,8 @@ internal sealed partial class MainForm : Form
         var idleMs = (now - _lastResizeTimestamp) * 1000.0 / Stopwatch.Frequency;
         if (idleMs < ResizeAccurateAfterMs)
         {
+            // While the snapshot overlay is up it already stretches with the window; no child re-layout runs mid-drag.
+            if (_dragPreviewOverlay is not null) return;
             // Still inside a resize burst: keep the cards following the window edge with a cheap width stretch only,
             // at most about ten times a second so the stretch itself stays lighter than the drag (the accurate pass
             // below catches up as soon as the burst settles, and ResizeEnd flushes it immediately).
@@ -762,17 +799,25 @@ internal sealed partial class MainForm : Form
             // cached one (e.g. a rapid maximize -> restore before the maximized size ever settled).
             if (_pageLayoutCache.TryGetValue(page, out var previewCache)) previewCache.Width = -1;
             var width = Math.Max(280, fullWidth - page.Padding.Horizontal - 2);
+            // Suspend every child while its width is applied and resume once after the page re-stacks them: each card's
+            // inner TableLayoutPanel then lays out and paints once per preview instead of mid-update (which made boxes
+            // flash partial old/new colours while dragging).
             page.SuspendLayout();
+            var suspended = new List<Control>();
             try
             {
                 foreach (Control child in page.Controls)
                 {
-                    if (child.Visible) child.Width = width;
+                    if (!child.Visible) continue;
+                    child.SuspendLayout();
+                    suspended.Add(child);
+                    child.Width = width;
                 }
                 page.PerformLayout();
             }
             finally
             {
+                foreach (var child in suspended) child.ResumeLayout(true);
                 page.ResumeLayout(true);
             }
             var contentHeight = page.Padding.Vertical;
@@ -792,12 +837,70 @@ internal sealed partial class MainForm : Form
         return true;
     }
 
+    /// <summary>
+    /// Captures the content area once at the start of a drag (WM_ENTERSIZEMOVE, before the size changes) and puts a
+    /// stretched bitmap overlay over it. While dragging, the overlay follows the window edge as one scaled image (no
+    /// intermediate card widths/heights, no per-preview repaints in wrong colours); ResizeEnd removes it after the
+    /// accurate layout pass so the final frame is the real UI.
+    /// </summary>
+    private void EnsureDragSnapshot()
+    {
+        if (_dragPreviewImage is not null || _dragPreviewOverlay is not null) return;
+        var content = _contentPanel;
+        if (content is null || content.IsDisposed || !content.IsHandleCreated) return;
+        var size = content.ClientSize;
+        if (size.Width < 80 || size.Height < 80) return;
+        try
+        {
+            var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+            var snapshot = new Bitmap(size.Width, size.Height);
+            content.DrawToBitmap(snapshot, new Rectangle(0, 0, size.Width, size.Height));
+            _dragPreviewImage = snapshot;
+            // Host the overlay on the form (not inside the TableLayoutPanel: a TLP cell only covers one row and showed
+            // the real header above a body-only snapshot). Anchored to all four form edges it tracks the content area
+            // exactly while the window is resized.
+            var contentOnForm = RectangleToClient(content.RectangleToScreen(content.ClientRectangle));
+            var overlay = new DragPreviewPanel(snapshot, _palette.WindowBackground)
+            {
+                Bounds = contentOnForm,
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0),
+            };
+            Controls.Add(overlay);
+            overlay.BringToFront();
+            overlay.Refresh();
+            _dragPreviewOverlay = overlay;
+            if (timing is not null)
+                UiTiming.Log("drag-snapshot page=on ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + size.Width + " height=" + size.Height);
+        }
+        catch
+        {
+            _dragPreviewImage?.Dispose();
+            _dragPreviewImage = null;
+        }
+    }
+
+    private void RemoveDragPreviewOverlay()
+    {
+        var overlay = _dragPreviewOverlay;
+        _dragPreviewOverlay = null;
+        if (overlay is not null)
+        {
+            try { overlay.Parent?.Controls.Remove(overlay); overlay.Dispose(); } catch { }
+            UiTiming.Log("drag-snapshot page=off");
+        }
+        var image = _dragPreviewImage;
+        _dragPreviewImage = null;
+        if (image is not null) { try { image.Dispose(); } catch { } }
+    }
+
     /// <summary>Ending a user drag (WM_EXITSIZEMOVE): apply the accurate final layout immediately.</summary>
     protected override void OnResizeBegin(EventArgs e)
     {
         _interactiveResize = true;
         StopPrelayoutForResize();
         base.OnResizeBegin(e);
+        EnsureDragSnapshot();
     }
 
     protected override void OnResizeEnd(EventArgs e)
@@ -806,6 +909,18 @@ internal sealed partial class MainForm : Form
         base.OnResizeEnd(e);
         FlushResizeLayout();
         DeferPrelayoutAfterResize(); // a move-only gesture also restarts the warm-up after the drag goes quiet
+        // Drop the stretched snapshot after the accurate layout is in place, then paint the real content synchronously
+        // so the release frame is already the correct final UI.
+        RemoveDragPreviewOverlay();
+        try
+        {
+            if (_contentPanel is { IsDisposed: false } content)
+            {
+                content.Invalidate(true);
+                content.Update();
+            }
+        }
+        catch { }
     }
 
     /// <summary>
@@ -1619,13 +1734,13 @@ internal sealed partial class MainForm : Form
         primaryLabel.Margin = new Padding(0, 10, 8, 0);
         _primarySwatch = new ColorSwatchButton { Size = new Size(150, 36), Margin = new Padding(0, 0, 22, 0), AccessibleName = "Primary colour" };
         _primarySwatch.Click += (_, _) => EditCustomColor(gradientEnd: false);
-        var gradientLabel = MakeLabel("Gradient end", 9.25F, FontStyle.Bold);
-        gradientLabel.Margin = new Padding(0, 10, 8, 0);
+        _gradientEndLabel = MakeLabel("Gradient end", 9.25F, FontStyle.Bold);
+        _gradientEndLabel.Margin = new Padding(0, 10, 8, 0);
         _gradientSwatch = new ColorSwatchButton { Size = new Size(150, 36), Margin = new Padding(0), AccessibleName = "Gradient end" };
         _gradientSwatch.Click += (_, _) => EditCustomColor(gradientEnd: true);
         swatchRow.Controls.Add(primaryLabel);
         swatchRow.Controls.Add(_primarySwatch);
-        swatchRow.Controls.Add(gradientLabel);
+        swatchRow.Controls.Add(_gradientEndLabel);
         swatchRow.Controls.Add(_gradientSwatch);
         AddAutoRow(customLayout, swatchRow);
 
@@ -1721,10 +1836,16 @@ internal sealed partial class MainForm : Form
 
             _gradientSwatch.SwatchColor = ThemeColor.ParseHex(gradientHex, ThemeColor.DefaultGradientEndHex);
             _gradientSwatch.ShowGradient = false;
-            _gradientSwatch.Text = gradientHex;
+            // Disabled = an unmistakable neutral grey pill labelled "Off" (the saved second colour stays in the accessible
+            // name/description); enabled = the real second colour, clickable. The row label is dimmed and suffixed too.
+            _gradientSwatch.Text = gradientOn ? gradientHex : "Off";
             _gradientSwatch.AccessibleName = "Gradient end " + gradientHex;
-            _gradientSwatch.AccessibleDescription = "Second colour used when the gradient accent is on. Opens the colour picker.";
+            _gradientSwatch.AccessibleDescription = gradientOn
+                ? "Second colour used when the gradient accent is on. Opens the colour picker."
+                : ColorSwatchButton.GradientOffDescription;
             _gradientSwatch.Enabled = gradientOn;
+            _gradientEndLabel.Text = gradientOn ? "Gradient end" : "Gradient end (off)";
+            _gradientEndLabel.ForeColor = gradientOn ? _palette.TextPrimary : _palette.DisabledText;
 
             _gradientToggle.Checked = gradientOn;
             _lightBaseToggle.Checked = string.Equals(baseName, "Light", StringComparison.OrdinalIgnoreCase);
