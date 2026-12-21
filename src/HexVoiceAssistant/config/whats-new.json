@@ -1,6 +1,18 @@
 {
   "versions": [
     {
+      "version": "0.29.0",
+      "title": "Window control by voice, built-in system tools, timers and a live System page",
+      "changes": [
+        "Cleaner minimize, restore and full-screen transitions: maximizing, restoring or coming back from minimized now lays the visible page out immediately before it is shown, so there is no stale narrow frame or stutter. Restoring from the tray or a second launch remembers whether the window was maximized or normal.",
+        "Window management by voice: Maximize or Full screen a named app (Maximize Spotify, Full screen Chrome), Restore Spotify, Snap Spotify left or right, and Move Spotify to the next monitor - the same phrases work with this window for the active window. Existing minimize, hide, minimize all, switch to and close actions are unchanged.",
+        "More built-in system tools: open Windows settings pages by voice (Bluetooth, Wi-Fi/network, display, sound, Windows Update, startup apps, notifications, power and sleep, storage, keyboard, mouse, installed apps, date and time, language, taskbar, privacy) and common folders/tools (Documents, Pictures, Videos, Music, Desktop, home folder, Recycle Bin, Control Panel, Device Manager, Services, Disk Management, Event Viewer). Empty Recycle Bin and Hibernate ask for confirmation first; nothing destructive happens without it.",
+        "System info and timers by voice: What time is it, What is the date, How much disk space is left, How much memory is free, What is my IP address, How long has my PC been running, Battery level (No battery is detected when there is none) and System status. Say Set a timer for 5 minutes (or 30 seconds, 1 hour 30 minutes), Timer status and Cancel timer - the expiry plays a notification sound and adds a Timer finished entry to Home history (timers last for the current session only).",
+        "New live System page: a This PC dashboard with the time and date, uptime, memory use, system drive space, network address, battery when present and About this PC details. It refreshes every second only while the page is visible and has a Refresh now button. Voice controls card and docs list the new Windows, System and Timer phrases; updates still stay in place in the existing install folder.",
+        "Voice controls, media/volume/power commands, minimize/hide apps, the mic-reactive bubble, command editor and Hex hand-off are unchanged; SmartScreen unsigned."
+      ]
+    },
+    {
       "version": "0.28.0",
       "title": "Clean startup and smoother resizing, update checks while listening, and minimize/hide apps",
       "changes": [

@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.28.0**.
+Current version: **0.29.0**.
 
 ## How speech is handled at a glance
 
@@ -52,7 +52,7 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 ## Running applications (open / switch / close)
 
-To support **Open / Switch to / Focus / Go to**, **Minimize / Hide** and **Close** for applications that are already running, the app reads the titles of visible top-level windows and local process metadata (process name, executable path, file description/product name, window handle, process id). This happens only when you say such a command (or a mapped open is attempted), locally on this PC. Window titles and process names are used only for that lookup: they are **not written to the activity log, settings, history or any file**, not sent over the network, and not used for analytics. Results are logged by app name only (e.g. `FOCUS_RUNNING Spotify ...` / `CLOSE_RUNNING ...`). Match candidates exclude our own window, shell/taskbar/Start/Search windows and system processes; minimizing or hiding a matched window sends only a local ShowWindow(minimize) call (no confirmation, no launch); closing always asks for confirmation first and targets only the matched app's window-owning process(es). A quiet test profile disables real window enumeration unless a test fixture is explicitly set.
+To support **Open / Switch to / Focus / Go to**, **Minimize / Hide**, **Maximize / Full screen / Restore / Snap / Move to monitor** and **Close** for applications that are already running, the app reads the titles of visible top-level windows and local process metadata (process name, executable path, file description/product name, window handle, process id). This happens only when you say such a command (or a mapped open is attempted), locally on this PC. Window titles and process names are used only for that lookup: they are **not written to the activity log, settings, history or any file**, not sent over the network, and not used for analytics. Results are logged by app name only (e.g. `FOCUS_RUNNING Spotify ...` / `CLOSE_RUNNING ...`). Match candidates exclude our own window, shell/taskbar/Start/Search windows and system processes; minimizing or hiding a matched window sends only a local ShowWindow(minimize) call (no confirmation, no launch); closing always asks for confirmation first and targets only the matched app's window-owning process(es). A quiet test profile disables real window enumeration unless a test fixture is explicitly set.
 
 
 
@@ -97,6 +97,13 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 
 
 Checking for updates while the assistant is running uses the same read-only GitHub release request as any other check (no transcripts, audio or usage data are sent), and continues without stopping listening. Updates replace only the app EXE in the existing install folder.
+
+## System tools, info, timers and the System page (0.29.0)
+
+- **Window management is local.** Maximize, restore, snap left/right and move-to-monitor only call standard Windows window APIs on the foreground window or the best matching running app window. Window rectangles and monitor geometry are read locally to calculate the result; the activity log records the action and app display name (e.g. `WINDOW_SNAP_LEFT Spotify`), not window titles or process paths.
+- **Windows settings pages, folders and tools are plain local opens.** "Open Bluetooth settings", "Open Documents", "Open Disk Management", etc. start a fixed whitelist of Windows `ms-settings:` pages, known folders, or built-in management consoles through the shell. No URLs or paths from your speech are accepted, no data is sent, and the app does not read the contents of opened folders or tools. **Empty Recycle Bin** only runs after a themed confirmation, using the Windows shell API. **Hibernate** only runs after confirmation and uses the standard Windows power API.
+- **System info readouts and the System page are local reads.** Time/date, uptime, memory, system-drive space, active non-loopback IPv4 addresses, battery state, computer name, Windows/.NET version, display size and app version are read from Windows on this PC and shown only to you (tray notification and Home history, or the System page). Nothing is sent over the network. The IP address is shown in the answer/history but is **not written to the activity log** — only `SYSTEM_INFO kind=...` / `SYSTEM_REFRESH` counts are logged. The System page reads live values once a second only while it is the current page and the window is visible/not minimized; no values are logged or saved.
+- **Timers stay in memory.** A timer is just a duration you say; it is kept for the current app session (lost when the app exits) and is never written to settings or logs beyond countdown/fired events (`TIMER_STARTED seconds=...` etc. — no transcript text). Expiry uses a local Windows notification sound.
 
 ## Network and telemetry
 

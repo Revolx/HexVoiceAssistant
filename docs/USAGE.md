@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.28.0** on Windows. It covers installing and first-run setup, the six pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.29.0** on Windows. It covers installing and first-run setup, the seven pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -8,14 +8,18 @@ For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and micr
 
 - [Requirements](#requirements)
 - [Install and first run](#install-and-first-run)
-- [The six pages](#the-six-pages)
+- [The seven pages](#the-seven-pages)
 - [Home and push-to-talk](#home-and-push-to-talk)
 - [Hands-free mode](#hands-free-mode)
 - [Microphone source and hear-yourself test](#microphone-source-and-hear-yourself-test)
 - [Floating bubble and listening wave](#floating-bubble-and-listening-wave)
 - [Appearance](#appearance)
 - [Commands](#commands)
-- [Voice controls for media, volume, and power](#voice-controls-for-media-volume-and-power)
+- [Voice controls for media, volume, power, windows, system, info and timers](#voice-controls-for-media-volume-power-windows-system-info-and-timers)
+- [Window control by voice](#window-control-by-voice)
+- [System tools by voice](#system-tools-by-voice)
+- [System info and timers by voice](#system-info-and-timers-by-voice)
+- [System page](#system-page)
 - [Updates](#updates)
 - [Settings, startup, and tray](#settings-startup-and-tray)
 - [Loading screen and window layout](#loading-screen-and-window-layout)
@@ -89,13 +93,14 @@ HexVoiceAssistant.exe --portable
 
 Other helper-only switches (for example --parent-pid, --no-launch, and --remove-data) are passed by the app itself and are not needed for normal use.
 
-## The six pages
+## The seven pages
 
-The sidebar has six pages and a footer with GitHub, License, and the current version.
+The sidebar has seven pages and a footer with GitHub, License, and the current version.
 
 | Page | What it is for |
 | --- | --- |
 | **Home** | Assistant status, Start assistant / Stop assistant, quick tips, and the session-only **Recent voice commands** card. |
+| **System** | Live read-only **This PC** dashboard: clock/date, uptime, memory, system drive, network address, battery when present, About this PC, and **Refresh now** (0.29.0). |
 | **Hands-free** | Listening mode, wake and stop phrases, silence grace, consent, floating bubble and position, microphone source, and hear-yourself test. |
 | **Appearance** | Seven-theme gallery. Changes apply and save immediately. |
 | **Commands** | In-app editor for phrases, aliases, launch targets, and close processes, with search and installed-app picking. |
@@ -387,9 +392,9 @@ For reference, the file shape is:
 - If the file is invalid at startup or fails validation, starting the assistant reports the error and does not start listening; the app window still opens. Open **Commands** to see the error inline; choose **Restore defaults** to recover, or fix the file externally. If an external change becomes invalid while the assistant is already listening, the previous mappings stay active and a notification and log entry describe the failure.
 - The source file under src/ is tracked in Git. The per-user copy in %LOCALAPPDATA% is local data, not part of the repository.
 
-## Voice controls for media, volume, and power
+## Voice controls for media, volume, power, windows, system, info and timers
 
-![Voice controls card on the Commands page: Media, Volume, Power and Apps groups](images/voice-controls.png)
+![Voice controls card on the Commands page: Media, Volume, Power, Apps, Windows and System groups](images/voice-controls.png)
 
 These commands are built into the app and work **offline with no local AI model and no setup**. They are deterministic Windows controls (media keys, the default output volume, fixed OS power calls), not a language model. They are checked before your custom commands, so built-in control wording is reserved — do not name a custom command "Restart", "Mute" or "Play" and expect it to open an app. Everything else on the [Commands](#commands) page keeps working; the **Voice controls** card there lists the same commands for reference.
 
@@ -417,6 +422,59 @@ These commands are built into the app and work **offline with no local AI model 
 
 **No local model / no network.** These features need nothing installed beyond the app: the phrases above are matched locally and turned into standard Windows media keys, Core Audio volume changes, or fixed `shutdown.exe` / power calls. They do not use a language model, the internet, or an audio recording. Open-ended requests (e.g. "play a particular song by name", "set Discord to 50%", "turn on Wi-Fi") are outside these built-in controls and would need a separate app API or a local AI integration; they are not silently guessed.
 
+
+## Window control by voice
+
+0.29.0 adds non-destructive window management. No confirmation is needed. For **this window** the target is the foreground window (our own main window is allowed; the desktop, taskbar and shell windows are rejected). For a **named app**, the same matching and ambiguity/shell/system exclusions as open/minimize apply: the app must already be running; only its best visible window is changed; nothing is launched.
+
+| Say | What happens |
+| --- | --- |
+| **Maximize this window**, **Maximize the window**, **Maximize current/active window**, **Full screen this window** | Maximizes the active window; success is verified with Windows. "Full screen" means maximize (there is no separate borderless full-screen mode). |
+| **Restore this window**, **Unmaximize this window**, **Unminimize this window** | Restores/un-maximizes or un-minimizes the active window. |
+| **Snap this window left**, **Snap this window right** (also "snap to the left/right", "snap left/right") | Restores the window if needed, then snaps it to the left/right half of the current monitor's working area. |
+| **Move this window to the next monitor**, **...the other screen**, **...the previous monitor**, **...monitor 2** (1-based) | Restores the window if needed and moves it to that monitor, centred with a size clamped to the work area. Next/previous wrap around; an invalid monitor number says how many monitors there are and does nothing. |
+| **Maximize `<app>`**, **Full screen `<app>`**, **Restore `<app>`**, **Snap `<app>` left/right**, **Move `<app>` to the next monitor/monitor 2** | Same actions for a running app, e.g. **Maximize Spotify**, **Snap Chrome right**, **Move Discord to the next monitor**. Restore also brings the app to the front. If the app is not running, ambiguous, or Windows refuses the requested size, you get a clear message and no other app is touched. |
+
+History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, **Moved Notepad to monitor 2**, with `WINDOW_MAXIMIZE`, `WINDOW_RESTORE`, `WINDOW_SNAP_LEFT/RIGHT`, `WINDOW_MOVE_MONITOR` log lines. Existing **minimize**, **hide**, **minimize all**, **minimize this window**, **hide this window**, **Show desktop**, **restore all windows**, switch-to and close are unchanged. Snap uses the monitor's working area (so the taskbar is not covered); UWP/Store-hosted windows are excluded from named matching like the other running-app actions, while the active-window phrases can act on a foreground UWP window. Window actions verify the resulting state; a refusal is reported as `WINDOW_*_FAILED`, never as success.
+
+## System tools by voice
+
+**Windows settings pages** open directly (local `ms-settings:` pages; no network, no admin):
+
+- **Open Windows settings** → Windows Settings home; **Open Bluetooth settings**; **Open Wi-Fi settings** / **Open WiFi settings** / **Open network settings**; **Open display settings**; **Open sound settings** / **Open audio settings**; **Open Windows Update settings**; **Open startup apps settings**; **Open notification settings** / **Open notifications settings**; **Open power settings** / **Open power and sleep settings**; **Open storage settings**; **Open keyboard settings**; **Open mouse settings**; **Open installed apps** / **Open apps and features**; **Open date and time settings**; **Open language settings**; **Open taskbar settings**; **Open privacy settings**.
+- Bare **Settings** / **Open settings** still opens the app's own Settings page; **Open Downloads**, **Open File Explorer**, **Open Task Manager** and **Lock** are unchanged.
+
+**Common folders and tools:** **Open Documents**, **Open Pictures**, **Open Videos**/**Open movies**, **Open Music**, **Open Desktop**, **Open home folder**/**Open user folder**, **Open Recycle Bin**, **Open Control Panel**, **Open Device Manager**, **Open Services**, **Open Disk Management**, **Open Event Viewer**. Targets are a fixed whitelist of known folders and Windows tools; no arbitrary paths or URLs are accepted. History/log: **Opened Bluetooth settings**, `OPEN_SETTINGS_PAGE bluetooth`; **Opened Documents**, `OPEN_SYSTEM_FOLDER documents`.
+
+**Empty Recycle Bin** / **Empty the Recycle Bin** / **Clear Recycle Bin** always ask first in a themed danger confirmation. Confirming permanently deletes everything in the Recycle Bin; **Cancel** does nothing. Success: **Recycle Bin emptied.** (`EMPTY_RECYCLE_BIN` log); errors are reported. **Hibernate** / **Hibernate this PC** also asks first (like Sleep) and then hibernates Windows (`SYSTEM_HIBERNATE`); if hibernation is disabled on your PC, a clear failure is shown and nothing else happens.
+
+## System info and timers by voice
+
+Read-only answers are shown in the tray notification and recorded in **Recent voice commands** on Home. Values are read locally at the moment you ask; nothing is sent anywhere, and IP values are never written to the activity log.
+
+| Say | Answer |
+| --- | --- |
+| **What time is it?**, **What's the time?**, **Tell me the time** | *It's 1:45 PM.* (local time) |
+| **What's the date?**, **What is today's date?**, **What day is it?** | *Today is Monday, 21 December 2026.* (local date) |
+| **How much disk space is left?**, **How much space is left?**, **Free disk space** | e.g. *C: has 49.8 GB free of 464.4 GB.* (system drive) |
+| **How much memory is free?**, **How much RAM is free?**, **Memory usage**, **RAM usage** | e.g. *Memory: 4.5 GB free of 31.8 GB (86% in use).* |
+| **What's my IP address?**, **What is my IP?** | *Your IP address is 192.168.x.x.* (active non-loopback IPv4; multiple are joined; none says it could not find a network IP address) |
+| **How long has my PC been running?**, **System uptime**, **Uptime** | e.g. *This PC has been running for 5 hours, 12 minutes.* |
+| **Battery level**, **What's my battery?**, **How much battery?** | *Battery is 82% (plugged in).* / *No battery is detected.* on a desktop |
+| **System status**, **Computer status**, **How is my PC doing?** | Short summary: uptime, memory, system-drive space, and battery only when a battery exists. |
+
+**Timers (0.29.0).** Say **Set a timer for 5 minutes**, **Set timer for 30 seconds**, **Start a timer for 10 minutes**, **Set a timer for 1 hour 30 minutes**, **Timer for 2 minutes**, **Set a 5 minute timer**, or **Set a 30 second timer**. Hours/minutes/seconds combine, number words one–ninety and "a minute"/"half an hour" work too. The maximum is **24 hours** (longer requests are set to 24 hours with a message). Only one timer runs at a time: setting another **resets** it (*Timer reset for 5 minutes.*). Ask **Timer status** / **How much time is left on the timer?** (*Timer: 3 minutes 20 seconds left.*) or say **Cancel timer** / **Stop the timer**. When time is up, a notification sound plays, **Timer finished: 5 minutes** appears in Home history (and a tray balloon when Windows/app notifications are not suppressed by the open-mic bubble mode), and `TIMER_FIRED` is logged. Timers are **session-only** (closing the app drops them), continue while the assistant is stopped, and disappear on exit. There are no named, multiple or pause/resume timers.
+
+## System page
+
+The **System** page (sidebar: Home, System, Hands-free, Appearance, Commands, Updates, Settings) is a read-only live view of this PC:
+
+- **This PC** — large clock with seconds and the date; uptime; IPv4 address(es) (or **No network address**); battery when a battery is present (this desktop reports **No battery detected**); a muted **Updated HH:mm:ss** line and a **Refresh now** button.
+- **Resources** — memory used of total and percentage; the system drive free of total (e.g. **C: 49.5 GB free of 464.6 GB**); a "Read-only: nothing on this page changes your PC." note. CPU load is not shown.
+- **About this PC** — computer name, Windows version, architecture, .NET runtime, app version, and display size/monitor count.
+- **Voice & windows** — a pointer to **Commands → Voice controls** for the built-in phrase list.
+
+The page refreshes once a second **only while it is the current page, the window is visible and not minimized**; leaving the page, hiding to the tray or minimizing pauses the timer, and returning/restoring refreshes immediately. **Refresh now** recomputes straight away. Nothing on the page is logged or sent anywhere. See `images/system-page.png`.
 
 ## Updates
 
@@ -456,9 +514,13 @@ Double-clicking the tray icon also restores the window. The tray tooltip shows *
 
 **Clean startup swap and smooth resizing (0.28.0).** The **Getting things ready** loading screen now stays covering the window while the workspace is built, and the finished UI is fully painted before it is revealed (no white flash or half-painted black/white skeleton), including the case where the window first appears. Window resizing, maximizing and windowed↔full-screen transitions are coalesced: cards follow the drag with a cheap live stretch, one accurate auto-fit layout runs after the resize settles (plus a final pass on resize end), and hidden-page warm-up is deferred — so there are no repeated full-layout/handle-warm storms. Final layouts remain correct from the 980 px minimum to 1920×1080, with the scroll offset kept.
 
+**Minimize, restore and full-screen transitions (0.29.0).** Window-state changes are no longer treated like a drag: maximizing, restoring down, or coming back from minimized/minimized-to-fullscreen runs the accurate visible-page layout immediately (before paint) rather than waiting for the 35 ms coalescing timer, so there is no stale narrow frame. Restoring from the tray or via a second launch remembers whether the window was **Maximized** or **Normal** before it was minimized and returns it to that state instead of always Normal. Interactive edge dragging still uses the cheap previews + one settle layout from 0.28.0.
+
 **Microphone menu and the wheel (0.21.2).** Scrolling the wheel while the **Microphone source** menu is open just closes it — the menu no longer moves with the page and the page does not scroll underneath. Wheel over the popup also closes it. Changing a silence-grace pill with hands-free on no longer re-fits the Hands-free page at all, and toggling hands-free does only a measure-only pass.
 
 **No button-click flashes (0.21.1).** Clicking **Refresh**, a listening-bar position pill, a silence-grace pill, **Save phrases**, **Check for updates** or other controls no longer re-lays out and repaints the whole page; only the values that changed update, and a re-fit is skipped when the measured heights are unchanged. The Updates card still expands for What's new and download progress, but does not re-lay out the page for status text that fits the same height.
+
+**Window control, system tools, timers and a live System page (0.29.0).** Window-state transitions (minimize → restore → maximize/full screen, tray/second-instance restore) lay out immediately and remember maximized vs normal. New voice controls: **maximize / full screen / restore / snap left-right / move to next monitor** for this window or a named app; open Windows settings pages and common folders/tools; **Empty Recycle Bin** and **Hibernate** with confirmation; **system info readouts** (time, date, disk, memory, IP, uptime, battery, system status); **timers** (set/status/cancel, expiry sound + history, session-only). A new read-only live **System** page shows This PC status with **Refresh now**. Voice controls card gains Windows and System groups; docs list all phrases.
 
 **Clean startup and smoother resizing, update checks while listening, minimize/hide apps (0.28.0).** Startup no longer exposes a white flash or half-painted main UI: the loading view covers the build and the completed UI is repainted before it is revealed. Resize events are coalesced (live stretch while dragging, one accurate layout when it settles, immediate final pass on resize end), hidden-page warm-up is deferred, and final layouts/scroll positions stay correct at 980–1920 widths. **Check for updates** (and the tray item) is enabled while the assistant is running and after “You are up to date”, so you can recheck any time without stopping listening; only **Restart to update** needs it stopped or exited. **Minimize/Hide `<app>`** minimizes a named running app (mapped or matched by title/app/process name; no confirmation, no launch). Updates remain in place — only `HexVoiceAssistant.exe` in the existing install folder is replaced.
 
