@@ -498,6 +498,53 @@ public class AppSettingsTests
         });
     }
 
+    [Fact]
+    public void ScreenshotSettings_Defaults_AreBuiltInAndAskEnabled()
+    {
+        var settings = new AppSettings();
+        Assert.Equal(ScreenshotSettings.BuiltIn, settings.ScreenshotTool);
+        Assert.Equal("Built-in", settings.ScreenshotTool);
+        Assert.True(settings.ScreenshotAskWhatToCapture);
+        Assert.False(new ScreenshotPreferences(settings.ScreenshotTool, settings.ScreenshotAskWhatToCapture).UseShareX);
+    }
+
+    [Fact]
+    public void ScreenshotSettings_RoundTrip_AndNormalize()
+    {
+        Assert.Equal("Built-in", ScreenshotSettings.NormalizeTool(null));
+        Assert.Equal("Built-in", ScreenshotSettings.NormalizeTool(""));
+        Assert.Equal("Built-in", ScreenshotSettings.NormalizeTool("nonsense"));
+        Assert.Equal("ShareX", ScreenshotSettings.NormalizeTool("sharex"));
+        Assert.Equal("ShareX", ScreenshotSettings.NormalizeTool(" ShareX "));
+        Assert.Equal("Built-in", ScreenshotSettings.NormalizeTool("Built-in"));
+
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, SettingsFileName);
+            // Legacy/absent fields -> safe defaults.
+            File.WriteAllText(path, "{\"Theme\":\"Dark\"}");
+            var legacy = SettingsStore.Load();
+            Assert.Equal("Built-in", legacy.ScreenshotTool);
+            Assert.True(legacy.ScreenshotAskWhatToCapture);
+
+            legacy.ScreenshotTool = "sharex";
+            legacy.ScreenshotAskWhatToCapture = false;
+            SettingsStore.Save(legacy);
+            var reloaded = SettingsStore.Load();
+            Assert.Equal("ShareX", reloaded.ScreenshotTool);
+            Assert.False(reloaded.ScreenshotAskWhatToCapture);
+            var json = JsonDocument.Parse(File.ReadAllText(path)).RootElement;
+            Assert.Equal("ShareX", json.GetProperty("ScreenshotTool").GetString());
+            Assert.False(json.GetProperty("ScreenshotAskWhatToCapture").GetBoolean());
+
+            // Unknown values normalize back to Built-in on load, and ask defaults to on when absent from old JSON.
+            File.WriteAllText(path, "{\"ScreenshotTool\":\"bogus\"}");
+            var normalized = SettingsStore.Load();
+            Assert.Equal("Built-in", normalized.ScreenshotTool);
+            Assert.True(normalized.ScreenshotAskWhatToCapture);
+        });
+    }
+
     private static void WithTempDataRoot(Action<string> test)
     {
         const string variable = "HEXVOICE_DATA_ROOT";

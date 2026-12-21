@@ -15,6 +15,7 @@ internal sealed class ScreenshotPromptDialog : Form
     private readonly ScreenshotPromptRequest _request;
     private readonly List<ModernButton> _choiceButtons = new();
     private readonly ModernButton _cancelButton;
+    private readonly CheckBox _copyCheckBox;
     private CancellationTokenRegistration _cancellationRegistration;
 
     public ScreenshotPromptChoice Choice { get; private set; } = ScreenshotPromptChoice.Cancelled;
@@ -46,7 +47,7 @@ internal sealed class ScreenshotPromptDialog : Form
 
         var choiceCount = request.Screens.Count + 2 + (request.ShareXAvailable ? 1 : 0);
         const int width = 500;
-        var height = Math.Min(640, 92 + choiceCount * 48 + 20);
+        var height = Math.Min(700, 128 + choiceCount * 48 + 20);
         ClientSize = new Size(width, height);
 
         var heading = new Label
@@ -72,19 +73,37 @@ internal sealed class ScreenshotPromptDialog : Form
         Controls.Add(heading);
         Controls.Add(prompt);
 
-        var y = 92;
+        // 0.33: destination checkbox (default off). ShareX ignores it; Cancel does nothing; screen/all choices
+        // copy the captured image to the clipboard instead of saving a file.
+        _copyCheckBox = new CheckBox
+        {
+            Text = "Copy to clipboard instead of saving",
+            AccessibleName = "Copy to clipboard instead of saving",
+            AutoSize = true,
+            Checked = false,
+            TabStop = true,
+            UseVisualStyleBackColor = false,
+            UseMnemonic = false,
+            ForeColor = palette.TextPrimary,
+            BackColor = palette.CardBackground,
+            Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point),
+            Location = new Point(24, 88),
+        };
+        Controls.Add(_copyCheckBox);
+
+        var y = 128;
         foreach (var screen in request.Screens)
         {
             var captured = screen;
             var button = CreateChoiceButton(screen.Label, captured.Index == 0 ? ButtonKind.Primary : ButtonKind.Secondary, y, width);
-            button.Click += (_, _) => Select(ScreenshotPromptChoice.ForScreen(captured.Index), DialogResult.OK);
+            button.Click += (_, _) => Select(ScreenshotPromptChoice.ForScreen(captured.Index, _copyCheckBox.Checked), DialogResult.OK);
             _choiceButtons.Add(button);
             Controls.Add(button);
             y += 48;
         }
 
         var all = CreateChoiceButton("All monitors", ButtonKind.Secondary, y, width);
-        all.Click += (_, _) => Select(ScreenshotPromptChoice.AllMonitors, DialogResult.OK);
+        all.Click += (_, _) => Select(ScreenshotPromptChoice.AllMonitors with { CopyToClipboard = _copyCheckBox.Checked }, DialogResult.OK);
         _choiceButtons.Add(all);
         Controls.Add(all);
         y += 48;

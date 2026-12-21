@@ -189,6 +189,11 @@ try {
     $graceBodyTop = (Find-ByName "How long Hex waits after you stop speaking before it ends the command. Raise it if Hex cuts you off.").Current.BoundingRectangle.Top
     $bubbleBodyTop = (Find-ByName "What appears on screen when a command is triggered.").Current.BoundingRectangle.Top
     Check "moved cards sit after the shortcuts card in order: Microphone, Silence grace, Floating bubble" ($shortcutTop -lt $micBodyTop -and $micBodyTop -lt $graceBodyTop -and $graceBodyTop -lt $bubbleBodyTop) ("shortcut=" + $shortcutTop + " mic=" + $micBodyTop + " grace=" + $graceBodyTop + " bubble=" + $bubbleBodyTop)
+    $screenshotBodyTop = (Find-ByName "Choose how Hex takes screenshots. These preferences are saved for this Windows user.").Current.BoundingRectangle.Top
+    $startupHeadingTop = (Find-ByName "Startup & behavior").Current.BoundingRectangle.Top
+    Check "Screenshots card sits after Floating bubble and before Startup & behavior" ($bubbleBodyTop -lt $screenshotBodyTop -and $screenshotBodyTop -lt $startupHeadingTop) ("bubble=" + $bubbleBodyTop + " screenshots=" + $screenshotBodyTop + " startup=" + $startupHeadingTop)
+    Check "Settings Screenshots card hosts Built-in/ShareX tool pills and Ask what to capture toggle" (($null -ne (Find-ByName "Screenshot tool Built-in")) -and ($null -ne (Find-ByName "Screenshot tool ShareX")) -and ($null -ne (Find-ByName "Ask what to capture")) -and ($null -ne (Find-ByName "Screenshot tool")))
+    Check "Screenshots card states that all-monitors and clipboard stay built-in" ($null -ne (Find-ByName "Built-in captures each screen, All monitors or to the clipboard. ShareX opens ShareX's region-capture window for immediate and delayed screenshots. Screenshot all monitors and Copy screenshot to clipboard always stay built-in.")) "helper not found"
 
     # ----- Auto endpoint: the old 3-10 s preset buttons are replaced by a themed slider (250-10000 ms, 250 ms step) -----
     $graceSlider = Find-Slider "Silence grace"

@@ -33,6 +33,7 @@ internal sealed class SystemCommandExecutor
     private readonly Func<ScreenshotPromptRequest, ScreenshotPromptChoice> _screenshotPrompt;
     private readonly Func<IReadOnlyList<ScreenshotPromptScreen>> _screenshotScreens;
     private readonly Func<string?> _findShareX;
+    private readonly Func<ScreenshotPreferences> _screenshotPreferences;
     private int _dryVolumePercent = 50;
     private int _dryBrightnessPercent = 50;
     private bool _dryMuted;
@@ -58,7 +59,8 @@ internal sealed class SystemCommandExecutor
         MonitorBrightnessService? brightnessService = null,
         Func<ScreenshotPromptRequest, ScreenshotPromptChoice>? screenshotPrompt = null,
         Func<IReadOnlyList<ScreenshotPromptScreen>>? screenshotScreens = null,
-        Func<string?>? findShareX = null)
+        Func<string?>? findShareX = null,
+        Func<ScreenshotPreferences>? screenshotPreferences = null)
     {
         _actions = actions;
         _dryRun = dryRun;
@@ -85,6 +87,16 @@ internal sealed class SystemCommandExecutor
         _screenshotPrompt = screenshotPrompt ?? ScreenshotPromptDialog.Prompt;
         _screenshotScreens = screenshotScreens ?? ScreenshotEnvironment.GetScreens;
         _findShareX = findShareX ?? ShareXSupport.FindExecutable;
+        _screenshotPreferences = screenshotPreferences ?? (() => ScreenshotPreferences.FromSettings(SettingsStore.Load()));
+    }
+
+    private ScreenshotPreferences ReadScreenshotPreferences()
+    {
+        try { return _screenshotPreferences() ?? ScreenshotPreferences.Default; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            return ScreenshotPreferences.Default;
+        }
     }
 
     public static bool IsDryRunRequested() =>
@@ -545,9 +557,23 @@ internal sealed class SystemCommandExecutor
     /// </summary>
     private void TakeScreenshotInteractive(CancellationToken token)
     {
+        var preferences = ReadScreenshotPreferences();
         if (_dryRun)
         {
-            TakeScreenshot(allMonitors: false);
+            // Dry-run never prompts or launches: built-in keeps its existing dry-run path; provider=ShareX logs the
+            // planned ShareX action (SHAREX_SCREENSHOT / SHAREX_SCREENSHOT_FAILED) instead of a built-in capture.
+            if (preferences.UseShareX) ExecuteShareXScreenshot();
+            else TakeScreenshot(allMonitors: false);
+            return;
+        }
+        if (preferences.UseShareX)
+        {
+            ExecuteShareXScreenshot(); // 0.33: ShareX provider = direct launch, no built-in prompt/file
+            return;
+        }
+        if (!preferences.AskWhatToCapture)
+        {
+            TakeScreenshot(allMonitors: false); // Ask off: immediate active-monitor capture, old behavior
             return;
         }
 
@@ -589,10 +615,11 @@ internal sealed class SystemCommandExecutor
         switch (choice.Kind)
         {
             case ScreenshotPromptChoiceKind.Screen:
-                CaptureSelectedScreen(choice.ScreenIndex);
+                CaptureSelectedScreen(choice.ScreenIndex, choice.CopyToClipboard);
                 break;
             case ScreenshotPromptChoiceKind.AllMonitors:
-                TakeScreenshot(allMonitors: true);
+                if (choice.CopyToClipboard) CopyAllMonitorsFromPrompt();
+                else TakeScreenshot(allMonitors: true);
                 break;
             case ScreenshotPromptChoiceKind.ShareX:
                 OpenShareXForScreenshot();
@@ -610,7 +637,19 @@ internal sealed class SystemCommandExecutor
         Record("Screenshot cancelled", true);
     }
 
-    private void CaptureSelectedScreen(int screenIndex)
+    private void CopyAllMonitorsFromPrompt()
+    {
+        if (!_actions.CopyAllMonitorsScreenshotToClipboard())
+        {
+            Fail("screenshotClipboard", "the clipboard did not accept the image (it may be busy)", "I couldn't copy the screenshot to the clipboard. The clipboard may be busy.");
+            return;
+        }
+        _logInfo("SCREENSHOT_CLIPBOARD monitors=all");
+        _notify("Screenshot copied to clipboard.");
+        Record("Screenshot copied to clipboard", true, "monitors=all");
+    }
+
+    private void CaptureSelectedScreen(int screenIndex, bool copyToClipboard)
     {
         // Re-read the screen list after the prompt so a stale chosen index never captures the wrong screen.
         IReadOnlyList<ScreenshotPromptScreen> current;
@@ -624,6 +663,18 @@ internal sealed class SystemCommandExecutor
         {
             Fail("screenshot", "the chosen screen is no longer available (index=" + (screenIndex + 1) + ", screens=" + current.Count + ")",
                 "That screen is no longer available. Try again.");
+            return;
+        }
+        if (copyToClipboard)
+        {
+            if (!_actions.CopyScreenshotOfScreenToClipboard(screenIndex))
+            {
+                Fail("screenshotClipboard", "the clipboard did not accept the image (it may be busy)", "I couldn't copy the screenshot to the clipboard. The clipboard may be busy.");
+                return;
+            }
+            _logInfo("SCREENSHOT_CLIPBOARD screen=" + (screenIndex + 1));
+            _notify("Screenshot copied to clipboard.");
+            Record("Screenshot copied to clipboard", true, "screen=" + (screenIndex + 1));
             return;
         }
         var path = _actions.SaveScreenshotOfScreen(screenIndex);
@@ -746,6 +797,36 @@ internal sealed class SystemCommandExecutor
             return;
         }
         var delayWords = FormatDelay(seconds);
+        var preferences = ReadScreenshotPreferences();
+        if (preferences.UseShareX)
+        {
+            // 0.33 ShareX provider: delayed screenshots schedule ShareX's region capture instead of our own capture.
+            string? sharexPath = null;
+            try { sharexPath = _findShareX(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+            if (string.IsNullOrWhiteSpace(sharexPath))
+            {
+                if (_dryRun) DryRun("sharexScreenshotIn:" + seconds);
+                ShareXWasNotFound(); // clear failure; never silently fall back to a built-in capture
+                return;
+            }
+            if (_dryRun) DryRun("sharexScreenshotIn:" + seconds);
+            var sharexResult = ScreenshotScheduler.Schedule(TimeSpan.FromSeconds(seconds), _dryRun, _notify, _logInfo, _logWarn,
+                () => null, Record, OpenShareXForScreenshot);
+            _logInfo("SCREENSHOT_SCHEDULED seconds=" + seconds + " provider=sharex" + (sharexResult.Replaced ? " replaced=true" : string.Empty));
+            if (_dryRun) _logInfo("SHAREX_SCREENSHOT path=" + sharexPath); // planned action only; dry-run never launches
+            if (sharexResult.Replaced)
+            {
+                _notify("Screenshot rescheduled for " + delayWords + ".");
+                Record("Screenshot rescheduled for " + delayWords, true);
+            }
+            else
+            {
+                _notify("Screenshot in " + delayWords + "...");
+                Record("Screenshot in " + delayWords, true);
+            }
+            return;
+        }
+
         if (_dryRun) DryRun("screenshotIn:" + seconds);
         var result = ScreenshotScheduler.Schedule(TimeSpan.FromSeconds(seconds), _dryRun, _notify, _logInfo, _logWarn,
             () => _actions.SaveScreenshot(), Record);

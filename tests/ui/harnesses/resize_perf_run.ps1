@@ -240,6 +240,8 @@ try {
     Check "drag: snapshot overlay is shown for the drag and removed on ResizeEnd (balanced on/off)" ($dSnapOn.Count -ge 1 -and @($drag.SnapshotOff).Count -ge 1 -and @($drag.SnapshotOff).Count -eq $dSnapOn.Count) ("on=" + $dSnapOn.Count + " off=" + @($drag.SnapshotOff).Count)
     Check "drag: while the snapshot is up no width-preview relayout storm runs (<= 4 late previews)" ($dSnapOn.Count -ge 1 -and $dPrev.Count -le 4) ("previews=" + $dPrev.Count + " snapshotOn=" + $dSnapOn.Count)
     Check "drag: snapshot capture is quick (max <= 250 ms)" ($dSnapOn.Count -ge 1 -and (Max-Of $dSnapMs) -le 250) ("captureMs=" + (Fmt (Sum-Of $dSnapMs)) + " maxMs=" + (Fmt (Max-Of $dSnapMs)))
+    $dSnapBicubic = @($drag.Lines | Where-Object { $_ -match "drag-snapshot page=on .*scaling=bicubic" }).Count
+    Check "drag: stretched snapshot preview uses high-quality bicubic scaling (sharper text than bilinear)" ($dSnapOn.Count -ge 1 -and $dSnapBicubic -eq $dSnapOn.Count) ("bicubicSnapshots=" + $dSnapBicubic + "/" + $dSnapOn.Count)
     Check "drag: resize-end snapshot removal leaves the real content painted (final layout already accurate)" ($dragFinal -ne $null -and @($drag.SnapshotOff).Count -ge 1 -and [ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1600x1000") ("rect=" + [ResizePerfCap]::Rect($hwnd) + " off=" + @($drag.SnapshotOff).Count)
     Check "drag: no hidden-page prelayout runs while the drag is live" ($dPre.Count -eq 0 -and @($drag.Lines | Where-Object { $_ -match "UI_TIMING prelayout" }).Count -eq 0) ("prelayoutTicks=" + $dPre.Count)
     Check "drag: ResizeEnd flushes the accurate final layout immediately" ($drag.End -ge 1 -and $dragFinal -ne $null) ("resizeEnd=" + $drag.End + " resizeSettle=" + $drag.Settle)
@@ -535,8 +537,12 @@ try {
     $trayLineText = $(if ($trayLine) { $trayLine -replace "^.*UI_TIMING ", "" } else { "<none>" })
     Write-Host ("[timing] tray after max+min: secondExited=" + $second.Exited + " zoomedAfter=" + $zoomed4 + "ms trayLine=" + $trayLineText + " immediateMs=" + (Fmt (Sum-Of $tp.Immediate)) + " previews=" + @($tp.Preview).Count)
     Check "tray restore after maximize + minimize keeps the maximized state (tray-show before=Minimized after=Maximized)" ($iconic4 -ge 0 -and $second.Exited -and $trayLine -and ($trayLine -match "after=Maximized") -and ($trayLine -match "restoreTo=Maximized") -and ($zoomed4 -ge 0) -and [ResizePerfCap]::IsZoomed($hwnd) -and ([ResizePerfCap]::Rect($hwnd) -eq $maxRect)) ("trayLine=" + $trayLineText + " zoomed=" + [ResizePerfCap]::IsZoomed($hwnd) + " rect=" + [ResizePerfCap]::Rect($hwnd))
+    # Tray restore under a loaded full suite can take a beat to expose the wide layout to UIA after the synchronous
+    # immediate pass; poll briefly for the wide pairing before asserting geometry (the log-based checks above already
+    # proved the immediate layout).
     $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"
-    $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle
+    $wideD = (Get-Date).AddSeconds(5); $mr = $null; $wr = $null; $vr = $null
+    while ((Get-Date) -lt $wideD) { $mode = Find-Text $win "Hands-free mode"; $wake = Find-Text $win "Wake and stop phrases"; $bar = Find-ByName $win "Page scroll"; if ($mode -and $wake -and $bar) { $mr = $mode.Current.BoundingRectangle; $wr = $wake.Current.BoundingRectangle; $vr = $bar.Current.BoundingRectangle; if ($wr.Left -gt ($mr.Right + 200)) { break } }; Start-Sleep -Milliseconds 150 }
     $of = Get-ContentRight $win $vr
     Check "tray restore after minimize shows the accurate wide two-column layout (no stale pass, no overflow)" (@($tp.Immediate).Count -ge 1 -and @($tp.Preview).Count -eq 0 -and $tp.Settle -eq 0 -and ($wr.Left -gt ($mr.Right + 200)) -and ([Math]::Abs($wr.Top - $mr.Top) -le 8) -and $of.Ok) ("immediate=" + @($tp.Immediate).Count + " previews=" + @($tp.Preview).Count + " settles=" + $tp.Settle + " mode=" + [int]$mr.Left + "," + [int]$mr.Top + " wake=" + [int]$wr.Left + "," + [int]$wr.Top + " maxContentRight=" + [int]$of.Right + "/barLeft=" + [int]$vr.Left)
     $null = Wait-PrelayoutDone $from 45

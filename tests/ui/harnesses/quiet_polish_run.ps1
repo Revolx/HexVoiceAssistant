@@ -130,9 +130,13 @@ try {
     $sMic = (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle
     $sGrace = (Find-Text $win "How long Hex waits after you stop speaking before it ends the command. Raise it if Hex cuts you off.").Current.BoundingRectangle
     $sBubble = (Find-Text $win "What appears on screen when a command is triggered.").Current.BoundingRectangle
+    $sShots = (Find-Text $win "Choose how Hex takes screenshots. These preferences are saved for this Windows user.").Current.BoundingRectangle
+    $sBehavior = (Find-Text $win "Startup & behavior").Current.BoundingRectangle
     # Moved cards use the same 20 px inner padding as all Hands-free cards; the shortcut card keeps 24 px.
     Check "Settings puts Microphone, Silence grace and Floating bubble after the shortcuts card" ($sShortcut.Top -lt $sMic.Top -and $sMic.Top -lt $sGrace.Top -and $sGrace.Top -lt $sBubble.Top -and [Math]::Abs($sMic.Left - $sShortcut.Left) -le 8) ("shortcut=" + $sShortcut.Top + " mic=" + $sMic.Top + " grace=" + $sGrace.Top + " bubble=" + $sBubble.Top + " left=" + $sShortcut.Left + "/" + $sMic.Left)
+    Check "Settings puts Screenshots after Floating bubble and before Startup & behavior" ($sBubble.Top -lt $sShots.Top -and $sShots.Top -lt $sBehavior.Top) ("bubble=" + $sBubble.Top + " screenshots=" + $sShots.Top + " behavior=" + $sBehavior.Top)
     Check "Settings hosts the moved controls (source picker, hear-yourself, position buttons, compact toggle)" (($null -ne (Find-ByName $win "Microphone source")) -and ($null -ne (Find-Button $win "Hear yourself back (5s)")) -and ($null -ne (Find-ByName $win "Listening bar position")) -and ($null -ne (Find-ByName $win "Compact volume bubble (less intrusive)")))
+    Check "Settings hosts the Screenshots card (tool pills + ask toggle)" (($null -ne (Find-ByName $win "Screenshot tool Built-in")) -and ($null -ne (Find-ByName $win "Screenshot tool ShareX")) -and ($null -ne (Find-ByName $win "Ask what to capture")))
     $settingsBar = Find-ByName $win "Page scroll"
     $settingsView = $settingsBar.Current.BoundingRectangle
     Check "the longer Settings page is scrollable (page scrollbar; content now extends below 1920x1080)" ($null -ne $settingsBar -and $sBubble.Bottom -gt $settingsView.Top) ("bubbleBottom=" + $sBubble.Bottom + " viewport=" + $settingsView.Top + ".." + $settingsView.Bottom)
@@ -149,6 +153,7 @@ try {
     Click-Button $win "Settings"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-settings.png") (Join-Path $shotDir "settings-1080.png") -Force -ErrorAction SilentlyContinue
     Check "1080x760 Settings keeps the shortcut card first and the moved cards stacked in order" ((Find-Text $win "Push-to-talk shortcut").Current.BoundingRectangle.Top -lt (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle.Top -and (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle.Top -lt (Find-Text $win "What appears on screen when a command is triggered.").Current.BoundingRectangle.Top)
+    Check "1080x760 Settings puts Screenshots after Floating bubble and before Startup & behavior" ((Find-Text $win "What appears on screen when a command is triggered.").Current.BoundingRectangle.Top -lt (Find-Text $win "Choose how Hex takes screenshots. These preferences are saved for this Windows user.").Current.BoundingRectangle.Top -and (Find-Text $win "Choose how Hex takes screenshots. These preferences are saved for this Windows user.").Current.BoundingRectangle.Top -lt (Find-Text $win "Startup & behavior").Current.BoundingRectangle.Top)
 
     [QuietCap]::MoveWindow($hwnd, -3200, 40, 980, 680, $true) | Out-Null
     Start-Sleep -Milliseconds 600
@@ -158,6 +163,7 @@ try {
     Click-Button $win "Settings"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-settings.png") (Join-Path $shotDir "settings-980.png") -Force -ErrorAction SilentlyContinue
     Check "980x680 Settings still shows the Microphone card after the shortcuts card" ((Find-Text $win "Push-to-talk shortcut").Current.BoundingRectangle.Top -lt (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle.Top)
+    Check "980x680 Settings keeps Screenshots before Startup & behavior" ((Find-Text $win "Choose how Hex takes screenshots. These preferences are saved for this Windows user.").Current.BoundingRectangle.Top -lt (Find-Text $win "Startup & behavior").Current.BoundingRectangle.Top)
 
     Click-Button $win "Commands"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-commands.png") (Join-Path $shotDir "commands-980.png") -Force -ErrorAction SilentlyContinue
