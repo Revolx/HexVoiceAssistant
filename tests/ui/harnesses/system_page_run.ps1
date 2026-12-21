@@ -58,6 +58,11 @@ $env:HEXVOICE_E2E_SHOT_DIR=$shotDir; $env:HEXVOICE_E2E_SYSTEM_TICKS="1"
 # Test-only seams: seed a 10-minute voice timer at launch (so the Timers card is active without the fake voice API), and
 # mute the expiry sound. The harness cancels it through the UI; the voice/sound path itself is covered by timer_run.
 $env:HEXVOICE_E2E_SYSTEM_TIMER_SECONDS="600"; $env:HEXVOICE_E2E_MUTE_TIMER_SOUND="1"
+# Quick actions dry-run: the five buttons must only log QUICK_ACTION_DRY_RUN and do nothing real. Point the screenshot
+# seam at an empty scratch folder so any real screenshot would show up as a file there.
+$env:HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN="1"
+$quickShotDir = Join-Path $root "quick-action-shots"; New-Item -ItemType Directory -Force -Path $quickShotDir | Out-Null
+$env:HEXVOICE_E2E_SCREENSHOT_DIR=$quickShotDir
 $results = New-Object System.Collections.ArrayList
 function Check([string]$n, [bool]$c, $d = "") { [void]$results.Add(@{ n=$n; ok=$c; d=$d }); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
 function Wait-Window([int]$procId, [string]$title, [int]$seconds = 20) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { $h = [SysCap]::FindWindow($procId, $title); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 100 }; return [IntPtr]::Zero }
@@ -98,6 +103,15 @@ function Save-AppShot([string]$name, [int]$seconds = 8) {
 function Read-Log { Get-Content -Raw (Join-Path $data "logs\activity.log") -ErrorAction SilentlyContinue }
 function RefreshCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_REFRESH: ')).Count } else { return 0 } }
 function ManualCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_REFRESH_MANUAL: ')).Count } else { return 0 } }
+function BrightnessReadCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_BRIGHTNESS_READ ')).Count } else { return 0 } }
+function Value-After($texts, [string]$caption) {
+    for ($i = 0; $i -lt $texts.Count - 1; $i++) {
+        if ($texts[$i] -eq $caption) {
+            for ($j = $i + 1; $j -lt $texts.Count; $j++) { if ($texts[$j]) { return $texts[$j] } }
+        }
+    }
+    return $null
+}
 function CountdownSeconds([string]$text) {
     $total = 0
     foreach ($m in [regex]::Matches($text, '(\d+) (hour|minute|second)')) {
@@ -154,6 +168,9 @@ try {
     $cpuCaption = Find-TextPattern $script:win '^CPU usage$'
     $cpuEl = Find-TextPattern $script:win '^(?:\d{1,3}%|Measuring\.\.\.|CPU usage unavailable)$'
     Check "Resources shows a CPU usage row (percent, Measuring... or unavailable)" ($null -ne $cpuCaption -and $null -ne $cpuEl) ($texts -join ' | ')
+    $brightCaption = Find-TextPattern $script:win '^Brightness$'
+    $brightVal0 = Value-After $texts 'Brightness'
+    Check "Resources shows a Brightness row (percent, Measuring... or unavailable)" ($null -ne $brightCaption -and $null -ne $brightVal0 -and $brightVal0 -match '^(?:\d{1,3}%|Measuring\.\.\.|Brightness unavailable)$') ("bright=" + $brightVal0 + " | " + ($texts -join ' | '))
     $pcName = Find-TextPattern $script:win ('^' + [regex]::Escape([Environment]::MachineName) + '$')
     Check "About this PC shows the computer name" ($null -ne $pcName) ("machine=" + [Environment]::MachineName)
     $osEl = Find-TextPattern $script:win 'Windows'
@@ -169,7 +186,7 @@ try {
     $expectedCpu = if ($regCpu -and $regCpu.Trim()) { (($regCpu.Trim() -split '\s+') -join ' ') } else { 'CPU information unavailable' }
     $cpuNameEl = Find-TextPattern $script:win ('^' + [regex]::Escape($expectedCpu) + '$')
     Check "About this PC shows the processor name (registry name or fallback)" ($null -ne $procCaption -and $null -ne $cpuNameEl) ("expected=" + $expectedCpu + " | " + ($texts -join ' | '))
-    Check "'This PC', 'Timers', 'Resources', 'About this PC' and 'Voice & windows' sections are present" ($texts -contains 'This PC' -and $texts -contains 'Timers' -and $texts -contains 'Resources' -and $texts -contains 'About this PC' -and $texts -contains 'Voice & windows') ($texts -join ' | ')
+    Check "'This PC', 'Timers', 'Quick actions', 'Resources', 'About this PC' and 'Voice & windows' sections are present" ($texts -contains 'This PC' -and $texts -contains 'Timers' -and $texts -contains 'Quick actions' -and $texts -contains 'Resources' -and $texts -contains 'About this PC' -and $texts -contains 'Voice & windows') ($texts -join ' | ')
     $refreshBtn = Find-Button $script:win "Refresh now"
     Check "Refresh now button is present, enabled and named for accessibility" ($null -ne $refreshBtn -and $refreshBtn.Current.IsEnabled -and $refreshBtn.Current.Name -eq "Refresh now")
     # ----- Live timer + Refresh now + pause when leaving -----
@@ -181,13 +198,26 @@ try {
     $tAfter = (Find-TextPattern $script:win $timePattern).Current.Name
     Check "1 s live timer refreshes while System is visible" ($c1 -ge ($c0 + 2)) ("before=" + $c0 + " after=" + $c1)
     Check "clock label updates as time passes" ($tAfter -ne $tBefore) ("before=" + $tBefore + " after=" + $tAfter)
-    $cpuNumeric = Wait-TextPattern $script:win '^\d{1,3}%$' 4
-    $cpuValue = if ($cpuNumeric) { [int]$cpuNumeric.Current.Name.TrimEnd('%') } else { -1 }
-    Check "CPU usage settles to a 0-100% reading from GetSystemTimes deltas" ($null -ne $cpuNumeric -and $cpuValue -ge 0 -and $cpuValue -le 100) ("cpu=" + $(if ($cpuNumeric) { $cpuNumeric.Current.Name } else { 'missing' }))
+    $cpuValue = $null
+    $cpuDeadline = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $cpuDeadline) { $tv = Get-Texts $script:win; $v = Value-After $tv 'CPU usage'; if ($v -match '^\d{1,3}%$') { $cpuValue = $v; break }; Start-Sleep -Milliseconds 150 }
+    Check "CPU usage settles to a 0-100% reading from GetSystemTimes deltas" ($null -ne $cpuValue -and [int]$cpuValue.TrimEnd('%') -le 100) ("cpu=" + $(if ($cpuValue) { $cpuValue } else { 'missing' }))
+    $brightValue = $null
+    $brightDeadline = (Get-Date).AddSeconds(6)
+    while ((Get-Date) -lt $brightDeadline) { $tv = Get-Texts $script:win; $v = Value-After $tv 'Brightness'; if ($v -match '^\d{1,3}%$') { $brightValue = $v; break }; if ($v -eq 'Brightness unavailable') { break }; Start-Sleep -Milliseconds 150 }
+    Check "Brightness settles to a numeric 0-100% DDC/CI reading" ($null -ne $brightValue -and [int]$brightValue.TrimEnd('%') -le 100) ("brightness=" + $(if ($brightValue) { $brightValue } else { 'missing' }))
+    $bReads0 = BrightnessReadCount
+    Start-Sleep -Milliseconds 1200
+    $bReads1 = BrightnessReadCount
+    Check "brightness is cached: no DDC/CI re-read on the next ticks (~5 s cache)" ($bReads1 -eq $bReads0 -and $bReads0 -ge 1) ("reads=" + $bReads0 + "->" + $bReads1)
     $m0 = ManualCount; $rBefore = RefreshCount
     Invoke-UiControl $refreshBtn; Start-Sleep -Milliseconds 350
     $m1 = ManualCount; $rAfter = RefreshCount
     Check "Refresh now recomputes immediately (manual refresh logged + counter advanced)" ($m1 -eq ($m0 + 1) -and $rAfter -gt $rBefore) ("manual=" + $m0 + "->" + $m1 + " refresh=" + $rBefore + "->" + $rAfter)
+    $brightRefreshed = $false
+    $bDeadline = (Get-Date).AddSeconds(4)
+    while ((Get-Date) -lt $bDeadline) { if ((BrightnessReadCount) -gt $bReads1) { $brightRefreshed = $true; break }; Start-Sleep -Milliseconds 120 }
+    Check "Refresh now triggers a fresh DDC/CI brightness read" $brightRefreshed ("reads=" + $bReads1 + "->" + (BrightnessReadCount))
     $updEl = Find-TextPattern $script:win '^Updated \d{1,2}:\d{2}:\d{2} (AM|PM)$'
     Check "last-updated line shows the reading time" ($null -ne $updEl) ($texts -join ' | ')
     $cLeave = RefreshCount
@@ -236,6 +266,33 @@ try {
     Check "Home history records 'Timer cancelled' after the button cancel" ($cancelledHistory.Count -gt 0) ($homeTextsAfterCancel -join ' | ')
     Click-Nav "System"
     Start-Sleep -Milliseconds 500
+    # ----- Quick actions: five accessible buttons; dry-run seam logs each click and performs no real action -----
+    $quickNames = @('Take a screenshot', 'Lock PC', 'Windows settings', 'Task Manager', 'Open logs')
+    $quickButtons = @{}
+    $quickAllPresent = $true
+    foreach ($qn in $quickNames) {
+        $qb = Find-Button $script:win $qn
+        $quickButtons[$qn] = $qb
+        if ($null -eq $qb -or -not $qb.Current.IsEnabled -or $qb.Current.Name -ne $qn) { $quickAllPresent = $false }
+    }
+    Check "Quick actions card exposes all five buttons with accessible names and enabled state" $quickAllPresent (($quickNames | ForEach-Object { $_ + '=' + ($null -ne $quickButtons[$_]) }) -join ', ')
+    Check "Quick action buttons are keyboard focusable (TabStop)" (@($quickNames | Where-Object { $quickButtons[$_] -and -not $quickButtons[$_].Current.IsKeyboardFocusable }).Count -eq 0)
+    $tmBefore = @(Get-Process taskmgr -ErrorAction SilentlyContinue | ForEach-Object { $_.Id } | Sort-Object)
+    $quickLogBefore = ([regex]::Matches((Read-Log), 'QUICK_ACTION_DRY_RUN ')).Count
+    foreach ($qn in $quickNames) { $qb = $quickButtons[$qn]; if ($qb) { Invoke-UiControl $qb; Start-Sleep -Milliseconds 300 } }
+    Start-Sleep -Milliseconds 500
+    $logQuick = Read-Log
+    $quickSeen = @([regex]::Matches($logQuick, 'QUICK_ACTION_DRY_RUN action=(\w+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Skip $quickLogBefore)
+    Check "dry-run: each Quick action logs QUICK_ACTION_DRY_RUN in click order" (($quickSeen -join ',') -eq 'screenshot,lock,settings,taskmanager,logs') ($quickSeen -join ',')
+    $shotFiles = @(Get-ChildItem $quickShotDir -File -ErrorAction SilentlyContinue)
+    Check "dry-run: no screenshot file was written" ($shotFiles.Count -eq 0) (($shotFiles | ForEach-Object { $_.Name }) -join ', ')
+    $tmAfter = @(Get-Process taskmgr -ErrorAction SilentlyContinue | ForEach-Object { $_.Id } | Sort-Object)
+    Check "dry-run: Task Manager was not launched" (($tmAfter -join ',') -eq ($tmBefore -join ',')) ("before=" + ($tmBefore -join ',') + " after=" + ($tmAfter -join ','))
+    Check "dry-run: no real action logs (SCREENSHOT_SAVED / ACTION LOCK / ACTION SETTINGS / ACTION TASK_MANAGER / ACTION OPEN_LOGS)" ($logQuick -notmatch 'SCREENSHOT_SAVED|ACTION LOCK|ACTION SETTINGS|ACTION TASK_MANAGER|ACTION OPEN_LOGS')
+    $quickTextsNow = Get-Texts $script:win
+    Check "Quick actions card shows the dry-run feedback for the last action" ($quickTextsNow -contains 'Dry run: logs folder not opened.') ($quickTextsNow -join ' | ')
+    $stillPresent = Find-Button $script:win 'Take a screenshot'
+    Check "Quick action buttons stay available after clicks (app still responsive on System)" ($null -ne $stillPresent -and $null -ne (Find-TextPattern $script:win '^System$'))
     # ----- Minimized window: the timer pauses completely and resumes + refreshes on restore -----
     [SysCap]::ShowWindow($hwnd, 6) | Out-Null   # SW_MINIMIZE
     Start-Sleep -Milliseconds 500
@@ -271,6 +328,7 @@ try {
         $aboutLbl = Find-TextPattern $script:win '^About this PC$'
         $resLbl = Find-TextPattern $script:win '^Resources$'
         $timersLbl = Find-TextPattern $script:win '^Timers$'
+        $quickLbl = Find-TextPattern $script:win '^Quick actions$'
         $voiceLbl = Find-TextPattern $script:win '^Voice & windows$'
         if ($thisLbl -and $aboutLbl) {
             if ($w -ge 1500) {
@@ -283,8 +341,12 @@ try {
             if ($w -ge 1500) { Check ("${tag}: Resources and Timers share the second wide row") ($timersLbl.Current.BoundingRectangle.Left -gt ($resLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($timersLbl.Current.BoundingRectangle.Top - $resLbl.Current.BoundingRectangle.Top) -le 20) ("res=" + [int]$resLbl.Current.BoundingRectangle.Left + "," + [int]$resLbl.Current.BoundingRectangle.Top + " timers=" + [int]$timersLbl.Current.BoundingRectangle.Left + "," + [int]$timersLbl.Current.BoundingRectangle.Top) }
             else { Check ("${tag}: Timers card sits below This PC and above Resources in the single column") ($timersLbl.Current.BoundingRectangle.Top -gt $thisLbl.Current.BoundingRectangle.Top -and $timersLbl.Current.BoundingRectangle.Top -lt $resLbl.Current.BoundingRectangle.Top) ("timers=" + [int]$timersLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
         }
-        if ($resLbl -and $voiceLbl) {
-            if ($w -ge 1500) { Check ("${tag}: Voice & windows follows on the third wide row") ($voiceLbl.Current.BoundingRectangle.Top -gt ($resLbl.Current.BoundingRectangle.Top + 100) -and [Math]::Abs($voiceLbl.Current.BoundingRectangle.Left - $thisLbl.Current.BoundingRectangle.Left) -le 2) ("voice=" + [int]$voiceLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
+        if ($quickLbl -and $timersLbl -and $resLbl) {
+            if ($w -ge 1500) { Check ("${tag}: Quick actions and Voice & windows share the third wide row") ($quickLbl.Current.BoundingRectangle.Top -gt ($resLbl.Current.BoundingRectangle.Top + 100) -and [Math]::Abs($quickLbl.Current.BoundingRectangle.Left - $thisLbl.Current.BoundingRectangle.Left) -le 2) ("quick=" + [int]$quickLbl.Current.BoundingRectangle.Left + "," + [int]$quickLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
+            else { Check ("${tag}: Quick actions card sits below Timers and above Resources in the single column") ($quickLbl.Current.BoundingRectangle.Top -gt $timersLbl.Current.BoundingRectangle.Top -and $quickLbl.Current.BoundingRectangle.Top -lt $resLbl.Current.BoundingRectangle.Top) ("quick=" + [int]$quickLbl.Current.BoundingRectangle.Top + " timers=" + [int]$timersLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
+        }
+        if ($quickLbl -and $voiceLbl) {
+            if ($w -ge 1500) { Check ("${tag}: Voice & windows sits beside Quick actions on the third wide row") ($voiceLbl.Current.BoundingRectangle.Left -gt ($quickLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($voiceLbl.Current.BoundingRectangle.Top - $quickLbl.Current.BoundingRectangle.Top) -le 20) ("quick=" + [int]$quickLbl.Current.BoundingRectangle.Left + "," + [int]$quickLbl.Current.BoundingRectangle.Top + " voice=" + [int]$voiceLbl.Current.BoundingRectangle.Left + "," + [int]$voiceLbl.Current.BoundingRectangle.Top) }
             else { Check ("${tag}: Voice & windows follows Resources in the single column") ($voiceLbl.Current.BoundingRectangle.Top -gt $resLbl.Current.BoundingRectangle.Top) }
         }
         # Clean snapshot at this size: re-show the page so the app's DrawToBitmap capture fires at these bounds.

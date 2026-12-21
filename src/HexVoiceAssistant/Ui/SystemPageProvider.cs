@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -33,7 +34,10 @@ public sealed record SystemPageSnapshot(
     // 0.30 additions. Defaults keep existing construction call sites (tests) compiling and injectable.
     int? CpuUsagePercent = null,
     string CpuName = "",
-    bool CpuAvailable = true);
+    bool CpuAvailable = true,
+    // 0.31: read-only DDC/CI monitor brightness (cached ~5 s, read in the background).
+    int? BrightnessPercent = null,
+    bool BrightnessAvailable = true);
 
 /// <summary>
 /// The System page's read-only data provider (unique to the System page; voice/PC info readouts elsewhere use their own provider).
@@ -43,7 +47,7 @@ public sealed record SystemPageSnapshot(
 /// </summary>
 public static class SystemPageProvider
 {
-    public static SystemPageSnapshot Capture()
+    public static SystemPageSnapshot Capture(bool forceBrightnessRefresh = false)
     {
         var now = DateTimeOffset.Now;
         var memory = ReadMemory();
@@ -51,6 +55,7 @@ public static class SystemPageProvider
         var battery = ReadBattery();
         var monitors = ReadMonitors();
         var cpu = ReadCpuUsage();
+        var brightness = ReadBrightness(forceBrightnessRefresh);
         return new SystemPageSnapshot(
             CapturedAtLocal: now,
             Uptime: TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64)),
@@ -73,7 +78,9 @@ public static class SystemPageProvider
             PrimaryDisplay: monitors.Primary,
             CpuUsagePercent: cpu.Percent,
             CpuName: ReadCpuName(),
-            CpuAvailable: cpu.Available);
+            CpuAvailable: cpu.Available,
+            BrightnessPercent: brightness.Percent,
+            BrightnessAvailable: brightness.Available);
     }
 
     private static string SafeString(Func<string> read)
@@ -310,6 +317,136 @@ public static class SystemPageProvider
             // Registry read blocked or key missing: the About card shows the fallback text.
         }
         return SystemMetrics.FormatCpuName(raw);
+    }
+
+    // ----- monitor brightness (DDC/CI via dxva2; read-only; cached ~5 s; read on a background thread) ---------
+
+    private const double BrightnessCacheMilliseconds = 5000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PhysicalMonitor
+    {
+        public IntPtr Handle;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string? Description;
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, out uint count);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr hMonitor, uint count, [Out] PhysicalMonitor[] monitors);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool GetMonitorBrightness(IntPtr hPhysicalMonitor, out uint minimum, out uint current, out uint maximum);
+    [DllImport("dxva2.dll", SetLastError = true)] private static extern bool DestroyPhysicalMonitors(uint count, [In] PhysicalMonitor[] monitors);
+
+    private static readonly object BrightnessGate = new();
+    private static int? _brightnessPercent;
+    private static bool _brightnessAvailable = true;
+    private static long _brightnessReadTicks;
+    private static bool _brightnessReading;
+    private static readonly bool BrightnessLogging =
+        string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Returns the cached monitor brightness and, when the cache is older than ~5 s (or a manual Refresh now asks for
+    /// it), starts one background DDC/CI read. GetMonitorBrightness can take tens of milliseconds on real monitors,
+    /// so it never runs on the UI thread: the last cached value is shown until the read finishes.
+    /// </summary>
+    private static (int? Percent, bool Available) ReadBrightness(bool force)
+    {
+        var now = Stopwatch.GetTimestamp();
+        int? percent;
+        bool available;
+        lock (BrightnessGate)
+        {
+            percent = _brightnessPercent;
+            available = _brightnessAvailable;
+            var elapsedMs = (now - _brightnessReadTicks) * 1000.0 / Stopwatch.Frequency;
+            if ((force || elapsedMs >= BrightnessCacheMilliseconds) && !_brightnessReading)
+            {
+                _brightnessReading = true;
+                _ = Task.Run(RefreshBrightnessInBackground);
+            }
+        }
+        return (percent, available);
+    }
+
+    private static void RefreshBrightnessInBackground()
+    {
+        var result = ReadBrightnessOnce();
+        lock (BrightnessGate)
+        {
+            _brightnessPercent = result.Percent;
+            _brightnessAvailable = result.Available;
+            _brightnessReadTicks = Stopwatch.GetTimestamp();
+            _brightnessReading = false;
+        }
+        if (BrightnessLogging)
+        {
+            try
+            {
+                AppLog.Info("SYSTEM_BRIGHTNESS_READ " +
+                    (result.Percent is int p ? "percent=" + p.ToString(CultureInfo.InvariantCulture) : "unavailable"));
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static (int? Percent, bool Available) ReadBrightnessOnce()
+    {
+        PhysicalMonitor[]? monitors = null;
+        uint count = 0;
+        try
+        {
+            // Active monitor: the monitor of the foreground window, falling back to the primary monitor.
+            var monitor = IntPtr.Zero;
+            try
+            {
+                var foreground = GetForegroundWindow();
+                if (foreground != IntPtr.Zero) monitor = MonitorFromWindow(foreground, 2 /* MONITOR_DEFAULTTONEAREST */);
+            }
+            catch
+            {
+            }
+            if (monitor == IntPtr.Zero) monitor = MonitorFromPoint(new NativePoint(), 1 /* MONITOR_DEFAULTTOPRIMARY */);
+            if (monitor == IntPtr.Zero) return (null, false);
+            if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor, out count) || count == 0) return (null, false);
+            monitors = new PhysicalMonitor[count];
+            if (!GetPhysicalMonitorsFromHMONITOR(monitor, count, monitors))
+            {
+                monitors = null;
+                return (null, false);
+            }
+            // Read-only DDC/CI query of the first physical monitor; there is no SetMonitorBrightness call anywhere.
+            if (!GetMonitorBrightness(monitors[0].Handle, out var minimum, out var current, out var maximum))
+                return (null, false);
+            var percent = SystemMetrics.BrightnessPercentFromDdc(
+                (int)Math.Min(minimum, int.MaxValue),
+                (int)Math.Min(current, int.MaxValue),
+                (int)Math.Min(maximum, int.MaxValue));
+            return percent is null ? (null, false) : (percent, true);
+        }
+        catch
+        {
+            return (null, false);
+        }
+        finally
+        {
+            // Always release the PHYSICAL_MONITOR handles obtained from GetPhysicalMonitorsFromHMONITOR.
+            if (monitors is not null)
+            {
+                try { DestroyPhysicalMonitors(count, monitors); } catch { }
+            }
+        }
     }
 
     // ----- displays -----------------------------------------------------------------------------------
