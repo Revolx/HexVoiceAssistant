@@ -12,6 +12,8 @@ public static class HexRunAppsCap {
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     public static IntPtr FindWindow(int processId, string title) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
@@ -50,16 +52,52 @@ function All-Texts($ui) {
     return $out
 }
 
-$proc = $null; $server = $null; $ping = $null
+$proc = $null; $server = $null; $ping = $null; $winProc = $null; $winHwnd = [IntPtr]::Zero
 try {
-    # One harmless process stands in for the "running app" the fixture below describes. Closing it is safe.
+    # Two harmless helpers: PING stands in for the closable "Fake Note" app, and a small real WinForms window
+    # (show-without-activation, off to the side) is the "Fake Window" that the minimize command must really iconify.
     $ping = Start-Process -FilePath (Join-Path $env:SystemRoot "System32\PING.EXE") -ArgumentList "-n", "300", "127.0.0.1" -WindowStyle Hidden -PassThru
     Start-Sleep -Milliseconds 250
+
+    $winTitle = "Fake Window - " + $stamp
+    $helperScript = Join-Path $root "fake-window.ps1"
+    $helperSource = @'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @"
+using System.Windows.Forms;
+public class HarnessQuietForm : Form {
+    protected override bool ShowWithoutActivation { get { return true; } }
+}
+"@ -ReferencedAssemblies System.Drawing, System.Windows.Forms
+$form = New-Object HarnessQuietForm
+$form.Text = $env:HEXVOICE_HARNESS_WINDOW_TITLE
+$form.ClientSize = New-Object System.Drawing.Size(360, 180)
+$form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+$form.Location = New-Object System.Drawing.Point(40, 40)
+$form.ShowInTaskbar = $false
+[System.Windows.Forms.Application]::Run($form)
+'@
+    [System.IO.File]::WriteAllText($helperScript, $helperSource, $utf8)
+    $env:HEXVOICE_HARNESS_WINDOW_TITLE = $winTitle
+    $winProc = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", $helperScript -PassThru -WindowStyle Hidden
+    Remove-Item Env:HEXVOICE_HARNESS_WINDOW_TITLE -ErrorAction SilentlyContinue
+    $deadline = (Get-Date).AddSeconds(15)
+    while ($winHwnd -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline) {
+        $winHwnd = [HexRunAppsCap]::FindWindow($winProc.Id, $winTitle)
+        if ($winHwnd -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 150 }
+    }
+    Check "harmless helper window created (visible, not minimized)" ($winHwnd -ne [IntPtr]::Zero -and -not [HexRunAppsCap]::IsIconic($winHwnd)) ("hwnd=" + $winHwnd + " pid=" + $winProc.Id)
+    $winProcessName = (Get-Process -Id $winProc.Id).ProcessName
 
     $runningApps = @(
         [ordered]@{
             display = "Fake Note"; process = "PING"; title = "Fake Note - Untitled"; exe = ""; hwnd = 0; pid = $ping.Id;
             description = "Fake Note"; product = "Fake Note"; 'class' = "FakeNoteWindow"; visible = $true; width = 900; height = 600
+        },
+        [ordered]@{
+            display = "Fake Window"; process = $winProcessName; title = $winTitle; exe = ""; hwnd = ([long]$winHwnd.ToInt64()); pid = $winProc.Id;
+            description = "Fake Window"; product = "Fake Window"; 'class' = "HarnessQuietForm"; visible = $true; width = 400; height = 240
         }
     )
     $runningAppsJson = ConvertTo-Json -InputObject @($runningApps) -Compress -Depth 6
@@ -69,6 +107,7 @@ try {
         sessions = @(
             @{ name = "focus-open"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc open fake note"; tentative = "" }); finishTranscript = "hey pc open fake note"; durationMs = 800 },
             @{ name = "focus-switch-alias"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc switch to fake note"; tentative = "" }); finishTranscript = "hey pc switch to fake note"; durationMs = 800 },
+            @{ name = "minimize-helper-window"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc minimize fake window"; tentative = "" }); finishTranscript = "hey pc minimize fake window"; durationMs = 800 },
             @{ name = "close-running"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc close fake note"; tentative = "" }); finishTranscript = "hey pc close fake note"; durationMs = 800 }
         )
         defaultSession = @{ levels = @(); partials = @(); finishTranscript = "" }
@@ -133,7 +172,7 @@ try {
                 } catch { }
             }
         }
-        if (($logtext -match "FOCUS_RUNNING Fake Note") -and ($logtext -match "CLOSE_RUNNING Fake Note")) { break }
+        if (($logtext -match "FOCUS_RUNNING Fake Note") -and ($logtext -match "MINIMIZE_RUNNING Fake Window") -and ($logtext -match "CLOSE_RUNNING Fake Note")) { break }
         if ($proc.HasExited) { break }
         Start-Sleep -Milliseconds 120
     }
@@ -148,6 +187,14 @@ try {
     Check "close asked for confirmation" ($dialogSeen -and $dialogClicked) ("seen=" + $dialogSeen + " clicked=" + $dialogClicked)
     Check "close running app logged" ($logtext -match "CLOSE_RUNNING Fake Note processes=1 \(running\)") ([regex]::Matches($logtext, "CLOSE_RUNNING[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 2)
 
+    $helperIconic = ($winHwnd -ne [IntPtr]::Zero) -and [HexRunAppsCap]::IsIconic($winHwnd)
+    $helperForeground = ($winHwnd -ne [IntPtr]::Zero) -and ([HexRunAppsCap]::GetForegroundWindow() -eq $winHwnd)
+    Check "minimize named app logged MINIMIZE_RUNNING" ($logtext -match "MINIMIZE_RUNNING Fake Window \(running\)") ([regex]::Matches($logtext, "MINIMIZE[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
+    Check "real helper window is iconic (IsIconic) after minimize command" $helperIconic ("hwnd=" + $winHwnd)
+    Check "minimized helper window is not the foreground window" (-not $helperForeground)
+    Check "minimize did not ask for confirmation" ([HexRunAppsCap]::FindWindow($proc.Id, "Close Fake Window?") -eq [IntPtr]::Zero)
+    Check "no minimize failure / ambiguous log" (($logtext -notmatch "MINIMIZE_FAILED") -and ($logtext -notmatch "MINIMIZE_AMBIGUOUS") -and ($logtext -notmatch "MINIMIZE_NOT_RUNNING")) ([regex]::Matches($logtext, "MINIMIZE[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 4)
+
     $pingExited = $false
     try { $pingExited = $ping.WaitForExit(3000) } catch { $pingExited = $ping.HasExited }
     Check "matched running process was closed (harmless ping helper)" ($pingExited -and $ping.HasExited) ("ping pid=" + $ping.Id + " exited=" + $pingExited)
@@ -157,9 +204,11 @@ try {
         $texts = All-Texts $ui
         Check "history shows Switched to Fake Note (running)" (@($texts | Where-Object { $_ -like "*Switched to Fake Note (running)*" }).Count -ge 1) ($texts | Where-Object { $_ -like "*Switched*" -or $_ -like "*Fake Note*" } | Select-Object -First 8)
         Check "history shows Closed Fake Note (running)" (@($texts | Where-Object { $_ -like "*Closed Fake Note (running)*" }).Count -ge 1) ($texts | Where-Object { $_ -like "*Closed*" -or $_ -like "*Fake Note*" } | Select-Object -First 8)
+        Check "history shows Minimized Fake Window (running)" (@($texts | Where-Object { $_ -like "*Minimized Fake Window (running)*" }).Count -ge 1) ($texts | Where-Object { $_ -like "*Minimized*" -or $_ -like "*Fake Window*" } | Select-Object -First 8)
     } else {
         Check "history shows Switched to Fake Note (running)" $false "main window not found"
         Check "history shows Closed Fake Note (running)" $false "main window not found"
+        Check "history shows Minimized Fake Window (running)" $false "main window not found"
     }
 }
 catch { Check "running-apps harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
@@ -167,6 +216,7 @@ finally {
     try { if ($proc -and -not $proc.HasExited) { $proc.CloseMainWindow() | Out-Null; if (-not $proc.WaitForExit(6000)) { $proc.Kill(); $proc.WaitForExit(3000) | Out-Null } } } catch { }
     try { if ($server -and -not $server.HasExited) { $server.Kill(); $server.WaitForExit(3000) | Out-Null } } catch { }
     try { if ($ping -and -not $ping.HasExited) { $ping.Kill(); $ping.WaitForExit(2000) | Out-Null } } catch { }
+    try { if ($winProc -and -not $winProc.HasExited) { $winProc.Kill(); $winProc.WaitForExit(3000) | Out-Null } } catch { }
     try { Get-Process -Name HexVoiceAssistant -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$UiWork*" } | ForEach-Object { try { $_.Kill() } catch { } } } catch { }
     $bad = @($results | Where-Object { -not $_.ok })
     Write-Host ("RESULT " + ($results.Count - $bad.Count) + "/" + $results.Count + " passed; root=" + $root)

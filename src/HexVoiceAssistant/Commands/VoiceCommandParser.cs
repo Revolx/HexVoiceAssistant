@@ -10,6 +10,7 @@ public enum VoiceActionKind
     MinimizeAll,
     RestoreAll,
     MinimizeActiveWindow,
+    MinimizeApplication,
     LockComputer,
     OpenDownloads,
     OpenFileExplorer,
@@ -20,7 +21,7 @@ public enum VoiceActionKind
     Unmatched,
 }
 
-public sealed record VoiceAction(VoiceActionKind Kind, AppEntry? App = null);
+public sealed record VoiceAction(VoiceActionKind Kind, AppEntry? App = null, string? Target = null);
 
 public static class VoiceCommandParser
 {
@@ -29,6 +30,7 @@ public static class VoiceCommandParser
     private static readonly Regex MinimizeAllRegex = new(@"^(?:(?:minimise|minimize) all(?: the)?(?: apps| windows)?|(?:minimise|minimize) everything)$", RegexOptions.Compiled);
     private static readonly Regex RestoreAllRegex = new(@"^(?:restore all(?: the)? (?:apps|windows)|undo show desktop|bring all windows back)$", RegexOptions.Compiled);
     private static readonly Regex MinimizeActiveRegex = new(@"^(?:minimise|minimize|hide) (?:this window|current window|active window)$", RegexOptions.Compiled);
+    private static readonly Regex MinimizeAppRegex = new(@"^(?:minimise|minimize|hide)\s+(.+)$", RegexOptions.Compiled);
     private static readonly Regex LockRegex = new(@"^(?:lock (?:my )?(?:computer|pc)|lock windows)$", RegexOptions.Compiled);
     private static readonly Regex DownloadsRegex = new(@"^(?:open )?(?:the )?(?:my )?downloads(?: folder)?$", RegexOptions.Compiled);
     private static readonly Regex ExplorerRegex = new(@"^(?:open )?(?:file explorer|explorer|my files)$", RegexOptions.Compiled);
@@ -45,7 +47,7 @@ public static class VoiceCommandParser
     public static string? GetFallbackOpenTarget(string? transcript)
     {
         var text = VoiceCommandText.PrepareCommandText(transcript);
-        if (text.Length == 0 || CloseRegex.IsMatch(text)) return null;
+        if (text.Length == 0 || CloseRegex.IsMatch(text) || MinimizeAppRegex.IsMatch(text)) return null;
         var match = LaunchRegex.Match(text);
         var requested = match.Success
             ? VoiceCommandText.CleanRequestedTarget(match.Groups[1].Value)
@@ -84,6 +86,17 @@ public static class VoiceCommandParser
         if (ExplorerRegex.IsMatch(text)) return new VoiceAction(VoiceActionKind.OpenFileExplorer);
         if (TaskManagerRegex.IsMatch(text)) return new VoiceAction(VoiceActionKind.OpenTaskManager);
         if (SettingsRegex.IsMatch(text)) return new VoiceAction(VoiceActionKind.OpenSettings);
+
+        // "minimize <app>" / "minimise <app>" / "hide <app>": a named running app (not "minimize all", "minimize
+        // this/current/active window" or "hide all windows", which the built-ins above already handled). The app
+        // may be catalog-mapped or only running; the service resolves/focuses nothing and never launches.
+        var minimizeMatch = MinimizeAppRegex.Match(text);
+        if (minimizeMatch.Success)
+        {
+            var minimizeTarget = VoiceCommandText.CleanRequestedTarget(minimizeMatch.Groups[1].Value);
+            if (minimizeTarget.Length > 0)
+                return new VoiceAction(VoiceActionKind.MinimizeApplication, catalog.Resolve(minimizeTarget), minimizeTarget);
+        }
 
         // Closing is handled before launching. Otherwise "close vs code" resolves to
         // the VS Code app and would open it instead of asking to close it.

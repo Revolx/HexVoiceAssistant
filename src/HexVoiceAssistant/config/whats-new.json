@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.28.0",
+      "title": "Clean startup and smoother resizing, update checks while listening, and minimize/hide apps",
+      "changes": [
+        "No more garbled loading frame: the Getting things ready screen now stays in front until the complete workspace has been painted, then swaps cleanly to the finished UI instead of exposing half-painted black/white blocks.",
+        "Smoother window resizing, maximizing and windowed-to-full-screen transitions: resize events are coalesced so cards follow the window with a cheap live stretch, one accurate auto-fit layout runs when the drag settles, and hidden-page warm-up is deferred until then. Final layouts stay correct from the 980 px minimum to 1920x1080 and scroll position is kept.",
+        "Check for updates any time: Check for updates (and the tray item) now works while the assistant is running and again after You are up to date - check as often as you like without stopping hands-free listening. Checks and downloads run in the background; Restart to update still needs the assistant stopped or the app exited. Updates stay in place: only HexVoiceAssistant.exe in the existing install folder is replaced; the install path, shortcuts, settings and data do not move.",
+        "Minimize or hide a named app: say Minimize Spotify, Minimise Chrome or Hide Discord to minimize that running window (mapped or matched by name; no confirmation, and nothing is launched if it is not running). Minimize all, minimize this window and hide this window still work as before; the Voice controls card lists Minimize <app> and Hide <app>.",
+        "Voice controls, media/volume/power commands, mic-reactive bubble, command editor, running apps and the Hex hand-off hotfix are unchanged; SmartScreen unsigned."
+      ]
+    },
+    {
       "version": "0.27.0",
       "title": "Voice controls for media, volume and power - plus a mic-reactive speech bubble",
       "changes": [

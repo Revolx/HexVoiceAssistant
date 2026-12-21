@@ -324,6 +324,14 @@ internal sealed partial class MainForm
         if (_maintenanceBusy || _updateFlowRunning || _shutdownStarted) return;
         if (_pendingUpdatePath is not null)
         {
+            // A staged update can only be applied after the assistant stops. Check for updates stays usable while
+            // the assistant is active, so reaching here with pending + active should explain what to do instead of
+            // silently returning.
+            if (_service.IsActive)
+            {
+                SetUpdateStatus("The update is ready. Stop the assistant, then click Restart to update, or exit to install it.", "warning");
+                return;
+            }
             if (File.Exists(_pendingUpdatePath))
             {
                 ApplyPendingUpdate();
@@ -335,7 +343,6 @@ internal sealed partial class MainForm
             SetUpdateStatus("The staged update is no longer available. Checking GitHub for the latest release...", "warning");
             UpdateControlStates(_currentState);
         }
-        if (_service.IsActive) return;
         if (!InstallationService.IsRunningInstalled())
         {
             SetUpdateStatus("Updates are available only for the installed app.", "warning");

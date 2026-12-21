@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.27.0**.
+Current version: **0.28.0**.
 
 ## How speech is handled at a glance
 
@@ -52,7 +52,7 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 ## Running applications (open / switch / close)
 
-To support **Open / Switch to / Focus / Go to** and **Close** for applications that are already running, the app reads the titles of visible top-level windows and local process metadata (process name, executable path, file description/product name, window handle, process id). This happens only when you say such a command (or a mapped open is attempted), locally on this PC. Window titles and process names are used only for that lookup: they are **not written to the activity log, settings, history or any file**, not sent over the network, and not used for analytics. Results are logged by app name only (e.g. `FOCUS_RUNNING Spotify ...` / `CLOSE_RUNNING ...`). Match candidates exclude our own window, shell/taskbar/Start/Search windows and system processes; closing always asks for confirmation first and targets only the matched app's window-owning process(es). A quiet test profile disables real window enumeration unless a test fixture is explicitly set.
+To support **Open / Switch to / Focus / Go to**, **Minimize / Hide** and **Close** for applications that are already running, the app reads the titles of visible top-level windows and local process metadata (process name, executable path, file description/product name, window handle, process id). This happens only when you say such a command (or a mapped open is attempted), locally on this PC. Window titles and process names are used only for that lookup: they are **not written to the activity log, settings, history or any file**, not sent over the network, and not used for analytics. Results are logged by app name only (e.g. `FOCUS_RUNNING Spotify ...` / `CLOSE_RUNNING ...`). Match candidates exclude our own window, shell/taskbar/Start/Search windows and system processes; minimizing or hiding a matched window sends only a local ShowWindow(minimize) call (no confirmation, no launch); closing always asks for confirmation first and targets only the matched app's window-owning process(es). A quiet test profile disables real window enumeration unless a test fixture is explicitly set.
 
 
 
@@ -95,6 +95,8 @@ When **Compact volume bubble** is on and push-to-talk is recording, the app open
 - **Power actions and screenshots are explicit only.** Sleep, Sign out, Restart and Shut down always wait for your confirmation and use fixed Windows power commands; there is no background or automatic invocation. **Take a screenshot / Screenshot / Capture screen** is the only action that captures screen pixels: it runs only when you say that phrase (no confirmation), saves the **active monitor** to `Pictures\HexVoiceAssistant\Screenshot yyyy-MM-dd HH-mm-ss.png`, announces the path and logs `SCREENSHOT_SAVED`. Screenshots stay local, are never uploaded or sent to Hex, and are not added to Recent voice commands; they may contain anything visible on that screen, so delete files you no longer want. Nothing is captured automatically.
 - **No local AI / no new data flows.** These commands are matched by a local deterministic parser and use Windows APIs; no language model, cloud call, telemetry or new network access is introduced. There is no song recognition or content analysis. The bubble animation uses the same local level stream Hex already provides for the voice meter (no new microphone capture).
 
+
+Checking for updates while the assistant is running uses the same read-only GitHub release request as any other check (no transcripts, audio or usage data are sent), and continues without stopping listening. Updates replace only the app EXE in the existing install folder.
 
 ## Network and telemetry
 

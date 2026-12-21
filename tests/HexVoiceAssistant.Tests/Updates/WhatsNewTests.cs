@@ -11,6 +11,7 @@ public class WhatsNewTests
     {
         var entries = WhatsNew.Load();
         var versions = entries.Select(entry => entry.VersionText).ToArray();
+        Assert.Contains("0.28.0", versions);
         Assert.Contains("0.27.0", versions);
         Assert.Contains("0.26.0", versions);
         Assert.Contains("0.25.0", versions);
@@ -36,32 +37,35 @@ public class WhatsNewTests
     [Fact]
     public void ForUpdate_ShowsCurrentAndSkippedVersionsButNotTheOneYouCameFrom()
     {
-        var current = new Version(0, 27, 0, 0);
+        var current = new Version(0, 28, 0, 0);
         var from015 = WhatsNew.ForUpdate(current, new Version(0, 15, 0, 0));
-        Assert.Equal(new[] { "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0", "0.23.1", "0.23.0", "0.22.1", "0.22.0", "0.21.2", "0.21.1", "0.21.0", "0.20.0", "0.19.1", "0.19.0", "0.18.0", "0.17.0", "0.16.0" }, from015.Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0", "0.23.1", "0.23.0", "0.22.1", "0.22.0", "0.21.2", "0.21.1", "0.21.0", "0.20.0", "0.19.1", "0.19.0", "0.18.0", "0.17.0", "0.16.0" }, from015.Select(entry => entry.VersionText));
+        var from0270 = WhatsNew.ForUpdate(current, new Version(0, 27, 0, 0));
+        Assert.Equal(new[] { "0.28.0" }, from0270.Select(entry => entry.VersionText));
         var from0260 = WhatsNew.ForUpdate(current, new Version(0, 26, 0, 0));
-        Assert.Equal(new[] { "0.27.0" }, from0260.Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0" }, from0260.Select(entry => entry.VersionText));
         var from0250 = WhatsNew.ForUpdate(current, new Version(0, 25, 0, 0));
-        Assert.Equal(new[] { "0.27.0", "0.26.0" }, from0250.Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0", "0.26.0" }, from0250.Select(entry => entry.VersionText));
         var from0241 = WhatsNew.ForUpdate(current, new Version(0, 24, 1, 0));
-        Assert.Equal(new[] { "0.27.0", "0.26.0", "0.25.0" }, from0241.Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0", "0.26.0", "0.25.0" }, from0241.Select(entry => entry.VersionText));
         var from0240 = WhatsNew.ForUpdate(current, new Version(0, 24, 0, 0));
-        Assert.Equal(new[] { "0.27.0", "0.26.0", "0.25.0", "0.24.1" }, from0240.Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0", "0.26.0", "0.25.0", "0.24.1" }, from0240.Select(entry => entry.VersionText));
         var from0231 = WhatsNew.ForUpdate(current, new Version(0, 23, 1, 0));
-        Assert.Equal(new[] { "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0" }, from0231.Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0" }, from0231.Select(entry => entry.VersionText));
         var from0230 = WhatsNew.ForUpdate(current, new Version(0, 23, 0, 0));
-        Assert.Equal(new[] { "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0", "0.23.1" }, from0230.Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0", "0.23.1" }, from0230.Select(entry => entry.VersionText));
         var from0221 = WhatsNew.ForUpdate(current, new Version(0, 22, 1, 0));
-        Assert.Equal(new[] { "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0", "0.23.1", "0.23.0" }, from0221.Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0", "0.23.1", "0.23.0" }, from0221.Select(entry => entry.VersionText));
         Assert.Empty(WhatsNew.ForUpdate(current, current));
-        Assert.Equal(new[] { "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0", "0.23.1", "0.23.0", "0.22.1", "0.22.0", "0.21.2", "0.21.1", "0.21.0", "0.20.0", "0.19.1", "0.19.0", "0.18.0", "0.17.0", "0.16.0", "0.15.0" }, WhatsNew.ForUpdate(current, null).Select(entry => entry.VersionText));
+        Assert.Equal(new[] { "0.28.0", "0.27.0", "0.26.0", "0.25.0", "0.24.1", "0.24.0", "0.23.1", "0.23.0", "0.22.1", "0.22.0", "0.21.2", "0.21.1", "0.21.0", "0.20.0", "0.19.1", "0.19.0", "0.18.0", "0.17.0", "0.16.0", "0.15.0" }, WhatsNew.ForUpdate(current, null).Select(entry => entry.VersionText));
         // A pre-release mock version newer than the changelog still has nothing new to show beyond the previous release.
-        Assert.Empty(WhatsNew.ForUpdate(new Version(0, 27, 1, 0), new Version(0, 27, 0, 0)));
+        Assert.Empty(WhatsNew.ForUpdate(new Version(0, 28, 1, 0), new Version(0, 28, 0, 0)));
     }
 
     [Fact]
     public void ForCurrent_ReturnsTheCurrentVersionOrNewestKnownBelowIt()
     {
+        Assert.Equal(new[] { "0.28.0" }, WhatsNew.ForCurrent(new Version(0, 28, 0, 0)).Select(entry => entry.VersionText));
         Assert.Equal(new[] { "0.27.0" }, WhatsNew.ForCurrent(new Version(0, 27, 0, 0)).Select(entry => entry.VersionText));
         Assert.Equal(new[] { "0.26.0" }, WhatsNew.ForCurrent(new Version(0, 26, 0, 0)).Select(entry => entry.VersionText));
         Assert.Equal(new[] { "0.25.0" }, WhatsNew.ForCurrent(new Version(0, 25, 0, 0)).Select(entry => entry.VersionText));

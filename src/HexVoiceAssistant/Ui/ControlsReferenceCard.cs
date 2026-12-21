@@ -19,13 +19,13 @@ internal static class ControlsReferenceCard
     internal const string MediaNote = "Play Spotify switches to Spotify and presses play; \"play <app>\" works for other apps. There is no song search.";
     internal const string VolumeNote = "Up/down step by 10%; ask for any exact level from 0 to 100.";
     internal const string PowerNote = "Sleep, sign out, restart and shut down always ask for confirmation first.\nRestart and shut down: 5-second countdown. \"cancel shutdown\" aborts.\nLock happens immediately.";
-    internal const string AppsNote = "Switch to, focus and go to jump to an app that's already running.\nClose asks first. Open starts any app, or switches to it if already open.";
+    internal const string AppsNote = "Switch to, focus and go to jump to an app that's already running.\nMinimize or hide it without a prompt. Close asks first.\nOpen starts any app, or switches to it if already open.";
     internal const string Description = "System, media and app controls are built in: no local AI model is needed and no setup is required. Say these phrases out loud — they are not editable commands.";
 
     internal static readonly string[] MediaPhrases = { "Play / Pause", "Next song", "Skip song", "Previous song", "Stop music", "Play Spotify" };
     internal static readonly string[] VolumePhrases = { "Volume up", "Volume down", "Mute", "Unmute", "Set volume to 40%" };
     internal static readonly string[] PowerPhrases = { "Lock", "Sleep", "Sign out", "Restart", "Shut down", "Cancel shutdown" };
-    internal static readonly string[] AppsPhrases = { "Switch to <app>", "Focus <app>", "Go to <app>", "Close <app>", "Open <app>" };
+    internal static readonly string[] AppsPhrases = { "Switch to <app>", "Focus <app>", "Go to <app>", "Close <app>", "Open <app>", "Minimize <app>", "Hide <app>" };
 
     internal static CardPanel Build(ThemePalette palette)
     {
