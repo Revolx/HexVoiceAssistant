@@ -103,7 +103,7 @@ The sidebar has seven pages and a footer with GitHub, License, and the current v
 | Page | What it is for |
 | --- | --- |
 | **Home** | Assistant status, Start assistant / Stop assistant, quick tips, and the session-only **Recent voice commands** card. |
-| **System** | Live read-only **This PC** dashboard: clock/date, uptime, memory, system drive, network address, battery when present, About this PC, and **Refresh now** (0.29.0). |
+| **System** | Live **This PC** dashboard: clock/date, uptime, network, battery, 60 s CPU/memory/GPU/disk graphs, all drives + usage bars, GPU, Processes (search + confirmed End task), richer About, Timers, Quick actions, and **Refresh now** (0.29–0.33). |
 | **Hands-free** | Listening mode, wake and stop phrases, silence grace, consent, floating bubble and position, microphone source, and hear-yourself test. |
 | **Appearance** | Seven-theme gallery. Changes apply and save immediately. |
 | **Commands** | In-app editor for phrases, aliases, launch targets, and close processes, with search and installed-app picking. |
