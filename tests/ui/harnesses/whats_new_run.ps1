@@ -70,11 +70,11 @@ try {
     Save-Shot "updates-whats-new" $launch.Hwnd
     Click-Main "Hide what's new"
     Start-Sleep -Milliseconds 500
-    Check "Hide collapses the summary" ($null -eq (Find-Text $script:win "was 0.75 s") -and $null -ne (Find-Button $script:win "What's new"))
+    Check "Hide collapses the summary" ($null -eq (Find-Text $script:win "Screenshot prompt with ShareX option") -and $null -ne (Find-Button $script:win "What's new"))
     Click-Main "What's new"
     Start-Sleep -Milliseconds 5000
     $afterReopen = All-Texts $script:win
-    Check "What's new reopens the summary" (@($afterReopen | Where-Object { $_ -match "was 0\.75 s" }).Count -gt 0) ("count=" + @($afterReopen).Count)
+    Check "What's new reopens the summary" (@($afterReopen | Where-Object { $_ -match "Screenshot prompt with ShareX option" }).Count -gt 0) ("count=" + @($afterReopen).Count)
     Close-App $launch.Proc
 
     # B. Clean next launch: no auto summary; What's new shows only the current version.

@@ -45,7 +45,7 @@ $settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$fals
 [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
 $statePath = Join-Path $root "mic-state.json"
 [System.IO.File]::WriteAllText($statePath, '{"microphone":"Fake USB Microphone"}', $utf8)
-$env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_HEX_PATH=$FakeHex; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_SETTINGS_STATE=$statePath; $env:HEX_E2E_DEVICES="Fake USB Microphone;Fake Headset Microphone;Fake Studio Mic"; $env:HEXVOICE_MIC_TEST_FAKE="1"
+$env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_HEX_PATH=$FakeHex; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_SETTINGS_STATE=$statePath; $env:HEX_E2E_DEVICES="Fake USB Microphone;Fake Headset Microphone;Fake Studio Mic"; $env:HEXVOICE_MIC_TEST_FAKE="1"; $env:HEXVOICE_MIC_TEST_FAKE_SECONDS="7.5"
 Remove-Item Env:HEXVOICE_HEX_API_CONFIG -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_UPDATE_FEED_URL -ErrorAction SilentlyContinue; Remove-Item Env:HEXVOICE_MIC_TEST_DEVICE -ErrorAction SilentlyContinue
 $proc = $null; $script:mainUi = $null
 $results = New-Object System.Collections.ArrayList

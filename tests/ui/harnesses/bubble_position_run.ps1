@@ -71,7 +71,9 @@ try {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     [HexPosCap]::MoveWindow($mainH, $area.Left + 20, $area.Top + 10, 1100, [Math]::Min(1120, $area.Height - 40), $true) | Out-Null
     Start-Sleep -Milliseconds 700
-    $nav = Find-Button $script:win "Hands-free"
+    # 0.32: the Listening bar position buttons moved from Hands-free to Settings -> Floating bubble.
+    # Post-Click uses BM_CLICK, so the off-screen buttons still work before scrolling; this interactive harness is VM-only.
+    $nav = Find-Button $script:win "Settings"
     if($nav){ try { $nav.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { Post-Click $nav } }
     Start-Sleep -Milliseconds 900
     $buttons = @{}; foreach($p in $positions){ $buttons[$p.Value] = Find-Button $script:win ($p.Label + " position") }
