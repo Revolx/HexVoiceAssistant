@@ -28,6 +28,10 @@ public sealed class AppSettings
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
     public bool CompactVolumeBubble { get; set; } = false;
     public string FloatingBubblePosition { get; set; } = OverlayPosition.Default;
+    // 0.33 Screenshots settings: "Built-in" (default) or "ShareX" for immediate/delayed built-in screenshot commands;
+    // the ask-what-to-capture prompt applies to the Built-in tool only (default on).
+    public string ScreenshotTool { get; set; } = ScreenshotSettings.BuiltIn;
+    public bool ScreenshotAskWhatToCapture { get; set; } = true;
     // Push-to-talk chord in canonical form (for example "ctrl+alt" or "ctrl+shift+space"). Hex's own
     // dictation_hotkey is deliberately NOT stored or synced here: it is managed separately in Settings and
     // must never be set to the same chord as push-to-talk. (0.23.0's SyncHexDictationShortcut is gone; old
@@ -118,6 +122,7 @@ public static class SettingsStore
         settings.StopPhrase = HandsFreeSettings.NormalizeStopPhrase(settings.StopPhrase);
         settings.SilenceGraceMilliseconds = HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceMilliseconds);
         settings.FloatingBubblePosition = OverlayPosition.Normalize(settings.FloatingBubblePosition);
+        settings.ScreenshotTool = ScreenshotSettings.NormalizeTool(settings.ScreenshotTool);
         settings.PushToTalkShortcut = HotkeyChord.Normalize(settings.PushToTalkShortcut);
     }
 

@@ -12,12 +12,33 @@ internal sealed record ScreenshotPromptRequest(
 
 internal enum ScreenshotPromptChoiceKind { Cancel, Screen, AllMonitors, ShareX }
 
-internal sealed record ScreenshotPromptChoice(ScreenshotPromptChoiceKind Kind, int ScreenIndex = -1)
+internal sealed record ScreenshotPromptChoice(ScreenshotPromptChoiceKind Kind, int ScreenIndex = -1, bool CopyToClipboard = false)
 {
     public static ScreenshotPromptChoice Cancelled { get; } = new(ScreenshotPromptChoiceKind.Cancel);
     public static ScreenshotPromptChoice AllMonitors { get; } = new(ScreenshotPromptChoiceKind.AllMonitors);
     public static ScreenshotPromptChoice ShareX { get; } = new(ScreenshotPromptChoiceKind.ShareX);
-    public static ScreenshotPromptChoice ForScreen(int index) => new(ScreenshotPromptChoiceKind.Screen, index);
+    public static ScreenshotPromptChoice ForScreen(int index, bool copyToClipboard = false) => new(ScreenshotPromptChoiceKind.Screen, index, copyToClipboard);
+}
+
+/// <summary>Persisted screenshot preferences ("Built-in" default or "ShareX"; ask-before-capture default on).</summary>
+internal static class ScreenshotSettings
+{
+    public const string BuiltIn = "Built-in";
+    public const string ShareX = "ShareX";
+
+    public static string NormalizeTool(string? value) =>
+        string.Equals((value ?? string.Empty).Trim(), ShareX, StringComparison.OrdinalIgnoreCase) ? ShareX : BuiltIn;
+
+    public static bool IsShareX(string? value) => NormalizeTool(value) == ShareX;
+}
+
+internal sealed record ScreenshotPreferences(string Tool, bool AskWhatToCapture)
+{
+    public static ScreenshotPreferences Default { get; } = new(ScreenshotSettings.BuiltIn, true);
+    public bool UseShareX => ScreenshotSettings.IsShareX(Tool);
+
+    public static ScreenshotPreferences FromSettings(AppSettings settings) =>
+        new(ScreenshotSettings.NormalizeTool(settings.ScreenshotTool), settings.ScreenshotAskWhatToCapture);
 }
 
 /// <summary>Builds the prompt's screen list in OS Screen.AllScreens order (1-based labels, primary marker, physical bounds).</summary>

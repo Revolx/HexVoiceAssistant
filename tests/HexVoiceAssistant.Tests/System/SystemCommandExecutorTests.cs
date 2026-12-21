@@ -62,6 +62,8 @@ public class SystemCommandExecutorTests
         public string? SaveScreenshotAllMonitors() { Calls.Add("screenshotAll"); return ScreenshotOk ? AllMonitorsPath : null; }
         public string? SaveScreenshotOfScreen(int screenIndex) { Calls.Add("screenshotScreen:" + screenIndex); return ScreenshotOk ? ScreenshotPath : null; }
         public bool CopyScreenshotToClipboard() { Calls.Add("screenshotClipboard"); return ClipboardOk; }
+        public bool CopyScreenshotOfScreenToClipboard(int screenIndex) { Calls.Add("clipboardScreen:" + screenIndex); return ClipboardOk; }
+        public bool CopyAllMonitorsScreenshotToClipboard() { Calls.Add("clipboardAll"); return ClipboardOk; }
         public bool LaunchShareXRegion(string path, out string? error) { Calls.Add("launchShareX:" + path); error = ShareXOk ? null : (ShareXError ?? "simulated ShareX launch failure"); return ShareXOk; }
         public bool TurnOffScreen() { Calls.Add("turnOffScreen"); return PowerOk; }
         public bool ScheduleShutdown(int seconds) { Calls.Add("scheduleShutdown:" + seconds); return ScheduleOk; }
@@ -94,6 +96,7 @@ public class SystemCommandExecutorTests
         public Func<ScreenshotPromptRequest, ScreenshotPromptChoice>? ScreenshotPrompt;
         public Func<IReadOnlyList<ScreenshotPromptScreen>>? ScreenshotScreens;
         public Func<string?>? FindShareX;
+        public Func<ScreenshotPreferences>? ScreenshotPreferences;
         public SystemCommandExecutor Executor = null!;
 
         public Rig Build()
@@ -135,7 +138,8 @@ public class SystemCommandExecutorTests
                 BrightnessService,
                 ScreenshotPrompt,
                 ScreenshotScreens,
-                FindShareX);
+                FindShareX,
+                ScreenshotPreferences ?? (() => HexVoiceAssistant.ScreenshotPreferences.Default));
             return this;
         }
 
@@ -1776,5 +1780,308 @@ public class SystemCommandExecutorTests
         Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=sharexScreenshot", missing.Logs);
         Assert.Contains(missing.Logs, l => l.StartsWith("SHAREX_SCREENSHOT_FAILED:", StringComparison.Ordinal));
         Assert.False(missing.Records[^1].Success);
+    }
+
+    // ----- 0.33: screenshot settings provider/ask matrix + prompt copy-to-clipboard -----
+
+    [Fact]
+    public async Task BuiltIn_AskOff_CapturesActiveMonitorImmediately_NoPrompt_DryRunStillNeverPrompts()
+    {
+        var promptCalls = 0;
+        var rig = new Rig
+        {
+            ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.BuiltIn, false),
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => @"C:\Fake\ShareX.exe",
+            ScreenshotPrompt = _ => { promptCalls++; return ScreenshotPromptChoice.Cancelled; },
+        }.Build();
+        await rig.RunAsync("take a screenshot");
+        Assert.Equal(0, promptCalls);
+        Assert.Equal(new[] { "screenshot" }, rig.Actions.Calls);
+        Assert.Contains("SCREENSHOT_SAVED " + rig.Actions.ScreenshotPath, rig.Logs);
+        Assert.Contains("Screenshot saved to " + rig.Actions.ScreenshotPath, rig.Notifications);
+        Assert.Equal(("Screenshot saved", true, rig.Actions.ScreenshotPath), rig.Records[^1]);
+        Assert.DoesNotContain("SCREENSHOT_CANCELLED", rig.Logs);
+
+        var dry = new Rig
+        {
+            DryRun = true,
+            ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.BuiltIn, false),
+            ScreenshotScreens = PromptScreens,
+            ScreenshotPrompt = _ => { promptCalls++; return ScreenshotPromptChoice.Cancelled; },
+        }.Build();
+        await dry.RunAsync("screenshot");
+        Assert.Equal(0, promptCalls);
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=screenshot", dry.Logs);
+        Assert.Contains("SCREENSHOT_DRY_RUN", dry.Logs);
+        Assert.Equal(("Screenshot taken", true, (string?)null), dry.Records[^1]);
+    }
+
+    [Fact]
+    public async Task ProviderShareX_Immediate_LaunchesShareXForEveryImmediatePhrase_NoPromptNoBuiltInFile()
+    {
+        var promptCalls = 0;
+        var rig = new Rig
+        {
+            ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.ShareX, true),
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => @"C:\Fake\ShareX.exe",
+            ScreenshotPrompt = _ => { promptCalls++; return ScreenshotPromptChoice.Cancelled; },
+        }.Build();
+        await rig.RunAsync("take a screenshot");
+        await rig.RunAsync("screenshot");
+        await rig.RunAsync("capture the screen");
+
+        Assert.Equal(0, promptCalls);
+        Assert.Equal(3, rig.Actions.Calls.Count(c => c == "launchShareX:C:\\Fake\\ShareX.exe"));
+        Assert.DoesNotContain("screenshot", rig.Actions.Calls);
+        Assert.Equal(3, rig.Logs.Count(l => l == "SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe"));
+        Assert.Contains("Opening ShareX...", rig.Notifications);
+        Assert.Equal(("Opening ShareX", true, (string?)null), rig.Records[^1]);
+        Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SYSTEM_ACTION_FAILED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ProviderShareX_ButShareXMissing_FailsClearly_NeverFallsBackToBuiltInCapture()
+    {
+        var promptCalls = 0;
+        var missing = new Rig
+        {
+            ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.ShareX, true),
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => null,
+            ScreenshotPrompt = _ => { promptCalls++; return ScreenshotPromptChoice.Cancelled; },
+        }.Build();
+        await missing.RunAsync("take a screenshot");
+        Assert.Equal(0, promptCalls);
+        Assert.Empty(missing.Actions.Calls);
+        Assert.Contains(missing.Logs, l => l.StartsWith("SHAREX_SCREENSHOT_FAILED:", StringComparison.Ordinal));
+        Assert.Contains("ShareX wasn't found. Install it or use the built-in screenshot.", missing.Notifications);
+        Assert.False(missing.Records[^1].Success);
+        Assert.DoesNotContain(missing.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
+        Assert.DoesNotContain(missing.Logs, l => l.StartsWith("SYSTEM_ACTION_DRY_RUN", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ProviderShareX_DryRun_LogsShareXPlannedAction_NoPromptNoLaunchNoBuiltInDryRun()
+    {
+        var promptCalls = 0;
+        var dry = new Rig
+        {
+            DryRun = true,
+            ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.ShareX, true),
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => @"C:\Fake\ShareX.exe",
+            ScreenshotPrompt = _ => { promptCalls++; return ScreenshotPromptChoice.Cancelled; },
+        }.Build();
+        await dry.RunAsync("take a screenshot");
+        Assert.Equal(0, promptCalls);
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=sharexScreenshot", dry.Logs);
+        Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", dry.Logs);
+        Assert.Contains("Opening ShareX...", dry.Notifications);
+        Assert.Equal(("Opening ShareX", true, (string?)null), dry.Records[^1]);
+        Assert.DoesNotContain("SCREENSHOT_DRY_RUN", dry.Logs);
+        Assert.DoesNotContain("SCREENSHOT_SAVED", dry.Logs);
+
+        var missing = new Rig
+        {
+            DryRun = true,
+            ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.ShareX, true),
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => null,
+            ScreenshotPrompt = _ => { promptCalls++; return ScreenshotPromptChoice.Cancelled; },
+        }.Build();
+        await missing.RunAsync("screenshot");
+        Assert.Equal(0, promptCalls);
+        Assert.Empty(missing.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=sharexScreenshot", missing.Logs);
+        Assert.Contains(missing.Logs, l => l.StartsWith("SHAREX_SCREENSHOT_FAILED:", StringComparison.Ordinal));
+        Assert.False(missing.Records[^1].Success);
+        Assert.DoesNotContain("SCREENSHOT_DRY_RUN", missing.Logs);
+    }
+
+    [Fact]
+    public async Task ProviderShareX_DelayedScreenshot_FiresShareXAfterDelay_NoBuiltInCapture()
+    {
+        ScreenshotScheduler.ResetForTests();
+        try
+        {
+            var promptCalls = 0;
+            var rig = new Rig
+            {
+                ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.ShareX, true),
+                ScreenshotScreens = PromptScreens,
+                FindShareX = () => @"C:\Fake\ShareX.exe",
+                ScreenshotPrompt = _ => { promptCalls++; return ScreenshotPromptChoice.Cancelled; },
+            }.Build();
+            await rig.RunAsync("take a screenshot in 1 second");
+            Assert.Equal(0, promptCalls);
+            Assert.Contains("SCREENSHOT_SCHEDULED seconds=1 provider=sharex", rig.Logs);
+            Assert.Contains("Screenshot in 1 second...", rig.Notifications);
+            Assert.Equal(("Screenshot in 1 second", true, (string?)null), rig.Records[^1]);
+            Assert.True(ScreenshotScheduler.HasPending);
+            Assert.Empty(rig.Actions.Calls);
+
+            var deadline = DateTime.UtcNow.AddSeconds(6);
+            while (!rig.Actions.Calls.Contains("launchShareX:C:\\Fake\\ShareX.exe") && DateTime.UtcNow < deadline) await Task.Delay(25);
+            await Task.Delay(250);
+            Assert.Contains("launchShareX:C:\\Fake\\ShareX.exe", rig.Actions.Calls);
+            Assert.Contains("SCREENSHOT_TIMER_FIRED seconds=1", rig.Logs);
+            Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", rig.Logs);
+            Assert.Contains("Opening ShareX...", rig.Notifications);
+            Assert.Equal(("Opening ShareX", true, (string?)null), rig.Records[^1]);
+            Assert.DoesNotContain("screenshot", rig.Actions.Calls); // never a built-in capture
+            Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
+            Assert.False(ScreenshotScheduler.HasPending);
+            await Task.Delay(1100);
+            Assert.Equal(1, rig.Actions.Calls.Count(c => c == "launchShareX:C:\\Fake\\ShareX.exe")); // one-shot, no double fire
+        }
+        finally
+        {
+            ScreenshotScheduler.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public async Task ProviderShareX_DelayedMissingAndDryRun_AreHandledWithoutSchedulingBuiltIn()
+    {
+        ScreenshotScheduler.ResetForTests();
+        try
+        {
+            var missing = new Rig
+            {
+                ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.ShareX, true),
+                ScreenshotScreens = PromptScreens,
+                FindShareX = () => null,
+                ScreenshotPrompt = _ => ScreenshotPromptChoice.Cancelled,
+            }.Build();
+            await missing.RunAsync("take a screenshot in 5 seconds");
+            Assert.False(ScreenshotScheduler.HasPending);
+            Assert.DoesNotContain(missing.Logs, l => l.StartsWith("SCREENSHOT_SCHEDULED", StringComparison.Ordinal));
+            Assert.Contains(missing.Logs, l => l.StartsWith("SHAREX_SCREENSHOT_FAILED:", StringComparison.Ordinal));
+            Assert.Contains("ShareX wasn't found. Install it or use the built-in screenshot.", missing.Notifications);
+            Assert.False(missing.Records[^1].Success);
+            Assert.Empty(missing.Actions.Calls);
+
+            var dry = new Rig
+            {
+                DryRun = true,
+                ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.ShareX, true),
+                ScreenshotScreens = PromptScreens,
+                FindShareX = () => @"C:\Fake\ShareX.exe",
+                ScreenshotPrompt = _ => ScreenshotPromptChoice.Cancelled,
+            }.Build();
+            await dry.RunAsync("take a screenshot in 5 seconds");
+            Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=sharexScreenshotIn:5", dry.Logs);
+            Assert.Contains("SCREENSHOT_SCHEDULED seconds=5 provider=sharex", dry.Logs);
+            Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", dry.Logs);
+            Assert.Contains("Screenshot in 5 seconds...", dry.Notifications);
+            Assert.Equal(("Screenshot in 5 seconds", true, (string?)null), dry.Records[^1]);
+            Assert.Empty(dry.Actions.Calls);
+            Assert.True(ScreenshotScheduler.HasPending);
+            await dry.RunAsync("cancel screenshot");
+            Assert.False(ScreenshotScheduler.HasPending);
+            Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=screenshotCancel", dry.Logs);
+            Assert.Contains("Screenshot cancelled.", dry.Notifications);
+        }
+        finally
+        {
+            ScreenshotScheduler.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public async Task ProviderShareX_DoesNotChangeDirectAllMonitorsOrClipboardCommands()
+    {
+        var promptCalls = 0;
+        var rig = new Rig
+        {
+            ScreenshotPreferences = () => new ScreenshotPreferences(ScreenshotSettings.ShareX, true),
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => @"C:\Fake\ShareX.exe",
+            ScreenshotPrompt = _ => { promptCalls++; return ScreenshotPromptChoice.Cancelled; },
+        }.Build();
+        await rig.RunAsync("take a screenshot of all monitors");
+        await rig.RunAsync("copy screenshot to clipboard");
+        Assert.Equal(0, promptCalls);
+        Assert.Equal(new[] { "screenshotAll", "screenshotClipboard" }, rig.Actions.Calls);
+        Assert.Contains("SCREENSHOT_SAVED monitors=all " + rig.Actions.AllMonitorsPath, rig.Logs);
+        Assert.Contains("SCREENSHOT_CLIPBOARD", rig.Logs);
+        Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SHAREX_SCREENSHOT", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PromptCopyToClipboard_ScreenAndAllMonitors_UseClipboardNoFile()
+    {
+        var rig = new Rig
+        {
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => null,
+            ScreenshotPrompt = _ => ScreenshotPromptChoice.ForScreen(1, copyToClipboard: true),
+        }.Build();
+        await rig.RunAsync("take a screenshot");
+        Assert.Equal(new[] { "clipboardScreen:1" }, rig.Actions.Calls);
+        Assert.Contains("SCREENSHOT_CLIPBOARD screen=2", rig.Logs);
+        Assert.Contains("Screenshot copied to clipboard.", rig.Notifications);
+        Assert.Equal(("Screenshot copied to clipboard", true, "screen=2"), rig.Records[^1]);
+        Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
+
+        var all = new Rig
+        {
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => null,
+            ScreenshotPrompt = _ => ScreenshotPromptChoice.AllMonitors with { CopyToClipboard = true },
+        }.Build();
+        await all.RunAsync("take a screenshot");
+        Assert.Equal(new[] { "clipboardAll" }, all.Actions.Calls);
+        Assert.Contains("SCREENSHOT_CLIPBOARD monitors=all", all.Logs);
+        Assert.Contains("Screenshot copied to clipboard.", all.Notifications);
+        Assert.Equal(("Screenshot copied to clipboard", true, "monitors=all"), all.Records[^1]);
+        Assert.DoesNotContain(all.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PromptCopyToClipboard_FailureAndStale_AreClear_AndShareXIgnoresCheckbox()
+    {
+        var failed = new Rig
+        {
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => null,
+            ScreenshotPrompt = _ => ScreenshotPromptChoice.ForScreen(0, copyToClipboard: true),
+        }.Build();
+        failed.Actions.ClipboardOk = false;
+        await failed.RunAsync("take a screenshot");
+        Assert.Equal(new[] { "clipboardScreen:0" }, failed.Actions.Calls);
+        Assert.Contains(failed.Logs, l => l.StartsWith("SYSTEM_ACTION_FAILED: action=screenshotClipboard;", StringComparison.Ordinal));
+        Assert.Contains("I couldn't copy the screenshot to the clipboard. The clipboard may be busy.", failed.Notifications);
+        Assert.DoesNotContain(failed.Logs, l => l.StartsWith("SCREENSHOT_CLIPBOARD", StringComparison.Ordinal));
+        Assert.False(failed.Records[^1].Success);
+
+        var reads = 0;
+        var stale = new Rig
+        {
+            ScreenshotScreens = () => ++reads == 1 ? PromptScreens() : new[] { PromptScreens()[0] },
+            FindShareX = () => null,
+            ScreenshotPrompt = _ => ScreenshotPromptChoice.ForScreen(1, copyToClipboard: true),
+        }.Build();
+        await stale.RunAsync("take a screenshot");
+        Assert.Empty(stale.Actions.Calls);
+        Assert.Contains("That screen is no longer available. Try again.", stale.Notifications);
+        Assert.False(stale.Records[^1].Success);
+
+        var sharex = new Rig
+        {
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => @"C:\Fake\ShareX.exe",
+            ScreenshotPrompt = _ => ScreenshotPromptChoice.ShareX with { CopyToClipboard = true },
+        }.Build();
+        await sharex.RunAsync("take a screenshot");
+        Assert.Equal(new[] { "launchShareX:C:\\Fake\\ShareX.exe" }, sharex.Actions.Calls);
+        Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", sharex.Logs);
+        Assert.DoesNotContain("SCREENSHOT_CLIPBOARD", sharex.Logs);
+        Assert.DoesNotContain("SCREENSHOT_SAVED", sharex.Logs);
     }
 }
