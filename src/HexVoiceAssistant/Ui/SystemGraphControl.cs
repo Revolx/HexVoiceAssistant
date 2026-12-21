@@ -191,13 +191,15 @@ internal sealed class SystemGraphControl : Control, IThemedControl
             return;
         }
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.CompositingQuality = CompositingQuality.HighQuality;
         g.Clear(_surface);
-        var left = 1; var right = Math.Max(left + 1, Width - 2);
-        var top = 5; var bottom = Math.Max(top + 4, Height - 3);
+        var left = 2; var right = Math.Max(left + 1, Width - 4);
+        var top = 6; var bottom = Math.Max(top + 5, Height - 4);
         var plotHeight = bottom - top;
 
-        // Subtle 25/50/75% guide lines and a floor line - low-contrast so the accent line stays dominant.
-        using (var gridPen = new Pen(Color.FromArgb(palette.IsDark ? 26 : 34, palette.TextSecondary), 1f))
+        // Faint 25/50/75% guides + floor, low contrast so the accent stroke and its soft glow stay dominant.
+        using (var gridPen = new Pen(Color.FromArgb(palette.IsDark ? 24 : 32, palette.TextSecondary), 1f))
         {
             gridPen.DashStyle = DashStyle.Dot;
             for (var q = 1; q <= 4; q++)
@@ -218,14 +220,18 @@ internal sealed class SystemGraphControl : Control, IThemedControl
 
         var slots = Math.Max(1, _samples.Length - 1);
         var points = new PointF[_count];
+        double sum = 0, peak = _samples[0];
         for (var i = 0; i < _count; i++)
         {
             var x = left + (right - left) * (i / (float)slots);
             var y = bottom - (float)(plotHeight * (_samples[i] / 100.0));
             points[i] = new PointF(x, y);
+            sum += _samples[i];
+            if (_samples[i] > peak) peak = _samples[i];
         }
+        var average = sum / _count;
 
-        // Soft area fill under the line (transparent accent fading toward the floor).
+        // Richer area wash: a stronger accent at the line fading toward the floor, plus a faint second sheen near the top.
         using (var area = new GraphicsPath())
         {
             area.AddLines(points);
@@ -233,21 +239,75 @@ internal sealed class SystemGraphControl : Control, IThemedControl
             area.CloseFigure();
             using var fill = new LinearGradientBrush(
                 new Point(0, top), new Point(0, bottom),
-                Color.FromArgb(palette.IsDark ? 70 : 58, palette.Accent),
-                Color.FromArgb(palette.IsDark ? 5 : 6, palette.Accent));
+                Color.FromArgb(palette.IsDark ? 96 : 84, palette.Accent),
+                Color.FromArgb(palette.IsDark ? 6 : 8, palette.Accent));
             g.FillPath(fill, area);
         }
 
-        using (var linePen = new Pen(palette.Accent, 2f))
+        // Average guide (dashed) with a tiny right-aligned "avg N%" hint; a small peak tick marks the high point.
+        var avgY = bottom - (float)(plotHeight * (average / 100.0));
+        using (var avgPen = new Pen(Color.FromArgb(palette.IsDark ? 92 : 96, palette.Accent), 1f) { DashStyle = DashStyle.Dash })
+            g.DrawLine(avgPen, left, avgY, right, avgY);
+        if (Width >= 110)
         {
+            using var hintFont = new Font("Segoe UI", 7f, FontStyle.Bold, GraphicsUnit.Point);
+            using var hintBrush = new SolidBrush(Color.FromArgb(palette.IsDark ? 185 : 195, ThemeColor.Blend(palette.TextSecondary, palette.Accent, 0.35)));
+            var hint = "avg " + average.ToString("0.#", CultureInfo.InvariantCulture) + _unit;
+            var hintSize = g.MeasureString(hint, hintFont);
+            var hintY = avgY - hintSize.Height - 1f;
+            if (hintY < 0f) hintY = Math.Min(Height - hintSize.Height, avgY + 1f);
+            g.DrawString(hint, hintFont, hintBrush, right - hintSize.Width, hintY);
+        }
+        var peakY = bottom - (float)(plotHeight * (peak / 100.0));
+        using (var peakPen = new Pen(Color.FromArgb(palette.IsDark ? 120 : 130, ThemeColor.Blend(palette.TextSecondary, palette.Accent, 0.5)), 1f))
+            g.DrawLine(peakPen, right - 7, peakY, right, peakY);
+
+        // Soft glow under the stroke (two broad low-alpha passes), then a crisp 2.2 px accent line.
+        using (var glowPen = new Pen(Color.FromArgb(palette.IsDark ? 46 : 34, palette.Accent), 6.5f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+        {
+            if (_count > 1) g.DrawLines(glowPen, points);
+        }
+        using (var innerGlowPen = new Pen(Color.FromArgb(palette.IsDark ? 72 : 54, palette.Accent), 3.6f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+        {
+            if (_count > 1) g.DrawLines(innerGlowPen, points);
+        }
+        Brush? strokeBrush = null;
+        Pen? linePen = null;
+        try
+        {
+            if (palette.HasAccentGradient)
+            {
+                strokeBrush = new LinearGradientBrush(new Point(left, 0), new Point(right, 0), palette.Accent, palette.AccentGradient);
+                linePen = new Pen(strokeBrush, 2.2f);
+            }
+            else
+            {
+                linePen = new Pen(palette.Accent, 2.2f);
+            }
             linePen.LineJoin = LineJoin.Round;
             linePen.StartCap = LineCap.Round;
             linePen.EndCap = LineCap.Round;
             if (_count > 1) g.DrawLines(linePen, points);
-            using var dot = new SolidBrush(palette.Accent);
-            var last = points[_count - 1];
-            g.FillEllipse(dot, last.X - 2.5f, last.Y - 2.5f, 5f, 5f);
         }
+        finally
+        {
+            linePen?.Dispose();
+            strokeBrush?.Dispose();
+        }
+
+        // Latest-point marker: static pulse halo + bright dot with a white core; clamped so it never clips at the right edge.
+        var last = points[_count - 1];
+        var markerX = Math.Clamp(last.X, left + 5f, Width - 6f);
+        var markerY = Math.Clamp(last.Y, top, bottom);
+        var markerColor = palette.HasAccentGradient ? palette.AccentGradient : palette.Accent;
+        using (var halo = new SolidBrush(Color.FromArgb(palette.IsDark ? 62 : 48, markerColor)))
+            g.FillEllipse(halo, markerX - 7.5f, markerY - 7.5f, 15f, 15f);
+        using (var ring = new SolidBrush(Color.FromArgb(palette.IsDark ? 120 : 100, markerColor)))
+            g.FillEllipse(ring, markerX - 4.8f, markerY - 4.8f, 9.6f, 9.6f);
+        using (var dot = new SolidBrush(markerColor))
+            g.FillEllipse(dot, markerX - 3.1f, markerY - 3.1f, 6.2f, 6.2f);
+        using (var core = new SolidBrush(Color.FromArgb(235, palette.IsDark ? Color.White : Color.White)))
+            g.FillEllipse(core, markerX - 1.2f, markerY - 1.2f, 2.4f, 2.4f);
     }
 }
 
