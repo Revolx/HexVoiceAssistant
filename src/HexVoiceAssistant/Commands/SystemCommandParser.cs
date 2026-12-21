@@ -36,6 +36,7 @@ public enum SystemCommandKind
     ScreenshotCancel,
     ScreenshotAllMonitors,
     ScreenshotClipboard,
+    ScreenshotShareX,
     ScreenOff,
     ShutdownScheduled,
     RestartScheduled,
@@ -253,6 +254,7 @@ public static class SystemCommandParser
     private static readonly Regex ScreenshotCancelRegex = new(@"^(?:cancel|stop)\s+(?:the\s+)?screenshot(?:\s+timer)?$", RegexOptions.Compiled);
     private static readonly Regex ScreenshotAllRegex = new(@"^(?:(?:take\s+)?(?:a\s+)?screenshot|capture(?:\s+the\s+screen)?)\s+(?:of\s+)?(?:all\s+(?:the\s+)?(?:monitors?|screens?|displays?)|all\s+screens?)$", RegexOptions.Compiled);
     private static readonly Regex ScreenshotClipboardRegex = new(@"^(?:copy\s+(?:a\s+|the\s+)?screenshot(?:\s+to\s+(?:the\s+)?clipboard)?|screenshot\s+to\s+(?:the\s+)?clipboard|capture\s+(?:the\s+)?screen\s+to\s+(?:the\s+)?clipboard)$", RegexOptions.Compiled);
+    private static readonly Regex ScreenshotShareXRegex = new(@"^(?:take\s+(?:a\s+)?sharex\s+screenshot|sharex\s+screenshot|(?:take\s+)?(?:a\s+)?screenshot\s+(?:with|using)\s+sharex|use\s+sharex\s+to\s+take\s+(?:a\s+)?screenshot)$", RegexOptions.Compiled);
     private static readonly Regex ScreenOffRegex = new(@"^(?:turn\s+off\s+(?:the\s+|my\s+)?(?:screen|monitor|monitors|display|displays)|(?:screen|monitor|monitors|display|displays)\s+off)$", RegexOptions.Compiled);
     private static readonly Regex ScheduledShutdownRegex = new(@"^(?:shut\s*down|turn\s+off|power\s+off)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?\s+in\s+(\d{1,6})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
     private static readonly Regex ScheduledRestartRegex = new(@"^(?:restart|reboot)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?\s+in\s+(\d{1,6})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
@@ -485,6 +487,7 @@ public static class SystemCommandParser
             command = new SystemCommand(SystemCommandKind.ScreenshotScheduled, screenshotSeconds);
             return true;
         }
+        if (ScreenshotShareXRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotShareX); return true; }
         if (ScreenshotAllRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotAllMonitors); return true; }
         if (ScreenshotClipboardRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotClipboard); return true; }
         if (Screenshot.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Screenshot); return true; }

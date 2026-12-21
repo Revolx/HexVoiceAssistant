@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace HexVoiceAssistant;
 
 /// <summary>
@@ -28,6 +30,9 @@ internal sealed class SystemCommandExecutor
     private readonly SystemWindowManager _windowManager;
     private readonly Func<SystemInfoSnapshot> _readSystemInfo;
     private readonly MonitorBrightnessService _brightnessService;
+    private readonly Func<ScreenshotPromptRequest, ScreenshotPromptChoice> _screenshotPrompt;
+    private readonly Func<IReadOnlyList<ScreenshotPromptScreen>> _screenshotScreens;
+    private readonly Func<string?> _findShareX;
     private int _dryVolumePercent = 50;
     private int _dryBrightnessPercent = 50;
     private bool _dryMuted;
@@ -50,7 +55,10 @@ internal sealed class SystemCommandExecutor
         TimeSpan? mediaReadyPollInterval = null,
         SystemWindowManager? windowManager = null,
         Func<SystemInfoSnapshot>? readSystemInfo = null,
-        MonitorBrightnessService? brightnessService = null)
+        MonitorBrightnessService? brightnessService = null,
+        Func<ScreenshotPromptRequest, ScreenshotPromptChoice>? screenshotPrompt = null,
+        Func<IReadOnlyList<ScreenshotPromptScreen>>? screenshotScreens = null,
+        Func<string?>? findShareX = null)
     {
         _actions = actions;
         _dryRun = dryRun;
@@ -74,6 +82,9 @@ internal sealed class SystemCommandExecutor
         _windowManager = windowManager ?? new SystemWindowManager();
         _readSystemInfo = readSystemInfo ?? (() => SystemInfoProvider.ReadSnapshot());
         _brightnessService = brightnessService ?? new MonitorBrightnessService();
+        _screenshotPrompt = screenshotPrompt ?? ScreenshotPromptDialog.Prompt;
+        _screenshotScreens = screenshotScreens ?? ScreenshotEnvironment.GetScreens;
+        _findShareX = findShareX ?? ShareXSupport.FindExecutable;
     }
 
     public static bool IsDryRunRequested() =>
@@ -123,7 +134,7 @@ internal sealed class SystemCommandExecutor
                 CancelShutdown();
                 break;
             case SystemCommandKind.Screenshot:
-                TakeScreenshot(allMonitors: false);
+                TakeScreenshotInteractive(token);
                 break;
             case SystemCommandKind.ScreenshotScheduled:
                 ScheduleScreenshot(command);
@@ -136,6 +147,9 @@ internal sealed class SystemCommandExecutor
                 break;
             case SystemCommandKind.ScreenshotClipboard:
                 CopyScreenshotToClipboard();
+                break;
+            case SystemCommandKind.ScreenshotShareX:
+                ExecuteShareXScreenshot();
                 break;
             case SystemCommandKind.ScreenOff:
                 TurnOffScreen();
@@ -524,6 +538,153 @@ internal sealed class SystemCommandExecutor
     }
 
     // ----- screenshot suite: immediate active monitor, all monitors, clipboard, scheduled -----
+
+    /// <summary>
+    /// Immediate "take a screenshot": dry-run uses the existing direct dry-run path (never prompts); otherwise show
+    /// the themed choice prompt (each screen / all monitors / ShareX / cancel) before capturing.
+    /// </summary>
+    private void TakeScreenshotInteractive(CancellationToken token)
+    {
+        if (_dryRun)
+        {
+            TakeScreenshot(allMonitors: false);
+            return;
+        }
+
+        IReadOnlyList<ScreenshotPromptScreen> screens;
+        try { screens = _screenshotScreens() ?? Array.Empty<ScreenshotPromptScreen>(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ExternalException)
+        {
+            Fail("screenshot", "the screen list could not be read: " + ex.Message, "I couldn't take a screenshot.");
+            return;
+        }
+        if (screens.Count == 0)
+        {
+            Fail("screenshot", "no screens were reported", "I couldn't take a screenshot.");
+            return;
+        }
+
+        string? sharexPath = null;
+        try { sharexPath = _findShareX(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        var request = new ScreenshotPromptRequest(screens, !string.IsNullOrWhiteSpace(sharexPath), sharexPath, token);
+
+        ScreenshotPromptChoice choice;
+        try
+        {
+            choice = _screenshotPrompt(request) ?? ScreenshotPromptChoice.Cancelled;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            CancelledScreenshot();
+            return;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or ThreadStateException)
+        {
+            Fail("screenshot", "the screenshot prompt failed: " + ex.Message, "I couldn't show the screenshot options.");
+            return;
+        }
+
+        if (token.IsCancellationRequested) { CancelledScreenshot(); return; }
+
+        switch (choice.Kind)
+        {
+            case ScreenshotPromptChoiceKind.Screen:
+                CaptureSelectedScreen(choice.ScreenIndex);
+                break;
+            case ScreenshotPromptChoiceKind.AllMonitors:
+                TakeScreenshot(allMonitors: true);
+                break;
+            case ScreenshotPromptChoiceKind.ShareX:
+                OpenShareXForScreenshot();
+                break;
+            default:
+                CancelledScreenshot();
+                break;
+        }
+    }
+
+    private void CancelledScreenshot()
+    {
+        _logInfo("SCREENSHOT_CANCELLED");
+        _notify("Screenshot cancelled.");
+        Record("Screenshot cancelled", true);
+    }
+
+    private void CaptureSelectedScreen(int screenIndex)
+    {
+        // Re-read the screen list after the prompt so a stale chosen index never captures the wrong screen.
+        IReadOnlyList<ScreenshotPromptScreen> current;
+        try { current = _screenshotScreens() ?? Array.Empty<ScreenshotPromptScreen>(); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or ExternalException)
+        {
+            Fail("screenshot", "the screen list could not be read: " + ex.Message, "I couldn't take a screenshot.");
+            return;
+        }
+        if (screenIndex < 0 || screenIndex >= current.Count)
+        {
+            Fail("screenshot", "the chosen screen is no longer available (index=" + (screenIndex + 1) + ", screens=" + current.Count + ")",
+                "That screen is no longer available. Try again.");
+            return;
+        }
+        var path = _actions.SaveScreenshotOfScreen(screenIndex);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            Fail("screenshot", "the screen could not be captured", "I couldn't take a screenshot.");
+            return;
+        }
+        _logInfo("SCREENSHOT_SAVED screen=" + (screenIndex + 1) + " " + path);
+        _notify("Screenshot saved to " + path);
+        Record("Screenshot saved", true, path);
+    }
+
+    /// <summary>Direct "take a ShareX screenshot" (no prompt): fixed -RectangleRegion launch; never saves our own file.</summary>
+    private void ExecuteShareXScreenshot()
+    {
+        if (_dryRun)
+        {
+            DryRun("sharexScreenshot");
+            string? dryPath = null;
+            try { dryPath = _findShareX(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+            if (string.IsNullOrWhiteSpace(dryPath))
+            {
+                ShareXWasNotFound();
+                return;
+            }
+            _logInfo("SHAREX_SCREENSHOT path=" + dryPath);
+            _notify("Opening ShareX...");
+            Record("Opening ShareX", true);
+            return;
+        }
+        OpenShareXForScreenshot();
+    }
+
+    private void OpenShareXForScreenshot()
+    {
+        string? path = null;
+        try { path = _findShareX(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            ShareXWasNotFound();
+            return;
+        }
+        if (!_actions.LaunchShareXRegion(path, out var error))
+        {
+            _logWarn("SHAREX_SCREENSHOT_FAILED: " + Clip(error ?? "the ShareX launch failed"));
+            _notify("I couldn't open ShareX.");
+            Record("ShareX screenshot failed", false, error);
+            return;
+        }
+        _logInfo("SHAREX_SCREENSHOT path=" + path);
+        _notify("Opening ShareX...");
+        Record("Opening ShareX", true);
+    }
+
+    private void ShareXWasNotFound()
+    {
+        _logWarn("SHAREX_SCREENSHOT_FAILED: ShareX wasn't found");
+        _notify("ShareX wasn't found. Install it or use the built-in screenshot.");
+        Record("ShareX wasn't found", false, "ShareX executable was not detected");
+    }
 
     private void TakeScreenshot(bool allMonitors)
     {
