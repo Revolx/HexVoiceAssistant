@@ -42,6 +42,10 @@ public enum SystemCommandKind
     WindowCenter,
     WindowTopmostOn,
     WindowTopmostOff,
+    BrightnessUp,
+    BrightnessDown,
+    BrightnessSet,
+    BrightnessStatus,
 }
 
 /// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target or settings URI; Key: page/folder/info kind).</summary>
@@ -50,7 +54,8 @@ public sealed record SystemCommand(
     int Value = 0,
     string? AppTarget = null,
     bool Pause = false,
-    string? Key = null);
+    string? Key = null,
+    bool AllMonitors = false);
 
 /// <summary>Wording/severity MainForm passes to its themed ConfirmActionDialog.</summary>
 public sealed record SystemConfirmation(string Title, string Message, string ConfirmLabel, bool Danger);
@@ -77,6 +82,22 @@ public static class SystemCommandLocations
         ["regionlanguage"] = "ms-settings:regionlanguage",
         ["taskbar"] = "ms-settings:taskbar",
         ["privacy"] = "ms-settings:privacy",
+        ["defaultapps"] = "ms-settings:defaultapps",
+        ["camera"] = "ms-settings:camera",
+        ["microphoneprivacy"] = "ms-settings:privacy-microphone",
+        ["locationprivacy"] = "ms-settings:privacy-location",
+        ["vpn"] = "ms-settings:network-vpn",
+        ["proxy"] = "ms-settings:network-proxy",
+        ["advancednetwork"] = "ms-settings:network-advancedsettings",
+        ["recovery"] = "ms-settings:recovery",
+        ["optionalfeatures"] = "ms-settings:optionalfeatures",
+        ["multitasking"] = "ms-settings:multitasking",
+        ["clipboard"] = "ms-settings:clipboard",
+        ["developers"] = "ms-settings:developers",
+        ["signinoptions"] = "ms-settings:signinoptions",
+        ["accessibility"] = "ms-settings:accessibility",
+        ["lockscreen"] = "ms-settings:lockscreen",
+        ["personalization"] = "ms-settings:personalization",
     };
 
     public static readonly IReadOnlyDictionary<string, string> SettingsLabels = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -98,6 +119,22 @@ public static class SystemCommandLocations
         ["regionlanguage"] = "Language settings",
         ["taskbar"] = "Taskbar settings",
         ["privacy"] = "Privacy settings",
+        ["defaultapps"] = "Default apps settings",
+        ["camera"] = "Camera settings",
+        ["microphoneprivacy"] = "Microphone privacy settings",
+        ["locationprivacy"] = "Location privacy settings",
+        ["vpn"] = "VPN settings",
+        ["proxy"] = "Proxy settings",
+        ["advancednetwork"] = "Advanced network settings",
+        ["recovery"] = "Recovery settings",
+        ["optionalfeatures"] = "Optional features",
+        ["multitasking"] = "Multitasking settings",
+        ["clipboard"] = "Clipboard settings",
+        ["developers"] = "Developer settings",
+        ["signinoptions"] = "Sign-in options",
+        ["accessibility"] = "Accessibility settings",
+        ["lockscreen"] = "Lock screen settings",
+        ["personalization"] = "Personalization settings",
     };
 
     public static readonly IReadOnlyDictionary<string, string> FolderLabels = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -114,6 +151,18 @@ public static class SystemCommandLocations
         ["services"] = "Services",
         ["diskmanagement"] = "Disk Management",
         ["eventviewer"] = "Event Viewer",
+        ["terminal"] = "Windows Terminal",
+        ["powershell"] = "PowerShell",
+        ["cmd"] = "Command Prompt",
+        ["notepad"] = "Notepad",
+        ["calculator"] = "Calculator",
+        ["paint"] = "Paint",
+        ["taskscheduler"] = "Task Scheduler",
+        ["resourcemonitor"] = "Resource Monitor",
+        ["computermanagement"] = "Computer Management",
+        ["performancemonitor"] = "Performance Monitor",
+        ["systeminformation"] = "System Information",
+        ["diskcleanup"] = "Disk Cleanup",
     };
 
     public static bool IsKnownSettingsKey(string? key) =>
@@ -142,8 +191,34 @@ public static class SystemCommandLocations
             "services" => Path.Combine(Environment.SystemDirectory, "services.msc"),
             "diskmanagement" => Path.Combine(Environment.SystemDirectory, "diskmgmt.msc"),
             "eventviewer" => Path.Combine(Environment.SystemDirectory, "eventvwr.msc"),
+            // 0.31 tools: fixed executables/MMC snap-ins; System32 absolute where those files live there.
+            "terminal" => SystemTool("wt.exe", "wt.exe"),
+            "powershell" => SystemTool(Path.Combine("WindowsPowerShell", "v1.0", "powershell.exe"), "powershell.exe"),
+            "cmd" => SystemTool("cmd.exe", "cmd.exe"),
+            "notepad" => SystemTool("notepad.exe", "notepad.exe"),
+            "calculator" => SystemTool("calc.exe", "calc.exe"),
+            "paint" => SystemTool("mspaint.exe", "mspaint.exe"),
+            "taskscheduler" => SystemTool("taskschd.msc", "taskschd.msc"),
+            "resourcemonitor" => SystemTool("resmon.exe", "resmon.exe"),
+            "computermanagement" => SystemTool("compmgmt.msc", "compmgmt.msc"),
+            "performancemonitor" => SystemTool("perfmon.exe", "perfmon.exe"),
+            "systeminformation" => SystemTool("msinfo32.exe", "msinfo32.exe"),
+            "diskcleanup" => SystemTool("cleanmgr.exe", "cleanmgr.exe"),
             _ => null,
         };
+    }
+
+    private static string SystemTool(string system32Relative, string fallback)
+    {
+        try
+        {
+            var full = Path.Combine(Environment.SystemDirectory, system32Relative);
+            return File.Exists(full) ? full : fallback;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return fallback;
+        }
     }
 }
 
@@ -202,6 +277,11 @@ public static class SystemCommandParser
     private static readonly Regex TopmostOffActiveRegex = new(@"^(?:unpin\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window|stop\s+keeping\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+on\s+top|take\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+off\s+top|turn\s+off\s+always\s+on\s+top|always\s+on\s+top\s+off)$", RegexOptions.Compiled);
     private static readonly Regex TopmostOffNamedRegex = new(@"^(?:unpin\s+(.+)|stop\s+keeping\s+(.+?)\s+on\s+top|take\s+(.+?)\s+off\s+top|always\s+on\s+top\s+off\s+(.+))$", RegexOptions.Compiled);
     private static readonly Regex DriveInfoRegex = new(@"^(?:(?:how\s+much\s+(?:disk\s+)?space\s+is\s+left\s+on|how\s+much\s+free\s+space\s+(?:is\s+)?(?:left\s+)?on|free\s+space\s+on)\s+(?:the\s+)?(?:drive\s+)?([a-z])(?:\s+drive)?|([a-z])\s+drive\s+free\s+space)$", RegexOptions.Compiled);
+    private static readonly Regex BrightnessUpRegex = new(@"^(?:brightness\s+up|increase\s+(?:the\s+)?brightness|turn\s+up\s+(?:the\s+)?brightness|turn\s+(?:the\s+)?brightness\s+up|brighter|raise\s+(?:the\s+)?brightness)(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?$", RegexOptions.Compiled);
+    private static readonly Regex BrightnessDownRegex = new(@"^(?:brightness\s+down|decrease\s+(?:the\s+)?brightness|turn\s+down\s+(?:the\s+)?brightness|turn\s+(?:the\s+)?brightness\s+down|dimmer|lower\s+(?:the\s+)?brightness)(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?$", RegexOptions.Compiled);
+    private static readonly Regex BrightnessSetRegex = new(@"^(?:(?:set|change|turn)\s+(?:the\s+)?brightness\s+(?:to\s+)?(\d{1,3})(?:\s*percent)?(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?|brightness\s+(?:to\s+)?(\d{1,3})(?:\s*percent)?(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?|set\s+(?:the\s+)?brightness\s+on\s+all\s+(?:monitors?|screens?|displays?)\s+to\s+(\d{1,3})(?:\s*percent)?|set\s+all\s+(?:monitors?|screens?|displays?)\s+brightness\s+to\s+(\d{1,3})(?:\s*percent)?)$", RegexOptions.Compiled);
+    private static readonly Regex BrightnessStatusRegex = new(@"^(?:what(?:\s+s|\s+is)\s+my\s+brightness|what(?:\s+s|\s+is)\s+the\s+brightness|brightness\s+level|brightness\s+status|how\s+bright\s+is\s+(?:my\s+|the\s+)?screen)$", RegexOptions.Compiled);
+    private static readonly Regex AllMonitorsRegex = new(@"\ball\s+(?:monitors?|screens?|displays?)\b", RegexOptions.Compiled);
 
     private static readonly HashSet<string> GenericMediaTargets = new(StringComparer.Ordinal)
     {
@@ -243,6 +323,23 @@ public static class SystemCommandParser
         AddPhrases(map, "regionlanguage", "open language settings");
         AddPhrases(map, "taskbar", "open taskbar settings");
         AddPhrases(map, "privacy", "open privacy settings");
+        // 0.31 additional settings pages.
+        AddPhrases(map, "defaultapps", "open default apps settings", "open default apps");
+        AddPhrases(map, "camera", "open camera settings", "open camera");
+        AddPhrases(map, "microphoneprivacy", "open microphone privacy settings", "open microphone privacy", "open microphone settings", "open mic privacy settings", "open mic settings", "open mic privacy");
+        AddPhrases(map, "locationprivacy", "open location privacy settings", "open location privacy", "open location settings");
+        AddPhrases(map, "vpn", "open vpn settings", "open vpn");
+        AddPhrases(map, "proxy", "open proxy settings", "open proxy");
+        AddPhrases(map, "advancednetwork", "open advanced network settings", "open advanced network", "open network advanced settings");
+        AddPhrases(map, "recovery", "open recovery settings", "open recovery");
+        AddPhrases(map, "optionalfeatures", "open optional features settings", "open optional features", "open windows optional features");
+        AddPhrases(map, "multitasking", "open multitasking settings", "open multitasking");
+        AddPhrases(map, "clipboard", "open clipboard settings", "open clipboard");
+        AddPhrases(map, "developers", "open developer settings", "open developers settings", "open developer mode", "open developers");
+        AddPhrases(map, "signinoptions", "open sign in options", "open sign in options settings", "open signin options", "open signin options settings", "open login options", "open sign in settings");
+        AddPhrases(map, "accessibility", "open accessibility settings", "open accessibility");
+        AddPhrases(map, "lockscreen", "open lock screen settings", "open lock screen");
+        AddPhrases(map, "personalization", "open personalization settings", "open personalization");
         return map;
     }
 
@@ -261,6 +358,19 @@ public static class SystemCommandParser
         AddPhrases(map, "services", "open services");
         AddPhrases(map, "diskmanagement", "open disk management");
         AddPhrases(map, "eventviewer", "open event viewer");
+        // 0.31 Windows tools: fixed whitelisted targets, opened via the existing OpenSystemFolder path/log.
+        AddPhrases(map, "terminal", "open windows terminal", "open terminal", "open wt");
+        AddPhrases(map, "powershell", "open powershell", "open power shell");
+        AddPhrases(map, "cmd", "open command prompt", "open cmd", "open command line");
+        AddPhrases(map, "notepad", "open notepad");
+        AddPhrases(map, "calculator", "open calculator");
+        AddPhrases(map, "paint", "open paint");
+        AddPhrases(map, "taskscheduler", "open task scheduler");
+        AddPhrases(map, "resourcemonitor", "open resource monitor");
+        AddPhrases(map, "computermanagement", "open computer management");
+        AddPhrases(map, "performancemonitor", "open performance monitor");
+        AddPhrases(map, "systeminformation", "open system information");
+        AddPhrases(map, "diskcleanup", "open disk cleanup");
         return map;
     }
 
@@ -321,6 +431,29 @@ public static class SystemCommandParser
         if (setVolume.Success && int.TryParse(setVolume.Groups[1].Value, out var percent))
         {
             command = new SystemCommand(SystemCommandKind.SetVolume, Math.Clamp(percent, 0, 100));
+            return true;
+        }
+
+        // ---- monitor brightness (DDC/CI; active monitor, optional "on all monitors") ----
+        if (BrightnessUpRegex.IsMatch(text))
+        {
+            command = new SystemCommand(SystemCommandKind.BrightnessUp, AllMonitors: AllMonitorsRegex.IsMatch(text));
+            return true;
+        }
+        if (BrightnessDownRegex.IsMatch(text))
+        {
+            command = new SystemCommand(SystemCommandKind.BrightnessDown, AllMonitors: AllMonitorsRegex.IsMatch(text));
+            return true;
+        }
+        if (BrightnessStatusRegex.IsMatch(text))
+        {
+            command = new SystemCommand(SystemCommandKind.BrightnessStatus, AllMonitors: AllMonitorsRegex.IsMatch(text));
+            return true;
+        }
+        var brightnessSet = BrightnessSetRegex.Match(text);
+        if (brightnessSet.Success && int.TryParse(FirstMatchedGroup(brightnessSet, 4), out var brightnessPercent))
+        {
+            command = new SystemCommand(SystemCommandKind.BrightnessSet, Math.Clamp(brightnessPercent, 0, 100), AllMonitors: AllMonitorsRegex.IsMatch(text));
             return true;
         }
 

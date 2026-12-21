@@ -86,6 +86,7 @@ public class SystemCommandExecutorTests
         public TimeSpan MediaTimeout = TimeSpan.Zero;
         public SystemWindowManager? WindowManager;
         public Func<SystemInfoSnapshot>? InfoSnapshot;
+        public MonitorBrightnessService? BrightnessService;
         public SystemCommandExecutor Executor = null!;
 
         public Rig Build()
@@ -123,7 +124,8 @@ public class SystemCommandExecutorTests
                 MediaTimeout,
                 TimeSpan.FromMilliseconds(5),
                 WindowManager,
-                InfoSnapshot);
+                InfoSnapshot,
+                BrightnessService);
             return this;
         }
 
@@ -1277,5 +1279,197 @@ public class SystemCommandExecutorTests
         Assert.Contains("WINDOW_TOPMOST_OFF Spotify (running)", rig.Logs);
         Assert.Contains("Unpinned Spotify.", rig.Notifications);
         Assert.Equal(("Unpinned Spotify (running)", true, (string?)null), rig.Records[^1]);
+    }
+
+    // ----- 0.31: monitor brightness executor (dry-run + fake DDC service) -----
+
+    [Fact]
+    public async Task Brightness_DryRun_UsesSimulatedStateAndNeverCallsDdc()
+    {
+        var platform = new SystemExtras031BrightnessTests.FakePlatform();
+        platform.Monitors.Add(new SystemExtras031BrightnessTests.FakeMonitorState { Current = 100 });
+        var rig = new Rig { DryRun = true, BrightnessService = new MonitorBrightnessService(platform) }.Build();
+
+        await rig.RunAsync("brightness up");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=brightnessUp", rig.Logs);
+        Assert.Contains("BRIGHTNESS_UP value=60", rig.Logs);
+        Assert.Contains("Brightness up: 60%.", rig.Notifications);
+        Assert.Equal(("Brightness 60%", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("brightness down");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=brightnessDown", rig.Logs);
+        Assert.Contains("BRIGHTNESS_DOWN value=50", rig.Logs);
+        Assert.Contains("Brightness down: 50%.", rig.Notifications);
+        Assert.Equal(("Brightness 50%", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("set brightness to 40%");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=setBrightness:40", rig.Logs);
+        Assert.Contains("SET_BRIGHTNESS value=40", rig.Logs);
+        Assert.Contains("Brightness 40%.", rig.Notifications);
+        Assert.Equal(("Brightness 40%", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("what's my brightness");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=brightnessStatus", rig.Logs);
+        Assert.Contains("BRIGHTNESS_STATUS value=40", rig.Logs);
+        Assert.Contains("Brightness is 40%.", rig.Notifications);
+        Assert.Equal(("Brightness is 40%", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("brightness up on all monitors");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=brightnessUpAll", rig.Logs);
+        Assert.Contains("BRIGHTNESS_UP value=50 monitors=all", rig.Logs);
+        Assert.Contains("Brightness up: 50% on all monitors.", rig.Notifications);
+        Assert.Equal(("Brightness 50% on all monitors", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("set brightness on all monitors to 30%");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=setBrightnessAll:30", rig.Logs);
+        Assert.Contains("SET_BRIGHTNESS value=30 monitors=all", rig.Logs);
+        Assert.Contains("Brightness 30% on all monitors.", rig.Notifications);
+        Assert.Equal(("Brightness 30% on all monitors", true, (string?)null), rig.Records[^1]);
+
+        Assert.Equal(0, platform.GetCalls); // dry-run never touches the real DDC service
+        Assert.Empty(rig.Confirmations);
+    }
+
+    [Fact]
+    public async Task Brightness_Real_FakeDdc_UpDownSetStatusAndAllMonitors()
+    {
+        var platform = new SystemExtras031BrightnessTests.FakePlatform();
+        platform.Monitors.Add(new SystemExtras031BrightnessTests.FakeMonitorState { Current = 60 });
+        var rig = new Rig { BrightnessService = new MonitorBrightnessService(platform) }.Build();
+
+        await rig.RunAsync("brightness up");
+        Assert.Contains("BRIGHTNESS_UP value=70", rig.Logs);
+        Assert.Contains("Brightness up: 70%.", rig.Notifications);
+        Assert.Equal(("Brightness 70%", true, (string?)null), rig.Records[^1]);
+        Assert.Equal(70, platform.Monitors[0].Current);
+        Assert.Equal(1, platform.Monitors[0].DisposeCount);
+
+        await rig.RunAsync("brightness down");
+        Assert.Contains("BRIGHTNESS_DOWN value=60", rig.Logs);
+        Assert.Contains("Brightness down: 60%.", rig.Notifications);
+        Assert.Equal(("Brightness 60%", true, (string?)null), rig.Records[^1]);
+        Assert.Equal(60, platform.Monitors[0].Current);
+
+        await rig.RunAsync("set brightness to 30%");
+        Assert.Contains("SET_BRIGHTNESS value=30", rig.Logs);
+        Assert.Contains("Brightness 30%.", rig.Notifications);
+        Assert.Equal(("Brightness 30%", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("brightness level");
+        Assert.Contains("BRIGHTNESS_STATUS value=30", rig.Logs);
+        Assert.Contains("Brightness is 30%.", rig.Notifications);
+        Assert.Equal(("Brightness is 30%", true, (string?)null), rig.Records[^1]);
+
+        // All monitors: one supported + one unsupported -> supported changes, unsupported skipped with a message.
+        platform.Monitors.Clear();
+        var supported = new SystemExtras031BrightnessTests.FakeMonitorState { Current = 70 };
+        platform.Monitors.Add(supported);
+        platform.Monitors.Add(new SystemExtras031BrightnessTests.FakeMonitorState { Unsupported = true });
+        await rig.RunAsync("brightness up on all monitors");
+        Assert.Contains("BRIGHTNESS_UP value=80 monitors=all skipped=1", rig.Logs);
+        Assert.Contains("Brightness up: 80% on all monitors. 1 monitor doesn't support brightness control.", rig.Notifications);
+        Assert.Equal(("Brightness 80% on all monitors", true, (string?)null), rig.Records[^1]);
+        Assert.Equal(80, supported.Current);
+    }
+
+    [Fact]
+    public async Task Brightness_Failures_NotifyAndLogBrightnessFailed()
+    {
+        var unsupportedPlatform = new SystemExtras031BrightnessTests.FakePlatform();
+        unsupportedPlatform.Monitors.Add(new SystemExtras031BrightnessTests.FakeMonitorState { Unsupported = true });
+        var unsupported = new Rig { BrightnessService = new MonitorBrightnessService(unsupportedPlatform) }.Build();
+        await unsupported.RunAsync("brightness up");
+        Assert.Contains(unsupported.Logs, l => l.StartsWith("BRIGHTNESS_FAILED: action=brightnessUp;", StringComparison.Ordinal));
+        Assert.Contains("This monitor doesn't support brightness control.", unsupported.Notifications);
+        Assert.False(unsupported.Records[^1].Success);
+        Assert.DoesNotContain(unsupported.Logs, l => l.StartsWith("BRIGHTNESS_UP", StringComparison.Ordinal));
+
+        var mismatchPlatform = new SystemExtras031BrightnessTests.FakePlatform();
+        mismatchPlatform.Monitors.Add(new SystemExtras031BrightnessTests.FakeMonitorState { Current = 50, ReadbackDelta = 5 });
+        var mismatch = new Rig { BrightnessService = new MonitorBrightnessService(mismatchPlatform) }.Build();
+        await mismatch.RunAsync("set brightness to 40%");
+        Assert.Contains(mismatch.Logs, l => l.StartsWith("BRIGHTNESS_FAILED: action=setBrightness;", StringComparison.Ordinal));
+        Assert.Contains("I couldn't change the brightness.", mismatch.Notifications);
+        Assert.False(mismatch.Records[^1].Success);
+
+        var readPlatform = new SystemExtras031BrightnessTests.FakePlatform();
+        readPlatform.Monitors.Add(new SystemExtras031BrightnessTests.FakeMonitorState { ReadFails = true });
+        var readRig = new Rig { BrightnessService = new MonitorBrightnessService(readPlatform) }.Build();
+        await readRig.RunAsync("what's my brightness");
+        Assert.Contains("I couldn't read the brightness.", readRig.Notifications);
+        Assert.Contains(readRig.Logs, l => l.StartsWith("BRIGHTNESS_FAILED: action=brightnessStatus;", StringComparison.Ordinal));
+        Assert.False(readRig.Records[^1].Success);
+
+        var nonePlatform = new SystemExtras031BrightnessTests.FakePlatform();
+        var noneRig = new Rig { BrightnessService = new MonitorBrightnessService(nonePlatform) }.Build();
+        await noneRig.RunAsync("brightness up on all monitors");
+        Assert.Contains("No monitors support brightness control.", noneRig.Notifications);
+        Assert.Contains(noneRig.Logs, l => l.StartsWith("BRIGHTNESS_FAILED: action=brightnessUp;", StringComparison.Ordinal));
+        Assert.False(noneRig.Records[^1].Success);
+    }
+
+    // ----- 0.31: new tools + settings pages (reuse OpenSystemFolder / OpenSettingsPage) -----
+
+    [Fact]
+    public async Task NewToolsAndSettings_DryRunAndReal_UseWhitelistedKeysAndExistingLogs()
+    {
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("open Notepad");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=openSystemFolder:notepad", dry.Logs);
+        Assert.Contains("OPEN_SYSTEM_FOLDER notepad", dry.Logs);
+        Assert.Contains("Opening Notepad...", dry.Notifications);
+        Assert.Equal(("Opened Notepad", true, (string?)null), dry.Records[^1]);
+
+        await dry.RunAsync("open Command Prompt");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=openSystemFolder:cmd", dry.Logs);
+        Assert.Contains("OPEN_SYSTEM_FOLDER cmd", dry.Logs);
+        Assert.Equal(("Opened Command Prompt", true, (string?)null), dry.Records[^1]);
+
+        await dry.RunAsync("open Windows Terminal");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=openSystemFolder:terminal", dry.Logs);
+        Assert.Contains("OPEN_SYSTEM_FOLDER terminal", dry.Logs);
+        Assert.Equal(("Opened Windows Terminal", true, (string?)null), dry.Records[^1]);
+
+        await dry.RunAsync("open Task Scheduler");
+        Assert.Contains("OPEN_SYSTEM_FOLDER taskscheduler", dry.Logs);
+
+        await dry.RunAsync("open default apps");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=openSettingsPage:defaultapps", dry.Logs);
+        Assert.Contains("OPEN_SETTINGS_PAGE defaultapps", dry.Logs);
+        Assert.Contains("Opening Default apps settings...", dry.Notifications);
+        Assert.Equal(("Opened Default apps settings", true, (string?)null), dry.Records[^1]);
+
+        await dry.RunAsync("open microphone privacy settings");
+        Assert.Contains("OPEN_SETTINGS_PAGE microphoneprivacy", dry.Logs);
+        await dry.RunAsync("open VPN settings");
+        Assert.Contains("OPEN_SETTINGS_PAGE vpn", dry.Logs);
+        await dry.RunAsync("open accessibility");
+        Assert.Contains("OPEN_SETTINGS_PAGE accessibility", dry.Logs);
+        await dry.RunAsync("open sign-in options");
+        Assert.Contains("OPEN_SETTINGS_PAGE signinoptions", dry.Logs);
+        await dry.RunAsync("open personalization");
+        Assert.Contains("OPEN_SETTINGS_PAGE personalization", dry.Logs);
+        await dry.RunAsync("open advanced network settings");
+        Assert.Contains("OPEN_SETTINGS_PAGE advancednetwork", dry.Logs);
+        await dry.RunAsync("open recovery");
+        Assert.Contains("OPEN_SETTINGS_PAGE recovery", dry.Logs);
+        await dry.RunAsync("open lock screen");
+        Assert.Contains("OPEN_SETTINGS_PAGE lockscreen", dry.Logs);
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Empty(dry.Confirmations);
+
+        var real = new Rig().Build();
+        await real.RunAsync("open Notepad");
+        Assert.Equal(new[] { "open:" + SystemCommandLocations.ResolveFolderTarget("notepad") }, real.Actions.Calls);
+        Assert.Contains("OPEN_SYSTEM_FOLDER notepad", real.Logs);
+        await real.RunAsync("open proxy");
+        Assert.Equal("open:ms-settings:network-proxy", real.Actions.Calls[^1]);
+        Assert.Contains("OPEN_SETTINGS_PAGE proxy", real.Logs);
+        await real.RunAsync("open camera");
+        Assert.Equal("open:ms-settings:camera", real.Actions.Calls[^1]);
+        Assert.Contains("OPEN_SETTINGS_PAGE camera", real.Logs);
+        await real.RunAsync("open Command Prompt");
+        Assert.Equal("open:" + SystemCommandLocations.ResolveFolderTarget("cmd"), real.Actions.Calls[^1]);
     }
 }

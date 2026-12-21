@@ -66,6 +66,23 @@ try {
     $scenario = @{
         name = "system-actions"
         sessions = @(
+            (New-Session "brightness-up" ($fan + "brightness up")),
+            (New-Session "brightness-down" ($fan + "brightness down")),
+            (New-Session "brightness-set-40" ($fan + "set brightness to 40%")),
+            (New-Session "brightness-status" ($fan + "what's my brightness")),
+            (New-Session "brightness-up-all" ($fan + "brightness up on all monitors")),
+            (New-Session "brightness-set-all-30" ($fan + "set brightness on all monitors to 30%")),
+            (New-Session "tool-terminal" ($fan + "open Windows Terminal")),
+            (New-Session "tool-powershell" ($fan + "open PowerShell")),
+            (New-Session "tool-cmd" ($fan + "open Command Prompt")),
+            (New-Session "tool-notepad" ($fan + "open Notepad")),
+            (New-Session "tool-taskscheduler" ($fan + "open Task Scheduler")),
+            (New-Session "setting-defaultapps" ($fan + "open default apps")),
+            (New-Session "setting-micprivacy" ($fan + "open microphone privacy settings")),
+            (New-Session "setting-vpn" ($fan + "open VPN settings")),
+            (New-Session "setting-proxy" ($fan + "open proxy")),
+            (New-Session "setting-accessibility" ($fan + "open accessibility settings")),
+            (New-Session "setting-personalization" ($fan + "open personalization settings")),
             (New-Session "shot-schedule-5" ($fan + "take a screenshot in 5 seconds")),
             (New-Session "shot-reschedule-10" ($fan + "screenshot in 10 seconds")),
             (New-Session "shot-cancel" ($fan + "cancel screenshot")),
@@ -278,7 +295,13 @@ try {
     Check "history text shows CPU, version, name, drive and screen readouts" (($histText -match "Your processor is ") -and ($histText -match "CPU usage is \d+%\.") -and ($histText -match "This PC is running ") -and ($histText -match "This PC is named ") -and ($histText -match "(C: has \d+\.\d GB free of \d+\.\d GB\.|There is no C: drive\.|The C: drive isn't ready\.)") -and ($histText -match "Display: \d+ \u00D7 \d+ across \d+ monitor")) $histText.Substring(0, [Math]::Min(1100, $histText.Length))
     Check "history text shows window center/topmost dry-run outcomes" (($histText -like "*Centered Spotify (running)*") -and ($histText -like "*Pinned Spotify on top (running)*") -and ($histText -like "*Unpinned Spotify (running)*")) $histText.Substring(0, [Math]::Min(900, $histText.Length))
 
-    $dryActions = @("volumeUp", "volumeSet:30", "mute", "mediaNext", "mediaPlayPause", "screenshot", "shutdown", "cancelShutdown", "restart", "sleep", "signOut", "openSettingsPage:windows", "openSettingsPage:bluetooth", "openSettingsPage:wifi", "openSettingsPage:display", "openSystemFolder:documents", "openSystemFolder:recyclebin", "openSystemFolder:devicemanager", "emptyRecycleBin", "hibernate", "windowMaximize", "windowSnapRight", "windowMoveMonitor:2", "screenshotIn:5", "screenshotIn:10", "screenshotCancel", "screenshotAllMonitors", "screenshotClipboard", "screenOff", "shutdownScheduled:1800", "restartScheduled:600", "windowCenter", "windowTopmostOn", "windowTopmostOff")
+    Check "brightness dry-run logs and simulated state (no DDC calls)" (($logtext -match "BRIGHTNESS_UP value=60(\r?\n|$)") -and ($logtext -match "BRIGHTNESS_DOWN value=40(\r?\n|$)") -and ($logtext -match "SET_BRIGHTNESS value=40(\r?\n|$)") -and ($logtext -match "BRIGHTNESS_STATUS value=50(\r?\n|$)") -and ($logtext -match "BRIGHTNESS_UP value=60 monitors=all(\r?\n|$)") -and ($logtext -match "SET_BRIGHTNESS value=30 monitors=all(\r?\n|$)") -and ($logtext -notmatch "BRIGHTNESS_FAILED")) ([regex]::Matches($logtext, "BRIGHTNESS[^\r\n]*|SET_BRIGHTNESS[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 10)
+    Check "history text shows brightness readouts and all-monitors variants" (($histText -like "*Brightness 60%*") -and ($histText -like "*Brightness 40%*") -and ($histText -like "*Brightness is 50%*") -and ($histText -like "*Brightness 60% on all monitors*") -and ($histText -like "*Brightness 30% on all monitors*")) $histText.Substring(0, [Math]::Min(1200, $histText.Length))
+    Check "new Windows tools dry-run logs (OPEN_SYSTEM_FOLDER keys)" (($logtext -match "OPEN_SYSTEM_FOLDER terminal") -and ($logtext -match "OPEN_SYSTEM_FOLDER powershell") -and ($logtext -match "OPEN_SYSTEM_FOLDER cmd") -and ($logtext -match "OPEN_SYSTEM_FOLDER notepad") -and ($logtext -match "OPEN_SYSTEM_FOLDER taskscheduler")) ([regex]::Matches($logtext, "OPEN_SYSTEM_FOLDER (terminal|powershell|cmd|notepad|taskscheduler)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 6)
+    Check "new settings pages dry-run logs (OPEN_SETTINGS_PAGE keys)" (($logtext -match "OPEN_SETTINGS_PAGE defaultapps") -and ($logtext -match "OPEN_SETTINGS_PAGE microphoneprivacy") -and ($logtext -match "OPEN_SETTINGS_PAGE vpn") -and ($logtext -match "OPEN_SETTINGS_PAGE proxy") -and ($logtext -match "OPEN_SETTINGS_PAGE accessibility") -and ($logtext -match "OPEN_SETTINGS_PAGE personalization")) ([regex]::Matches($logtext, "OPEN_SETTINGS_PAGE (defaultapps|microphoneprivacy|vpn|proxy|accessibility|personalization)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 8)
+    Check "history text shows new tools and settings outcomes" (($histText -like "*Opened Windows Terminal*") -and ($histText -like "*Opened PowerShell*") -and ($histText -like "*Opened Command Prompt*") -and ($histText -like "*Opened Notepad*") -and ($histText -like "*Opened Task Scheduler*") -and ($histText -like "*Opened Default apps settings*") -and ($histText -like "*Opened Microphone privacy settings*") -and ($histText -like "*Opened VPN settings*") -and ($histText -like "*Opened Proxy settings*") -and ($histText -like "*Opened Accessibility settings*") -and ($histText -like "*Opened Personalization settings*")) $histText.Substring(0, [Math]::Min(1200, $histText.Length))
+
+    $dryActions = @("volumeUp", "volumeSet:30", "mute", "mediaNext", "mediaPlayPause", "screenshot", "shutdown", "cancelShutdown", "restart", "sleep", "signOut", "openSettingsPage:windows", "openSettingsPage:bluetooth", "openSettingsPage:wifi", "openSettingsPage:display", "openSystemFolder:documents", "openSystemFolder:recyclebin", "openSystemFolder:devicemanager", "emptyRecycleBin", "hibernate", "windowMaximize", "windowSnapRight", "windowMoveMonitor:2", "screenshotIn:5", "screenshotIn:10", "screenshotCancel", "screenshotAllMonitors", "screenshotClipboard", "screenOff", "shutdownScheduled:1800", "restartScheduled:600", "windowCenter", "windowTopmostOn", "windowTopmostOff", "brightnessUp", "brightnessDown", "setBrightness:40", "brightnessStatus", "brightnessUpAll", "setBrightnessAll:30", "openSystemFolder:terminal", "openSystemFolder:powershell", "openSystemFolder:cmd", "openSystemFolder:notepad", "openSystemFolder:taskscheduler", "openSettingsPage:defaultapps", "openSettingsPage:microphoneprivacy", "openSettingsPage:vpn", "openSettingsPage:proxy", "openSettingsPage:accessibility", "openSettingsPage:personalization")
     $missingDry = @($dryActions | Where-Object { $logtext -notmatch ("SYSTEM_ACTION_DRY_RUN: action=" + [regex]::Escape($_) + "(\r?\n|$)") })
     Check "dry-run seam logged every system/media/volume/power action (no real injection)" ($missingDry.Count -eq 0) ($missingDry -join ", ")
 
