@@ -33,6 +33,9 @@ internal interface ISystemActions
     bool Restart();
     bool ShutDown();
     bool CancelShutdown();
+    bool Hibernate();
+    bool EmptyRecycleBin();
+    bool OpenTarget(string target);
     string? SaveScreenshot();
 }
 
@@ -233,6 +236,46 @@ internal sealed class SystemActions : ISystemActions
     public bool ShutDown() => RunShutdown("/s", "/t", "5");
 
     public bool CancelShutdown() => RunShutdown("/a");
+
+    public bool Hibernate()
+    {
+        try { return NativeMethods.SetSuspendState(true, false, false); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return false; }
+    }
+
+    public bool EmptyRecycleBin()
+    {
+        try
+        {
+            // SHEmptyRecycleBinW(NULL, NULL, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND).
+            // S_OK (0) and S_FALSE (1, already empty) are both success.
+            var hr = NativeMethods.SHEmptyRecycleBin(IntPtr.Zero, null, 0x0001 | 0x0002 | 0x0004);
+            return hr == 0 || hr == 1;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    public bool OpenTarget(string target)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(target)) return false;
+            if (string.Equals(target, "shell:RecycleBinFolder", StringComparison.OrdinalIgnoreCase))
+            {
+                var recycle = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
+                recycle.ArgumentList.Add("shell:RecycleBinFolder");
+                return Process.Start(recycle) is not null;
+            }
+            return Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }) is not null;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
 
     private static bool RunShutdown(params string[] arguments)
     {

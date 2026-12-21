@@ -25,6 +25,8 @@ internal sealed class SystemCommandExecutor
     private readonly Func<string, (bool Ok, string MatchedName, string? Error)> _openFallbackApp;
     private readonly TimeSpan _mediaReadyTimeout;
     private readonly TimeSpan _mediaReadyPollInterval;
+    private readonly SystemWindowManager _windowManager;
+    private readonly Func<SystemInfoSnapshot> _readSystemInfo;
     private int _dryVolumePercent = 50;
     private bool _dryMuted;
 
@@ -43,7 +45,9 @@ internal sealed class SystemCommandExecutor
         Func<AppEntry, bool>? openMappedApp = null,
         Func<string, (bool Ok, string MatchedName, string? Error)>? openFallbackApp = null,
         TimeSpan? mediaReadyTimeout = null,
-        TimeSpan? mediaReadyPollInterval = null)
+        TimeSpan? mediaReadyPollInterval = null,
+        SystemWindowManager? windowManager = null,
+        Func<SystemInfoSnapshot>? readSystemInfo = null)
     {
         _actions = actions;
         _dryRun = dryRun;
@@ -64,6 +68,8 @@ internal sealed class SystemCommandExecutor
         });
         _mediaReadyTimeout = mediaReadyTimeout ?? TimeSpan.FromMilliseconds(2500);
         _mediaReadyPollInterval = mediaReadyPollInterval ?? TimeSpan.FromMilliseconds(100);
+        _windowManager = windowManager ?? new SystemWindowManager();
+        _readSystemInfo = readSystemInfo ?? (() => SystemInfoProvider.ReadSnapshot());
     }
 
     public static bool IsDryRunRequested() =>
@@ -114,6 +120,30 @@ internal sealed class SystemCommandExecutor
                 break;
             case SystemCommandKind.Screenshot:
                 TakeScreenshot();
+                break;
+            case SystemCommandKind.Hibernate:
+                await ExecutePowerAsync(command, token).ConfigureAwait(false);
+                break;
+            case SystemCommandKind.EmptyRecycleBin:
+                await ExecuteEmptyRecycleBinAsync(token).ConfigureAwait(false);
+                break;
+            case SystemCommandKind.WindowMaximize:
+            case SystemCommandKind.WindowRestore:
+            case SystemCommandKind.WindowSnapLeft:
+            case SystemCommandKind.WindowSnapRight:
+            case SystemCommandKind.WindowMoveNextMonitor:
+            case SystemCommandKind.WindowMovePreviousMonitor:
+            case SystemCommandKind.WindowMoveMonitor:
+                ExecuteWindow(command);
+                break;
+            case SystemCommandKind.OpenSettingsPage:
+                OpenSettingsPage(command);
+                break;
+            case SystemCommandKind.OpenSystemFolder:
+                OpenSystemFolder(command);
+                break;
+            case SystemCommandKind.SystemInfo:
+                ExecuteSystemInfo(command);
                 break;
         }
     }
@@ -359,6 +389,9 @@ internal sealed class SystemCommandExecutor
             SystemCommandKind.Sleep => new PowerSpec(
                 "sleep", "Sleep this PC?", "Sleep puts this PC to sleep. Unsaved work may be lost.", "Sleep", false,
                 "Waiting for confirmation to sleep this PC...", "SYSTEM_SLEEP", "Sleeping...", "Sleeping"),
+            SystemCommandKind.Hibernate => new PowerSpec(
+                "hibernate", "Hibernate this PC?", "Hibernating saves your work and turns the PC off. Unsaved work may be lost.", "Hibernate", false,
+                "Waiting for confirmation to hibernate...", "SYSTEM_HIBERNATE", "Hibernating...", "Hibernating"),
             SystemCommandKind.SignOut => new PowerSpec(
                 "signOut", "Sign out of this PC?", "Signing out closes your apps. Unsaved work may be lost.", "Sign out", true,
                 "Waiting for confirmation to sign out...", "SYSTEM_SIGNOUT", "Signing out...", "Signing out"),
@@ -418,6 +451,7 @@ internal sealed class SystemCommandExecutor
             var ok = command.Kind switch
             {
                 SystemCommandKind.Sleep => _actions.Sleep(),
+                SystemCommandKind.Hibernate => _actions.Hibernate(),
                 SystemCommandKind.SignOut => _actions.SignOut(),
                 SystemCommandKind.Restart => _actions.Restart(),
                 _ => _actions.ShutDown(),
@@ -470,6 +504,313 @@ internal sealed class SystemCommandExecutor
         _logInfo("SCREENSHOT_SAVED " + path);
         _notify("Screenshot saved to " + path);
         Record("Screenshot saved", true, path);
+    }
+
+    // ----- empty recycle bin (destructive -> themed confirmation) -----
+
+    private async Task ExecuteEmptyRecycleBinAsync(CancellationToken token)
+    {
+        const string action = "emptyRecycleBin";
+        if (_confirm is null)
+        {
+            _logWarn("SYSTEM_ACTION_CANCELLED: action=" + action + "; reason=no-confirmation");
+            _notify("I need confirmation before doing that.");
+            Record("Not confirmed", false, "Confirmation is unavailable.");
+            return;
+        }
+
+        _setState(AssistantState.Processing, "Waiting for confirmation to empty the Recycle Bin...");
+        bool confirmed;
+        try
+        {
+            confirmed = await _confirm(new SystemConfirmation(
+                "Empty Recycle Bin?",
+                "This permanently deletes everything in the Recycle Bin. This can't be undone.",
+                "Empty Recycle Bin",
+                true), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _logWarn("SYSTEM_ACTION_CANCELLED: action=" + action + "; reason=assistant-stop");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logWarn("CONFIRM_FAILED: " + ex.Message);
+            confirmed = false;
+        }
+
+        if (!confirmed)
+        {
+            _logWarn("SYSTEM_ACTION_CANCELLED: action=" + action + "; reason=user-cancelled");
+            _notify("Cancelled.");
+            Record("Cancelled", true);
+            return;
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            _logWarn("SYSTEM_ACTION_CANCELLED: action=" + action + "; reason=assistant-stop");
+            token.ThrowIfCancellationRequested();
+        }
+
+        if (_dryRun)
+        {
+            DryRun(action);
+        }
+        else if (!_actions.EmptyRecycleBin())
+        {
+            Fail(action, "Windows could not empty the Recycle Bin", "I couldn't empty the Recycle Bin.");
+            return;
+        }
+        _logInfo("EMPTY_RECYCLE_BIN");
+        _notify("Recycle Bin emptied.");
+        Record("Recycle Bin emptied", true);
+    }
+
+    // ----- Windows settings pages / common folders & tools (fixed whitelists) -----
+
+    private void OpenSettingsPage(SystemCommand command)
+    {
+        var key = (command.Key ?? string.Empty).Trim();
+        var uri = SystemCommandLocations.SettingsUri(key);
+        if (uri is null || !string.Equals(uri, command.AppTarget, StringComparison.Ordinal) ||
+            !SystemCommandLocations.SettingsLabels.TryGetValue(key, out var label))
+        {
+            Fail("openSettingsPage", "unknown or non-whitelisted settings page", "I couldn't open that settings page.");
+            return;
+        }
+        if (_dryRun)
+        {
+            DryRun("openSettingsPage:" + key);
+            _logInfo("OPEN_SETTINGS_PAGE " + key);
+            _notify("Opening " + label + "...");
+            Record("Opened " + label, true);
+            return;
+        }
+        if (!_actions.OpenTarget(uri))
+        {
+            Fail("openSettingsPage:" + key, "Windows refused to open " + uri, "I couldn't open " + label + ".");
+            return;
+        }
+        _logInfo("OPEN_SETTINGS_PAGE " + key);
+        _notify("Opening " + label + "...");
+        Record("Opened " + label, true);
+    }
+
+    private void OpenSystemFolder(SystemCommand command)
+    {
+        var key = (command.Key ?? string.Empty).Trim();
+        if (!SystemCommandLocations.FolderLabels.TryGetValue(key, out var label))
+        {
+            Fail("openSystemFolder", "unknown system folder", "I couldn't open that folder.");
+            return;
+        }
+        var target = SystemCommandLocations.ResolveFolderTarget(key);
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            Fail("openSystemFolder:" + key, "the folder location is unavailable", "I couldn't find " + label + ".");
+            return;
+        }
+        if (_dryRun)
+        {
+            DryRun("openSystemFolder:" + key);
+            _logInfo("OPEN_SYSTEM_FOLDER " + key);
+            _notify("Opening " + label + "...");
+            Record("Opened " + label, true);
+            return;
+        }
+        if (!_actions.OpenTarget(target))
+        {
+            Fail("openSystemFolder:" + key, "Windows refused to open " + target, "I couldn't open " + label + ".");
+            return;
+        }
+        _logInfo("OPEN_SYSTEM_FOLDER " + key);
+        _notify("Opening " + label + "...");
+        Record("Opened " + label, true);
+    }
+
+    // ----- read-only system info (never logs values; IP only logged as kind) -----
+
+    private void ExecuteSystemInfo(SystemCommand command)
+    {
+        var kind = (command.Key ?? string.Empty).Trim().ToLowerInvariant();
+        SystemInfoSnapshot snapshot;
+        try
+        {
+            snapshot = _readSystemInfo();
+        }
+        catch (Exception ex)
+        {
+            _logWarn("SYSTEM_INFO_FAILED kind=" + kind + ": " + ex.Message);
+            _notify("I couldn't read that system information.");
+            Record("Couldn't read system information", false, ex.Message);
+            return;
+        }
+        var message = SystemInfoFormatter.Format(kind, snapshot);
+        _logInfo("SYSTEM_INFO kind=" + kind);
+        _notify(message);
+        Record(message, true);
+    }
+
+    // ----- window management: active foreground window or a named running app's best window -----
+
+    private void ExecuteWindow(SystemCommand command)
+    {
+        var kind = command.Kind;
+        var active = string.IsNullOrWhiteSpace(command.AppTarget);
+        var target = (command.AppTarget ?? string.Empty).Trim();
+        var dryAction = kind switch
+        {
+            SystemCommandKind.WindowMaximize => "windowMaximize",
+            SystemCommandKind.WindowRestore => "windowRestore",
+            SystemCommandKind.WindowSnapLeft => "windowSnapLeft",
+            SystemCommandKind.WindowSnapRight => "windowSnapRight",
+            SystemCommandKind.WindowMoveNextMonitor => "windowMoveNextMonitor",
+            SystemCommandKind.WindowMovePreviousMonitor => "windowMovePreviousMonitor",
+            _ => "windowMoveMonitor:" + command.Value,
+        };
+
+        string display = active ? "the active window" : target;
+        long hwnd = 0;
+        if (!active)
+        {
+            var mapped = _catalog?.Resolve(target);
+            var names = new List<string?> { target };
+            if (mapped is not null)
+            {
+                names.Add(mapped.Name);
+                names.AddRange(mapped.Aliases);
+                names.AddRange(mapped.ProcessNames.Select(RunningAppCatalog.CleanProcessName));
+            }
+            var match = RunningAppCatalog.FindFirstMatch(_enumerateWindows(), names);
+            if (match.Kind == RunningAppMatchKind.Ambiguous)
+            {
+                var candidates = string.Join(", ", (match.Candidates ?? Array.Empty<RunningApp>()).Select(a => a.DisplayName));
+                _logWarn("WINDOW_AMBIGUOUS " + target + ": " + candidates);
+                _notify("I found more than one running app matching " + target + ". Say the full app name.");
+                Record("Couldn't tell which running app to change", false, candidates);
+                return;
+            }
+            if (match.Kind != RunningAppMatchKind.Match || match.BestWindow is null || match.App is null)
+            {
+                _logInfo("WINDOW_NOT_RUNNING " + target);
+                _notify(target + " doesn't appear to be running.");
+                Record("Couldn't change " + target, false, "No matching running window was found.");
+                return;
+            }
+            hwnd = match.BestWindow.Hwnd;
+            display = match.App.DisplayName;
+        }
+
+        if (_dryRun)
+        {
+            DryRun(dryAction);
+            ReportWindowSuccess(kind, display, active, kind == SystemCommandKind.WindowMoveMonitor ? command.Value : 0);
+            return;
+        }
+
+        var monitorNumber = kind == SystemCommandKind.WindowMoveMonitor ? command.Value : (int?)null;
+        SystemWindowManager.WindowOpResult result;
+        if (active)
+        {
+            result = kind switch
+            {
+                SystemCommandKind.WindowMaximize => _windowManager.MaximizeActive(),
+                SystemCommandKind.WindowRestore => _windowManager.RestoreActive(),
+                SystemCommandKind.WindowSnapLeft => _windowManager.SnapActive(true),
+                SystemCommandKind.WindowSnapRight => _windowManager.SnapActive(false),
+                SystemCommandKind.WindowMoveNextMonitor => _windowManager.MoveActive(null, 1),
+                SystemCommandKind.WindowMovePreviousMonitor => _windowManager.MoveActive(null, -1),
+                _ => _windowManager.MoveActive(monitorNumber, 1),
+            };
+        }
+        else
+        {
+            result = kind switch
+            {
+                SystemCommandKind.WindowMaximize => _windowManager.MaximizeNamed(hwnd, display),
+                SystemCommandKind.WindowRestore => _windowManager.RestoreNamed(hwnd, display),
+                SystemCommandKind.WindowSnapLeft => _windowManager.SnapNamed(hwnd, display, true),
+                SystemCommandKind.WindowSnapRight => _windowManager.SnapNamed(hwnd, display, false),
+                SystemCommandKind.WindowMoveNextMonitor => _windowManager.MoveNamed(hwnd, display, null, 1),
+                SystemCommandKind.WindowMovePreviousMonitor => _windowManager.MoveNamed(hwnd, display, null, -1),
+                _ => _windowManager.MoveNamed(hwnd, display, monitorNumber, 1),
+            };
+        }
+
+        var name = string.IsNullOrWhiteSpace(result.DisplayName) ? display : result.DisplayName;
+        if (result.Outcome == SystemWindowManager.WindowOpOutcome.Success)
+        {
+            ReportWindowSuccess(kind, name, active, result.MonitorNumber);
+            return;
+        }
+
+        var failLog = kind switch
+        {
+            SystemCommandKind.WindowMaximize => "WINDOW_MAXIMIZE_FAILED",
+            SystemCommandKind.WindowRestore => "WINDOW_RESTORE_FAILED",
+            SystemCommandKind.WindowSnapLeft => "WINDOW_SNAP_LEFT_FAILED",
+            SystemCommandKind.WindowSnapRight => "WINDOW_SNAP_RIGHT_FAILED",
+            _ => "WINDOW_MOVE_MONITOR_FAILED",
+        };
+        _logWarn(failLog + " " + name + ": " + (result.Detail ?? result.Outcome.ToString()));
+        switch (result.Outcome)
+        {
+            case SystemWindowManager.WindowOpOutcome.MonitorNotFound:
+                _notify(result.Detail ?? "I couldn't find that monitor.");
+                Record("Couldn't move " + name + " to that monitor", false, result.Detail);
+                break;
+            case SystemWindowManager.WindowOpOutcome.NoTarget:
+                _notify(result.Detail ?? "There is no active window to change.");
+                Record("Couldn't change the active window", false, result.Detail);
+                break;
+            case SystemWindowManager.WindowOpOutcome.ShellTarget:
+                _notify(result.Detail ?? "I can't change the desktop, taskbar or Start window.");
+                Record("Couldn't change that window", false, result.Detail);
+                break;
+            default:
+                _notify(active ? "I couldn't change the active window." : "I found " + name + " but couldn't change its window.");
+                Record("Couldn't change " + name, false, result.Detail);
+                break;
+        }
+    }
+
+    private void ReportWindowSuccess(SystemCommandKind kind, string name, bool active, int monitorNumber)
+    {
+        var scope = active ? "active" : "running";
+        switch (kind)
+        {
+            case SystemCommandKind.WindowMaximize:
+                _logInfo("WINDOW_MAXIMIZE " + name + " (" + scope + ")");
+                _notify("Maximized " + name + ".");
+                Record("Maximized " + name + " (" + scope + ")", true);
+                break;
+            case SystemCommandKind.WindowRestore:
+                _logInfo("WINDOW_RESTORE " + name + " (" + scope + ")");
+                _notify("Restored " + name + ".");
+                Record("Restored " + name + " (" + scope + ")", true);
+                break;
+            case SystemCommandKind.WindowSnapLeft:
+            case SystemCommandKind.WindowSnapRight:
+            {
+                var side = kind == SystemCommandKind.WindowSnapLeft ? "left" : "right";
+                _logInfo("WINDOW_SNAP_" + side.ToUpperInvariant() + " " + name + " (" + scope + ")");
+                _notify("Snapped " + name + " " + side + ".");
+                Record("Snapped " + name + " " + side + (active ? " (active)" : string.Empty), true);
+                break;
+            }
+            default:
+            {
+                var where = monitorNumber > 0
+                    ? "monitor " + monitorNumber
+                    : (kind == SystemCommandKind.WindowMovePreviousMonitor ? "the previous monitor" : "the next monitor");
+                _logInfo("WINDOW_MOVE_MONITOR " + name + " " + (monitorNumber > 0 ? "monitor=" + monitorNumber : where.Replace(' ', '_')) + " (" + scope + ")");
+                _notify("Moved " + name + " to " + where + ".");
+                Record("Moved " + name + " to " + where + (active ? " (active)" : string.Empty), true);
+                break;
+            }
+        }
     }
 
     private void Record(string result, bool success, string? detail = null) => _record(result, success, detail);

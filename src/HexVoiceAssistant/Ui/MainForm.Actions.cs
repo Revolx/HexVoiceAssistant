@@ -91,12 +91,29 @@ internal sealed partial class MainForm
                 return;
             }
 
-            ShowInTaskbar = true;
-            if (!Visible) Show();
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-            Activate();
-            BringToFront();
-            NativeMethods.SetForegroundWindow(Handle);
+            // Remember what the window should come back to: minimising a maximized window loses that state in
+            // Windows' own restore path, and restoring from the tray used to force Normal unconditionally.
+            var quiet = UiTestMode.Quiet;
+            var wasHidden = !Visible;
+            var before = WindowState;
+            var restoreTo = _lastNonMinimizedWindowState == FormWindowState.Maximized
+                ? FormWindowState.Maximized
+                : FormWindowState.Normal;
+
+            // Quiet test windows are off-screen with no taskbar button; ShowInTaskbar/Activate would recreate the
+            // handle, move the window on-screen and steal focus. State restoration still runs identically so the
+            // quiet harness can drive tray / second-instance restore.
+            if (!quiet) ShowInTaskbar = true;
+            if (wasHidden) Show();
+            if ((wasHidden || WindowState == FormWindowState.Minimized) && WindowState != restoreTo)
+                WindowState = restoreTo;
+            UiTiming.Log("tray-show wasHidden=" + wasHidden + " before=" + before + " after=" + WindowState + " restoreTo=" + restoreTo + " visible=" + Visible);
+            if (!quiet)
+            {
+                Activate();
+                BringToFront();
+                NativeMethods.SetForegroundWindow(Handle);
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {

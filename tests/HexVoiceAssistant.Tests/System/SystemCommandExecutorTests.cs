@@ -13,6 +13,7 @@ public class SystemCommandExecutorTests
         public bool VolumeOk = true;
         public bool MediaOk = true;
         public bool PowerOk = true;
+        public bool OpenOk = true;
         public bool ScreenshotOk = true;
         public string? ScreenshotPath = @"C:\Pictures\HexVoiceAssistant\Screenshot test.png";
 
@@ -49,6 +50,9 @@ public class SystemCommandExecutorTests
         public bool Restart() { Calls.Add("restart"); return PowerOk; }
         public bool ShutDown() { Calls.Add("shutdown"); return PowerOk; }
         public bool CancelShutdown() { Calls.Add("cancelShutdown"); return PowerOk; }
+        public bool Hibernate() { Calls.Add("hibernate"); return PowerOk; }
+        public bool EmptyRecycleBin() { Calls.Add("emptyRecycleBin"); return PowerOk; }
+        public bool OpenTarget(string target) { Calls.Add("open:" + target); return OpenOk; }
         public string? SaveScreenshot() { Calls.Add("screenshot"); return ScreenshotOk ? ScreenshotPath : null; }
     }
 
@@ -72,6 +76,8 @@ public class SystemCommandExecutorTests
         public bool FallbackOpenResult = true;
         public bool AddWindowOnOpen = true;
         public TimeSpan MediaTimeout = TimeSpan.Zero;
+        public SystemWindowManager? WindowManager;
+        public Func<SystemInfoSnapshot>? InfoSnapshot;
         public SystemCommandExecutor Executor = null!;
 
         public Rig Build()
@@ -107,7 +113,9 @@ public class SystemCommandExecutorTests
                     return (true, "Spotify", (string?)null);
                 },
                 MediaTimeout,
-                TimeSpan.FromMilliseconds(5));
+                TimeSpan.FromMilliseconds(5),
+                WindowManager,
+                InfoSnapshot);
             return this;
         }
 
@@ -524,5 +532,295 @@ public class SystemCommandExecutorTests
         await failed.RunAsync("screenshot");
         Assert.Contains(failed.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=screenshot;", StringComparison.Ordinal));
         Assert.False(failed.Records[^1].Success);
+    }
+
+    // ----- 0.29: settings pages, folders, recycle bin, hibernate, info, window dry-run -----
+
+    [Fact]
+    public async Task SettingsPage_DryRun_LogsPageAndSkipsOpenTarget()
+    {
+        var rig = new Rig { DryRun = true }.Build();
+        await rig.RunAsync("open Bluetooth settings");
+        Assert.Empty(rig.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=openSettingsPage:bluetooth", rig.Logs);
+        Assert.Contains("OPEN_SETTINGS_PAGE bluetooth", rig.Logs);
+        Assert.Contains("Opening Bluetooth settings...", rig.Notifications);
+        Assert.Equal(("Opened Bluetooth settings", true, (string?)null), rig.Records[^1]);
+        Assert.Empty(rig.Confirmations);
+    }
+
+    [Fact]
+    public async Task SettingsPage_Real_CallsOpenTarget_AndFailureIsHandled()
+    {
+        var rig = new Rig().Build();
+        await rig.RunAsync("open display settings");
+        Assert.Equal(new[] { "open:ms-settings:display" }, rig.Actions.Calls);
+        Assert.Contains("OPEN_SETTINGS_PAGE display", rig.Logs);
+        Assert.Contains("Opening Display settings...", rig.Notifications);
+        Assert.Equal(("Opened Display settings", true, (string?)null), rig.Records[^1]);
+
+        var failed = new Rig().Build();
+        failed.Actions.OpenOk = false;
+        await failed.RunAsync("open Wi-Fi settings");
+        Assert.Empty(failed.Notifications.Where(m => m.StartsWith("Opening", StringComparison.Ordinal)));
+        Assert.Contains(failed.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=openSettingsPage:wifi;", StringComparison.Ordinal));
+        Assert.False(failed.Records[^1].Success);
+    }
+
+    [Fact]
+    public async Task SystemFolders_DryRunLogsKey_RealCallsFixedTargets()
+    {
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("open documents");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=openSystemFolder:documents", dry.Logs);
+        Assert.Contains("OPEN_SYSTEM_FOLDER documents", dry.Logs);
+        Assert.Contains("Opening Documents...", dry.Notifications);
+        Assert.Equal(("Opened Documents", true, (string?)null), dry.Records[^1]);
+
+        var real = new Rig().Build();
+        await real.RunAsync("open recycle bin");
+        Assert.Equal(new[] { "open:shell:RecycleBinFolder" }, real.Actions.Calls);
+        Assert.Contains("OPEN_SYSTEM_FOLDER recyclebin", real.Logs);
+        Assert.Equal(("Opened Recycle Bin", true, (string?)null), real.Records[^1]);
+
+        real.Actions.Calls.Clear();
+        await real.RunAsync("open device manager");
+        Assert.Equal(new[] { "open:" + SystemCommandLocations.ResolveFolderTarget("devicemanager") }, real.Actions.Calls);
+        Assert.Contains("OPEN_SYSTEM_FOLDER devicemanager", real.Logs);
+
+        var failed = new Rig().Build();
+        failed.Actions.OpenOk = false;
+        await failed.RunAsync("open event viewer");
+        Assert.Contains(failed.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=openSystemFolder:eventviewer;", StringComparison.Ordinal));
+        Assert.False(failed.Records[^1].Success);
+    }
+
+    [Fact]
+    public async Task EmptyRecycleBin_Confirms_CallsAction_AndCancelNeverActs()
+    {
+        var rig = new Rig().Build();
+        await rig.RunAsync("empty the recycle bin");
+        var confirm = rig.Confirmations[^1];
+        Assert.Equal("Empty Recycle Bin?", confirm.Title);
+        Assert.Equal("Empty Recycle Bin", confirm.ConfirmLabel);
+        Assert.True(confirm.Danger);
+        Assert.Contains("permanently deletes", confirm.Message);
+        Assert.Equal(new[] { "emptyRecycleBin" }, rig.Actions.Calls);
+        Assert.Contains("EMPTY_RECYCLE_BIN", rig.Logs);
+        Assert.Contains("Recycle Bin emptied.", rig.Notifications);
+        Assert.Equal(("Recycle Bin emptied", true, (string?)null), rig.Records[^1]);
+
+        var cancelled = new Rig { ConfirmHandler = (_, _) => Task.FromResult(false) }.Build();
+        await cancelled.RunAsync("clear recycle bin");
+        Assert.Empty(cancelled.Actions.Calls);
+        Assert.Contains(cancelled.Logs, line => line.StartsWith("SYSTEM_ACTION_CANCELLED: action=emptyRecycleBin; reason=user-cancelled", StringComparison.Ordinal));
+        Assert.DoesNotContain("EMPTY_RECYCLE_BIN", cancelled.Logs);
+        Assert.Contains("Cancelled.", cancelled.Notifications);
+
+        var noConfirm = new Rig { ConfirmHandler = null }.Build();
+        await noConfirm.RunAsync("empty recycle bin");
+        Assert.Empty(noConfirm.Actions.Calls);
+        Assert.Contains(noConfirm.Logs, line => line.StartsWith("SYSTEM_ACTION_CANCELLED: action=emptyRecycleBin; reason=no-confirmation", StringComparison.Ordinal));
+        Assert.False(noConfirm.Records[^1].Success);
+
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("empty recycle bin");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=emptyRecycleBin", dry.Logs);
+        Assert.Contains("EMPTY_RECYCLE_BIN", dry.Logs);
+        Assert.Equal(("Recycle Bin emptied", true, (string?)null), dry.Records[^1]);
+
+        var failed = new Rig().Build();
+        failed.Actions.PowerOk = false;
+        await failed.RunAsync("empty recycle bin");
+        Assert.Contains(failed.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=emptyRecycleBin;", StringComparison.Ordinal));
+        Assert.DoesNotContain("EMPTY_RECYCLE_BIN", failed.Logs);
+        Assert.False(failed.Records[^1].Success);
+    }
+
+    [Fact]
+    public async Task Hibernate_ConfirmSpecDryRunAndCancel()
+    {
+        var rig = new Rig().Build();
+        await rig.RunAsync("hibernate this computer");
+        var confirm = rig.Confirmations[^1];
+        Assert.Equal("Hibernate this PC?", confirm.Title);
+        Assert.Equal("Hibernate", confirm.ConfirmLabel);
+        Assert.False(confirm.Danger); // consistent with Sleep
+        Assert.Contains("Unsaved work may be lost", confirm.Message);
+        Assert.Equal(new[] { "hibernate" }, rig.Actions.Calls);
+        Assert.Contains("SYSTEM_HIBERNATE", rig.Logs);
+        Assert.Contains("Hibernating...", rig.Notifications);
+        Assert.Equal(("Hibernating", true, (string?)null), rig.Records[^1]);
+
+        var cancelled = new Rig { ConfirmHandler = (_, _) => Task.FromResult(false) }.Build();
+        await cancelled.RunAsync("hibernate");
+        Assert.Empty(cancelled.Actions.Calls);
+        Assert.Contains(cancelled.Logs, line => line.StartsWith("SYSTEM_ACTION_CANCELLED: action=hibernate; reason=user-cancelled", StringComparison.Ordinal));
+        Assert.DoesNotContain("SYSTEM_HIBERNATE", cancelled.Logs);
+
+        var dry = new Rig { DryRun = true }.Build();
+        await dry.RunAsync("hibernate");
+        Assert.Empty(dry.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=hibernate", dry.Logs);
+        Assert.Contains("SYSTEM_HIBERNATE", dry.Logs);
+        Assert.Equal(1, dry.Confirmations.Count);
+
+        var failed = new Rig().Build();
+        failed.Actions.PowerOk = false;
+        await failed.RunAsync("hibernate");
+        Assert.Contains(failed.Logs, line => line.StartsWith("SYSTEM_ACTION_FAILED: action=hibernate;", StringComparison.Ordinal));
+        Assert.DoesNotContain("SYSTEM_HIBERNATE", failed.Logs);
+    }
+
+    private static SystemInfoSnapshot InfoSnapshot() => new(
+        new DateTime(2026, 12, 21, 13, 45, 0),
+        TimeSpan.FromMinutes(5 * 60 + 12),
+        32L * 1024 * 1024 * 1024,
+        5L * 1024 * 1024 * 1024,
+        "C:",
+        (long)(500.0 * 1024 * 1024 * 1024),
+        (long)(60.0 * 1024 * 1024 * 1024),
+        new[] { "192.168.1.50" },
+        true, 82, true, false);
+
+    [Fact]
+    public async Task SystemInfo_NotifiesAndRecordsMessages_AndLogsKindOnly()
+    {
+        var rig = new Rig { DryRun = true, InfoSnapshot = InfoSnapshot }.Build();
+        await rig.RunAsync("what time is it");
+        Assert.Contains("SYSTEM_INFO kind=time", rig.Logs);
+        Assert.Contains("It's 1:45 PM.", rig.Notifications);
+        Assert.Equal(("It's 1:45 PM.", true, (string?)null), rig.Records[^1]);
+        Assert.DoesNotContain(rig.Logs, line => line.Contains("1:45", StringComparison.Ordinal)); // values only in notify/history
+
+        await rig.RunAsync("what's the date");
+        Assert.Contains("Today is Monday, 21 December 2026.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=date", rig.Logs);
+
+        await rig.RunAsync("how much memory is free");
+        Assert.Contains("Memory: 5.0 GB free of 32.0 GB (84% in use).", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=memory", rig.Logs);
+
+        await rig.RunAsync("how much disk space is left");
+        Assert.Contains("C: has 60.0 GB free of 500.0 GB.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=disk", rig.Logs);
+
+        await rig.RunAsync("how long has my PC been running");
+        Assert.Contains("This PC has been running for 5 hours, 12 minutes.", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=uptime", rig.Logs);
+
+        await rig.RunAsync("battery level");
+        Assert.Contains("Battery is 82% (plugged in).", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=battery", rig.Logs);
+
+        await rig.RunAsync("system status");
+        Assert.Contains("This PC is up 5h 12m. Memory: 5.0 GB free of 32.0 GB (84% in use). C: has 60.0 GB free of 500.0 GB. Battery is 82% (plugged in).", rig.Notifications);
+        Assert.Contains("SYSTEM_INFO kind=status", rig.Logs);
+
+        await rig.RunAsync("what's my IP address");
+        Assert.Contains("Your IP address is 192.168.1.50.", rig.Notifications);
+        Assert.Equal(("Your IP address is 192.168.1.50.", true, (string?)null), rig.Records[^1]);
+        Assert.Contains("SYSTEM_INFO kind=ip", rig.Logs);
+        Assert.DoesNotContain(rig.Logs, line => line.Contains("192.168", StringComparison.Ordinal)); // IP never logged
+    }
+
+    [Fact]
+    public async Task Window_DryRun_LogsAndDoesNotCallRealWindowManager()
+    {
+        var rig = new Rig { DryRun = true }.Build();
+        rig.Windows.Add(Window("Spotify", "Spotify", "Spotify", hwnd: 10, pid: 1001));
+        await rig.RunAsync("maximize spotify");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=windowMaximize", rig.Logs);
+        Assert.Contains("WINDOW_MAXIMIZE Spotify (running)", rig.Logs);
+        Assert.Contains("Maximized Spotify.", rig.Notifications);
+        Assert.Equal(("Maximized Spotify (running)", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("snap this window left");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=windowSnapLeft", rig.Logs);
+        Assert.Contains("WINDOW_SNAP_LEFT the active window (active)", rig.Logs);
+        Assert.Contains("Snapped the active window left.", rig.Notifications);
+
+        await rig.RunAsync("move spotify to monitor 2");
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=windowMoveMonitor:2", rig.Logs);
+        Assert.Contains("Moved Spotify to monitor 2.", rig.Notifications);
+    }
+
+    [Fact]
+    public async Task Window_NamedNotRunningAndAmbiguous_DoNotAct()
+    {
+        var notRunning = new Rig().Build();
+        await notRunning.RunAsync("maximize spotify");
+        Assert.Contains("WINDOW_NOT_RUNNING spotify", notRunning.Logs);
+        Assert.Contains("spotify doesn't appear to be running.", notRunning.Notifications);
+        Assert.False(notRunning.Records[^1].Success);
+
+        var ambiguous = new Rig().Build();
+        ambiguous.Windows.Add(Window("Brave Beta", "BraveBeta", "Brave Beta", hwnd: 20, pid: 2001));
+        ambiguous.Windows.Add(Window("Brave Nightly", "BraveNightly", "Brave Nightly", hwnd: 21, pid: 2002));
+        await ambiguous.RunAsync("snap brave left");
+        Assert.Contains(ambiguous.Logs, line => line.StartsWith("WINDOW_AMBIGUOUS brave:", StringComparison.Ordinal));
+        Assert.Contains(ambiguous.Notifications, message => message.Contains("more than one running app", StringComparison.Ordinal));
+        Assert.False(ambiguous.Records[^1].Success);
+    }
+
+    [Fact]
+    public async Task Window_Named_RealManagerOps_RecordHistoryAndLogs()
+    {
+        var platform = new SystemWindowManagementTests.FakePlatform();
+        platform.Add(10, new WindowBounds(100, 100, 800, 600));
+        var rig = new Rig { WindowManager = new SystemWindowManager(platform) }.Build();
+        rig.Windows.Add(Window("Fake Window", "fake", "Fake Window", hwnd: 10, pid: 1234));
+
+        await rig.RunAsync("maximize fake window");
+        Assert.True(platform.Windows[10].Zoomed);
+        Assert.Contains("WINDOW_MAXIMIZE Fake Window (running)", rig.Logs);
+        Assert.Contains("Maximized Fake Window.", rig.Notifications);
+        Assert.Equal(("Maximized Fake Window (running)", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("restore fake window");
+        Assert.False(platform.Windows[10].Zoomed);
+        Assert.Contains("WINDOW_RESTORE Fake Window (running)", rig.Logs);
+        Assert.Equal(("Restored Fake Window (running)", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("snap fake window left");
+        Assert.Equal(new WindowBounds(0, 0, 960, 1040), platform.Windows[10].Bounds);
+        Assert.Contains("WINDOW_SNAP_LEFT Fake Window (running)", rig.Logs);
+        Assert.Contains("Snapped Fake Window left.", rig.Notifications);
+        Assert.Equal(("Snapped Fake Window left", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("snap fake window right");
+        Assert.Equal(new WindowBounds(960, 0, 960, 1040), platform.Windows[10].Bounds);
+        Assert.Contains("WINDOW_SNAP_RIGHT Fake Window (running)", rig.Logs);
+        Assert.Equal(("Snapped Fake Window right", true, (string?)null), rig.Records[^1]);
+
+        await rig.RunAsync("move fake window to monitor 2");
+        // After the right snap the normal size is 960x1040; height clamps to the second monitor's 960 and it centres.
+        Assert.Equal(new WindowBounds(2080, 0, 960, 960), platform.Windows[10].Bounds);
+        Assert.Contains("WINDOW_MOVE_MONITOR Fake Window monitor=2 (running)", rig.Logs);
+        Assert.Contains("Moved Fake Window to monitor 2.", rig.Notifications);
+        Assert.Equal(("Moved Fake Window to monitor 2", true, (string?)null), rig.Records[^1]);
+
+        // Invalid monitor number -> handled failure, no move.
+        var before = platform.Windows[10].Bounds;
+        await rig.RunAsync("move fake window to monitor 9");
+        Assert.Equal(before, platform.Windows[10].Bounds);
+        Assert.Contains(rig.Logs, line => line.StartsWith("WINDOW_MOVE_MONITOR_FAILED Fake Window:", StringComparison.Ordinal));
+        Assert.Contains(rig.Notifications, message => message.Contains("no monitor 9", StringComparison.Ordinal));
+        Assert.False(rig.Records[^1].Success);
+    }
+
+    [Fact]
+    public async Task Window_MaximizeFailure_IsReportedNotClaimed()
+    {
+        var platform = new SystemWindowManagementTests.FakePlatform { MaximizeWorks = false };
+        platform.Add(11, new WindowBounds(100, 100, 800, 600));
+        var rig = new Rig { WindowManager = new SystemWindowManager(platform) }.Build();
+        rig.Windows.Add(Window("Fake Window", "fake", "Fake Window", hwnd: 11, pid: 1234));
+        await rig.RunAsync("maximize fake window");
+        Assert.Contains(rig.Logs, line => line.StartsWith("WINDOW_MAXIMIZE_FAILED Fake Window:", StringComparison.Ordinal));
+        Assert.Contains(rig.Notifications, message => message.Contains("couldn't change its window", StringComparison.Ordinal));
+        Assert.False(rig.Records[^1].Success);
     }
 }

@@ -50,7 +50,7 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 
 ## Suites
 
-### Core (default, quiet) — 12 harnesses
+### Core (default, quiet) — 13 harnesses
 
 | Harness | Covers |
 | --- | --- |
@@ -64,7 +64,8 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `scrollbar_run` | Themed page and installed-apps scrollbars (track clicks); all command rows inline, no nested command-list scrollbar, page scroll reveals lower rows and Add command |
 | `custom_theme_run` | Appearance: 8 themes incl. Custom; colour wheel picker (hex, invalid input, keyboard), single/gradient colours, Dark/Light base, persistence after restart, palette pixel checks |
 | `whats_new_run` | What's new summaries after updates, skipped versions, manual reopening, older `LastRunVersion` |
-| `resize_perf_run` | Smooth resize / maximize / restore: startup warm-up in budgeted slices; 40-step drag coalesced to previews + one accurate layout + ResizeEnd flush; 0 prelayout ticks during drag; UIA geometry/order/no horizontal overflow and final layout at 980/1080/1600/1920; scroll sanity; quick maximize→restore no stale cache overflow; deferred prelayout restarted; timing from `HEXVOICE_E2E_TIMING`; screenshots |
+| `resize_perf_run` | Smooth resize / maximize / restore / minimize transitions: startup warm-up in budgeted slices; 40-step drag coalesced to previews + one accurate layout + ResizeEnd flush, 0 prelayout ticks during drag; window-state transitions synchronous at ShowWindow return (`resize-immediate`, no preview/settle), maximize→minimize→restore stays zoomed, restore-down, minimize→maximize, tray restore after maximize+minimize & close-to-tray-from-maximized, start-minimized tray show, state preservation; UIA geometry/order/no horizontal overflow and final layout at 980/1080/1600/1920; scroll sanity; quick maximize→restore no stale cache overflow; deferred prelayout restarted; timing from `HEXVOICE_E2E_TIMING`; screenshots |
+| `system_page_run` | Live System page: 7 nav items + System second, clock/date/uptime/memory/drive/IP/battery/computer name/Windows/arch/.NET/app version/display/sections, 1 s tick, Refresh now, timer stops on leave/minimize & resumes on return, 980/1080/1920 layouts, Light theme, no errors, screenshots |
 | `quiet_polish_run` | Loading view + hold, quiet window properties (off-screen, no taskbar button, no focus steal), mic preload, Save phrases visible at 980/1080/1920 |
 
 ### Extended (quiet; `-Suite full`)
@@ -74,9 +75,10 @@ Logs: `tests/ui/.work/logs/<name>.out.log` (and `.err.log`). Run data: `.work/ru
 | `state_run` (PS) | Assistant lifecycle against the fake API: stale consent, PTT default, unavailable local API |
 | `e2e_run.py` | Hands-free end-to-end wake/command/silence/stop scenarios, marker execution, log privacy checks |
 | `watchdog_run.py` | Stalled-model partial watchdog error, single error and cancel |
-| `running_apps_run` (PS) | Running-app support via deterministic `HEXVOICE_E2E_RUNNING_APPS` fixture + harmless ping helper + real quiet WinForms helper window: `open` focuses the existing window, `switch to` alias, `close` asks and closes the matched app, `minimize fake window`/`hide` sets `IsIconic(hwnd)` true with no dialog/launch, no duplicate launch/Start Menu fallback, Home history/log checks |
+| `running_apps_run` (PS) | Running-app & window management via deterministic `HEXVOICE_E2E_RUNNING_APPS` fixture + harmless ping helper + real quiet WinForms helper window: `open` focuses the existing window, `switch to` alias, `close` asks and closes the matched app, maximize (`IsZoomed` true) → restore, snap left/right exact working-area halves, move to next monitor, `minimize fake window`/`hide` (`IsIconic` true) with no dialog/launch/failure log, no duplicate launch/Start Menu fallback, Home history/log checks |
 | `update_check_run` (PS) | Installed-mode temp copy + loopback 404 update feed + fake API + hands-free active: Check for updates enabled while active and after up-to-date, click → up to date → enabled again; listening undisturbed (no stop/cancel); recheck works; uninstall still requires stopping |
-| `system_actions_run` (PS) | Built-in deterministic media/volume/system controls with `HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1` + a running-app Spotify fixture: volume up / exact set 30 / mute, next track, play Spotify focus + PlayPause, screenshot, shut-down dialog Cancel then Confirm, cancel shutdown, restart / sleep / sign-out confirmations, dry-run/action logs and Home history (no real keys, volume or power calls) |
+| `timer_run` (PS) | Fake-API hands-free timer flow with sound muted by `HEXVOICE_E2E_MUTE_TIMER_SOUND=1`: set 90 s → status → cancel → none status → 10 m → replaced/reset 5 m → stop → 2 s expiry (exactly one `TIMER_FIRED`, Home history "Timer finished: 2 seconds", muted sound seam) → final none status; no TIMER_/COMMAND failures |
+| `system_actions_run` (PS) | Built-in deterministic media/volume/system controls with `HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1` + a running-app Spotify fixture: volume up / exact set 30 / mute, next track, play Spotify focus + PlayPause, screenshot, shut-down dialog Cancel then Confirm, cancel shutdown, restart / sleep / sign-out confirmations, dry-run/action logs and Home history (no real keys, volume or power calls); plus 0.29.0 dry-run window operations (Spotify maximize/snap/move), Windows settings pages & common folders/tools, Empty Recycle Bin Cancel+Confirm, Hibernate confirm, all 8 system-info kinds (+IP absent from activity log), and sampled history/log checks |
 
 ### Interactive / VM only — never in the default core suite
 

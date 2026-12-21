@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.28.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.29.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -33,7 +33,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.28.0**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.28.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.29.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -158,7 +158,7 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.28.0.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.29.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.
@@ -178,6 +178,16 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - Stop the assistant before uninstalling. If uninstall started from Windows Installed apps while the app is open, the app is asked to close first; if it is still finishing a task, wait and try again.
 - If uninstall fails, follow the manual cleanup list in [Privacy and microphone](PRIVACY.md#removing-your-data). Do not delete the data folder unless you want to lose settings, command mappings, logs, and consent.
 - Uninstall never removes Hex or edits Hex's own data. A microphone selection written to Hex's microphone setting remains part of Hex's settings.
+
+## Window controls, system tools, timers, and the System page (0.29.0)
+
+- **Minimized → full screen still felt weird (fixed in 0.29.0):** window-state changes are no longer treated like a drag. Maximize, restore down, or returning from minimized/minimized-to-fullscreen now runs the accurate page layout immediately before it is painted (no 35 ms old-width frame), and restoring from the tray or a second launch remembers whether the window was **Maximized** or **Normal** before minimizing. Interactive edge-dragging still uses 0.28.0's cheap previews and one settle layout. If a transition still looks off, note whether the window was minimized to the taskbar or hidden to the tray, its previous state, monitor and DPI, and include the activity log.
+- **A window command did not act on the app you expected:** named window commands require the app to be running and matched by app name/alias/process/window title (same rules as open/minimize). Only the best visible window is changed; nothing is launched. UWP/Store-hosted windows are excluded from named matching like the other running-app actions — bring the window to the front and use "this window" phrases for those. "Full screen" means **maximize** (there is no borderless full-screen mode). **Snap** uses the monitor's working area (left/right half, taskbar excluded); **move ... to monitor N** uses 1-based monitor numbers in Windows' order and wraps next/previous. The app verifies the result and logs `WINDOW_*_FAILED` instead of claiming success when Windows refuses. Existing **minimize / hide / minimize all / hide this window / Show desktop** are unchanged.
+- **An "open settings/folder" phrase opened the wrong place or nothing:** only the fixed built-in pages/folders listed in [USAGE](USAGE.md#system-tools-by-voice) are allowed — no arbitrary paths/URLs. Bare **settings** / **open settings** still opens the app's own Settings page; say **open Windows settings**, **open Bluetooth settings**, etc. for Windows pages. Look for `OPEN_SETTINGS_PAGE` / `OPEN_SYSTEM_FOLDER` in the activity log; if the shell refused, the app shows a failure message. Windows settings pages are local `ms-settings:` links and need no internet.
+- **Empty Recycle Bin / Hibernate:** both always ask first in a themed confirmation; **Cancel** does nothing. **Hibernate** only works when Windows hibernation is enabled on the PC (otherwise the app reports that it couldn't hibernate); **Empty Recycle Bin** uses the Windows shell and says **Recycle Bin emptied.** when it succeeds (an already-empty bin counts as success), or reports a failure.
+- **A system-info question:** the answer appears in the tray notification and in **Recent voice commands** on Home. While the open-mic bubble mode is active, the app's existing rule suppresses non-failure tray balloons, so the answer is still in Home history (and the activity log records only `SYSTEM_INFO kind=...`, never the IP or other values). **Battery** says *No battery is detected.* on a desktop; **disk space** is the system drive; **memory** is physical RAM; **IP** means active non-loopback IPv4 addresses. Nothing is sent over the network.
+- **Timers:** timers are **session-only** — closing/exiting the app drops them; there is one active timer and setting another **resets** it; the maximum is 24 hours. Expiry plays a notification sound and adds **Timer finished ...** to Home history (the tray balloon follows the same open-mic suppression rule as other notifications). Timers keep running while the assistant is stopped. **Timer status** shows the remaining time; **Cancel timer** / **Stop timer** cancels. Bare "stop"/"cancel" still mean the normal command cancel, not timer cancel. Timer phrases are built-in and not editable custom commands.
+- **System page:** read-only live values update once a second only while the page is visible as the current page and the window is not minimized; leaving the page, hiding to the tray, or minimizing pauses the updates, and returning/restoring refreshes immediately. **Refresh now** updates at once. CPU load is not shown; battery appears only when a battery exists; network shows **No network address** when there is no active non-loopback IPv4; disk is the system drive. Values are local only and not logged.
 
 ## Startup, loading screen, or layout issues
 

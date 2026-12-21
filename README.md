@@ -9,7 +9,7 @@ and the app turns what you said into an approved action — a built-in command, 
 Optional **Hands-free** mode listens for a wake phrase instead. Push-to-talk is the default; hands-free is strictly opt-in.
 It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package. Release notes and the full version-by-version changelog are kept in the docs: [Changelog and release notes](docs/UPDATES.md#whats-new-and-changelog).
 
-**Current version:** **0.28.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.29.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![Hex Voice Assistant main window in the Dark theme](docs/images/main-window.png)
 
@@ -20,15 +20,20 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 - **Commands without JSON.** Search, add, edit, remove, or restore commands on **Commands**. Rows show real application icons (with meaningful symbols for built-in actions). **Edit** opens a dedicated 960×820 modal window centred on the current monitor (never inline), with a clear editing header, app icon and section cards. The app picker lists every installed app — Start Menu shortcuts and Microsoft Store apps (Spotify and friends) — with icons, **category chips** (All, Browsers, Communication, Games, Media, Productivity, Utilities, Other), grouped counts and a **List / Compact** toggle (dense 4-column icon grid) that combines with search; it fills targets and suggests close processes where safe;
   validates changes, and saves atomically. Exact Start Menu names such as "Open Brave" work without a mapping; stale shortcuts whose target is missing are skipped. Close requests always ask first.
 - **Apps you are already using.** **Open**/**Switch to**/**Focus**/**Go to** `<app name>` looks through currently open windows and switches to the matching app instead of launching a duplicate; **Close** `<app name>` can match and confirm-close a running app even without a mapping. Window titles, program names and app names are matched locally; shell/system windows and our own app are never touched. Say **Minimize `<app>`** or **Hide `<app>`** to minimize a running app's matched window (no confirmation; nothing launches if it is not running), while **minimize all**, **minimize this window** and **hide this window** keep their meanings. Configured commands and Start Menu launching still work.
+- **Window control by voice.** Say **Maximize Spotify**, **Full screen Chrome**, **Restore Discord**, **Snap Spotify left/right**, or **Move Spotify to the next monitor** (also previous monitor / monitor 2). The same phrases work with **this window** for whatever is in front. Named apps must already be running; no confirmation, nothing is launched if it is not running.
+
 - **Microphone choice and listening feedback.** Choose **System default** or a microphone Hex lists, and **Hear yourself back (5s)** with a live dBFS input/playback level monitor, Pause/Resume and Stop, without saving audio. The header **Microphone off/on** chip jumps straight to the Microphone card.
   The default overlay is a compact Hex-style speech bubble with an animated dot scope and live caption, shown only after the wake phrase triggers a command; its dot scope is driven by the live microphone levels (calm flat dots in silence, larger lit waves when you speak). The optional **Compact volume bubble** is a 126×30 dotted wave, also shown only while you speak; both sit in any of six screen positions **on the main window's monitor when it is visible — otherwise the foreground window's screen, cursor fallback** — so they appear on the screen you are using even with a full-screen browser holding the foreground on another display. The **Hands-free** page is compact, with wake/stop phrases near the top, a themed silence slider, and side-by-side cards on wide or full-screen windows.
 - **Updates that stay out of the way.** One version card holds progress, errors, **Restart to update**, and **What's new** (including skipped versions). **Check for updates** works while the assistant is running and again after “You are up to date”, so you can recheck any time without stopping listening; only **Restart to update** needs it stopped or exited.
   Verified updates stage in the background and install when you fully exit; there are no update popups. Updates replace only `HexVoiceAssistant.exe` in the existing install folder — the install path, shortcuts, settings and data stay put. Each release includes a versioned download copy and checksums.
-- **Clean startup and smooth resizing.** The **Getting things ready** loading screen stays covering the build and the completed UI is painted before it is revealed (no white flash or half-painted blocks). Resizing, maximizing and windowed↔full-screen transitions are coalesced — cards follow the drag cheaply, one accurate auto-fit layout runs when it settles, and hidden-page warm-up waits — so the window stays responsive and the final layout/scroll position stay correct.
+- **Clean startup and smooth resizing.** The **Getting things ready** loading screen stays covering the build and the completed UI is painted before it is revealed (no white flash or half-painted blocks). Resizing is coalesced — cards follow the drag cheaply, one accurate auto-fit layout runs when it settles, and hidden-page warm-up waits — so the window stays responsive and the final layout/scroll position stay correct. Window-state changes (maximize, restore, minimize → full screen, tray/second-launch restore) now use an immediate accurate layout and remember whether the window was maximized or normal, so there is no stale-width frame or lost maximized state.
 - **A desktop app that fits in.** Seven ready themes plus a **Custom** theme with a colour wheel, single accent colour or two-colour gradient, a themed tray menu, session-only recent commands on Home, minimize-to-tray, Start with Windows,
   and a per-user install with optional custom folder and uninstall. No administrator rights are needed; **--portable** runs in place.
 
 - **Media, volume and power by voice.** Built-in, deterministic controls need **no local AI model and no setup**: say **Play / Pause / Next song / Skip song / Previous song / Stop music**, **Play Spotify** (or **Play any app** — switches to it and presses play), **Volume up / Volume down / Mute / Unmute / Set volume to 40%**, **Sleep / Sign out / Restart / Shut down (Turn off PC)**, and **Take a screenshot**. Sleep, sign-out, restart and shut-down always ask for confirmation first; restart and shut-down give a 5-second countdown that **Cancel shutdown** aborts. The Commands page has a **Voice controls** card listing all of them.
+- **More system tools by voice.** Open **Windows settings pages** (Bluetooth, Wi-Fi/network, display, sound, Windows Update, startup apps, notifications, power and sleep, storage, keyboard, mouse, installed apps, date and time, language, taskbar, privacy) and **common folders/tools** (Documents, Pictures, Videos, Music, Desktop, home folder, Recycle Bin, Control Panel, Device Manager, Services, Disk Management, Event Viewer). **Empty Recycle Bin** and **Hibernate** always ask for confirmation first. Ask **What time is it?**, **What is the date?**, **How much disk space is left?**, **How much memory is free?**, **What is my IP address?**, **How long has my PC been running?**, **Battery level**, or **System status** for a local readout.
+- **Timers and a live System page.** Say **Set a timer for 5 minutes** (or 30 seconds, 1 hour 30 minutes), **Timer status**, **Cancel timer**. When it ends, a sound plays and a **Timer finished** entry is added to Home history; timers are session-only and can run while the assistant is stopped. The new **System** page shows the time and date, uptime, memory, system-drive space, network address, battery when present, and About this PC details — refreshed live while visible, with **Refresh now**.
+
 
 ### A look at the app
 
@@ -50,7 +55,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.28.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
+1. Download **HexVoiceAssistant-0.29.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
    each release also includes SHA256SUMS.txt and LICENSE. Or [build it yourself](docs/DEVELOPMENT.md#build-test-and-publish).
 2. Run the EXE and accept the license. On first run, keep the default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) or choose a dedicated custom folder.
    The app installs per-user, creates Desktop and Start Menu shortcuts plus an Installed apps entry, then opens the installed copy.
@@ -59,7 +64,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 4. Keep the app current from **Updates → Check for updates**. You can also enable **Check for updates when this app opens** so verified updates download in the background
    and install when you fully exit, or use **Restart to update** to apply one immediately.
 
-> **SmartScreen:** v0.28.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
+> **SmartScreen:** v0.29.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
 > Verify the file's SHA-256 against SHA256SUMS.txt, then choose **More info → Run anyway**. In-app updates avoid the browser prompt; the real fix is trusted code signing.
 > See [Code signing and SmartScreen](docs/CODE_SIGNING.md) and [Troubleshooting](docs/TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 
@@ -87,7 +92,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 | Guide | What it covers |
 | --- | --- |
-| [User guide](docs/USAGE.md) | Install and first run, all six pages, push-to-talk, hands-free, command editor, microphone, listening wave, tray, startup, uninstall |
+| [User guide](docs/USAGE.md) | Install and first run, all seven pages, push-to-talk, hands-free, command editor, microphone, listening wave, tray, startup, uninstall |
 | [Changelog, updates and What's new](docs/UPDATES.md) | The version-by-version changelog and release notes, update model, version card, assets and verification, update troubleshooting |
 | [Privacy and microphone](docs/PRIVACY.md) | PTT vs hands-free, pre-wake discard, logs, recent commands, local loopback, data locations, removing data |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Commands, Hex, updates, SmartScreen, microphone, duplicate dictation, shortcuts, install problems |

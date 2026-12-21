@@ -157,6 +157,25 @@ public static class RunningAppCatalog
         return new RunningAppMatch(RunningAppMatchKind.Match, winner.App, winner.BestWindow, top);
     }
 
+    /// <summary>
+    /// Tries each requested name (voice target, mapped name, aliases, process names) in order and returns the first
+    /// unambiguous match; an ambiguity seen for an earlier name is kept if no later name resolves uniquely.
+    /// </summary>
+    public static RunningAppMatch FindFirstMatch(IReadOnlyList<RunningAppWindow> windows, IEnumerable<string?> requestedNames)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        RunningAppMatch? ambiguous = null;
+        foreach (var name in requestedNames)
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            if (!seen.Add(VoiceCommandText.Normalize(name))) continue;
+            var match = Find(windows, name);
+            if (match.Kind == RunningAppMatchKind.Match) return match;
+            if (match.Kind == RunningAppMatchKind.Ambiguous) ambiguous ??= match;
+        }
+        return ambiguous ?? RunningAppMatch.NoMatch;
+    }
+
     /// <summary>Focuses a matched running window; injectable for tests/smoke seams, otherwise the real Win32 path.</summary>
     public static bool TryFocus(RunningAppMatch match, Func<long, bool>? focusWindow = null)
     {

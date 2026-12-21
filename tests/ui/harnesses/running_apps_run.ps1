@@ -13,7 +13,11 @@ public static class HexRunAppsCap {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    public static int[] GetRect(IntPtr hWnd) { RECT r; if (!GetWindowRect(hWnd, out r)) return new int[4]; return new[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top }; }
     public static IntPtr FindWindow(int processId, string title) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
@@ -105,6 +109,11 @@ $form.ShowInTaskbar = $false
     $scenario = @{
         name = "running-apps"
         sessions = @(
+            @{ name = "window-maximize"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc maximize fake window"; tentative = "" }); finishTranscript = "hey pc maximize fake window"; durationMs = 800 },
+            @{ name = "window-restore"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc restore fake window"; tentative = "" }); finishTranscript = "hey pc restore fake window"; durationMs = 800 },
+            @{ name = "window-snap-left"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc snap fake window left"; tentative = "" }); finishTranscript = "hey pc snap fake window left"; durationMs = 800 },
+            @{ name = "window-snap-right"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc snap fake window right"; tentative = "" }); finishTranscript = "hey pc snap fake window right"; durationMs = 800 },
+            @{ name = "window-move-next"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc move fake window to the next monitor"; tentative = "" }); finishTranscript = "hey pc move fake window to the next monitor"; durationMs = 800 },
             @{ name = "focus-open"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc open fake note"; tentative = "" }); finishTranscript = "hey pc open fake note"; durationMs = 800 },
             @{ name = "focus-switch-alias"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc switch to fake note"; tentative = "" }); finishTranscript = "hey pc switch to fake note"; durationMs = 800 },
             @{ name = "minimize-helper-window"; levels = @(@{ at = 0.2; rmsDb = -20; peakDb = -6 }); partials = @(@{ at = 0.3; stable = "hey pc minimize fake window"; tentative = "" }); finishTranscript = "hey pc minimize fake window"; durationMs = 800 },
@@ -157,9 +166,42 @@ $form.ShowInTaskbar = $false
     Check "main window appears" ($mainH -ne [IntPtr]::Zero) ("pid=" + $proc.Id)
 
     $dialogSeen = $false; $dialogClicked = $false
-    $deadline = (Get-Date).AddSeconds(75)
+    $maxZoomed = $null; $restoreZoomed = $null
+    $snapLeftChecked = $false; $snapLeftOk = $false; $snapLeftDetail = ""
+    $snapRightChecked = $false; $snapRightOk = $false; $snapRightDetail = ""
+    $moveChecked = $false; $preMoveScreen = -1; $postMoveScreen = -1
+    $screenNames = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { $_.DeviceName })
+    $deadline = (Get-Date).AddSeconds(120)
     while ((Get-Date) -lt $deadline) {
         $logtext = Read-Log
+        if ($null -eq $maxZoomed -and $logtext -match "WINDOW_MAXIMIZE Fake Window") { Start-Sleep -Milliseconds 180; $maxZoomed = [HexRunAppsCap]::IsZoomed($winHwnd) }
+        if ($null -eq $restoreZoomed -and $logtext -match "WINDOW_RESTORE Fake Window") { Start-Sleep -Milliseconds 180; $restoreZoomed = [HexRunAppsCap]::IsZoomed($winHwnd) }
+        if (-not $snapLeftChecked -and $logtext -match "WINDOW_SNAP_LEFT Fake Window") {
+            Start-Sleep -Milliseconds 200
+            $wa = [System.Windows.Forms.Screen]::FromHandle($winHwnd).WorkingArea
+            $half = [int]($wa.Width / 2)
+            $expected = @($wa.Left, $wa.Top, $half, $wa.Height)
+            $actual = [HexRunAppsCap]::GetRect($winHwnd)
+            $snapLeftOk = (($actual -join ",") -eq ($expected -join ","))
+            $snapLeftDetail = "actual=" + ($actual -join ",") + " expected=" + ($expected -join ",")
+            $snapLeftChecked = $true
+        }
+        if (-not $snapRightChecked -and $logtext -match "WINDOW_SNAP_RIGHT Fake Window") {
+            Start-Sleep -Milliseconds 200
+            $wa = [System.Windows.Forms.Screen]::FromHandle($winHwnd).WorkingArea
+            $half = [int]($wa.Width / 2)
+            $expected = @(($wa.Left + $half), $wa.Top, ($wa.Width - $half), $wa.Height)
+            $actual = [HexRunAppsCap]::GetRect($winHwnd)
+            $snapRightOk = (($actual -join ",") -eq ($expected -join ","))
+            $snapRightDetail = "actual=" + ($actual -join ",") + " expected=" + ($expected -join ",")
+            $snapRightChecked = $true
+            $preMoveScreen = [array]::IndexOf($screenNames, [System.Windows.Forms.Screen]::FromHandle($winHwnd).DeviceName)
+        }
+        if (-not $moveChecked -and $logtext -match "WINDOW_MOVE_MONITOR Fake Window") {
+            Start-Sleep -Milliseconds 200
+            $postMoveScreen = [array]::IndexOf($screenNames, [System.Windows.Forms.Screen]::FromHandle($winHwnd).DeviceName)
+            $moveChecked = $true
+        }
         if (-not $dialogClicked) {
             $dialogH = [HexRunAppsCap]::FindWindow($proc.Id, "Close Fake Note?")
             if ($dialogH -ne [IntPtr]::Zero) {
@@ -172,7 +214,8 @@ $form.ShowInTaskbar = $false
                 } catch { }
             }
         }
-        if (($logtext -match "FOCUS_RUNNING Fake Note") -and ($logtext -match "MINIMIZE_RUNNING Fake Window") -and ($logtext -match "CLOSE_RUNNING Fake Note")) { break }
+        $allWindowSamples = ($null -ne $maxZoomed) -and ($null -ne $restoreZoomed) -and $snapLeftChecked -and $snapRightChecked -and $moveChecked
+        if ($allWindowSamples -and ($logtext -match "FOCUS_RUNNING Fake Note") -and ($logtext -match "MINIMIZE_RUNNING Fake Window") -and ($logtext -match "CLOSE_RUNNING Fake Note")) { break }
         if ($proc.HasExited) { break }
         Start-Sleep -Milliseconds 120
     }
@@ -180,6 +223,14 @@ $form.ShowInTaskbar = $false
     $logtext = Read-Log
 
     Check "app stayed running during scenario" (-not $proc.HasExited) ("exit=" + $(if ($proc.HasExited) { $proc.ExitCode } else { "running" }))
+    Check "maximize fake window -> IsZoomed true" ($maxZoomed -eq $true) ("isZoomed=" + $maxZoomed)
+    Check "restore fake window -> IsZoomed false" ($restoreZoomed -eq $false) ("isZoomed=" + $restoreZoomed)
+    Check "snap left matches working-area left half" $snapLeftOk $snapLeftDetail
+    Check "snap right matches working-area right half" $snapRightOk $snapRightDetail
+    Check "window maximize/restore/snap/move logs present" (($logtext -match "WINDOW_MAXIMIZE Fake Window") -and ($logtext -match "WINDOW_RESTORE Fake Window") -and ($logtext -match "WINDOW_SNAP_LEFT Fake Window") -and ($logtext -match "WINDOW_SNAP_RIGHT Fake Window") -and ($logtext -match "WINDOW_MOVE_MONITOR Fake Window")) ([regex]::Matches($logtext, "WINDOW_[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 8)
+    Check "no window management failures logged" ($logtext -notmatch "WINDOW_.*FAILED") ([regex]::Matches($logtext, "WINDOW_[^\r\n]*FAILED[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
+    $expectedNext = if ($screenNames.Count -gt 1) { ($preMoveScreen + 1) % $screenNames.Count } else { $preMoveScreen }
+    Check "move to next monitor landed on next (or only) screen" ($moveChecked -and ($postMoveScreen -eq $expectedNext)) ("pre=" + $preMoveScreen + " post=" + $postMoveScreen + " count=" + $screenNames.Count)
     Check "running-app fixture was used without the real desktop" ($logtext -match "FOCUS_RUNNING Fake Note") $logtext.Substring([Math]::Max(0, $logtext.Length - 2500))
     Check "open running app -> FOCUS_RUNNING (no launch)" ([regex]::Matches($logtext, "FOCUS_RUNNING Fake Note \(running\)").Count -ge 2) ([regex]::Matches($logtext, "FOCUS_RUNNING[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 4)
     Check "switch-to alias also focused the running app" ([regex]::Matches($logtext, "FOCUS_RUNNING Fake Note \(running\)").Count -ge 2)
@@ -205,10 +256,12 @@ $form.ShowInTaskbar = $false
         Check "history shows Switched to Fake Note (running)" (@($texts | Where-Object { $_ -like "*Switched to Fake Note (running)*" }).Count -ge 1) ($texts | Where-Object { $_ -like "*Switched*" -or $_ -like "*Fake Note*" } | Select-Object -First 8)
         Check "history shows Closed Fake Note (running)" (@($texts | Where-Object { $_ -like "*Closed Fake Note (running)*" }).Count -ge 1) ($texts | Where-Object { $_ -like "*Closed*" -or $_ -like "*Fake Note*" } | Select-Object -First 8)
         Check "history shows Minimized Fake Window (running)" (@($texts | Where-Object { $_ -like "*Minimized Fake Window (running)*" }).Count -ge 1) ($texts | Where-Object { $_ -like "*Minimized*" -or $_ -like "*Fake Window*" } | Select-Object -First 8)
+        Check "history shows Moved Fake Window to monitor" (@($texts | Where-Object { $_ -like "*Moved Fake Window to monitor*" }).Count -ge 1) ($texts | Where-Object { $_ -like "*Moved Fake Window*" } | Select-Object -First 5)
     } else {
         Check "history shows Switched to Fake Note (running)" $false "main window not found"
         Check "history shows Closed Fake Note (running)" $false "main window not found"
         Check "history shows Minimized Fake Window (running)" $false "main window not found"
+        Check "history shows Moved Fake Window to monitor" $false "main window not found"
     }
 }
 catch { Check "running-apps harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }

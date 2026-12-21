@@ -116,6 +116,21 @@ internal sealed partial class MainForm : Form
     private long _lastResizeTimestamp;
     private long _lastResizePreviewTimestamp;
     private int _resizePreviewWidth = -1;
+    // Window-state transitions (maximize / restore / minimize -> maximize) are discrete: the new frame must be
+    // laid out before it paints, unlike a live drag where intermediate WM_SIZE steps are coalesced. WM_SIZE's
+    // wParam tells them apart (SIZE_MAXIMIZED / SIZE_MINIMIZED, or SIZE_RESTORED arriving from a minimized or
+    // maximized state). The last non-minimized state is remembered so tray/second-instance restore returns to it.
+    private const int WmSize = 0x0005;
+    private const int SizeRestored = 0;
+    private const int SizeMinimized = 1;
+    private const int SizeMaximized = 2;
+    private const int ResizeDiscreteGapMs = 180;
+    private int _wmSizeKind = -1;
+    private int _lastWmSizeKind;
+    private bool _wmSizeIsStateTransition;
+    private bool _interactiveResize;
+    private FormWindowState _lastObservedWindowState = FormWindowState.Normal;
+    private FormWindowState _lastNonMinimizedWindowState = FormWindowState.Normal;
     private sealed class PageLayoutCache
     {
         public int Width = -1;
@@ -490,14 +505,14 @@ internal sealed partial class MainForm : Form
         var navFlow = new FlowLayoutPanel
         {
             Location = new Point(12, 94),
-            Size = new Size(196, 300),
+            Size = new Size(196, 350),
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             Margin = new Padding(0),
             Padding = new Padding(0),
             Tag = "sidebar",
         };
-        var navButtons = new[] { _navHome, _navHandsFree, _navAppearance, _navCommands, _navUpdates, _navSettings };
+        var navButtons = new[] { _navHome, _navSystem, _navHandsFree, _navAppearance, _navCommands, _navUpdates, _navSettings };
         foreach (var nav in navButtons)
         {
             nav.Size = new Size(196, 44);
@@ -505,6 +520,7 @@ internal sealed partial class MainForm : Form
             navFlow.Controls.Add(nav);
         }
         _navHome.Click += (_, _) => ShowPage("Home");
+        _navSystem.Click += (_, _) => ShowPage("System");
         _navHandsFree.Click += (_, _) => ShowPage("Hands-free");
         _navAppearance.Click += (_, _) => ShowPage("Appearance");
         _navCommands.Click += (_, _) => ShowPage("Commands");
@@ -516,6 +532,7 @@ internal sealed partial class MainForm : Form
     private void BuildPages()
     {
         BuildHomePage();
+        BuildSystemPage();
         BuildHandsFreePage();
         BuildAppearancePage();
         BuildCommandsPage();
@@ -566,11 +583,72 @@ internal sealed partial class MainForm : Form
         if (IsDisposed || page.IsDisposed) return;
         if (_pageSwitchInProgress || _layoutInProgress || _prelayoutBusy) return;
         if (!page.Visible) return; // hidden pages are warmed later by the deferred prelayout pass
+        StopPrelayoutForResize();
+
+        var state = WindowState;
+        if (state != FormWindowState.Minimized) _lastNonMinimizedWindowState = state;
+        var stateTransition = _wmSizeIsStateTransition || state != _lastObservedWindowState;
+
+        // Minimising shrinks the window to the iconic bounds (or 0x0): drop any pending coalesced pass and do no
+        // layout. Restoring fires a fresh WM_SIZE that is handled as a state transition below.
+        if (_wmSizeKind == SizeMinimized || state == FormWindowState.Minimized)
+        {
+            CancelPendingResizeLayout();
+            _interactiveResize = false;
+            _lastObservedWindowState = state;
+            UiTiming.Log("resize-minimized page=" + page.Name + " width=" + page.ClientSize.Width + " height=" + page.ClientSize.Height);
+            return;
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        // A one-off resize that is not part of an interactive drag or a burst (programmatic MoveWindow, snap, a
+        // DPI change) is also discrete: waiting for the coalescing timer would show the same stale-width frame.
+        var discrete = !_interactiveResize
+            && !_resizeLayoutPending
+            && (now - _lastResizeTimestamp) * 1000.0 / Stopwatch.Frequency >= ResizeDiscreteGapMs;
+        if (stateTransition || discrete)
+        {
+            _lastObservedWindowState = state;
+            _lastResizeTimestamp = now;
+            RunImmediateResizeLayout(page, stateTransition ? "state" : "discrete");
+            return;
+        }
+
+        _lastObservedWindowState = state;
         _resizeLayoutPage = page;
         _resizeLayoutPending = true;
-        _lastResizeTimestamp = Stopwatch.GetTimestamp();
-        StopPrelayoutForResize();
+        _lastResizeTimestamp = now;
         EnsureResizeLayoutTimer();
+    }
+
+    private void CancelPendingResizeLayout()
+    {
+        _resizeLayoutTimer?.Stop();
+        _resizeLayoutPending = false;
+        _resizePreviewWidth = -1;
+        _lastResizePreviewTimestamp = 0;
+    }
+
+    /// <summary>
+    /// Accurate visible-page layout run synchronously inside the WM_SIZE dispatch (or the tray/state change) so the
+    /// very next paint already has the final geometry: no stale-width frame on maximize, restore, restore-down,
+    /// minimize->maximize or a one-off resize. Live drags still go through the coalescing/preview path.
+    /// </summary>
+    private void RunImmediateResizeLayout(ModernScrollPage page, string reason)
+    {
+        CancelPendingResizeLayout();
+        if (IsDisposed || page.IsDisposed || !page.Visible) return;
+        if (_layoutInProgress || _pageSwitchInProgress || _prelayoutBusy) return;
+        var fullWidth = page.ClientSize.Width;
+        var viewportHeight = page.ClientSize.Height;
+        if (fullWidth <= 0 || viewportHeight <= 0) return;
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+        LayoutPageCore(page, force: false);
+        if (timing is not null)
+        {
+            UiTiming.Log("resize-immediate page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + fullWidth + " height=" + viewportHeight + " reason=" + reason + " state=" + WindowState);
+        }
+        DeferPrelayoutAfterResize();
     }
 
     private void EnsureResizeLayoutTimer()
@@ -678,10 +756,47 @@ internal sealed partial class MainForm : Form
     }
 
     /// <summary>Ending a user drag (WM_EXITSIZEMOVE): apply the accurate final layout immediately.</summary>
+    protected override void OnResizeBegin(EventArgs e)
+    {
+        _interactiveResize = true;
+        base.OnResizeBegin(e);
+    }
+
     protected override void OnResizeEnd(EventArgs e)
     {
+        _interactiveResize = false;
         base.OnResizeEnd(e);
         FlushResizeLayout();
+    }
+
+    /// <summary>
+    /// Watches WM_SIZE so window-state transitions can be told apart from interactive drag steps. SIZE_MAXIMIZED
+    /// is always a transition; SIZE_RESTORED is one only when coming from minimized (restore / tray restore) or
+    /// maximized (restore-down). The last non-minimized state is remembered for ShowFromTray/second-instance restore.
+    /// </summary>
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmSize)
+        {
+            var kind = (int)(m.WParam.ToInt64() & 0xFFFF);
+            _wmSizeKind = kind;
+            _wmSizeIsStateTransition = kind == SizeMaximized
+                || (kind == SizeRestored && (_lastWmSizeKind == SizeMinimized || _lastWmSizeKind == SizeMaximized));
+            try
+            {
+                base.WndProc(ref m);
+            }
+            finally
+            {
+                _lastWmSizeKind = kind;
+                _wmSizeKind = -1;
+                _wmSizeIsStateTransition = false;
+                var state = WindowState;
+                if (state != FormWindowState.Minimized) _lastNonMinimizedWindowState = state;
+            }
+            return;
+        }
+        base.WndProc(ref m);
     }
 
     private void FlushResizeLayout()
@@ -1828,6 +1943,12 @@ internal sealed partial class MainForm : Form
 
             switch (pageName)
             {
+                case "System":
+                    _pageTitle.Text = "System";
+                    _pageSubtitle.Text = "A live look at this PC.";
+                    // Immediate first reading; the 1 s timer (started below) keeps it live while the page is visible.
+                    RefreshSystemSnapshot();
+                    break;
                 case "Hands-free":
                     _pageTitle.Text = "Hands-free";
                     _pageSubtitle.Text = "Wake-phrase commands with live captions.";
@@ -1862,6 +1983,7 @@ internal sealed partial class MainForm : Form
             }
 
             _navHome.Selected = pageName == "Home";
+            _navSystem.Selected = pageName == "System";
             _navHandsFree.Selected = pageName == "Hands-free";
             _navAppearance.Selected = pageName == "Appearance";
             _navCommands.Selected = pageName == "Commands";
@@ -1880,6 +2002,8 @@ internal sealed partial class MainForm : Form
         LayoutPageCore(page, force: refreshCommands);
         if (pageName == "Updates") RelayoutUpdateCard();
         if (pageName == "Commands") _commandsSourceStamp = ReadCommandsSourceStamp();
+        // Only the System page runs the 1 s live timer; showing any other page (or leaving System) stops it.
+        SyncSystemTimer();
         if (timing is not null)
         {
             UiTiming.Log("showpage page=" + pageName + " totalMs=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " layouts=" + _layoutPasses + " layoutMs=" + _layoutMsTotal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
