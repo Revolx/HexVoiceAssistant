@@ -1,0 +1,119 @@
+using System.Globalization;
+
+namespace HexVoiceAssistant;
+
+/// <summary>
+/// Pure formatting for the System page: every method takes explicit values so edge cases (no battery, no network,
+/// unavailable drive, zero totals) are unit-testable without touching the real machine.
+/// </summary>
+public static class SystemMetrics
+{
+    /// <summary>Formats a byte count with binary units, for example "14.1 GB", "512 MB" or "1.5 TB" (one decimal).</summary>
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes < 0) bytes = 0;
+        if (bytes < 1024) return bytes.ToString(CultureInfo.InvariantCulture) + " B";
+        double value = bytes / 1024.0;
+        var unit = "KB";
+        if (value >= 1024) { value /= 1024; unit = "MB"; }
+        if (value >= 1024) { value /= 1024; unit = "GB"; }
+        if (value >= 1024) { value /= 1024; unit = "TB"; }
+        return value.ToString("0.#", CultureInfo.InvariantCulture) + " " + unit;
+    }
+
+    /// <summary>
+    /// "5 hours, 12 minutes" / "2 days, 3 hours" / "45 minutes" / "Less than a minute". Days show only the hour
+    /// remainder, hours show the minute remainder.
+    /// </summary>
+    public static string FormatUptime(TimeSpan uptime)
+    {
+        if (uptime < TimeSpan.Zero) uptime = TimeSpan.Zero;
+        if (uptime.TotalDays >= 1)
+        {
+            var days = uptime.Days;
+            var hours = uptime.Hours;
+            return Pluralize(days, "day") + (hours > 0 ? ", " + Pluralize(hours, "hour") : string.Empty);
+        }
+        if (uptime.TotalHours >= 1)
+        {
+            var hours = uptime.Hours;
+            var minutes = uptime.Minutes;
+            return Pluralize(hours, "hour") + (minutes > 0 ? ", " + Pluralize(minutes, "minute") : string.Empty);
+        }
+        if (uptime.TotalMinutes >= 1) return Pluralize(uptime.Minutes, "minute");
+        return "Less than a minute";
+    }
+
+    /// <summary>"14.1 GB used of 31.8 GB (44%)", or "Memory information unavailable" when the total is unknown.</summary>
+    public static string FormatMemory(long usedBytes, long totalBytes)
+    {
+        if (totalBytes <= 0) return "Memory information unavailable";
+        var used = Math.Clamp(usedBytes, 0, totalBytes);
+        var percent = (int)Math.Round(used * 100.0 / totalBytes, MidpointRounding.AwayFromZero);
+        return FormatBytes(used) + " used of " + FormatBytes(totalBytes) + " (" + percent.ToString(CultureInfo.InvariantCulture) + "%)";
+    }
+
+    /// <summary>"C: 49.8 GB free of 464.4 GB" (or "System drive unavailable" when the drive is missing/not ready).</summary>
+    public static string FormatDrive(string? name, bool ready, long freeBytes, long totalBytes)
+    {
+        if (!ready || totalBytes <= 0) return "System drive unavailable";
+        var free = Math.Clamp(freeBytes, 0, totalBytes);
+        var label = string.IsNullOrWhiteSpace(name) ? "System drive" : name!.Trim();
+        return label + " " + FormatBytes(free) + " free of " + FormatBytes(totalBytes);
+    }
+
+    /// <summary>Joins active non-loopback IPv4 addresses, or "No network address" when there are none.</summary>
+    public static string FormatNetwork(IReadOnlyList<string>? addresses)
+    {
+        if (addresses is null || addresses.Count == 0) return "No network address";
+        var clean = new List<string>();
+        foreach (var address in addresses)
+        {
+            if (string.IsNullOrWhiteSpace(address)) continue;
+            var trimmed = address.Trim();
+            if (!clean.Contains(trimmed, StringComparer.Ordinal)) clean.Add(trimmed);
+        }
+        return clean.Count == 0 ? "No network address" : string.Join(", ", clean);
+    }
+
+    /// <summary>"No battery detected" or "Battery 82%, plugged in" / "Battery 64%, on battery".</summary>
+    public static string FormatBattery(bool present, int? percent, bool onAc)
+    {
+        if (!present) return "No battery detected";
+        string level;
+        if (percent is int value)
+        {
+            value = Math.Clamp(value, 0, 100);
+            level = "Battery " + value.ToString(CultureInfo.InvariantCulture) + "%";
+        }
+        else
+        {
+            level = "Battery status unavailable";
+        }
+        return level + (onAc ? ", plugged in" : ", on battery");
+    }
+
+    /// <summary>"2560 × 1440 · 1 monitor" or "1920 × 1080 · 2 monitors", or "Display information unavailable".</summary>
+    public static string FormatDisplay(int monitorCount, string? primary)
+    {
+        if (monitorCount <= 0) return "Display information unavailable";
+        var count = Pluralize(monitorCount, "monitor");
+        if (string.IsNullOrWhiteSpace(primary)) return count;
+        return primary!.Trim() + " \u00B7 " + count;
+    }
+
+    /// <summary>Local 12-hour clock with seconds, for example "1:45:20 PM" (invariant, so tests are deterministic).</summary>
+    public static string FormatLocalTime(DateTimeOffset atLocal) =>
+        atLocal.ToString("h:mm:ss tt", CultureInfo.InvariantCulture);
+
+    /// <summary>e.g. "Monday, 21 December 2026".</summary>
+    public static string FormatLocalDate(DateTimeOffset atLocal) =>
+        atLocal.ToString("dddd, d MMMM yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>The muted "last updated" line shown under the live readings.</summary>
+    public static string FormatUpdated(DateTimeOffset atLocal) =>
+        "Updated " + FormatLocalTime(atLocal);
+
+    private static string Pluralize(int count, string unit) =>
+        count.ToString(CultureInfo.InvariantCulture) + " " + unit + (count == 1 ? string.Empty : "s");
+}
