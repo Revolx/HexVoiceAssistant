@@ -66,6 +66,27 @@ try {
     $scenario = @{
         name = "system-actions"
         sessions = @(
+            (New-Session "settings-windows" ($fan + "open Windows settings")),
+            (New-Session "settings-bluetooth" ($fan + "open Bluetooth settings")),
+            (New-Session "settings-wifi" ($fan + "open Wi-Fi settings")),
+            (New-Session "settings-display" ($fan + "open display settings")),
+            (New-Session "folder-documents" ($fan + "open documents")),
+            (New-Session "folder-recyclebin" ($fan + "open recycle bin")),
+            (New-Session "folder-devicemanager" ($fan + "open device manager")),
+            (New-Session "empty-recycle-cancel" ($fan + "empty recycle bin")),
+            (New-Session "empty-recycle-confirm" ($fan + "empty recycle bin")),
+            (New-Session "hibernate-confirm" ($fan + "hibernate this computer")),
+            (New-Session "info-time" ($fan + "what time is it")),
+            (New-Session "info-date" ($fan + "what's the date")),
+            (New-Session "info-memory" ($fan + "how much memory is free")),
+            (New-Session "info-disk" ($fan + "how much disk space is left")),
+            (New-Session "info-ip" ($fan + "what's my IP address")),
+            (New-Session "info-uptime" ($fan + "how long has my PC been running")),
+            (New-Session "info-battery" ($fan + "battery level")),
+            (New-Session "info-status" ($fan + "system status")),
+            (New-Session "window-maximize-spotify" ($fan + "maximize spotify")),
+            (New-Session "window-snap-spotify-right" ($fan + "snap spotify right")),
+            (New-Session "window-move-active-monitor2" ($fan + "move this window to monitor 2")),
             (New-Session "volume-up" ($fan + "volume up")),
             (New-Session "volume-set" ($fan + "set volume to 30 percent")),
             (New-Session "mute" ($fan + "mute")),
@@ -136,6 +157,9 @@ try {
 
     # Expected confirmation dialogs, in order. Dialog window titles are "<Heading> - Hex Voice Assistant".
     $expectedDialogs = @(
+        @{ title = "Empty Recycle Bin? - Hex Voice Assistant"; button = "Cancel" },
+        @{ title = "Empty Recycle Bin? - Hex Voice Assistant"; button = "Empty Recycle Bin" },
+        @{ title = "Hibernate this PC? - Hex Voice Assistant"; button = "Hibernate" },
         @{ title = "Shut down this PC? - Hex Voice Assistant"; button = "Cancel" },
         @{ title = "Shut down this PC? - Hex Voice Assistant"; button = "Shut down" },
         @{ title = "Restart this PC? - Hex Voice Assistant"; button = "Restart" },
@@ -144,7 +168,9 @@ try {
     )
     $handled = 0
     $seenDialogs = New-Object System.Collections.ArrayList
-    $deadline = (Get-Date).AddSeconds(110)
+    $historySeen = New-Object System.Collections.ArrayList
+    $lastLogLength = -1
+    $deadline = (Get-Date).AddSeconds(200)
     while ((Get-Date) -lt $deadline) {
         if ($handled -lt $expectedDialogs.Count) {
             $want = $expectedDialogs[$handled]
@@ -164,6 +190,16 @@ try {
             }
         }
         $logtext = Read-Log
+        if ($logtext.Length -ne $lastLogLength) {
+            $lastLogLength = $logtext.Length
+            if ($mainH -ne [IntPtr]::Zero) {
+                Start-Sleep -Milliseconds 110
+                try {
+                    $uiTmp = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+                    foreach ($t in @(All-Texts $uiTmp)) { if ($t -and -not $historySeen.Contains($t)) { [void]$historySeen.Add($t) } }
+                } catch { }
+            }
+        }
         if (($handled -eq $expectedDialogs.Count) -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=signOut") -and ($logtext -match "SYSTEM_SIGNOUT")) { break }
         if ($proc.HasExited) { break }
         Start-Sleep -Milliseconds 120
@@ -175,7 +211,40 @@ try {
     Check "all themed confirmations appeared and were clicked in order" ($handled -eq $expectedDialogs.Count) (($seenDialogs | ForEach-Object { $_ }) -join " | ")
     Check "first shut down confirmation was cancelled (no execution)" ($logtext -match "SYSTEM_ACTION_CANCELLED: action=shutdown; reason=user-cancelled") ([regex]::Matches($logtext, "SYSTEM_ACTION_CANCELLED[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
 
-    $dryActions = @("volumeUp", "volumeSet:30", "mute", "mediaNext", "mediaPlayPause", "screenshot", "shutdown", "cancelShutdown", "restart", "sleep", "signOut")
+    $histText = (@($historySeen) -join " | ")
+    Check "settings page dry-run logs present" (($logtext -match "OPEN_SETTINGS_PAGE windows") -and ($logtext -match "OPEN_SETTINGS_PAGE bluetooth") -and ($logtext -match "OPEN_SETTINGS_PAGE wifi") -and ($logtext -match "OPEN_SETTINGS_PAGE display")) ([regex]::Matches($logtext, "OPEN_SETTINGS_PAGE[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 6)
+    Check "common folder/tool dry-run logs present" (($logtext -match "OPEN_SYSTEM_FOLDER documents") -and ($logtext -match "OPEN_SYSTEM_FOLDER recyclebin") -and ($logtext -match "OPEN_SYSTEM_FOLDER devicemanager")) ([regex]::Matches($logtext, "OPEN_SYSTEM_FOLDER[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 5)
+    Check "recycle bin cancel then dry-run confirm (no real shell clear)" (($logtext -match "SYSTEM_ACTION_CANCELLED: action=emptyRecycleBin; reason=user-cancelled") -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=emptyRecycleBin") -and ($logtext -match "EMPTY_RECYCLE_BIN")) ([regex]::Matches($logtext, "(SYSTEM_ACTION_CANCELLED|EMPTY_RECYCLE_BIN)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 4)
+    Check "hibernate dry-run logged after confirmation" (($logtext -match "SYSTEM_ACTION_DRY_RUN: action=hibernate") -and ($logtext -match "SYSTEM_HIBERNATE")) ([regex]::Matches($logtext, "SYSTEM_HIBERNATE[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 2)
+    $infoKinds = @("time", "date", "memory", "disk", "ip", "uptime", "battery", "status")
+    $missingInfo = @($infoKinds | Where-Object { $logtext -notmatch ("SYSTEM_INFO kind=" + [regex]::Escape($_) + "(\r?\n|$)") })
+    Check "system info kinds all logged (kind only)" ($missingInfo.Count -eq 0) ($missingInfo -join ", ")
+    Check "window management dry-run logs present (no real window touched)" (($logtext -match "SYSTEM_ACTION_DRY_RUN: action=windowMaximize") -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=windowSnapRight") -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=windowMoveMonitor:2") -and ($logtext -match "WINDOW_MAXIMIZE Spotify \(running\)") -and ($logtext -match "WINDOW_SNAP_RIGHT Spotify \(running\)")) ([regex]::Matches($logtext, "WINDOW_[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 5)
+
+    $localIps = @()
+    try {
+        foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($nic.OperationalStatus -ne [System.Net.NetworkInformation.OperationalStatus]::Up) { continue }
+            if ($nic.NetworkInterfaceType -eq [System.Net.NetworkInformation.NetworkInterfaceType]::Loopback) { continue }
+            foreach ($ua in $nic.GetIPProperties().UnicastAddresses) {
+                if ($ua.Address.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) { continue }
+                $ip = $ua.Address.ToString()
+                if ($ip -like "169.254.*" -or $ip -eq "127.0.0.1") { continue }
+                if ($localIps -notcontains $ip) { $localIps += $ip }
+            }
+        }
+    } catch { }
+    $leakedIps = @($localIps | Where-Object { $logtext.Contains($_) })
+    Check "IP value is never written to the activity log (kind only)" ($leakedIps.Count -eq 0) (($localIps -join ", ") + " leaked: " + ($leakedIps -join ", "))
+
+    Check "history text shows settings and folder opens" (($histText -like "*Opened Windows settings*") -and ($histText -like "*Opened Bluetooth settings*") -and ($histText -like "*Opened Wi-Fi settings*") -and ($histText -like "*Opened Display settings*") -and ($histText -like "*Opened Documents*") -and ($histText -like "*Opened Recycle Bin*") -and ($histText -like "*Opened Device Manager*")) $histText.Substring(0, [Math]::Min(900, $histText.Length))
+    Check "history text shows recycle-bin and hibernate outcomes" (($histText -like "*Recycle Bin emptied*") -and ($histText -like "*Hibernating*")) $histText.Substring(0, [Math]::Min(700, $histText.Length))
+    Check "history text shows time and date readouts" (($histText -match "It's \d{1,2}:\d{2} (AM|PM)\.") -and ($histText -match "Today is (Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{1,2} [A-Z][a-z]+ \d{4}\.")) $histText.Substring(0, [Math]::Min(900, $histText.Length))
+    Check "history text shows memory and disk readouts" (($histText -match "Memory: \d+\.\d GB free of \d+\.\d GB \(\d+% in use\)\.") -and ($histText -match "(has \d+\.\d GB free of \d+\.\d GB\.|couldn't read the disk space)")) $histText.Substring(0, [Math]::Min(700, $histText.Length))
+    Check "history text shows IP, uptime, battery and status readouts" (($histText -match "Your IP address|I couldn't find a network IP address") -and ($histText -match "This PC has been running for ") -and ($histText -match "Battery is \d+%|No battery is detected\.") -and ($histText -match "This PC is up ")) $histText.Substring(0, [Math]::Min(1100, $histText.Length))
+    Check "history text shows window dry-run outcomes" (($histText -like "*Maximized Spotify (running)*") -and ($histText -like "*Snapped Spotify right*") -and ($histText -like "*Moved the active window to monitor 2 (active)*")) ($histText.Substring(0, [Math]::Min(800, $histText.Length)))
+
+    $dryActions = @("volumeUp", "volumeSet:30", "mute", "mediaNext", "mediaPlayPause", "screenshot", "shutdown", "cancelShutdown", "restart", "sleep", "signOut", "openSettingsPage:windows", "openSettingsPage:bluetooth", "openSettingsPage:wifi", "openSettingsPage:display", "openSystemFolder:documents", "openSystemFolder:recyclebin", "openSystemFolder:devicemanager", "emptyRecycleBin", "hibernate", "windowMaximize", "windowSnapRight", "windowMoveMonitor:2")
     $missingDry = @($dryActions | Where-Object { $logtext -notmatch ("SYSTEM_ACTION_DRY_RUN: action=" + [regex]::Escape($_) + "(\r?\n|$)") })
     Check "dry-run seam logged every system/media/volume/power action (no real injection)" ($missingDry.Count -eq 0) ($missingDry -join ", ")
 
