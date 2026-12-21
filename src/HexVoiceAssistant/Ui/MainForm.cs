@@ -183,8 +183,11 @@ internal sealed partial class MainForm : Form
         {
             var graphics = e.Graphics;
             graphics.Clear(_surface);
-            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-            graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            // Bicubic + high-quality pixel offset keeps text and card edges noticeably crisper than bilinear when the
+            // snapshot is stretched during a drag (still one cheap DrawImage per resize).
+            graphics.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighQuality;
+            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
             graphics.DrawImage(_image, new Rectangle(0, 0, ClientSize.Width, ClientSize.Height));
         }
     }
@@ -871,7 +874,7 @@ internal sealed partial class MainForm : Form
             overlay.Refresh();
             _dragPreviewOverlay = overlay;
             if (timing is not null)
-                UiTiming.Log("drag-snapshot page=on ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + size.Width + " height=" + size.Height);
+                UiTiming.Log("drag-snapshot page=on ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + size.Width + " height=" + size.Height + " scaling=bicubic");
         }
         catch
         {
