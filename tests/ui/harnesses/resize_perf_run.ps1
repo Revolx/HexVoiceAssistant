@@ -240,6 +240,8 @@ try {
     Check "drag: snapshot overlay is shown for the drag and removed on ResizeEnd (balanced on/off)" ($dSnapOn.Count -ge 1 -and @($drag.SnapshotOff).Count -ge 1 -and @($drag.SnapshotOff).Count -eq $dSnapOn.Count) ("on=" + $dSnapOn.Count + " off=" + @($drag.SnapshotOff).Count)
     Check "drag: while the snapshot is up no width-preview relayout storm runs (<= 4 late previews)" ($dSnapOn.Count -ge 1 -and $dPrev.Count -le 4) ("previews=" + $dPrev.Count + " snapshotOn=" + $dSnapOn.Count)
     Check "drag: snapshot capture is quick (max <= 250 ms)" ($dSnapOn.Count -ge 1 -and (Max-Of $dSnapMs) -le 250) ("captureMs=" + (Fmt (Sum-Of $dSnapMs)) + " maxMs=" + (Fmt (Max-Of $dSnapMs)))
+    $dSnapBicubic = @($drag.Lines | Where-Object { $_ -match "drag-snapshot page=on .*scaling=bicubic" }).Count
+    Check "drag: stretched snapshot preview uses high-quality bicubic scaling (sharper text than bilinear)" ($dSnapOn.Count -ge 1 -and $dSnapBicubic -eq $dSnapOn.Count) ("bicubicSnapshots=" + $dSnapBicubic + "/" + $dSnapOn.Count)
     Check "drag: resize-end snapshot removal leaves the real content painted (final layout already accurate)" ($dragFinal -ne $null -and @($drag.SnapshotOff).Count -ge 1 -and [ResizePerfCap]::Rect($hwnd) -eq "-3200,40 1600x1000") ("rect=" + [ResizePerfCap]::Rect($hwnd) + " off=" + @($drag.SnapshotOff).Count)
     Check "drag: no hidden-page prelayout runs while the drag is live" ($dPre.Count -eq 0 -and @($drag.Lines | Where-Object { $_ -match "UI_TIMING prelayout" }).Count -eq 0) ("prelayoutTicks=" + $dPre.Count)
     Check "drag: ResizeEnd flushes the accurate final layout immediately" ($drag.End -ge 1 -and $dragFinal -ne $null) ("resizeEnd=" + $drag.End + " resizeSettle=" + $drag.Settle)
