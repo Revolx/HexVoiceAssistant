@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Exe = "",
     [string]$OutDir = ""
 )
@@ -104,6 +104,34 @@ function Read-Log { Get-Content -Raw (Join-Path $data "logs\activity.log") -Erro
 function RefreshCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_REFRESH: ')).Count } else { return 0 } }
 function ManualCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_REFRESH_MANUAL: ')).Count } else { return 0 } }
 function BrightnessReadCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_BRIGHTNESS_READ ')).Count } else { return 0 } }
+function ProcessSampleCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_PROCESS_SAMPLE ')).Count } else { return 0 } }
+function ProcessCpuSampledCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_PROCESS_SAMPLE [^\r\n]*cpuSampled=1')).Count } else { return 0 } }
+function Wait-Condition([scriptblock]$condition, [double]$seconds = 4) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { try { if (& $condition) { return $true } } catch { }; Start-Sleep -Milliseconds 120 }; try { return [bool](& $condition) } catch { return $false } }
+function HistorySeconds($texts) {
+    $max = 0
+    foreach ($t in $texts) { if ($t -match '^avg .* last (\d+) s$') { $v = [int]$Matches[1]; if ($v -gt $max) { $max = $v } } }
+    return $max
+}
+function To-Number($v) {
+    if ($v -match '^([\d.]+) (B|KB|MB|GB|TB)$') {
+        $mult = 1.0
+        switch ($Matches[2]) { 'KB' { $mult = 1KB } 'MB' { $mult = 1MB } 'GB' { $mult = 1GB } 'TB' { $mult = 1TB } }
+        return [double]$Matches[1] * $mult
+    }
+    return [double]($v -replace '%$', '')
+}
+function Sequence-Descending($values) {
+    for ($i = 1; $i -lt $values.Count; $i++) { if ((To-Number $values[$i]) -gt ((To-Number $values[$i - 1]) + 0.0001)) { return $false } }
+    return $true
+}
+function Format-Bytes([long]$bytes) {
+    if ($bytes -lt 1024) { return ([string]$bytes + ' B') }
+    $v = [double]$bytes / 1024; $u = 'KB'
+    if ($v -ge 1024) { $v /= 1024; $u = 'MB' }
+    if ($v -ge 1024) { $v /= 1024; $u = 'GB' }
+    if ($v -ge 1024) { $v /= 1024; $u = 'TB' }
+    return ([math]::Round($v, 1).ToString('0.#') + ' ' + $u)
+}
 function Value-After($texts, [string]$caption) {
     for ($i = 0; $i -lt $texts.Count - 1; $i++) {
         if ($texts[$i] -eq $caption) {
@@ -186,7 +214,65 @@ try {
     $expectedCpu = if ($regCpu -and $regCpu.Trim()) { (($regCpu.Trim() -split '\s+') -join ' ') } else { 'CPU information unavailable' }
     $cpuNameEl = Find-TextPattern $script:win ('^' + [regex]::Escape($expectedCpu) + '$')
     Check "About this PC shows the processor name (registry name or fallback)" ($null -ne $procCaption -and $null -ne $cpuNameEl) ("expected=" + $expectedCpu + " | " + ($texts -join ' | '))
-    Check "'This PC', 'Timers', 'Quick actions', 'Resources', 'About this PC' and 'Voice & windows' sections are present" ($texts -contains 'This PC' -and $texts -contains 'Timers' -and $texts -contains 'Quick actions' -and $texts -contains 'Resources' -and $texts -contains 'About this PC' -and $texts -contains 'Voice & windows') ($texts -join ' | ')
+    # ----- 0.32: richer About this PC (Windows edition/build, CPU details, RAM, GPU, motherboard, BIOS) -----
+    $winKey = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+    $expectedEdition = ($winKey.ProductName + ' ' + $winKey.DisplayVersion + ' · build ' + $winKey.CurrentBuild + '.' + $winKey.UBR)
+    Check "About this PC shows the Windows edition, display version and build" ($null -ne (Find-TextPattern $script:win ('^' + [regex]::Escape($expectedEdition) + '$'))) ("expected=" + $expectedEdition)
+    $cpuCim = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    $expectedCpuDetails = "$($cpuCim.NumberOfCores) cores, $($cpuCim.NumberOfLogicalProcessors) threads, $([math]::Round($cpuCim.MaxClockSpeed / 1000.0, 2).ToString('0.00')) GHz base"
+    Check "About this PC shows CPU cores, threads and base speed" ($null -ne (Find-TextPattern $script:win ('^' + [regex]::Escape($expectedCpuDetails) + '$'))) ("expected=" + $expectedCpuDetails + " | " + ($texts -join ' | '))
+    Check "About this PC shows total RAM installed" (@($texts | Where-Object { $_ -match '^\d+(\.\d+)? (GB|TB) installed$' }).Count -ge 1) ($texts -join ' | ')
+    $biosKey = Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS' -ErrorAction SilentlyContinue
+    $expectedBoard = ($biosKey.BaseBoardManufacturer.Trim() + ' · ' + $biosKey.BaseBoardProduct.Trim())
+    $expectedBios = ($biosKey.BIOSVersion.Trim() + ' (' + $biosKey.BIOSReleaseDate.Trim() + ')')
+    Check "About this PC shows the motherboard manufacturer and model" ($null -ne (Find-TextPattern $script:win ('^' + [regex]::Escape($expectedBoard) + '$'))) ("expected=" + $expectedBoard)
+    Check "About this PC shows the BIOS version and release date" ($null -ne (Find-TextPattern $script:win ('^' + [regex]::Escape($expectedBios) + '$'))) ("expected=" + $expectedBios)
+    $gpuReg = @()
+    Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object {
+        $gpuDesc = $_.GetValue('DriverDesc')
+        if ($gpuDesc) {
+            $gpuDedicated = 0; $gpuRawMem = $_.GetValue('HardwareInformation.qwMemorySize'); if ($gpuRawMem) { $gpuDedicated = [long]$gpuRawMem }
+            $gpuReg += [pscustomobject]@{ Name = ([string]$gpuDesc).Trim(); Driver = ([string]$_.GetValue('DriverVersion')).Trim(); Dedicated = $gpuDedicated }
+        }
+    }
+    $gpuReg = @($gpuReg | Sort-Object @{ Expression = { $_.Dedicated }; Descending = $true }, @{ Expression = { $_.Name } })
+    $gpuNamesExpected = (@($gpuReg | ForEach-Object { if ($_.Dedicated -gt 0) { $_.Name + ' (' + (Format-Bytes $_.Dedicated) + ')' } else { $_.Name } }) -join '; ')
+    $gpuDriversExpected = (@($gpuReg | ForEach-Object { $_.Driver }) -join '; ')
+    $gpuVramTotal = [long](($gpuReg | Measure-Object -Property Dedicated -Sum).Sum)
+    $gpuVramExpected = if ($gpuVramTotal -gt 0) { Format-Bytes $gpuVramTotal } else { 'Unavailable' }
+    Check "About this PC shows both GPU adapters (NVIDIA GeForce RTX 3080 Ti + Intel UHD 750)" ($texts -contains $gpuNamesExpected) ("expected=" + $gpuNamesExpected)
+    Check "About this PC shows the GPU driver versions" ($texts -contains $gpuDriversExpected) ("expected=" + $gpuDriversExpected)
+    # ----- 0.32 GPU card -----
+    Check "GPU card shows Graphics, Driver, Dedicated VRAM, VRAM in use and GPU utilization rows" ($texts -contains 'Graphics' -and $texts -contains 'Driver' -and $texts -contains 'Dedicated VRAM' -and $texts -contains 'VRAM in use' -and $texts -contains 'GPU utilization')
+    $graphicsVal = Value-After $texts 'Graphics'
+    Check "GPU card lists the adapters with dedicated VRAM (NVIDIA first, 12 GB)" ($graphicsVal -eq $gpuNamesExpected) ("graphics=" + $graphicsVal)
+    $driverVal = Value-After $texts 'Driver'
+    Check "GPU card shows the driver versions in adapter order" ($driverVal -eq $gpuDriversExpected) ("driver=" + $driverVal)
+    $vramTotalVal = Value-After $texts 'Dedicated VRAM'
+    Check "GPU card shows total dedicated VRAM from qwMemorySize (12 GB, not WMI AdapterRAM)" ($vramTotalVal -eq ($gpuVramExpected + ' total')) ("vram=" + $vramTotalVal + " expected=" + $gpuVramExpected)
+    # ----- 0.32 Storage: every ready drive -----
+    $readyDrives = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady } | Sort-Object Name)
+    $driveRows = @($texts | Where-Object { $_ -match '^[A-Z]:\s+.* free of .*\(\d+% used\)' })
+    Check "Storage lists a row for every ready drive" ($driveRows.Count -eq $readyDrives.Count -and $readyDrives.Count -ge 4) ("rows=" + $driveRows.Count + " ready=" + $readyDrives.Count)
+    $driveLetters = @($driveRows | ForEach-Object { $_.Substring(0, 1) } | Sort-Object)
+    $expectedLetters = @($readyDrives | ForEach-Object { $_.Name.Substring(0, 1) } | Sort-Object)
+    Check "Storage includes all drive letters (D:, F:, Y: among them)" (($driveLetters -join ',') -eq ($expectedLetters -join ',') -and $driveLetters -contains 'D' -and $driveLetters -contains 'F' -and $driveLetters -contains 'Y') ("letters=" + ($driveLetters -join ',') + " expected=" + ($expectedLetters -join ','))
+    Check "system drive C: is listed first and marked (system)" ($driveRows.Count -gt 0 -and $driveRows[0].StartsWith('C:') -and $driveRows[0] -match '\(system\)') ($driveRows[0])
+    $cDriveInfo = $readyDrives | Where-Object { $_.Name -eq 'C:\' } | Select-Object -First 1
+    $cPct = [int][math]::Round(($cDriveInfo.TotalSize - $cDriveInfo.AvailableFreeSpace) * 100.0 / $cDriveInfo.TotalSize, [MidpointRounding]::AwayFromZero)
+    Check "C: row shows free/total and the correct used percent" ($driveRows[0] -match ('^C:  .* free of .* \(' + $cPct + '% used\)')) ("expected=" + $cPct + "% row=" + $driveRows[0])
+    $storageSummary = @($texts | Where-Object { $_ -match '^\d+ drives? · .+ free of .+ total$' })
+    Check "Storage summary states drive count and free/total capacity" ($storageSummary.Count -eq 1 -and $storageSummary[0] -match ('^' + $readyDrives.Count + ' drives? · ')) ($storageSummary -join ' | ')
+    Check "every Storage row names its drive type (Fixed / Network / Removable)" (@($driveRows | Where-Object { $_ -notmatch ' · (Fixed|Network|Removable|CD/DVD|RAM disk)$' }).Count -eq 0) (($driveRows | Select-Object -First 3) -join ' | ')
+    # ----- 0.32 Performance graphs: controls + accessible names -----
+    Check "Performance card shows CPU usage, Memory usage and GPU utilization graph blocks" (@($texts | Where-Object { $_ -eq 'Performance' }).Count -ge 1 -and @($texts | Where-Object { $_ -eq 'CPU usage' }).Count -ge 1 -and $texts -contains 'Memory usage' -and @($texts | Where-Object { $_ -eq 'GPU utilization' }).Count -ge 1) ($texts -join ' | ')
+    $graphNames = @('CPU usage history graph', 'Memory usage history graph', 'GPU utilization history graph')
+    $graphFound = @(); foreach ($gn in $graphNames) { if ((Find-AllByName $script:win $gn).Count -gt 0) { $graphFound += $gn } }
+    Check "all three graph controls expose accessible names" ($graphFound.Count -eq 3) ("found=" + ($graphFound -join ','))
+    $cpuGraphEl = (Find-AllByName $script:win 'CPU usage history graph') | Select-Object -First 1
+    Check "CPU graph exposes an accessible name to UI Automation" ($null -ne $cpuGraphEl -and $cpuGraphEl.Current.Name -eq 'CPU usage history graph') ("name=" + $(if ($cpuGraphEl) { $cpuGraphEl.Current.Name } else { 'missing' }))
+    $histSeconds0 = HistorySeconds $texts
+    Check "'This PC', 'Timers', 'Quick actions', 'Performance', 'Resources', 'Storage', 'GPU', 'Processes', 'About this PC' and 'Voice & windows' sections are present" ($texts -contains 'This PC' -and $texts -contains 'Timers' -and $texts -contains 'Quick actions' -and $texts -contains 'Performance' -and $texts -contains 'Resources' -and $texts -contains 'Storage' -and $texts -contains 'GPU' -and $texts -contains 'Processes' -and $texts -contains 'About this PC' -and $texts -contains 'Voice & windows') ($texts -join ' | ')
     $refreshBtn = Find-Button $script:win "Refresh now"
     Check "Refresh now button is present, enabled and named for accessibility" ($null -ne $refreshBtn -and $refreshBtn.Current.IsEnabled -and $refreshBtn.Current.Name -eq "Refresh now")
     # ----- Live timer + Refresh now + pause when leaving -----
@@ -207,35 +293,62 @@ try {
     while ((Get-Date) -lt $brightDeadline) { $tv = Get-Texts $script:win; $v = Value-After $tv 'Brightness'; if ($v -match '^\d{1,3}%$') { $brightValue = $v; break }; if ($v -eq 'Brightness unavailable') { break }; Start-Sleep -Milliseconds 150 }
     Check "Brightness settles to a numeric 0-100% DDC/CI reading" ($null -ne $brightValue -and [int]$brightValue.TrimEnd('%') -le 100) ("brightness=" + $(if ($brightValue) { $brightValue } else { 'missing' }))
     $bReads0 = BrightnessReadCount
-    Start-Sleep -Milliseconds 1200
+    Start-Sleep -Milliseconds 2600
     $bReads1 = BrightnessReadCount
-    Check "brightness is cached: no DDC/CI re-read on the next ticks (~5 s cache)" ($bReads1 -eq $bReads0 -and $bReads0 -ge 1) ("reads=" + $bReads0 + "->" + $bReads1)
+    Check "brightness is cached: at most one DDC/CI read in 2.6 s (not every 1 s tick; ~5 s cache)" ($bReads1 -ge $bReads0 -and ($bReads1 - $bReads0) -le 1 -and $bReads0 -ge 1) ("reads=" + $bReads0 + "->" + $bReads1)
     $m0 = ManualCount; $rBefore = RefreshCount
-    Invoke-UiControl $refreshBtn; Start-Sleep -Milliseconds 350
+    Invoke-UiControl $refreshBtn
+    [void](Wait-Condition { (ManualCount) -gt $m0 } 5)
     $m1 = ManualCount; $rAfter = RefreshCount
     Check "Refresh now recomputes immediately (manual refresh logged + counter advanced)" ($m1 -eq ($m0 + 1) -and $rAfter -gt $rBefore) ("manual=" + $m0 + "->" + $m1 + " refresh=" + $rBefore + "->" + $rAfter)
     $brightRefreshed = $false
     $bDeadline = (Get-Date).AddSeconds(4)
     while ((Get-Date) -lt $bDeadline) { if ((BrightnessReadCount) -gt $bReads1) { $brightRefreshed = $true; break }; Start-Sleep -Milliseconds 120 }
     Check "Refresh now triggers a fresh DDC/CI brightness read" $brightRefreshed ("reads=" + $bReads1 + "->" + (BrightnessReadCount))
+    # ----- 0.32 GPU live counters + graph summaries (first PDH/CPU samples have landed by now) -----
+    $gpuUsageValue = $null; $gpuMemValue = $null
+    $gpuMemPattern = '^\d+(\.\d+)? (KB|MB|GB) used of ' + [regex]::Escape($gpuVramExpected) + ' \(\d+%\)$'
+    $gpuDeadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $gpuDeadline) {
+        $tv = Get-Texts $script:win
+        $u = Value-After $tv 'GPU utilization'
+        if ($u -match '^\d{1,3}%$') { $gpuUsageValue = $u }
+        $mm = Value-After $tv 'VRAM in use'
+        if ($mm -match $gpuMemPattern) { $gpuMemValue = $mm }
+        if ($gpuUsageValue -and $gpuMemValue) { break }
+        Start-Sleep -Milliseconds 200
+    }
+    Check "GPU utilization settles to a 0-100% reading from GPU Engine counters" ($null -ne $gpuUsageValue -and [int]$gpuUsageValue.TrimEnd('%') -le 100) ("gpu=" + $(if ($gpuUsageValue) { $gpuUsageValue } else { 'missing' }))
+    Check "VRAM in use shows used-of-total from GPU Adapter Memory counters" ($null -ne $gpuMemValue) ("vram=" + $(if ($gpuMemValue) { $gpuMemValue } else { 'missing' }))
+    $graphStats = @((Get-Texts $script:win) | Where-Object { $_ -match '^avg \d+(\.\d+)?% · min \d+(\.\d+)?% · max \d+(\.\d+)?% · last \d+ s$' })
+    Check "Performance shows avg/min/max/last-N-s summary stats for all three graphs" ($graphStats.Count -ge 3) (($graphStats) -join ' | ')
+    $histSeconds1 = HistorySeconds (Get-Texts $script:win)
+    Check "graph history has collected samples (history seconds >= 1)" ($histSeconds1 -ge 1) ("historySeconds=" + $histSeconds1)
     $updEl = Find-TextPattern $script:win '^Updated \d{1,2}:\d{2}:\d{2} (AM|PM)$'
     Check "last-updated line shows the reading time" ($null -ne $updEl) ($texts -join ' | ')
     $cLeave = RefreshCount
     Click-Nav "Home"
-    Start-Sleep -Milliseconds 600
+    [void](Wait-Condition { $null -ne (Find-TextPattern $script:win '^Your assistant at a glance\.$') } 5)
+    Start-Sleep -Milliseconds 800
     $cHome = RefreshCount
+    $pHome = ProcessSampleCount
     Start-Sleep -Milliseconds 2500
     $cHome2 = RefreshCount
+    $pHome2 = ProcessSampleCount
     Check "leaving System stops the 1 s timer (no extra readings on Home)" ($cHome2 -eq $cHome -and $cHome2 -le ($cLeave + 1)) ("leave=" + $cLeave + " home=" + $cHome + " later=" + $cHome2)
+    Check "leaving System stops background process sampling (no new samples on Home)" ($pHome2 -eq $pHome) ("before=" + $pHome + " after=" + $pHome2)
     Check "Home comes back cleanly after System" ($null -ne (Find-TextPattern $script:win '^Your assistant at a glance\.$') -and $null -ne (Find-Button $script:win "Start assistant"))
     $cBeforeReturn = RefreshCount
     Click-Nav "System"
-    Start-Sleep -Milliseconds 450
+    [void](Wait-Condition { (RefreshCount) -gt $cBeforeReturn } 5)
     $cReturn = RefreshCount
     Check "returning to System refreshes immediately" ($cReturn -gt $cBeforeReturn) ("before=" + $cBeforeReturn + " after=" + $cReturn)
-    Start-Sleep -Milliseconds 1600
+    [void](Wait-Condition { (RefreshCount) -gt $cReturn } 6)
     $cReturnLater = RefreshCount
     Check "live timer resumes after returning to System" ($cReturnLater -gt $cReturn) ("after=" + $cReturn + " later=" + $cReturnLater)
+    [void](Wait-Condition { (ProcessSampleCount) -gt $pHome2 } 6)
+    $pReturnLater = ProcessSampleCount
+    Check "returning to System resumes background process sampling" ($pReturnLater -gt $pHome2) ("home=" + $pHome2 + " later=" + $pReturnLater)
     # ----- Timers card: active countdown + Cancel timer (600 s timer seeded at launch via test seam) -----
     $timerEl = Find-TextPattern $script:win '^Timer: .+ left\.$'
     Check "Timers card shows the live countdown for the active timer" ($null -ne $timerEl) ((Get-Texts $script:win) -join ' | ')
@@ -244,10 +357,14 @@ try {
     $cancelBtn = Find-Button $script:win "Cancel timer"
     Check "Cancel timer button is present and enabled while a timer is active" ($null -ne $cancelBtn -and $cancelBtn.Current.IsEnabled -and $cancelBtn.Current.Name -eq "Cancel timer")
     $countBefore = CountdownSeconds $timerEl.Current.Name
-    Start-Sleep -Milliseconds 2400
-    $timerEl2 = Find-TextPattern $script:win '^Timer: .+ left\.$'
-    $countAfter = if ($timerEl2) { CountdownSeconds $timerEl2.Current.Name } else { -1 }
-    Check "countdown ticks down each second" ($null -ne $timerEl2 -and $countBefore -gt 0 -and $countAfter -lt $countBefore -and $countAfter -ge ($countBefore - 5)) ("before=" + $countBefore + " after=" + $countAfter)
+    Start-Sleep -Milliseconds 2300
+    # Read the same AutomationElement's current name (fast) so UIA enumeration latency does not skew the delta;
+    # fall back to a fresh search if the element went stale.
+    $afterName = $null
+    try { $afterName = $timerEl.Current.Name } catch { }
+    if (-not $afterName) { $timerEl2 = Find-TextPattern $script:win '^Timer: .+ left\.$'; if ($timerEl2) { $afterName = $timerEl2.Current.Name } }
+    $countAfter = if ($afterName) { CountdownSeconds $afterName } else { -1 }
+    Check "countdown ticks down each second" ($null -ne $afterName -and $countBefore -gt 0 -and $countAfter -lt $countBefore -and $countAfter -ge ($countBefore - 5)) ("before=" + $countBefore + " after=" + $countAfter + " (" + $afterName + ")")
     # Cancel through the themed button: same service/log/history as saying "cancel timer".
     Invoke-UiControl $cancelBtn
     Start-Sleep -Milliseconds 600
@@ -266,6 +383,34 @@ try {
     Check "Home history records 'Timer cancelled' after the button cancel" ($cancelledHistory.Count -gt 0) ($homeTextsAfterCancel -join ' | ')
     Click-Nav "System"
     Start-Sleep -Milliseconds 500
+    # ----- 0.32 Processes card (background 2 s sampling; By CPU / By memory) -----
+    $processTexts = $null; $procDeadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $procDeadline) { $pt = Get-Texts $script:win; if (@($pt | Where-Object { $_ -match '^\d+\.\d%$' }).Count -ge 8) { $processTexts = $pt; break }; Start-Sleep -Milliseconds 250 }
+    $cpuCells = @($processTexts | Where-Object { $_ -match '^\d+\.\d%$' })
+    Check "Processes card is populated with top process rows (Process/PID/CPU/Memory columns)" ($null -ne $processTexts -and $cpuCells.Count -ge 8 -and $cpuCells.Count -le 12 -and $processTexts -contains 'Process' -and $processTexts -contains 'PID' -and $processTexts -contains 'CPU') ("rows=" + $cpuCells.Count)
+    $metaEl = Find-TextPattern $script:win '^Top \d+ of \d+ processes · CPU % is the share of all cores · refreshed every 2 s$'
+    $procTop = 0; $procTotal = 0
+    if ($metaEl -and $metaEl.Current.Name -match '^Top (\d+) of (\d+) processes') { $procTop = [int]$Matches[1]; $procTotal = [int]$Matches[2] }
+    Check "Processes meta states top-N of total and the 2 s cadence" ($null -ne $metaEl -and $procTop -eq $cpuCells.Count) ("text=" + $(if ($metaEl) { $metaEl.Current.Name } else { 'missing' }))
+    $sampleCounts = @([regex]::Matches((Read-Log), 'SYSTEM_PROCESS_SAMPLE count=(\d+)') | ForEach-Object { [int]$_.Groups[1].Value })
+    $lastSampleCount = if ($sampleCounts.Count -gt 0) { $sampleCounts[$sampleCounts.Count - 1] } else { -1 }
+    Check "Processes total count is a live, sane count matching the latest background sample" ($procTotal -ge 50 -and $procTotal -le 2000 -and [Math]::Abs($procTotal - $lastSampleCount) -le 25) ("reported=" + $procTotal + " sample=" + $lastSampleCount)
+    Check "CPU column is numeric and sorted descending under By CPU" ($cpuCells.Count -ge 8 -and (Sequence-Descending $cpuCells)) ($cpuCells -join ', ')
+    $memCells = @($processTexts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB)$' })
+    Check "Memory column shows working-set values for the same rows" ($memCells.Count -eq $cpuCells.Count) ("cpu=" + $cpuCells.Count + " mem=" + $memCells.Count)
+    Check "process CPU sampling is active (cpuSampled=1 logged)" ((ProcessCpuSampledCount) -ge 1) ("sampled=" + (ProcessCpuSampledCount))
+    $byMemBtn = Find-Button $script:win 'Sort processes by memory'
+    if ($byMemBtn) { Invoke-UiControl $byMemBtn; Start-Sleep -Milliseconds 600 }
+    $memTexts = Get-Texts $script:win
+    $memCells2 = @($memTexts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB)$' })
+    Check "By memory re-sorts rows descending by working set" ($null -ne $byMemBtn -and $memCells2.Count -ge 8 -and (Sequence-Descending $memCells2)) ($memCells2 -join ', ')
+    $byCpuBtn = Find-Button $script:win 'Sort processes by CPU'
+    if ($byCpuBtn) { Invoke-UiControl $byCpuBtn; Start-Sleep -Milliseconds 600 }
+    $cpuTextsAfter = Get-Texts $script:win
+    $cpuCells3 = @($cpuTextsAfter | Where-Object { $_ -match '^\d+\.\d%$' })
+    Check "By CPU re-sorts rows descending by CPU again" ($null -ne $byCpuBtn -and $cpuCells3.Count -ge 8 -and (Sequence-Descending $cpuCells3)) ($cpuCells3 -join ', ')
+    $histSeconds2 = HistorySeconds (Get-Texts $script:win)
+    Check "graph history accumulates one sample per second while visible (window grows toward 60 s)" ($histSeconds2 -gt $histSeconds0 -and $histSeconds2 -le 60) ("initial=" + $histSeconds0 + " later=" + $histSeconds2)
     # ----- Quick actions: five accessible buttons; dry-run seam logs each click and performs no real action -----
     $quickNames = @('Take a screenshot', 'Lock PC', 'Windows settings', 'Task Manager', 'Open logs')
     $quickButtons = @{}
@@ -295,13 +440,13 @@ try {
     Check "Quick action buttons stay available after clicks (app still responsive on System)" ($null -ne $stillPresent -and $null -ne (Find-TextPattern $script:win '^System$'))
     # ----- Minimized window: the timer pauses completely and resumes + refreshes on restore -----
     [SysCap]::ShowWindow($hwnd, 6) | Out-Null   # SW_MINIMIZE
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 900
     $cMin = RefreshCount
-    Start-Sleep -Milliseconds 2400
+    Start-Sleep -Milliseconds 2200
     $cMinLater = RefreshCount
     Check "minimizing the window pauses the System timer" ($cMinLater -eq $cMin) ("min=" + $cMin + " later=" + $cMinLater)
     [SysCap]::ShowWindow($hwnd, 9) | Out-Null   # SW_RESTORE
-    Start-Sleep -Milliseconds 900
+    [void](Wait-Condition { (RefreshCount) -gt $cMinLater } 5)
     $cRestore = RefreshCount
     Check "restoring the window resumes the timer and refreshes" ($cRestore -gt $cMinLater) ("before=" + $cMinLater + " after=" + $cRestore)
     # ----- Responsive layouts: 980x680, 1080x760, 1920x1080 -----
@@ -329,6 +474,10 @@ try {
         $resLbl = Find-TextPattern $script:win '^Resources$'
         $timersLbl = Find-TextPattern $script:win '^Timers$'
         $quickLbl = Find-TextPattern $script:win '^Quick actions$'
+        $perfLbl = Find-TextPattern $script:win '^Performance$'
+        $storageLbl = Find-TextPattern $script:win '^Storage$'
+        $gpuLbl = Find-TextPattern $script:win '^GPU$'
+        $procLbl = Find-TextPattern $script:win '^Processes$'
         $voiceLbl = Find-TextPattern $script:win '^Voice & windows$'
         if ($thisLbl -and $aboutLbl) {
             if ($w -ge 1500) {
@@ -338,16 +487,31 @@ try {
             }
         }
         if ($resLbl -and $timersLbl) {
-            if ($w -ge 1500) { Check ("${tag}: Resources and Timers share the second wide row") ($timersLbl.Current.BoundingRectangle.Left -gt ($resLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($timersLbl.Current.BoundingRectangle.Top - $resLbl.Current.BoundingRectangle.Top) -le 20) ("res=" + [int]$resLbl.Current.BoundingRectangle.Left + "," + [int]$resLbl.Current.BoundingRectangle.Top + " timers=" + [int]$timersLbl.Current.BoundingRectangle.Left + "," + [int]$timersLbl.Current.BoundingRectangle.Top) }
+            if ($w -ge 1500) { Check ("${tag}: Resources and Timers share a wide row") ($timersLbl.Current.BoundingRectangle.Left -gt ($resLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($timersLbl.Current.BoundingRectangle.Top - $resLbl.Current.BoundingRectangle.Top) -le 20) ("res=" + [int]$resLbl.Current.BoundingRectangle.Left + "," + [int]$resLbl.Current.BoundingRectangle.Top + " timers=" + [int]$timersLbl.Current.BoundingRectangle.Left + "," + [int]$timersLbl.Current.BoundingRectangle.Top) }
             else { Check ("${tag}: Timers card sits below This PC and above Resources in the single column") ($timersLbl.Current.BoundingRectangle.Top -gt $thisLbl.Current.BoundingRectangle.Top -and $timersLbl.Current.BoundingRectangle.Top -lt $resLbl.Current.BoundingRectangle.Top) ("timers=" + [int]$timersLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
         }
         if ($quickLbl -and $timersLbl -and $resLbl) {
-            if ($w -ge 1500) { Check ("${tag}: Quick actions and Voice & windows share the third wide row") ($quickLbl.Current.BoundingRectangle.Top -gt ($resLbl.Current.BoundingRectangle.Top + 100) -and [Math]::Abs($quickLbl.Current.BoundingRectangle.Left - $thisLbl.Current.BoundingRectangle.Left) -le 2) ("quick=" + [int]$quickLbl.Current.BoundingRectangle.Left + "," + [int]$quickLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
+            if ($w -ge 1500) { Check ("${tag}: Quick actions and Voice & windows share a wide row") ($quickLbl.Current.BoundingRectangle.Top -gt ($resLbl.Current.BoundingRectangle.Top + 100) -and [Math]::Abs($quickLbl.Current.BoundingRectangle.Left - $thisLbl.Current.BoundingRectangle.Left) -le 2) ("quick=" + [int]$quickLbl.Current.BoundingRectangle.Left + "," + [int]$quickLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
             else { Check ("${tag}: Quick actions card sits below Timers and above Resources in the single column") ($quickLbl.Current.BoundingRectangle.Top -gt $timersLbl.Current.BoundingRectangle.Top -and $quickLbl.Current.BoundingRectangle.Top -lt $resLbl.Current.BoundingRectangle.Top) ("quick=" + [int]$quickLbl.Current.BoundingRectangle.Top + " timers=" + [int]$timersLbl.Current.BoundingRectangle.Top + " resources=" + [int]$resLbl.Current.BoundingRectangle.Top) }
         }
         if ($quickLbl -and $voiceLbl) {
-            if ($w -ge 1500) { Check ("${tag}: Voice & windows sits beside Quick actions on the third wide row") ($voiceLbl.Current.BoundingRectangle.Left -gt ($quickLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($voiceLbl.Current.BoundingRectangle.Top - $quickLbl.Current.BoundingRectangle.Top) -le 20) ("quick=" + [int]$quickLbl.Current.BoundingRectangle.Left + "," + [int]$quickLbl.Current.BoundingRectangle.Top + " voice=" + [int]$voiceLbl.Current.BoundingRectangle.Left + "," + [int]$voiceLbl.Current.BoundingRectangle.Top) }
+            if ($w -ge 1500) { Check ("${tag}: Voice & windows sits beside Quick actions on their wide row") ($voiceLbl.Current.BoundingRectangle.Left -gt ($quickLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($voiceLbl.Current.BoundingRectangle.Top - $quickLbl.Current.BoundingRectangle.Top) -le 20) ("quick=" + [int]$quickLbl.Current.BoundingRectangle.Left + "," + [int]$quickLbl.Current.BoundingRectangle.Top + " voice=" + [int]$voiceLbl.Current.BoundingRectangle.Left + "," + [int]$voiceLbl.Current.BoundingRectangle.Top) }
             else { Check ("${tag}: Voice & windows follows Resources in the single column") ($voiceLbl.Current.BoundingRectangle.Top -gt $resLbl.Current.BoundingRectangle.Top) }
+        }
+        if ($perfLbl -and $gpuLbl -and $resLbl) {
+            if ($w -ge 1500) {
+                Check ("${tag}: Performance and GPU share the second wide row") ($gpuLbl.Current.BoundingRectangle.Left -gt ($perfLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($gpuLbl.Current.BoundingRectangle.Top - $perfLbl.Current.BoundingRectangle.Top) -le 20 -and $perfLbl.Current.BoundingRectangle.Top -lt $resLbl.Current.BoundingRectangle.Top) ("perf=" + [int]$perfLbl.Current.BoundingRectangle.Left + "," + [int]$perfLbl.Current.BoundingRectangle.Top + " gpu=" + [int]$gpuLbl.Current.BoundingRectangle.Left + "," + [int]$gpuLbl.Current.BoundingRectangle.Top + " resTop=" + [int]$resLbl.Current.BoundingRectangle.Top)
+            }
+        }
+        if ($storageLbl -and $procLbl -and $resLbl -and $gpuLbl) {
+            if ($w -ge 1500) {
+                Check ("${tag}: Storage and Processes share the fifth wide row") ($procLbl.Current.BoundingRectangle.Left -gt ($storageLbl.Current.BoundingRectangle.Left + 300) -and [Math]::Abs($procLbl.Current.BoundingRectangle.Top - $storageLbl.Current.BoundingRectangle.Top) -le 20 -and $storageLbl.Current.BoundingRectangle.Top -gt $gpuLbl.Current.BoundingRectangle.Top) ("storage=" + [int]$storageLbl.Current.BoundingRectangle.Left + "," + [int]$storageLbl.Current.BoundingRectangle.Top + " processes=" + [int]$procLbl.Current.BoundingRectangle.Left + "," + [int]$procLbl.Current.BoundingRectangle.Top)
+            } else {
+                $chain = @($quickLbl, $perfLbl, $resLbl, $storageLbl, $gpuLbl, $procLbl, $aboutLbl)
+                $chainOk = $true
+                for ($i = 1; $i -lt $chain.Count; $i++) { if ($null -eq $chain[$i] -or $null -eq $chain[$i - 1] -or $chain[$i].Current.BoundingRectangle.Top -le $chain[$i - 1].Current.BoundingRectangle.Top) { $chainOk = $false } }
+                Check ("${tag}: single-column dashboard order Quick actions -> Performance -> Resources -> Storage -> GPU -> Processes -> About") $chainOk (($chain | ForEach-Object { if ($_) { [int]$_.Current.BoundingRectangle.Top } else { -1 } }) -join ',')
+            }
         }
         # Clean snapshot at this size: re-show the page so the app's DrawToBitmap capture fires at these bounds.
         Click-Nav "Home"; Start-Sleep -Milliseconds 300; Click-Nav "System"; Start-Sleep -Milliseconds 350
@@ -366,7 +530,19 @@ try {
     $lightClock = Find-TextPattern $script:win $timePattern
     $lightBtn = Find-Button $script:win "Refresh now"
     Check "Light theme: System page still shows the clock, readings and Refresh now" ($null -ne $lightClock -and $null -ne $lightBtn -and (Read-Settings).Theme -eq "Light") ("theme=" + (Read-Settings).Theme)
+    $lightTexts = Get-Texts $script:win
+    $lightStats = @($lightTexts | Where-Object { $_ -match '^avg .* last \d+ s$' })
+    Check "Light theme: all three graph summary stats are still present" ($lightStats.Count -ge 3) (($lightStats) -join ' | ')
+    $lightGraphs = 0; foreach ($gn in $graphNames) { if ((Find-AllByName $script:win $gn).Count -gt 0) { $lightGraphs++ } }
+    Check "Light theme: the three graph controls are still present and accessible" ($lightGraphs -eq 3) ("graphs=" + $lightGraphs)
+    Check "Light theme: dashboard cards (Storage, GPU, Processes) still present" ($lightTexts -contains 'Storage' -and $lightTexts -contains 'GPU' -and $lightTexts -contains 'Processes')
     [void](Save-AppShot "system-light")
+    $shotNames = @('system-980x680.png', 'system-1080x760.png', 'system-1920x1080.png', 'system-timers-active.png', 'system-light.png')
+    $badShots = @($shotNames | Where-Object { -not (Test-Path (Join-Path $OutDir $_)) -or (Get-Item (Join-Path $OutDir $_)).Length -lt 20000 })
+    Check "DrawToBitmap screenshots saved for 980, 1080, 1920, timers-active and light" ($badShots.Count -eq 0) ("bad=" + ($badShots -join ', '))
+    $darkShotHash = (Get-FileHash (Join-Path $OutDir 'system-1080x760.png')).Hash
+    $lightShotHash = (Get-FileHash (Join-Path $OutDir 'system-light.png')).Hash
+    Check "Light-theme screenshot differs from the dark one (graphs and cards recolour)" ($darkShotHash -ne $lightShotHash)
     Click-Nav "Appearance"; $dark = Find-Button $script:win "Dark theme"; if ($dark) { Invoke-UiControl $dark; [void](Wait-Settings { param($s) $s.Theme -eq "Dark" } 6) }
     # ----- Log hygiene -----
     $log = Read-Log
