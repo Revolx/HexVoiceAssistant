@@ -102,6 +102,38 @@ public static class SystemMetrics
         return primary!.Trim() + " \u00B7 " + count;
     }
 
+    /// <summary>
+    /// Aggregate CPU busy percentage from GetSystemTimes deltas. Kernel time includes idle time, so busy is
+    /// (kernel + user - idle). Returns null when the deltas are negative (counter reset/stale), empty, or non-finite;
+    /// the result is clamped to 0..100 and rounded half away from zero (e.g. 12.5 -> 13).
+    /// </summary>
+    public static int? CpuUsageFromDeltas(long idleDelta, long kernelDelta, long userDelta)
+    {
+        if (idleDelta < 0 || kernelDelta < 0 || userDelta < 0) return null;
+        var total = kernelDelta + userDelta;
+        if (total <= 0) return null;
+        var busy = total - idleDelta;
+        var percent = busy * 100.0 / total;
+        if (double.IsNaN(percent) || double.IsInfinity(percent)) return null;
+        return (int)Math.Round(Math.Clamp(percent, 0.0, 100.0), MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>"12%" for a reading, "Measuring..." for the first sample (no delta yet), or "CPU usage unavailable".</summary>
+    public static string FormatCpuUsage(int? percent, bool available = true)
+    {
+        if (!available) return "CPU usage unavailable";
+        if (percent is null) return "Measuring...";
+        return Math.Clamp(percent.Value, 0, 100).ToString(CultureInfo.InvariantCulture) + "%";
+    }
+
+    /// <summary>Trims/collapses the registry CPU name, with a readable fallback when it is missing.</summary>
+    public static string FormatCpuName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "CPU information unavailable";
+        var collapsed = string.Join(' ', raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Trim();
+        return collapsed.Length == 0 ? "CPU information unavailable" : collapsed;
+    }
+
     /// <summary>Local 12-hour clock with seconds, for example "1:45:20 PM" (invariant, so tests are deterministic).</summary>
     public static string FormatLocalTime(DateTimeOffset atLocal) =>
         atLocal.ToString("h:mm:ss tt", CultureInfo.InvariantCulture);

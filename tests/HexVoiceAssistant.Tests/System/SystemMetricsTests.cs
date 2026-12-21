@@ -167,5 +167,107 @@ public class SystemMetricsTests
         Assert.Equal("No network address", SystemMetrics.FormatNetwork(snapshot.IPv4Addresses));
         Assert.Equal("No battery detected", SystemMetrics.FormatBattery(snapshot.BatteryPresent, snapshot.BatteryPercent, snapshot.BatteryOnAc));
         Assert.Equal("2560 × 1440 · 1 monitor", SystemMetrics.FormatDisplay(snapshot.MonitorCount, snapshot.PrimaryDisplay));
+        // 0.30 additions default to "not sampled yet" + the CPU-name fallback so the old snapshot stays valid.
+        Assert.Null(snapshot.CpuUsagePercent);
+        Assert.True(snapshot.CpuAvailable);
+        Assert.Equal("Measuring...", SystemMetrics.FormatCpuUsage(snapshot.CpuUsagePercent, snapshot.CpuAvailable));
+        Assert.Equal("CPU information unavailable", SystemMetrics.FormatCpuName(snapshot.CpuName));
+    }
+
+    // ------------------------------------------------------------------ CPU load / CPU name (0.30)
+
+    [Theory]
+    [InlineData(88, 100, 0, 12)]       // kernel includes idle: (100 - 88) / 100 = 12%
+    [InlineData(50, 60, 0, 17)]        // 10 / 60 = 16.67% -> 17
+    [InlineData(2, 3, 0, 33)]          // 1 / 3 = 33.33% -> 33
+    [InlineData(1, 3, 0, 67)]          // 2 / 3 = 66.67% -> 67
+    [InlineData(175, 200, 0, 13)]      // 25 / 200 = 12.5% -> 13 (half away from zero)
+    [InlineData(100, 100, 0, 0)]       // all idle
+    [InlineData(0, 50, 50, 100)]       // all busy
+    [InlineData(10, 12, 8, 50)]        // user time counts as busy: total 20, busy 10
+    public void CpuUsageFromDeltas_ComputesBusyPercentFromKernelUserAndIdleDeltas(long idle, long kernel, long user, int expected)
+    {
+        Assert.Equal(expected, SystemMetrics.CpuUsageFromDeltas(idle, kernel, user));
+    }
+
+    [Fact]
+    public void CpuUsageFromDeltas_ClampsOutOfRangeAndStaysSilentOnBadDeltas()
+    {
+        // More idle than total (clock skew / inconsistent counters) clamps to 0 rather than going negative.
+        Assert.Equal(0, SystemMetrics.CpuUsageFromDeltas(120, 100, 0));
+        // All busy is exactly 100% (busy can never exceed total with valid counters).
+        Assert.Equal(100, SystemMetrics.CpuUsageFromDeltas(0, 20, 20));
+        // Counter reset / wrapped counters: no bogus reading.
+        Assert.Null(SystemMetrics.CpuUsageFromDeltas(-1, 100, 0));
+        Assert.Null(SystemMetrics.CpuUsageFromDeltas(10, -2, 0));
+        Assert.Null(SystemMetrics.CpuUsageFromDeltas(10, 100, -1));
+        // No elapsed time at all: no reading (first sample is "Measuring...").
+        Assert.Null(SystemMetrics.CpuUsageFromDeltas(0, 0, 0));
+    }
+
+    [Theory]
+    [InlineData(null, true, "Measuring...")]
+    [InlineData(12, true, "12%")]
+    [InlineData(0, true, "0%")]
+    [InlineData(100, true, "100%")]
+    [InlineData(150, true, "100%")]
+    [InlineData(-7, true, "0%")]
+    [InlineData(null, false, "CPU usage unavailable")]
+    [InlineData(12, false, "CPU usage unavailable")]
+    public void FormatCpuUsage_ShowsMeasuringUnavailableOrClampedPercent(int? percent, bool available, string expected)
+    {
+        Assert.Equal(expected, SystemMetrics.FormatCpuUsage(percent, available));
+    }
+
+    [Fact]
+    public void FormatCpuUsage_DefaultsToAvailable()
+    {
+        Assert.Equal("Measuring...", SystemMetrics.FormatCpuUsage(null));
+        Assert.Equal("7%", SystemMetrics.FormatCpuUsage(7));
+    }
+
+    [Theory]
+    [InlineData(null, "CPU information unavailable")]
+    [InlineData("", "CPU information unavailable")]
+    [InlineData("   ", "CPU information unavailable")]
+    [InlineData("AMD Ryzen 7 5800X 8-Core Processor", "AMD Ryzen 7 5800X 8-Core Processor")]
+    [InlineData("  AMD Ryzen 7 5800X 8-Core Processor  ", "AMD Ryzen 7 5800X 8-Core Processor")]
+    [InlineData("Intel(R)  Core(TM) i7\t\t8700  CPU @ 3.20GHz", "Intel(R) Core(TM) i7 8700 CPU @ 3.20GHz")]
+    [InlineData("Apple M2\r\n", "Apple M2")]
+    public void FormatCpuName_TrimsCollapsesWhitespaceAndFallsBack(string? raw, string expected)
+    {
+        Assert.Equal(expected, SystemMetrics.FormatCpuName(raw));
+    }
+
+    [Fact]
+    public void SnapshotWithCpuFields_FormatsUsageAndName() 
+    {
+        var snapshot = new SystemPageSnapshot(
+            CapturedAtLocal: At,
+            Uptime: TimeSpan.FromHours(1),
+            MemoryUsedBytes: 0,
+            MemoryTotalBytes: 0,
+            DriveName: "",
+            DriveReady: false,
+            DriveFreeBytes: 0,
+            DriveTotalBytes: 0,
+            IPv4Addresses: Array.Empty<string>(),
+            BatteryPresent: false,
+            BatteryPercent: null,
+            BatteryOnAc: false,
+            ComputerName: "DESKTOP-TEST",
+            OperatingSystem: "Windows",
+            Architecture: "X64",
+            RuntimeVersion: ".NET 8.0.0",
+            AppVersion: "0.30.0",
+            MonitorCount: 0,
+            PrimaryDisplay: "",
+            CpuUsagePercent: 23,
+            CpuName: "  AMD Ryzen 7 5800X 8-Core Processor ",
+            CpuAvailable: true);
+
+        Assert.Equal("23%", SystemMetrics.FormatCpuUsage(snapshot.CpuUsagePercent, snapshot.CpuAvailable));
+        Assert.Equal("AMD Ryzen 7 5800X 8-Core Processor", SystemMetrics.FormatCpuName(snapshot.CpuName));
     }
 }
+
