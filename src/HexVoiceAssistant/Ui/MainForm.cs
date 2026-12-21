@@ -2040,6 +2040,7 @@ internal sealed partial class MainForm : Form
         page.Controls.Add(BuildMicrophoneCard());
         page.Controls.Add(BuildSilenceGraceCard());
         page.Controls.Add(BuildFloatingBubbleCard());
+        page.Controls.Add(BuildScreenshotSettingsCard());
         page.Controls.Add(behavior);
 
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };

@@ -43,6 +43,8 @@ internal interface ISystemActions
     string? SaveScreenshotAllMonitors();
     string? SaveScreenshotOfScreen(int screenIndex);
     bool CopyScreenshotToClipboard();
+    bool CopyScreenshotOfScreenToClipboard(int screenIndex);
+    bool CopyAllMonitorsScreenshotToClipboard();
     bool LaunchShareXRegion(string path, out string? error);
 }
 
@@ -458,32 +460,71 @@ internal sealed class SystemActions : ISystemActions
         try
         {
             using var bitmap = CaptureScreenshotBitmap(allMonitors: false);
-            if (bitmap is null) return false;
-            var copied = false;
-            var thread = new Thread(() =>
-            {
-                for (var attempt = 0; attempt < 4 && !copied; attempt++)
-                {
-                    try
-                    {
-                        Clipboard.SetImage(bitmap);
-                        copied = true;
-                    }
-                    catch (Exception ex) when (ex is ExternalException or ThreadStateException or ArgumentException)
-                    {
-                        Thread.Sleep(100);
-                    }
-                }
-            });
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.IsBackground = true;
-            thread.Start();
-            if (!thread.Join(4000)) return false;
-            return copied;
+            return CopyBitmapToClipboard(bitmap);
         }
         catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or Win32Exception or ThreadStateException)
         {
             return false;
         }
+    }
+
+    /// <summary>Prompt "copy to clipboard": a specific screen's bounds on the clipboard; never saves a file.</summary>
+    public bool CopyScreenshotOfScreenToClipboard(int screenIndex)
+    {
+        try
+        {
+            var screens = Screen.AllScreens;
+            if (screenIndex < 0 || screenIndex >= screens.Length) return false;
+            var bounds = screens[screenIndex].Bounds;
+            if (bounds.Width <= 0 || bounds.Height <= 0) return false;
+            using var bitmap = CaptureScreenshotBounds(bounds);
+            return CopyBitmapToClipboard(bitmap);
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or Win32Exception or ThreadStateException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Prompt "copy to clipboard" for All monitors: whole virtual desktop on the clipboard; never saves a file.</summary>
+    public bool CopyAllMonitorsScreenshotToClipboard()
+    {
+        try
+        {
+            var bounds = SystemInformation.VirtualScreen;
+            if (bounds.Width <= 0 || bounds.Height <= 0) return false;
+            using var bitmap = CaptureScreenshotBounds(bounds);
+            return CopyBitmapToClipboard(bitmap);
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or Win32Exception or ThreadStateException)
+        {
+            return false;
+        }
+    }
+
+    private static bool CopyBitmapToClipboard(Bitmap? bitmap)
+    {
+        if (bitmap is null) return false;
+        var copied = false;
+        var thread = new Thread(() =>
+        {
+            for (var attempt = 0; attempt < 4 && !copied; attempt++)
+            {
+                try
+                {
+                    Clipboard.SetImage(bitmap);
+                    copied = true;
+                }
+                catch (Exception ex) when (ex is ExternalException or ThreadStateException or ArgumentException)
+                {
+                    Thread.Sleep(100);
+                }
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        if (!thread.Join(4000)) return false;
+        return copied;
     }
 }

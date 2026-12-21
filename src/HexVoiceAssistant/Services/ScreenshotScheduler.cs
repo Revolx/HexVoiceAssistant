@@ -20,6 +20,7 @@ internal static class ScreenshotScheduler
     private static Action<string>? _logWarn;
     private static Action<string, bool, string?>? _record;
     private static Func<string?>? _capture;
+    private static Action? _fireAction;
 
     static ScreenshotScheduler()
     {
@@ -39,7 +40,8 @@ internal static class ScreenshotScheduler
         Action<string> logInfo,
         Action<string> logWarn,
         Func<string?> capture,
-        Action<string, bool, string?>? record = null)
+        Action<string, bool, string?>? record = null,
+        Action? fireAction = null)
     {
         lock (Sync)
         {
@@ -53,6 +55,7 @@ internal static class ScreenshotScheduler
             _logWarn = logWarn;
             _capture = capture;
             _record = record;
+            _fireAction = fireAction;
 
             _timer ??= new System.Threading.Timer(OnTimer, null, Timeout.Infinite, Timeout.Infinite);
             _timer.Change(Timeout.Infinite, Timeout.Infinite); // cancel any previous pending timer first
@@ -77,6 +80,7 @@ internal static class ScreenshotScheduler
             _capture = null;
             _notify = null;
             _record = null;
+            _fireAction = null;
             _timer?.Change(Timeout.Infinite, Timeout.Infinite);
             try { logInfo("SCREENSHOT_SCHEDULED_CANCELLED"); } catch { }
             return true;
@@ -90,6 +94,7 @@ internal static class ScreenshotScheduler
         Action<string>? logWarn = null;
         Action<string, bool, string?>? record = null;
         Func<string?>? capture = null;
+        Action? fireAction = null;
         TimeSpan delay;
         lock (Sync)
         {
@@ -102,13 +107,27 @@ internal static class ScreenshotScheduler
             logWarn = _logWarn;
             record = _record;
             capture = _capture;
+            fireAction = _fireAction;
             _capture = null;
             _notify = null;
             _record = null;
+            _fireAction = null;
             _timer?.Change(Timeout.Infinite, Timeout.Infinite);
         }
 
         try { logInfo?.Invoke("SCREENSHOT_TIMER_FIRED seconds=" + (int)Math.Round(delay.TotalSeconds)); } catch { }
+        if (fireAction is not null)
+        {
+            // 0.33: ShareX-provider delayed screenshot — the executor's fire action does its own logging/notifications.
+            try { fireAction(); }
+            catch (Exception ex)
+            {
+                try { logWarn?.Invoke("SCREENSHOT_SCHEDULED_FAILED: " + ex.Message); } catch { }
+                try { notify?.Invoke("I couldn't take the scheduled screenshot."); } catch { }
+                try { record?.Invoke("Scheduled screenshot failed", false, ex.Message); } catch { }
+            }
+            return;
+        }
         try
         {
             var path = capture?.Invoke();
@@ -144,6 +163,7 @@ internal static class ScreenshotScheduler
             _capture = null;
             _notify = null;
             _record = null;
+            _fireAction = null;
             try { _timer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
             try { _timer?.Dispose(); } catch { }
             _timer = null;

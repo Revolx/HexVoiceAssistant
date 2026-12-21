@@ -143,6 +143,7 @@ try {
     $handledPrompts = 0
     $firstPromptButtons = @()
     $firstPromptText = ""
+    $copyCheckSeen = $false; $copyDefaultOff = $false; $copyToggleOn = $false; $copyToggleOff = $false
     $historySeen = New-Object System.Collections.ArrayList
     $lastLogLength = -1
     $promptTitle = "Take a screenshot - Hex Voice Assistant"
@@ -159,6 +160,23 @@ try {
                         $firstPromptButtons = @()
                         for ($i = 0; $i -lt $btns.Count; $i++) { $firstPromptButtons += $btns[$i].Current.Name }
                         $firstPromptText = (@(All-Texts $dlg) -join " | ")
+                        # 0.33: themed "Copy to clipboard instead of saving" checkbox (default off; toggles).
+                        $cbCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+                        $cbs = $dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cbCond)
+                        for ($i = 0; $i -lt $cbs.Count; $i++) {
+                            if ($cbs[$i].Current.Name -eq "Copy to clipboard instead of saving") {
+                                $copyCheckSeen = $true
+                                try {
+                                    $tp = $cbs[$i].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+                                    $copyDefaultOff = ($tp.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off)
+                                    $tp.Toggle(); Start-Sleep -Milliseconds 120
+                                    $copyToggleOn = ($tp.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On)
+                                    $tp.Toggle(); Start-Sleep -Milliseconds 120
+                                    $copyToggleOff = ($tp.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off)
+                                } catch { $copyCheckSeen = $false }
+                                break
+                            }
+                        }
                     }
                     $want = $promptActions[$handledPrompts]
                     $btn = $null
@@ -207,6 +225,7 @@ try {
     $missingButtons = @($expectedButtons | Where-Object { $firstPromptButtons -notcontains $_ })
     Check "prompt shows one button per screen + All monitors + ShareX + Cancel" (($missingButtons.Count -eq 0) -and ($firstPromptButtons.Count -eq $expectedButtons.Count)) ("buttons=" + ($firstPromptButtons -join " | ") + " missing=" + ($missingButtons -join ", "))
     Check "prompt text asks what to capture" ($firstPromptText -like "*What should I capture?*") $firstPromptText
+    Check "prompt has Copy to clipboard instead of saving checkbox (default off, toggles on/off)" ($copyCheckSeen -and $copyDefaultOff -and $copyToggleOn -and $copyToggleOff) ("seen=" + $copyCheckSeen + " defaultOff=" + $copyDefaultOff + " on=" + $copyToggleOn + " off=" + $copyToggleOff)
 
     $noFailures = ($logtext -notmatch "SYSTEM_ACTION_FAILED") -and ($logtext -notmatch "SHAREX_SCREENSHOT_FAILED")
     Check "no system action / ShareX failures logged" $noFailures ([regex]::Matches($logtext, "(SYSTEM_ACTION_FAILED|SHAREX_SCREENSHOT_FAILED)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 4)
@@ -259,6 +278,141 @@ try {
 
     Check "history text shows saved/cancelled/ShareX outcomes" (($histText -like "*Screenshot saved*") -and ($histText -like "*Screenshot saved (all monitors)*") -and ($histText -like "*Opening ShareX*") -and ($histText -like "*Screenshot cancelled*")) $histText.Substring(0, [Math]::Min(1100, $histText.Length))
     Check "source logs show no prompt/dry-run bypass for immediate actions" (($logtext -notmatch "SCREENSHOT_DRY_RUN") -and ($logtext -notmatch "SYSTEM_ACTION_DRY_RUN")) "unexpected dry-run logs"
+
+    # ----- 0.33 Settings -> Screenshots card (order, tool pills, Ask toggle, immediate persistence) -----
+    function Find-MainElement([string]$name, [string]$wantType = "") {
+        if ($mainH -eq [IntPtr]::Zero) { return $null }
+        $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+        $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+        $els = $ui.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+        for ($i = 0; $i -lt $els.Count; $i++) {
+            if ($wantType -eq "" -or $els[$i].Current.ControlType.ProgrammaticName -eq ("ControlType." + $wantType)) { return $els[$i] }
+        }
+        return $null
+    }
+    $settingsPath = Join-Path $data "app-settings.json"
+    $settingsNav = Find-MainElement "Settings" "Button"
+    Check "Settings navigation button available for the Screenshots card checks" ($null -ne $settingsNav)
+    if ($settingsNav) { Invoke-UiControl $settingsNav }
+    Start-Sleep -Milliseconds 900
+    $shotsEl = Find-MainElement "Choose how Hex takes screenshots. These preferences are saved for this Windows user."
+    $bubbleEl = Find-MainElement "What appears on screen when a command is triggered."
+    $startupEl = Find-MainElement "Startup & behavior"
+    Check "0.33 Settings orders Screenshots after Floating bubble and before Startup & behavior" (($null -ne $shotsEl) -and ($null -ne $bubbleEl) -and ($null -ne $startupEl) -and ($bubbleEl.Current.BoundingRectangle.Top -lt $shotsEl.Current.BoundingRectangle.Top) -and ($shotsEl.Current.BoundingRectangle.Top -lt $startupEl.Current.BoundingRectangle.Top)) ("bubble=" + $(if ($bubbleEl) { $bubbleEl.Current.BoundingRectangle.Top } else { "missing" }) + " shots=" + $(if ($shotsEl) { $shotsEl.Current.BoundingRectangle.Top } else { "missing" }) + " startup=" + $(if ($startupEl) { $startupEl.Current.BoundingRectangle.Top } else { "missing" }))
+
+    $builtInEl = Find-MainElement "Screenshot tool Built-in" "Button"
+    $sharexEl = Find-MainElement "Screenshot tool ShareX" "Button"
+    $askEl = Find-MainElement "Ask what to capture" "CheckBox"
+    $uiTexts = @()
+    try { $uiTexts = @(All-Texts ([System.Windows.Automation.AutomationElement]::FromHandle($mainH))) } catch { }
+    $detectedText = @($uiTexts | Where-Object { $_ -like ("ShareX detected: " + $fakeShareX + "*") }).Count -ge 1
+    $askOnDefault = $false
+    if ($askEl) { try { $askPatternDefault = $askEl.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); $askOnDefault = ($askPatternDefault.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) -and $askEl.Current.IsEnabled } catch { } }
+    Check "Settings Screenshots card shows Built-in/ShareX pills, Ask toggle (on + enabled), selected Built-in and fake ShareX detection" (($null -ne $builtInEl) -and ($null -ne $sharexEl) -and ($null -ne $askEl) -and ($null -ne (Find-MainElement "Current screenshot tool: Built-in")) -and $askOnDefault -and $detectedText) ("builtIn=" + ($null -ne $builtInEl) + " sharex=" + ($null -ne $sharexEl) + " ask=" + ($null -ne $askEl) + " askOn=" + $askOnDefault + " detected=" + $detectedText)
+
+    if ($sharexEl) { Invoke-UiControl $sharexEl }
+    Start-Sleep -Milliseconds 800
+    $savedShareX = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    $askAfterShareX = Find-MainElement "Ask what to capture" "CheckBox"
+    $askDisabledForShareX = ($null -ne $askAfterShareX) -and (-not $askAfterShareX.Current.IsEnabled)
+    Check "choosing ShareX saves immediately and disables Ask what to capture" (($savedShareX.ScreenshotTool -eq "ShareX") -and ($savedShareX.ScreenshotAskWhatToCapture -eq $true) -and ($null -ne (Find-MainElement "Current screenshot tool: ShareX")) -and $askDisabledForShareX) ("tool=" + $savedShareX.ScreenshotTool + " ask=" + $savedShareX.ScreenshotAskWhatToCapture + " disabled=" + $askDisabledForShareX)
+
+    $builtIn2 = Find-MainElement "Screenshot tool Built-in" "Button"
+    if ($builtIn2) { Invoke-UiControl $builtIn2 }
+    Start-Sleep -Milliseconds 800
+    $savedBuiltIn = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    $askAfterBuiltIn = Find-MainElement "Ask what to capture" "CheckBox"
+    $askEnabled = ($null -ne $askAfterBuiltIn) -and $askAfterBuiltIn.Current.IsEnabled
+    Check "choosing Built-in saves immediately and re-enables Ask what to capture" (($savedBuiltIn.ScreenshotTool -eq "Built-in") -and ($savedBuiltIn.ScreenshotAskWhatToCapture -eq $true) -and ($null -ne (Find-MainElement "Current screenshot tool: Built-in")) -and $askEnabled) ("tool=" + $savedBuiltIn.ScreenshotTool + " enabled=" + $askEnabled)
+
+    $askToggleEl = Find-MainElement "Ask what to capture" "CheckBox"
+    $askOffSaved = $false; $askBackSaved = $false
+    if ($askToggleEl) {
+        try {
+            $askPattern = $askToggleEl.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+            $askPattern.Toggle(); Start-Sleep -Milliseconds 700
+            $jsonAskOff = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+            $askOffSaved = ($jsonAskOff.ScreenshotAskWhatToCapture -eq $false)
+            $askToggleEl2 = Find-MainElement "Ask what to capture" "CheckBox"
+            $askPattern2 = $askToggleEl2.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+            $askPattern2.Toggle(); Start-Sleep -Milliseconds 700
+            $jsonAskOn = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+            $askBackSaved = ($jsonAskOn.ScreenshotAskWhatToCapture -eq $true)
+        } catch { }
+    }
+    Check "Ask what to capture toggle persists off then back on immediately" ($askOffSaved -and $askBackSaved) ("offSaved=" + $askOffSaved + " backOnSaved=" + $askBackSaved)
+
+    # Select ShareX again for the provider runtime phase (settings already saved on disk; no restart needed for next app).
+    $sharexForPhase2 = Find-MainElement "Screenshot tool ShareX" "Button"
+    if ($sharexForPhase2) { Invoke-UiControl $sharexForPhase2 }
+    Start-Sleep -Milliseconds 800
+    $savedPhase2 = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    Check "provider phase precondition: ShareX tool + Ask on persisted" (($savedPhase2.ScreenshotTool -eq "ShareX") -and ($savedPhase2.ScreenshotAskWhatToCapture -eq $true)) ("tool=" + $savedPhase2.ScreenshotTool + " ask=" + $savedPhase2.ScreenshotAskWhatToCapture)
+
+    # ----- 0.33 provider=ShareX runtime phase: immediate + delayed screenshot launch ShareX (no prompt/file) -----
+    try { if ($proc -and -not $proc.HasExited) { $proc.CloseMainWindow() | Out-Null; if (-not $proc.WaitForExit(6000)) { $proc.Kill(); $proc.WaitForExit(3000) | Out-Null } } } catch { }
+    try { if ($server -and -not $server.HasExited) { $server.Kill(); $server.WaitForExit(3000) | Out-Null } } catch { }
+    $phase1Log = Read-Log
+    $baseSharex = ([regex]::Matches($phase1Log, "SHAREX_SCREENSHOT path=")).Count
+    $baseArgs = 0
+    if (Test-Path $sharexArgs) { $baseArgs = @(Get-Content $sharexArgs | Where-Object { $_.Trim() -ne "" }).Count }
+    $baseTimer = ([regex]::Matches($phase1Log, "SCREENSHOT_TIMER_FIRED seconds=1")).Count
+
+    $scenario2Path = Join-Path $root "scenario2.json"
+    $discovery2 = Join-Path $root "discovery2.json"
+    $calls2 = Join-Path $root "calls2.jsonl"
+    $events2 = Join-Path $root "events2.jsonl"
+    $server2Log = Join-Path $root "server2.log"
+    $server2Err = Join-Path $root "server2.err.log"
+    $scenario2 = @{
+        name = "screenshot-provider-sharex"
+        sessions = @(
+            (New-Session "provider-immediate" ($fan + "take a screenshot")),
+            (New-Session "provider-delayed" ($fan + "take a screenshot in 1 second"))
+        )
+        defaultSession = @{ levels = @(); partials = @(); finishTranscript = "" }
+    }
+    [System.IO.File]::WriteAllText($scenario2Path, ($scenario2 | ConvertTo-Json -Depth 10), $utf8)
+    $env:HEXVOICE_HEX_API_CONFIG = $discovery2
+    $env:HEX_E2E_CLI_LOG = (Join-Path $root "cli2.jsonl")
+    $server2 = Start-Process -FilePath $UiPython -ArgumentList @($UiFakeApi, "--discovery", $discovery2, "--calls", $calls2, "--events", $events2, "--scenario", $scenario2Path) -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardOutput $server2Log -RedirectStandardError $server2Err
+    $deadline = (Get-Date).AddSeconds(12)
+    while (-not (Test-Path $discovery2) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 80 }
+    $proc2 = Start-Process -FilePath $UiApp -ArgumentList "--portable" -WorkingDirectory $root -PassThru
+    $mainH2 = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(15)
+    while ($mainH2 -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline) {
+        $mainH2 = [HexShotCap]::FindWindow($proc2.Id, "Hex Voice Assistant")
+        if ($mainH2 -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 150 }
+    }
+    Check "provider-phase app window appears" ($mainH2 -ne [IntPtr]::Zero) ("pid=" + $proc2.Id)
+
+    $providerPromptSeen = $false
+    $deadline = (Get-Date).AddSeconds(45)
+    while ((Get-Date) -lt $deadline) {
+        if ([HexShotCap]::FindWindow($proc2.Id, $promptTitle) -ne [IntPtr]::Zero) { $providerPromptSeen = $true }
+        $nowLog = Read-Log
+        $argsNow = 0
+        if (Test-Path $sharexArgs) { $argsNow = @(Get-Content $sharexArgs | Where-Object { $_.Trim() -ne "" }).Count }
+        $sharexNow = ([regex]::Matches($nowLog, "SHAREX_SCREENSHOT path=")).Count
+        $timerNow = ([regex]::Matches($nowLog, "SCREENSHOT_TIMER_FIRED seconds=1")).Count
+        if (($sharexNow -ge ($baseSharex + 2)) -and ($argsNow -ge ($baseArgs + 2)) -and ($timerNow -ge ($baseTimer + 1))) { break }
+        if ($proc2.HasExited) { break }
+        Start-Sleep -Milliseconds 120
+    }
+    Start-Sleep -Milliseconds 800
+    $logtext = Read-Log
+    $providerLog = if ($logtext.Length -ge $phase1Log.Length) { $logtext.Substring($phase1Log.Length) } else { $logtext }
+    $argLines2 = @()
+    if (Test-Path $sharexArgs) { $argLines2 = @(Get-Content $sharexArgs | Where-Object { $_.Trim() -ne "" }) }
+    $sharexNow2 = ([regex]::Matches($logtext, "SHAREX_SCREENSHOT path=")).Count
+    $timerNow2 = ([regex]::Matches($logtext, "SCREENSHOT_TIMER_FIRED seconds=1")).Count
+    $pngsAfter = @(Get-ChildItem -LiteralPath $shotDir -Filter *.png -ErrorAction SilentlyContinue)
+    Check "provider=ShareX immediate + delayed launched fake ShareX twice (no prompt, no built-in file)" (($sharexNow2 -eq ($baseSharex + 2)) -and ($argLines2.Count -eq ($baseArgs + 2)) -and (-not $providerPromptSeen) -and ($providerLog -notmatch "SCREENSHOT_SAVED") -and ($pngsAfter.Count -eq 4)) ("baseSharex=" + $baseSharex + " now=" + $sharexNow2 + " baseArgs=" + $baseArgs + " args=" + $argLines2.Count + " prompt=" + $providerPromptSeen + " pngs=" + $pngsAfter.Count + " newLog=" + $providerLog.Substring(0, [Math]::Min(500, $providerLog.Length)))
+    Check "provider=ShareX delayed fired: SCREENSHOT_TIMER_FIRED then SHAREX_SCREENSHOT, no capture log" (($timerNow2 -eq ($baseTimer + 1)) -and ($providerLog -match "SCREENSHOT_TIMER_FIRED seconds=1") -and ($providerLog -match "SHAREX_SCREENSHOT path=" + [regex]::Escape($fakeShareX)) -and ($providerLog -notmatch "SCREENSHOT_SAVED")) $providerLog.Substring(0, [Math]::Min(700, $providerLog.Length))
+    Check "all five ShareX launches used only -RectangleRegion" (($argLines2.Count -eq 5) -and (@($argLines2 | Where-Object { $_.Trim() -eq "-RectangleRegion" }).Count -eq 5)) ("lines=" + $argLines2.Count)
+    $proc = $proc2
+    $server = $server2
 }
 catch { Check "screenshot-prompt harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
 finally {
