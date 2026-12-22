@@ -866,6 +866,7 @@ internal sealed partial class MainForm
 
     private string BuildSignInSummary(bool modeSelected, bool consented)
     {
+        if (StoreMode.IsPackaged) return StoreMode.SignInUnavailableSummary;
         if (_portable) return "Sign-in start is available in the installed app.";
         if (_settings.StartWithWindows && _settings.StartAssistantOnLaunch)
         {

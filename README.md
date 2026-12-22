@@ -6,7 +6,7 @@
 
 A Windows voice-command app with a live System dashboard, hardware specs and driver checks. Hold **Ctrl + Alt** and speak, or use opt-in **Hands-free** with a wake phrase — then control apps, windows, media, volume, power, brightness, screenshots, web search, a calculator and Windows tools. Ships as one self-contained WinForms EXE; no separate .NET runtime, installer package or admin rights.
 
-**Current version:** **0.37.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.38.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![System page in Detailed view: live KPI tiles, CPU graph, per-core heat grid, memory/GPU/disk cards and processes](docs/images/system-page.png)
 
@@ -33,20 +33,20 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.37.0.exe** (or **HexVoiceAssistant.exe**) from [Releases](https://github.com/Revolx/HexVoiceAssistant/releases); verify SHA-256 against `SHA256SUMS.txt`.
+1. Download **HexVoiceAssistant-0.38.0.exe** (or **HexVoiceAssistant.exe**) from [Releases](https://github.com/Revolx/HexVoiceAssistant/releases); verify SHA-256 against `SHA256SUMS.txt`.
 2. Run it and accept the licence. Keep the default `%LOCALAPPDATA%\Programs\HexVoiceAssistant` folder or choose another; it installs per-user with Desktop, Start Menu and Installed apps entries.
 3. Open **Home → Start assistant**. Hold **Ctrl + Alt** and speak, or enable **Hands-free** on its page (with consent) and say your wake phrase at the start of an utterance.
 4. Keep it current from **Updates → Check for updates**, or enable **Check for updates when this app opens**. **Restart to update** applies a staged update; exiting also installs it.
 
-> **SmartScreen:** v0.37.0 is unsigned, so a manual download may show **Windows protected your PC / Unknown publisher**. Verify the SHA-256, then **More info → Run anyway**. In-app updates avoid the browser prompt. See [Code signing](docs/CODE_SIGNING.md).
+> **SmartScreen:** v0.38.0 is unsigned, so a manual download may show **Windows protected your PC / Unknown publisher**. Verify the SHA-256, then **More info → Run anyway**. In-app updates avoid the browser prompt. See [Code signing](docs/CODE_SIGNING.md).
 
 ## Docs
 
-[User guide](docs/USAGE.md) · [Updates & changelog](docs/UPDATES.md) · [Privacy & microphone](docs/PRIVACY.md) · [Security](SECURITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Testing](docs/TESTING.md) · [Development](docs/DEVELOPMENT.md) · [Releases](docs/RELEASES.md) · [Contributor licence](CLA.md) · [License](LICENSE)
+[User guide](docs/USAGE.md) · [Microsoft Store build guide](docs/STORE.md) · [Updates & changelog](docs/UPDATES.md) · [Privacy & microphone](docs/PRIVACY.md) · [Security](SECURITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Testing](docs/TESTING.md) · [Development](docs/DEVELOPMENT.md) · [Releases](docs/RELEASES.md) · [Contributor licence](CLA.md) · [License](LICENSE)
 
 ## Good to know
 
-- **Unsigned** (SmartScreen prompt above); updates only replace the existing installed EXE in place.
+- **Unsigned direct build** (SmartScreen prompt above); updates only replace the existing installed EXE in place. A **Microsoft Store MSIX build** is prepared in `packaging/` — Store installs are signed by Microsoft, so there is no SmartScreen prompt, and they update through the Store. The Store build hides the custom installer/uninstaller and Start with Windows for now; the GitHub EXE stays unsigned unless separately certificate-signed. See [docs/STORE.md](docs/STORE.md).
 - **System page:** per-core CPU and live graphs are local-only; **End task** ends one process after confirmation and guards system/own processes. **Basic** now has just two cards: Live overview and the CPU total graph (no per-core grid, specs card, Memory, Processes, Storage, GPU/Disk, GPU details, Timers or Quick actions). **View system specs** sits in the Basic hint row; a timer keeps running but its countdown is only in Detailed.
 - **Screenshots:** the prompt's Copy-to-clipboard works for a screen or All monitors; ShareX needs a standard install and is not opened by tests; all-monitors and Copy screenshot always stay built-in.
 - **Loading:** startup prewarms pages and System values behind the loading view (~4 s on the dev VM) so the app appears complete with no placeholder boxes; Commands is loaded on first visit. Graph animation adds a light frame timer while the System page is visible (stops off-page/minimized).

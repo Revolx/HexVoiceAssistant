@@ -1,0 +1,8 @@
+{
+  "identityName": "REPLACE_WITH_PACKAGE_IDENTITY_NAME_FROM_PARTNER_CENTER",
+  "publisher": "CN=REPLACE_WITH_PACKAGE_IDENTITY_PUBLISHER_FROM_PARTNER_CENTER",
+  "publisherDisplayName": "REPLACE_WITH_PUBLISHER_DISPLAY_NAME",
+  "displayName": "Hex Voice Assistant",
+  "shortName": "Hex Voice Assistant",
+  "description": "Voice commands and a live System dashboard for Windows."
+}

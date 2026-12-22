@@ -79,3 +79,14 @@ venv/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Microsoft Store (MSIX) build output and per-account identity
+packaging/.work/
+packaging/out/
+packaging/store-identity.json
+*.msix
+*.msixupload
+*.appx
+*.appxbundle
+*.pfx
+*.cer

@@ -6,25 +6,27 @@ Related: [Releases](RELEASES.md) · [Troubleshooting](TROUBLESHOOTING.md) · [RE
 
 ## Current status
 
-As of **v0.37.0**, release EXEs are **not code-signed**; signing is not currently configured for this release. That is why SmartScreen shows **Publisher: Unknown publisher** for manually downloaded EXEs, including the versioned `HexVoiceAssistant-0.37.0.exe` copy. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
+As of **v0.38.0**, the direct-download GitHub EXEs are **not code-signed**; Authenticode signing is not configured for them. That is why SmartScreen shows **Publisher: Unknown publisher** for manually downloaded EXEs, including the versioned `HexVoiceAssistant-0.38.0.exe` copy. This is expected for a new unsigned executable; it does not mean the file is malicious, but it also is not proof that it is safe. Always verify the SHA-256 against `SHA256SUMS.txt` from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases).
 
-The release workflow already supports optional Authenticode signing. Once a trusted code-signing certificate (or Azure Artifact Signing / Trusted Signing account) is configured as repository secrets, the same workflow signs the EXE before generating `SHA256SUMS.txt`. Until then, releases remain unsigned, and SmartScreen may warn. Workflow support does not mean signing is enabled.
+**Microsoft Store MSIX build (0.38.0):** the repo now includes a Store package route in `packaging/` with a [Store build guide](STORE.md). Microsoft Store-distributed MSIX packages are re-signed by Microsoft after certification and **never get SmartScreen download warnings**. A free Individual Store developer account needs no business and no registration fee; it is the only free route that removes the warning for the public (it covers Store installs only — the GitHub EXE remains unsigned). The Store build is Store-aware: no GitHub self-updater, no custom installer/uninstaller, no Start with Windows yet. See [STORE.md](STORE.md) for the account/Build/Submit steps and the identity fields you must fill in.
+
+The release workflow also supports optional Authenticode signing for the direct EXE. Once a trusted code-signing certificate (or Azure Artifact Signing / Trusted Signing account) is configured as repository secrets, the same workflow signs the EXE before generating `SHA256SUMS.txt`. Until then, releases remain unsigned, and SmartScreen may warn. Workflow support does not mean signing is enabled.
 
 ## If you are seeing SmartScreen right now
 
 1. Confirm the file came from the official [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases) and check its SHA-256:
 
    ```powershell
-   Get-FileHash .\HexVoiceAssistant-0.37.0.exe -Algorithm SHA256
+   Get-FileHash .\HexVoiceAssistant-0.38.0.exe -Algorithm SHA256
    ```
 
-   Compare it with `SHA256SUMS.txt` on the release. `HexVoiceAssistant.exe` and `HexVoiceAssistant-0.37.0.exe` are identical copies, so both names share the same hash. For **v0.12.0** the value was:
+   Compare it with `SHA256SUMS.txt` on the release. `HexVoiceAssistant.exe` and `HexVoiceAssistant-0.38.0.exe` are identical copies, so both names share the same hash. For **v0.12.0** the value was:
 
    ```text
    HexVoiceAssistant.exe  204efba95c155cc85ad4c9505f95e2a2d4be231f442876bb8cda15898bac2f1e
    ```
 
-   The v0.37.0 hash is in `SHA256SUMS.txt`; compare it with any hash shown in the release notes.
+   The v0.38.0 hash is in `SHA256SUMS.txt`; compare it with any hash shown in the release notes.
 
    A browser duplicate such as `HexVoiceAssistant (1).exe` is the same build if its hash matches; the file name does not matter.
 2. If it matches, choose **More info → Run anyway** in SmartScreen. If you downloaded it from somewhere else or the hash does not match, delete it and download again from the official release.
@@ -38,7 +40,7 @@ The release workflow already supports optional Authenticode signing. Once a trus
 
    Only do this for a file whose SHA-256 you have verified. Do not disable SmartScreen or Defender globally.
 
-Run the installer from the EXE (or `--portable`). The installed app and updates are not affected by SmartScreen because they are copies of the file you already ran; newly downloaded updates are SHA-256 verified by the app before they run. The installed copy always keeps the name `HexVoiceAssistant.exe` (so shortcuts, updates, and uninstall keep working); its Windows file properties show ProductName **Hex Voice Assistant** and the current FileVersion (for example 0.37.0.0), matching the release tag.
+Run the installer from the EXE (or `--portable`). The installed app and updates are not affected by SmartScreen because they are copies of the file you already ran; newly downloaded updates are SHA-256 verified by the app before they run. The installed copy always keeps the name `HexVoiceAssistant.exe` (so shortcuts, updates, and uninstall keep working); its Windows file properties show ProductName **Hex Voice Assistant** and the current FileVersion (for example 0.38.0.0), matching the release tag.
 
 ## Why the warning appears
 
@@ -47,23 +49,25 @@ Windows attaches a **Mark of the Web** (Zone.Identifier) to files downloaded by 
 - **No Authenticode signature** → Publisher is **Unknown publisher**; SmartScreen warns unless the file has built enough reputation.
 - **New version/hash** → even a previously downloaded app can warn again; each release is a new file hash.
 - **OV certificate** → publisher is shown, but SmartScreen may still warn for a new certificate until the app builds reputation.
-- **EV certificate or Microsoft Artifact Signing / Trusted Signing** → immediate SmartScreen trust in most cases, because the identity is validated and the signature is trusted.
+- **OV/EV certificate or Microsoft Artifact Signing / Trusted Signing** → the verified publisher name is shown, but a new certificate/binary can still warn until SmartScreen reputation accumulates (Microsoft, current docs). **EV no longer bypasses SmartScreen** — do not pay an EV premium solely for this. Artifact Signing is Microsoft’s recommended non-Store signing service, but it also builds reputation over time rather than granting instant trust.
+- **Microsoft Store (MSIX)** → apps installed from the Store are signed by Microsoft and never show SmartScreen download warnings.
 - Zip archives do not help: Windows propagates the Mark of the Web to extracted files.
 
 ## The real fix: Authenticode code signing
 
-To make Windows show the publisher and stop the unknown-publisher warning for everyone, releases must be signed with a trusted code-signing certificate. This repository cannot obtain a certificate on its own; it requires an identity-verified certificate or signing service owned by the publisher (Revolx).
+To remove the warning for everyone, either distribute through the **Microsoft Store** (free; Microsoft signs the MSIX after review — the recommended route, see [STORE.md](STORE.md)) or sign releases with a trusted code-signing certificate and build SmartScreen reputation. This repository cannot obtain a certificate or a Store account on its own; those require the publisher’s identity verification.
 
-Options, roughly from quickest/most CI-friendly to cheapest:
+Options for the direct-download EXE (Microsoft’s current 2026 guidance):
 
 | Option | SmartScreen behavior | CI fit | Notes |
 | --- | --- | --- | --- |
-| **Azure Artifact Signing** (formerly Trusted Signing) | Immediate trust in most cases | Excellent — OIDC, no PFX on disk | Paid Azure service; requires identity validation, an Azure subscription, an Artifact Signing account and certificate profile. Supported by the workflow. |
-| **EV code-signing certificate** | Immediate trust in most cases | Good, if the certificate can be used from a PFX or cloud HSM | Higher cost; many EV certificates are hardware-token/HSM bound. Workflow supports a PFX (exportable cert or HSM-backed PFX); for token-only certs use the CA’s signing tool or export via the HSM. |
-| **OV code-signing certificate** | Shows publisher; reputation builds over installs | Good — PFX works | Cheaper; warning may persist initially for each new certificate/version. Workflow supports it directly. |
-| **SignPath Foundation** (if eligible) | Depends on certificate; usually OV/EV-like | Good — GitHub integration | Free for qualifying open-source projects; eligibility and license terms must be checked (this project uses a noncommercial license). |
+| **Microsoft Store (MSIX)** | **No warning** (Store-signed; covers Store installs only) | Store submission; free | Free Individual account; needs MSIX packaging (the repo includes it). Store build hides custom installer/uninstaller and Start with Windows. Recommended; see [STORE.md](STORE.md). |
+| **Azure Artifact Signing** (formerly Trusted Signing) | Shows verified publisher; warning may persist until reputation builds | Excellent — OIDC, no PFX on disk | Paid from US$9.99/month; identity validation. Public Trust organisations in NZ eligible; individual validation currently US/Canada only. Supported by the workflow. |
+| **EV code-signing certificate** | Shows verified publisher; **no longer bypasses SmartScreen** | Good if PFX/cloud HSM | Higher cost; not justified solely for SmartScreen. Workflow supports a PFX (exportable cert or HSM-backed PFX); for token-only certs use the CA’s signing tool. |
+| **OV code-signing certificate** | Shows verified publisher; warning may persist until reputation builds | Good — PFX works | For individuals/companies; individual-validated certs available from CAs. Warning can persist initially for a new certificate/version. Workflow supports it directly. |
+| **SignPath Foundation** (if eligible) | Signed by SignPath Foundation; still builds reputation | Good — GitHub integration | Free OSS code signing requires an OSI-approved open-source licence for all components; Hex uses a source-available noncommercial licence and does not currently qualify. |
 
-Do **not** use a self-signed certificate: Windows would still show an untrusted/unknown publisher, it only works on machines that manually trust the certificate, and it would not remove SmartScreen for users.
+Do **not** use a self-signed certificate: Windows would still show an untrusted/unknown publisher, it only works on machines that manually trust the certificate, and it would not remove SmartScreen for users. For the Microsoft Store route, a local development certificate may be used only for local installs/testing and the Store upload; Microsoft re-signs the package after certification. Direct EXE distribution still needs a publicly trusted certificate (or Store signing).
 
 ## Enabling signing in this repository
 
@@ -125,7 +129,7 @@ Get-AuthenticodeSignature .\HexVoiceAssistant.exe | Format-List Status, StatusMe
 
 `Status` should be `Valid` and the signer subject should show **Revolx** (or the legal publisher name on the certificate). You can also verify the SHA-256 against `SHA256SUMS.txt`. If the release is still unsigned, `Status` will be `NotSigned`.
 
-To verify on a machine without opening PowerShell: right-click the EXE → **Properties → Digital Signatures**, or use `signtool verify /pa /v HexVoiceAssistant.exe`. If the file is unsigned (as v0.37.0 is), **Digital Signatures** will be absent and the hash check is the available integrity check.
+To verify on a machine without opening PowerShell: right-click the EXE → **Properties → Digital Signatures**, or use `signtool verify /pa /v HexVoiceAssistant.exe`. If the file is unsigned (as v0.38.0 is), **Digital Signatures** will be absent and the hash check is the available integrity check.
 
 ## Signing an already-published release asset (manual, only if you have a certificate)
 
@@ -138,7 +142,7 @@ signtool sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f cert.pf
 # 3. Verify it is Valid.
 Get-AuthenticodeSignature .\HexVoiceAssistant.exe | Format-List Status, SignerCertificate
 # 4. Regenerate SHA256SUMS.txt from the signed EXE, then replace both release assets:
-gh release upload v0.37.0 HexVoiceAssistant.exe SHA256SUMS.txt --clobber
+gh release upload v0.38.0 HexVoiceAssistant.exe SHA256SUMS.txt --clobber
 ```
 
 Prefer signing through the workflow on the next tagged release so the build is reproducible and checksums are generated automatically after signing.

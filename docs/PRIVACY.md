@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.37.0**.
+Current version: **0.38.0**.
 
 ## How speech is handled at a glance
 
@@ -150,6 +150,13 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **Missing ShareX:** clicking the ShareX pill or **Get ShareX** when ShareX is not installed opens https://github.com/ShareX/ShareX/releases/latest in the browser; no tool setting changes and no data is sent. (Detected ShareX still runs `ShareX.exe -RectangleRegion` as before.)
 - **Quick action screenshot:** follows the same screenshot settings/prompt and existing save/clipboard/ShareX paths as voice; `QUICK_ACTIONS_DRY_RUN` and test-only `HEXVOICE_E2E_QUICK_ACTION_SCREENSHOT_DRY_RUN`/`HEXVOICE_E2E_OPEN_URL_DRY_RUN`/`HEXVOICE_E2E_DRIVER_CHECK_FAKE` seams never open browsers, run WUA or capture files. Test paths are off by default.
 - **Graph motion:** local visual animation only (shared 30 fps timer while the System page is visible); no extra data reads or network. It stops on hide/minimize.
+
+## Microsoft Store (MSIX) build (0.38.0)
+
+- The Store edition is packaged as MSIX. Installation, updates, licensing of the Store listing and uninstall are handled by the **Microsoft Store**; the app does not run its GitHub update check in this build (Check Store updates opens Microsoft Store → Library → Get updates).
+- The app has no account, advertising, analytics or developer telemetry. Store builds make **no GitHub requests**; voice commands use the local Hex app on localhost, web search opens the browser only when asked, and System specs links open only on click.
+- Settings, command mappings and logs use the same local data code path; in a local packaged test they went to the same `%LOCALAPPDATA%\HexVoiceAssistant` folder and were shared with the direct edition (Windows may redirect packaged writes in some configurations). The Store uninstaller does not run Hex’s custom uninstaller, so that folder may remain; it can be removed manually. Everything is local-only; see the privacy policy.
+- The Store listing itself is operated by Microsoft under its own privacy terms; Hex does not receive Store telemetry or customer data from Microsoft.
 
 ## Network and telemetry
 

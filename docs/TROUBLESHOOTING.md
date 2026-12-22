@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.37.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.38.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -30,6 +30,17 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.37.0**. 
 - Run hex status in a terminal to check Hex. When you start listening, the app runs hex status; if Hex is not running, it tries hex start and checks again. If Hex still fails, the error output is shown and logged.
 - For a non-default Hex install, add the folder containing hex.com to PATH, then stop and start the assistant.
 - For hands-free, confirm Hex 3.9.0 or later on Windows, its local API available, and a GGUF streaming model selected. Hands-free does not silently fall back to push-to-talk; stop the assistant and turn the mode off to use push-to-talk.
+
+## Microsoft Store (MSIX) build (0.38.0)
+
+- **Why does my downloaded EXE still say “Unknown publisher”?** The GitHub direct-download EXE is still unsigned in 0.38.0. Only apps installed from the Microsoft Store are signed by Microsoft and skip SmartScreen. The Store package route is in [STORE.md](STORE.md) / [CODE_SIGNING.md](CODE_SIGNING.md). Verify the SHA-256 from the release, then More info → Run anyway for the direct build.
+- **Where is the Microsoft Store download?** It is not live until the Store submission is certified. The repo contains the MSIX builder (packaging\build-store-msix.ps1), manifest, assets and listing copy; the account/identity verification and Partner Center submission must be done by the publisher. See [STORE.md](STORE.md).
+- **Store build has no Start with Windows checkbox, no Uninstall button, and Check for updates is now “Check Store updates”.** That is intentional: the Store manages install, updates and uninstall; Start with Windows is not implemented as a packaged startup task yet. The direct-download edition keeps the old installer/uninstaller and Start with Windows. Check Store updates opens Microsoft Store → Library → Get updates (ms-windows-store://downloadsandupdates); the packaged build makes no GitHub update requests.
+- **A Store build and my direct install share settings.** In a local packaged test both used `%LOCALAPPDATA%\HexVoiceAssistant`, so settings, licence acceptance, command mappings and logs are shared. Only one edition can run at a time while they share that data root; a direct and a Store copy are otherwise interchangeable for data. The Store uninstaller does not run Hex’s custom uninstaller, so that folder may remain after uninstall and can be removed manually. (Windows may virtualise writes in some configurations; verify on your test machine.)
+- **Installing the dev MSIX fails with 0x800B0109 “root certificate must be trusted”.** Expected for a self-signed dev certificate. Either turn on Developer Mode and build/register loose with powershell -ExecutionPolicy Bypass -File packaging\build-store-msix.ps1 -Dev -RegisterLoose, or (as admin) trust packaging\out\HexVoiceAssistant-dev-devcert.cer in LocalMachine\TrustedPeople and install the signed .msix. Store installations are signed by Microsoft and need no certificate step. Never submit the -dev package.
+- **The MSIX build says store-identity.json is missing or contains REPLACE.** Reserve the app name in Partner Center first, copy the exact Package/Identity/Name, Package/Identity/Publisher and PublisherDisplayName from Product identity into packaging/store-identity.json (template: store-identity.example.json). The manifest must match the reserved identity; -Dev is a local test only.
+- **Store build cannot hear me / Hex not found.** The Store build still needs the separate Hex app (https://anoma.ly/hex) installed and signed in, and for Hands-free Hex 3.9+ with its local API and a GGUF model. Hex is not bundled in the MSIX.
+- **Store build licence / first run:** first launch shows the licence consent; the Store handles installation and uninstall. If the package will not start, check Get-AppxPackage or Event Viewer AppModel-Runtime, or reinstall from the Store; a dev-layout registration can be removed with Get-AppxPackage *HexVoiceAssistantDev* | Remove-AppxPackage.
 
 ## CPU above the fold at 1080, live speed and two-card Basic (0.37.0)
 
@@ -61,7 +72,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.37.0**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.37.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.38.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -186,7 +197,7 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.37.0.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.38.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.
