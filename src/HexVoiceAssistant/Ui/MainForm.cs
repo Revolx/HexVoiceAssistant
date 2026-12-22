@@ -1203,6 +1203,31 @@ internal sealed partial class MainForm : Form
         card.PerformLayout();
         var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
         var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
+        // TableLayoutPanel.GetPreferredSize only asks AutoSize children for their preferred height; a Dock=Fill
+        // child (the per-core grid, a graph) is measured from its *current* Height, which the previous squeezed
+        // layout may have shrunk (0.36 fix: the 16-tile grid had been squeezed to 78 px instead of 136, so the
+        // CPU card was measured at 363 px, its second core row was clipped and the graph could collapse).
+        // For a single-column card the content height is the sum of each row's real need: max(child height at the
+        // current layout, child preferred height at the column width) + the child's vertical margin. Only ever
+        // raises the measured height, so no other card can get shorter because of this pass.
+        // Scoped to the CPU card (0.36): other cards keep their previous measured height, so this cannot inflate the
+        // hero/other cards' auto-fit.
+        if (layout.ColumnCount == 1 && layout.RowCount is > 0 and <= 64 && layout.Controls.OfType<SystemCoreGrid>().Any())
+        {
+            var rowHeights = new int[layout.RowCount];
+            foreach (Control child in layout.Controls)
+            {
+                if (!child.Visible) continue;
+                var pos = layout.GetPositionFromControl(child);
+                if (pos.Row < 0 || pos.Row >= rowHeights.Length) continue;
+                var childWidth = Math.Max(80, innerWidth - child.Margin.Horizontal);
+                var need = Math.Max(child.Height, child.GetPreferredSize(new Size(childWidth, 0)).Height) + child.Margin.Vertical;
+                if (need > rowHeights[pos.Row]) rowHeights[pos.Row] = need;
+            }
+            var rowSum = 0;
+            for (var i = 0; i < rowHeights.Length; i++) rowSum += rowHeights[i];
+            if (rowSum > preferred) preferred = rowSum;
+        }
         return Math.Max(64, preferred + card.Padding.Vertical + 2);
     }
 

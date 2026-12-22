@@ -47,6 +47,10 @@ internal sealed partial class MainForm
     private SystemRingGauge _systemGpuGauge = null!;
     private SystemCoreGrid _systemCoreGrid = null!;
     private Label _systemCoreSummaryLabel = null!;
+    private Label _systemCpuHardwareLabel = null!;
+    private FlowLayoutPanel _systemCoreLegend = null!;
+    private Label[] _systemCoreLegendDots = Array.Empty<Label>();
+    private Label _systemBasicHint = null!;
     private Label _systemMemoryLabel = null!;
     private Label _systemSpecsSummaryLabel = null!;
     private ModernButton _systemViewSpecsButton = null!;
@@ -242,6 +246,11 @@ internal sealed partial class MainForm
         cpu.AccessibleName = "CPU";
         var cpuLayout = NewCardLayout(cpu);
         AddCardTitle(cpuLayout, "CPU", "Total CPU usage and per-logical-processor load — one sample every 0.5 s while this page is open.");
+        // 0.36: one concise hardware line (model · physical cores · logical processors · base clock) above the graph.
+        _systemCpuHardwareLabel = MakeLabel("Reading processor details...", 9F, FontStyle.Regular, "muted");
+        _systemCpuHardwareLabel.Margin = new Padding(0, 0, 0, 6);
+        _systemCpuHardwareLabel.AccessibleDescription = "CPU model, physical core count, logical processor count and base clock.";
+        AddAutoRow(cpuLayout, _systemCpuHardwareLabel);
         var cpuValueRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), Padding = new Padding(0) };
         cpuValueRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         cpuValueRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -259,9 +268,24 @@ internal sealed partial class MainForm
         _systemCpuGraph = new SystemGraphControl(SystemHistoryCapacity) { GraphName = "CPU usage history graph", Dock = DockStyle.Fill, Height = 112, Margin = new Padding(0, 6, 0, 0) };
         AddAutoRow(cpuLayout, _systemCpuGraph);
         _systemCoreSummaryLabel = MakeLabel("Measuring per-core usage...", 8.75F, FontStyle.Regular, "muted");
-        _systemCoreSummaryLabel.Margin = new Padding(0, 10, 0, 4);
+        _systemCoreSummaryLabel.Margin = new Padding(0);
+        _systemCoreSummaryLabel.Anchor = AnchorStyles.Left;
         _systemCoreSummaryLabel.AccessibleDescription = "Summary of per-logical-processor CPU usage: count, average, minimum and maximum.";
-        AddAutoRow(cpuLayout, _systemCoreSummaryLabel);
+        var coreSummaryRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 10, 0, 4), Padding = new Padding(0) };
+        coreSummaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        coreSummaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        coreSummaryRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        coreSummaryRow.Controls.Add(_systemCoreSummaryLabel, 0, 0);
+        // 0.36 heat legend: explains the calm / warm / hot tile colours next to the per-core summary.
+        _systemCoreLegend = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(10, 0, 0, 0), Padding = new Padding(0), Anchor = AnchorStyles.Right };
+        _systemCoreLegend.AccessibleName = "CPU heat legend";
+        _systemCoreLegend.AccessibleDescription = "Heat colours for the per-core tiles: calm below 65 percent, warm 65 to 84 percent, hot 85 percent and above.";
+        _systemCoreLegendDots = new Label[3];
+        AddSystemLegendItem(_systemCoreLegend, _systemCoreLegendDots, 0, "calm <65%");
+        AddSystemLegendItem(_systemCoreLegend, _systemCoreLegendDots, 1, "warm 65–84%");
+        AddSystemLegendItem(_systemCoreLegend, _systemCoreLegendDots, 2, "hot ≥85%");
+        coreSummaryRow.Controls.Add(_systemCoreLegend, 1, 0);
+        AddAutoRow(cpuLayout, coreSummaryRow);
         _systemCoreGrid = new SystemCoreGrid { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 0) };
         AddAutoRow(cpuLayout, _systemCoreGrid);
 
@@ -539,6 +563,14 @@ internal sealed partial class MainForm
         dashboard.AddCard(timers, 4, 2);
         dashboard.AddCard(quick, 4, 2);
         dashboard.AddCard(specs, 12, 6);
+        // 0.36 Basic-only hint at the top of the page (right below the view selector in the header); hidden in Detailed.
+        _systemBasicHint = MakeLabel(SystemViewLayoutPlan.BasicHint, 8.75F, FontStyle.Regular, "muted");
+        _systemBasicHint.AutoSize = false;
+        _systemBasicHint.Height = 36;
+        _systemBasicHint.Margin = new Padding(0, 0, 0, 10);
+        _systemBasicHint.TextAlign = ContentAlignment.MiddleLeft;
+        _systemBasicHint.AccessibleDescription = "Basic view explanation: the essentials at a glance. Switch to Detailed for per-core CPU, processes, storage, GPU and disk, timers and quick actions.";
+        page.Controls.Add(_systemBasicHint);
         page.Controls.Add(dashboard);
 
         _systemRefreshButton.Click += (_, _) => RefreshSystemSnapshot(manual: true);
@@ -1150,6 +1182,36 @@ internal sealed partial class MainForm
         _systemGpuGauge.SetValue(gpu, gpu is int gg ? gg.ToString(CultureInfo.InvariantCulture) + "%" : "--", "GPU");
     }
 
+    /// <summary>One dot + caption in the CPU heat legend (calm accent / warm amber / hot red, coloured each tick).</summary>
+    private static void AddSystemLegendItem(FlowLayoutPanel legend, Label[] dots, int index, string caption)
+    {
+        var dot = MakeLabel("●", 8F, FontStyle.Regular);
+        dot.Margin = new Padding(index == 0 ? 0 : 10, 0, 3, 0);
+        dot.AccessibleDescription = caption + " heat tile colour";
+        var text = MakeLabel(caption, 8.25F, FontStyle.Regular, "muted");
+        text.Margin = new Padding(0, 1, 0, 0);
+        legend.Controls.Add(dot);
+        legend.Controls.Add(text);
+        dots[index] = dot;
+    }
+
+    /// <summary>0.36 CPU card header: model · cores · logical processors · base clock, plus the legend dot colours.</summary>
+    private void UpdateSystemCpuHeader(SystemPageSnapshot? snapshot)
+    {
+        if (_systemCpuHardwareLabel is not null)
+        {
+            _systemCpuHardwareLabel.Text = snapshot is null
+                ? "CPU details unavailable"
+                : SystemMetrics.FormatCpuHardwareLine(snapshot.CpuName, snapshot.CpuCores, snapshot.CpuThreads, snapshot.CpuBaseMhz);
+        }
+        if (_systemCoreLegendDots.Length == 3)
+        {
+            if (_systemCoreLegendDots[0].ForeColor != _palette.Accent) _systemCoreLegendDots[0].ForeColor = _palette.Accent;
+            if (_systemCoreLegendDots[1].ForeColor != _palette.Warning) _systemCoreLegendDots[1].ForeColor = _palette.Warning;
+            if (_systemCoreLegendDots[2].ForeColor != _palette.Danger) _systemCoreLegendDots[2].ForeColor = _palette.Danger;
+        }
+    }
+
     /// <summary>
     /// Per-core heat grid: one CoreUsage per logical processor with its own 60 s / 120-sample mini history; the summary
     /// line carries count/average/min/max. First sample is "Measuring...", unsupported queries hide the grid and say
@@ -1158,6 +1220,7 @@ internal sealed partial class MainForm
     private void UpdateSystemCores(SystemPageSnapshot? snapshot)
     {
         if (_systemCoreGrid is null) return;
+        UpdateSystemCpuHeader(snapshot);
         var cores = snapshot is { CoreUsageAvailable: true } ? snapshot.CoreUsagePercent : null;
         if (snapshot is null || !snapshot.CoreUsageAvailable)
         {
@@ -1168,6 +1231,7 @@ internal sealed partial class MainForm
             }
             _systemCoreSummaryLabel.Text = "Per-core usage unavailable";
             _systemCoreSummaryLabel.Visible = !_systemViewBasic;
+            _systemCoreLegend.Visible = !_systemViewBasic;
             _systemCoreGrid.Visible = false;
             return;
         }
@@ -1180,6 +1244,7 @@ internal sealed partial class MainForm
             }
             _systemCoreSummaryLabel.Text = "Measuring per-core usage...";
             _systemCoreSummaryLabel.Visible = !_systemViewBasic;
+            _systemCoreLegend.Visible = !_systemViewBasic;
             _systemCoreGrid.Visible = !_systemViewBasic;
             return;
         }
@@ -1206,6 +1271,7 @@ internal sealed partial class MainForm
         }
         _systemCoreSummaryLabel.Text = SystemMetrics.FormatCoreSummary(cores);
         _systemCoreSummaryLabel.Visible = !_systemViewBasic;
+        _systemCoreLegend.Visible = !_systemViewBasic;
         _systemCoreGrid.Visible = !_systemViewBasic;
         _systemCoreGrid.SetCores(usages);
     }
@@ -1417,40 +1483,33 @@ internal sealed partial class MainForm
         {
             _systemViewBasicButton.Kind = detailed ? ButtonKind.Secondary : ButtonKind.Primary;
             _systemViewBasicButton.AccessibleDescription = detailed
-                ? "Not selected. Switches to a calmer essentials-only view."
-                : "Selected. Shows the essentials: KPI overview, CPU total graph, Memory, Processes, Storage and System specs.";
+                ? "Not selected. Switches to the simple essentials-only view: live overview, CPU total graph and a short System specs summary."
+                : "Selected. Shows only the essentials: live overview, CPU total graph and a short System specs summary.";
             _systemViewBasicButton.Invalidate();
         }
-        var hero = new SystemDashboardCard(_systemHeroCard, 12, 6);
-        var cpu = new SystemDashboardCard(_systemCpuCard, 12, 6);
-        var memory = new SystemDashboardCard(_systemMemoryCard, 4, 2);
-        var processes = new SystemDashboardCard(_systemProcessesCard, 8, 4);
-        var specs = new SystemDashboardCard(_systemSpecsCard, 12, 6);
-        if (detailed)
+        // Assign unconditionally: Control.Visible reads false while the page is not yet shown, so a compare-and-set would
+        // leave the hint visible on the very first Detailed layout (seen in the 0.36 probe).
+        if (_systemBasicHint is not null) _systemBasicHint.Visible = !detailed;
+        // 0.36: both plans are data (SystemViewLayoutPlan): Basic = Live overview + CPU(total) + System specs, all full
+        // width; Detailed = every card. Cards not in the plan stay alive but hidden, so switching back keeps state.
+        var panels = new Dictionary<string, CardPanel>(StringComparer.Ordinal)
         {
-            _systemDashboard.SetView(new[]
-            {
-                hero, cpu, memory,
-                new SystemDashboardCard(_systemGpuCard, 4, 2),
-                new SystemDashboardCard(_systemDiskCard, 4, 2),
-                processes,
-                new SystemDashboardCard(_systemStorageCard, 4, 2),
-                new SystemDashboardCard(_systemGpuDetailsCard, 4, 2),
-                new SystemDashboardCard(_systemTimersCard, 4, 2),
-                new SystemDashboardCard(_systemQuickCard, 4, 2),
-                specs,
-            });
-        }
-        else
-        {
-            // Basic: hero → CPU (total graph only) → Memory + Processes → Storage (full width) → System specs.
-            _systemDashboard.SetView(new[]
-            {
-                hero, cpu, memory, processes,
-                new SystemDashboardCard(_systemStorageCard, 12, 6),
-                specs,
-            });
-        }
+            ["Live overview"] = _systemHeroCard,
+            ["CPU"] = _systemCpuCard,
+            ["Memory"] = _systemMemoryCard,
+            ["GPU"] = _systemGpuCard,
+            ["Disk"] = _systemDiskCard,
+            ["Processes"] = _systemProcessesCard,
+            ["Storage"] = _systemStorageCard,
+            ["GPU details"] = _systemGpuDetailsCard,
+            ["Timers"] = _systemTimersCard,
+            ["Quick actions"] = _systemQuickCard,
+            ["System specs"] = _systemSpecsCard,
+        };
+        var plan = detailed ? SystemViewLayoutPlan.Detailed : SystemViewLayoutPlan.Basic;
+        var view = new List<SystemDashboardCard>(plan.Length);
+        foreach (var entry in plan) view.Add(new SystemDashboardCard(panels[entry.Name], entry.Wide, entry.Medium));
+        _systemDashboard.SetView(view.ToArray());
         UpdateSystemCores(_systemSnapshot);
         if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
     }

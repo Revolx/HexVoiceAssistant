@@ -103,6 +103,71 @@ function Save-AppShot([string]$name, [int]$seconds = 8) {
     return $false
 }
 function Read-Log { Get-Content -Raw (Join-Path $data "logs\activity.log") -ErrorAction SilentlyContinue }
+function Get-CardPane([string]$name) {
+    $all = Find-AllByName $script:win $name
+    for ($i = 0; $i -lt $all.Count; $i++) { $e = $all[$i]; if ($e.Current.ControlType.ProgrammaticName -eq 'ControlType.Pane' -and $e.Current.BoundingRectangle.Width -gt 500 -and $e.Current.BoundingRectangle.Height -gt 80) { return $e } }
+    return $null
+}
+function Find-CpuCardHeading {
+    # In Basic view the KPI tile caption "CPU" (small) also exists; the CPU card heading is the tall "CPU" text.
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+    $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    $best = $null
+    for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.Name -eq 'CPU' -and ($null -eq $best -or $all[$i].Current.BoundingRectangle.Height -gt $best.Current.BoundingRectangle.Height)) { $best = $all[$i] } }
+    return $best
+}
+function Get-CoreTileEls {
+    $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $out = @()
+    for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.Name -match '^CPU (\d+), (\d+)%$') { $out += $all[$i] } }
+    return $out
+}
+function Get-CpuCardPane {
+    $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $best = $null
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        $e = $all[$i]
+        if ($e.Current.ControlType.ProgrammaticName -eq 'ControlType.Pane' -and $e.Current.Name -eq 'CPU' -and $e.Current.BoundingRectangle.Width -gt 500) {
+            if ($null -eq $best -or $e.Current.BoundingRectangle.Height -gt $best.Current.BoundingRectangle.Height) { $best = $e }
+        }
+    }
+    return $best
+}
+function Test-CoreTiles([string]$tag, [int]$expectCols, [int]$expectRows) {
+    $tiles = @(Get-CoreTileEls)
+    $card = Get-CpuCardPane
+    $seen = @{}; $pctOk = $true; $inside = $true; $shapeOk = $true
+    foreach ($te in $tiles) {
+        $r = $te.Current.BoundingRectangle
+        if ($te.Current.Name -match '^CPU (\d+), (\d+)%$') { $n = [int]$Matches[1]; $pv = [int]$Matches[2]; $seen[$n] = $true; if ($pv -lt 0 -or $pv -gt 100) { $pctOk = $false } } else { $shapeOk = $false }
+        if ($r.Width -le 20 -or $r.Height -le 20) { $shapeOk = $false }
+    }
+    if ($null -ne $card) {
+        $cr = $card.Current.BoundingRectangle
+        foreach ($te in $tiles) { $r = $te.Current.BoundingRectangle; if ($r.Left -lt ($cr.Left - 1) -or $r.Right -gt ($cr.Right + 1) -or $r.Top -lt ($cr.Top - 1) -or $r.Bottom -gt ($cr.Bottom - 1)) { $inside = $false } }
+    } else { $inside = $false }
+    $lefts = @($tiles | ForEach-Object { [int][Math]::Round($_.Current.BoundingRectangle.Left) } | Sort-Object -Unique)
+    $tops = @($tiles | ForEach-Object { [int][Math]::Round($_.Current.BoundingRectangle.Top) } | Sort-Object -Unique)
+    $idsOk = ($seen.Count -eq 16 -and @($seen.Keys | Where-Object { $_ -lt 1 -or $_ -gt 16 }).Count -eq 0)
+    $cardBottom = if ($card) { [int]$card.Current.BoundingRectangle.Bottom } else { -1 }
+    $tileBottom = if ($tiles.Count -gt 0) { [int](($tiles | ForEach-Object { $_.Current.BoundingRectangle.Bottom } | Measure-Object -Maximum).Maximum) } else { -1 }
+    $cardTop = if ($card) { [int]$card.Current.BoundingRectangle.Top } else { -1 }
+    Check ("0.36 " + $tag + ": all 16 core tiles exist as real UIA children (CPU 1..16, 0-100% values), not just a summary text") ($tiles.Count -eq 16 -and $idsOk -and $pctOk -and $shapeOk) ("tiles=" + $tiles.Count + " seen=" + $seen.Count + " shape=" + $shapeOk)
+    Check ("0.36 " + $tag + ": every tile rectangle is inside the CPU card bounds, " + $expectCols + " cols x " + $expectRows + " rows, not clipped") ($inside -and $lefts.Count -eq $expectCols -and $tops.Count -eq $expectRows -and $tileBottom -le $cardBottom) ("cols=" + $lefts.Count + " rows=" + $tops.Count + " inside=" + $inside + " tileTop=" + ($tops | Select-Object -First 1) + " tileBottom=" + $tileBottom + " cardTop=" + $cardTop + " cardBottom=" + $cardBottom)
+}
+function Test-TileLog([string]$tag, [int]$expectCols, [int]$expectRows) {
+    $m = @([regex]::Matches((Read-Log), 'SYSTEM_CORES_TILES grid=(-?\d+),(-?\d+),(\d+),(\d+) w=(\d+) h=(\d+) cols=(\d+) rows=(\d+) count=(\d+) tiles=(.+)'))
+    if ($m.Count -eq 0) { Check ("0.36 " + $tag + ": tile layout log seam (SYSTEM_CORES_TILES) present") $false; return }
+    $last = $m[$m.Count - 1]
+    $gx = [int]$last.Groups[1].Value; $gy = [int]$last.Groups[2].Value; $gw = [int]$last.Groups[3].Value; $gh = [int]$last.Groups[4].Value
+    $lc = [int]$last.Groups[7].Value; $lr = [int]$last.Groups[8].Value; $n = [int]$last.Groups[9].Value
+    $cnt = 0; $inside = $true
+    foreach ($rs in ($last.Groups[10].Value.Trim() -split ';')) {
+        $pz = $rs -split '[:,]'
+        if ($pz.Count -eq 5) { $cnt++; $x = [int]$pz[1]; $y = [int]$pz[2]; $w = [int]$pz[3]; $h = [int]$pz[4]; if ($x -lt $gx -or $y -lt $gy -or ($x + $w) -gt ($gx + $gw + 1) -or ($y + $h) -gt ($gy + $gh + 1)) { $inside = $false } }
+    }
+    Check ("0.36 " + $tag + ": tile layout log — " + $expectCols + " cols x " + $expectRows + " rows, 16 tile rects inside the grid rect") ($n -eq 16 -and $cnt -eq 16 -and $lc -eq $expectCols -and $lr -eq $expectRows -and $inside -and $gh -ge 136) ("n=" + $n + " cnt=" + $cnt + " cols=" + $lc + " rows=" + $lr + " grid=" + $gw + "x" + $gh + " inside=" + $inside)
+}
 function RefreshCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_REFRESH: ')).Count } else { return 0 } }
 function ManualCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_REFRESH_MANUAL: ')).Count } else { return 0 } }
 function BrightnessReadCount { $t = Read-Log; if ($t) { return ([regex]::Matches($t, 'SYSTEM_BRIGHTNESS_READ ')).Count } else { return 0 } }
@@ -253,6 +318,20 @@ try {
     $graphNames = @('CPU usage history graph', 'Memory usage history graph', 'GPU utilization history graph', 'Disk activity history graph')
     $graphFound = @(); foreach ($gn in $graphNames) { if ((Find-AllByName $script:win $gn).Count -gt 0) { $graphFound += $gn } }
     Check "all four graph controls expose accessible names" ($graphFound.Count -eq 4) ("found=" + ($graphFound -join ','))
+
+    # ----- 0.36 CPU card header (model · cores · logical · base clock) + heat legend -----
+    $hdrTexts = Get-Texts $script:win
+    $hwEl = @($hdrTexts | Where-Object { $_ -match ' · \d+ cores? · \d+ logical processors? · \d+(\.\d+)? GHz base$' })
+    $hwOk = $false; $hwCores = 0; $hwLogical = 0
+    if ($hwEl.Count -ge 1 -and $hwEl[0] -match '^(.*) · (\d+) cores? · (\d+) logical processors? · (\d+(?:\.\d+)?) GHz base$') { $hwCores = [int]$Matches[2]; $hwLogical = [int]$Matches[3]; $hwOk = ($Matches[1].Length -gt 0 -and $hwLogical -eq [Environment]::ProcessorCount -and $hwCores -gt 0 -and $hwCores -le $hwLogical -and [double]$Matches[4] -gt 0.5) }
+    Check "0.36 CPU header: one concise line with model, physical cores, logical processors and base clock" $hwOk (($hwEl | Select-Object -First 1) -join '')
+    Check "0.36 CPU header: model is the short CPU name (no (R)/(TM)/' @ ' suffix), logical count matches this PC" ($hwOk -and $hwEl.Count -ge 1 -and $hwEl[0] -notmatch '\(R\)|\(TM\)| @ ') (($hwEl | Select-Object -First 1) -join '')
+    Check "0.36 heat legend: calm <65%, warm 65–84%, hot ≥85% are shown" ($hdrTexts -contains 'calm <65%' -and $hdrTexts -contains 'warm 65–84%' -and $hdrTexts -contains 'hot ≥85%')
+    $legendSummaryEl = Find-TextPattern $script:win ('^' + [Environment]::ProcessorCount + ' logical processors · avg ')
+    $calmEl = Find-TextPattern $script:win '^calm <65%$'; $warmEl = Find-TextPattern $script:win '^warm 65–84%$'; $hotEl = Find-TextPattern $script:win '^hot ≥85%$'
+    $legendBeside = ($null -ne $legendSummaryEl -and $null -ne $calmEl -and $null -ne $warmEl -and $null -ne $hotEl -and [Math]::Abs($calmEl.Current.BoundingRectangle.Top - $legendSummaryEl.Current.BoundingRectangle.Top) -le 8 -and $calmEl.Current.BoundingRectangle.Left -gt $legendSummaryEl.Current.BoundingRectangle.Right -and [Math]::Abs($calmEl.Current.BoundingRectangle.Top - $warmEl.Current.BoundingRectangle.Top) -le 4 -and [Math]::Abs($warmEl.Current.BoundingRectangle.Top - $hotEl.Current.BoundingRectangle.Top) -le 4 -and $calmEl.Current.BoundingRectangle.Right -lt $warmEl.Current.BoundingRectangle.Left -and $warmEl.Current.BoundingRectangle.Right -lt $hotEl.Current.BoundingRectangle.Left)
+    Check "0.36 heat legend sits beside the per-core summary on one line (summary | calm · warm · hot, no overlap)" $legendBeside ("summaryRight=" + $(if ($legendSummaryEl) { [int]$legendSummaryEl.Current.BoundingRectangle.Right } else { -1 }) + " calmLeft=" + $(if ($calmEl) { [int]$calmEl.Current.BoundingRectangle.Left } else { -1 }))
+
 
     # ----- 0.34 Memory / GPU / Disk live cards + GPU details card -----
     $memoryHeading = Find-TextPattern $script:win '^Memory$'
@@ -702,28 +781,44 @@ try {
     $stateTexts = Get-Texts $script:win
     Check "header selector: accessible names 'System view Basic' / 'System view Detailed' and selected state label 'Detailed view' (default)" ($viewBasicBtn.Current.Name -eq 'System view Basic' -and $viewDetailedBtn.Current.Name -eq 'System view Detailed' -and $stateTexts -contains 'Detailed view' -and -not ($stateTexts -contains 'Basic view'))
     Check "default view is Detailed: advanced cards present before switching (GPU, Disk activity, GPU details, Timers, Quick actions, per-core summary)" ($texts -contains 'GPU details' -and $texts -contains 'Timers' -and $texts -contains 'Quick actions' -and $texts -contains 'Disk activity (% active time)' -and @($texts | Where-Object { $_ -match 'logical processors · avg' }).Count -ge 1)
+    Check "0.36 Detailed view: no Basic hint banner is shown" (@((Get-Texts $script:win) | Where-Object { $_ -like 'Basic view — the essentials*' }).Count -eq 0)
     Invoke-UiControl $viewBasicBtn
     [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 6)
     Start-Sleep -Milliseconds 900
     $basicTexts = Get-Texts $script:win
     Check "Basic view selected: state label says 'Basic view' and app-settings.json persists SystemViewMode=Basic" ($basicTexts -contains 'Basic view' -and (Read-Settings).SystemViewMode -eq 'Basic') ("json=" + (Read-Settings).SystemViewMode)
-    Check "Basic view keeps the essentials: Live overview KPI summary + clock strip, CPU total graph/summary, Memory, Processes, Storage, System specs" ($basicTexts -contains 'Live overview' -and $basicTexts -contains 'CPU' -and $basicTexts -contains 'Memory' -and $basicTexts -contains 'Processes' -and $basicTexts -contains 'Storage' -and $basicTexts -contains 'System specs' -and @($basicTexts | Where-Object { $_ -match '^avg .* last \d+ s$' }).Count -eq 2 -and @($basicTexts | Where-Object { $_ -match '^CPU \d{1,3}% · Memory' }).Count -ge 1) ("stats=" + @($basicTexts | Where-Object { $_ -match '^avg ' }).Count)
-    Check "Basic view hides the advanced cards: no GPU card, Disk activity, GPU details, Timers, Quick actions and no per-core grid summary" (-not ($basicTexts -contains 'GPU details') -and -not ($basicTexts -contains 'Timers') -and -not ($basicTexts -contains 'Quick actions') -and -not ($basicTexts -contains 'Disk activity (% active time)') -and @($basicTexts | Where-Object { $_ -match 'logical processors · avg' }).Count -eq 0 -and -not ($basicTexts -contains 'GPU')) (($basicTexts | Where-Object { $_ -match 'GPU|Timers|Quick actions|Disk activity|logical processors' }) -join ' | ')
-    Check "Basic view keeps Processes fully usable (search field, rows, meta, sort buttons)" ($null -ne (Find-ByName $script:win 'Search processes') -and @($basicTexts | Where-Object { $_ -match '^\d+\.\d%$' }).Count -ge 8 -and @($basicTexts | Where-Object { $_ -match '^Top \d+ of \d+ processes' }).Count -ge 1 -and $null -ne (Find-Button $script:win 'Sort processes by memory'))
-    $bH = @{}; foreach ($hn in @('Live overview','CPU','Memory','Processes','Storage','System specs')) { $el = Find-TextPattern $script:win ('^' + [regex]::Escape($hn) + '$'); $bH[$hn] = if ($el) { [int]$el.Current.BoundingRectangle.Top } else { -1 } }
-    Check "Basic 1080: calmer single-column order — hero → CPU → Memory → Processes → Storage → System specs" ($bH['Live overview'] -ge 0 -and $bH['Live overview'] -lt $bH['CPU'] -and $bH['CPU'] -lt $bH['Memory'] -and $bH['Memory'] -lt $bH['Processes'] -and $bH['Processes'] -lt $bH['Storage'] -and $bH['Storage'] -lt $bH['System specs']) (($bH.GetEnumerator() | Sort-Object Value | ForEach-Object { $_.Key + '=' + $_.Value }) -join ', ')
+    # 0.36: Basic = exactly Live overview + CPU (total graph only) + System specs, all full width, with a Basic-only hint.
+    $basicHintPattern = '^Basic view — the essentials at a glance\. Switch to Detailed for per-core CPU, processes, storage, GPU & disk, timers and quick actions\.$'
+    $basicHintEl = Find-TextPattern $script:win $basicHintPattern
+    $bLiveEl = Find-TextPattern $script:win '^Live overview$'
+    Check "0.36 Basic view: visible Basic-only hint banner at the top, above the Live overview card" ($null -ne $basicHintEl -and $null -ne $bLiveEl -and $basicHintEl.Current.BoundingRectangle.Top -lt $bLiveEl.Current.BoundingRectangle.Top -and $basicHintEl.Current.BoundingRectangle.Height -ge 15) ("hint=" + ($null -ne $basicHintEl))
+    Check "0.36 Basic view keeps only the essentials: Live overview KPI summary + clock strip, CPU total graph/summary, System specs + View system specs" ($basicTexts -contains 'Live overview' -and $basicTexts -contains 'CPU' -and $basicTexts -contains 'System specs' -and $null -ne (Find-TextPattern $script:win '^CPU \d{1,3}% · Memory \d{1,3}% · GPU \d{1,3}% · Disk activity \d{1,3}%$') -and @($basicTexts | Where-Object { $_ -match '^avg \d+(\.\d+)?% · min ' }).Count -ge 1 -and $null -ne (Find-Button $script:win 'View system specs'))
+    $basicLeaks = @(); foreach ($leak in @('Memory','Processes','Storage','GPU details','Timers','Quick actions','Disk activity (% active time)','GPU','Disk activity')) { if ($basicTexts -contains $leak) { $basicLeaks += $leak } }
+    Check "0.36 Basic view hides Memory, Processes, Storage, GPU/Disk cards, GPU details, Timers and Quick actions" ($basicLeaks.Count -eq 0) ("leaked=" + ($basicLeaks -join ','))
+    $basicTiles = @(Get-CoreTileEls)
+    $basicCoreSummary = Find-TextPattern $script:win ('^' + [Environment]::ProcessorCount + ' logical processors · avg ')
+    Check "0.36 Basic view hides the per-core grid, the core summary and the heat legend (CPU total graph only)" ($basicTiles.Count -eq 0 -and $null -eq $basicCoreSummary -and -not ($basicTexts -contains 'calm <65%')) ("tiles=" + $basicTiles.Count + " summary=" + ($null -ne $basicCoreSummary))
+    Check "0.36 Basic view: process features stay out of Basic (no 'Search processes', no process rows)" ($null -eq (Find-ByName $script:win 'Search processes') -and @($basicTexts | Where-Object { $_ -match '^\d+\.\d%$' }).Count -eq 0)
+    $bH = @{}; foreach ($hn in @('Live overview','CPU','System specs')) { $el = if ($hn -eq 'CPU') { Find-CpuCardHeading } else { Find-TextPattern $script:win ('^' + [regex]::Escape($hn) + '$') }; $bH[$hn] = if ($el) { [int]$el.Current.BoundingRectangle.Top } else { -1 } }
+    Check "0.36 Basic 1080: order is hint -> Live overview -> CPU -> System specs (no Memory/Processes/Storage rows)" ($bH['Live overview'] -ge 0 -and $bH['Live overview'] -lt $bH['CPU'] -and $bH['CPU'] -lt $bH['System specs'] -and $basicHintEl.Current.BoundingRectangle.Top -lt $bH['Live overview']) ("tops=" + $bH['Live overview'] + "," + $bH['CPU'] + "," + $bH['System specs'])
     $barB = Find-ByName $script:win "Page scroll"; $vbB = $barB.Current.BoundingRectangle
     $bAll = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); $bOver = @(); $bCnt = 0
-    for ($i = 0; $i -lt $bAll.Count; $i++) { $elx = $bAll[$i]; $ct = $elx.Current.ControlType.ProgrammaticName; if ($ct -ne 'ControlType.Text' -and $ct -ne 'ControlType.Button' -and $ct -ne 'ControlType.Edit') { continue }; $r = $elx.Current.BoundingRectangle; if ($r.Width -le 0 -or $r.Height -le 0 -or $r.Left -lt ($vbB.Left - 4)) { continue }; $bCnt++; if ($r.Right -gt ($vbB.Right + 2)) { $bOver += ($elx.Current.Name + ' right=' + [int]$r.Right) } }
-    Check "Basic 1080: no horizontal overflow (incl. the wide Storage rows)" ($bOver.Count -eq 0) ("items=" + $bCnt + " " + (($bOver | Select-Object -First 4) -join '; '))
+    for ($i = 0; $i -lt $bAll.Count; $i++) { $elx = $bAll[$i]; $ct = $elx.Current.ControlType.ProgrammaticName; if ($ct -ne 'ControlType.Text' -and $ct -ne 'ControlType.Button' -and $ct -ne 'ControlType.Edit') { continue }; $r = $elx.Current.BoundingRectangle; if ($r.Width -le 0 -or $r.Height -le 0) { continue }; if ($r.Left -lt ($vbB.Left - 4)) { continue }; $bCnt++; if ($r.Right -gt ($vbB.Right + 2)) { $bOver += ($elx.Current.Name + " right=" + [int]$r.Right) } }
+    Check "0.36 Basic 1080: no horizontal overflow" ($bOver.Count -eq 0) ("items=" + $bCnt + " " + (($bOver | Select-Object -First 4) -join '; '))
     Click-Nav "Home"; Start-Sleep -Milliseconds 300; Click-Nav "System"; Start-Sleep -Milliseconds 700
     [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 5)
     [void](Save-AppShot "system-basic-1080x760")
     [SysCap]::MoveWindow($hwnd, -3200, 40, 1920, 1080, $true) | Out-Null; Start-Sleep -Milliseconds 1100
-    $bHero = Find-TextPattern $script:win '^Live overview$'; $bCpu = Find-TextPattern $script:win '^CPU$'; $bMem = Find-TextPattern $script:win '^Memory$'; $bProc = Find-TextPattern $script:win '^Processes$'; $bStor = Find-TextPattern $script:win '^Storage$'; $bSpec = Find-TextPattern $script:win '^System specs$'
-    $bHeroR = $bHero.Current.BoundingRectangle; $bCpuR = $bCpu.Current.BoundingRectangle; $bMemR = $bMem.Current.BoundingRectangle; $bProcR = $bProc.Current.BoundingRectangle; $bStorR = $bStor.Current.BoundingRectangle; $bSpecR = $bSpec.Current.BoundingRectangle
-    Check "Basic 1920: Memory and Processes share a row (Memory left, Processes right) below the full-width CPU card" ([Math]::Abs($bMemR.Top - $bProcR.Top) -le 24 -and $bMemR.Left -lt $bProcR.Left -and $bCpuR.Top -lt $bMemR.Top -and [Math]::Abs($bCpuR.Left - $bHeroR.Left) -le 3) ("mem=" + [int]$bMemR.Top + ',' + [int]$bMemR.Left + " proc=" + [int]$bProcR.Top + ',' + [int]$bProcR.Left)
-    Check "Basic 1920: Storage and System specs are full-width rows below Memory/Processes (no big holes beside them)" ($bStorR.Top -gt $bProcR.Top -and [Math]::Abs($bStorR.Left - $bCpuR.Left) -le 3 -and $bSpecR.Top -gt $bStorR.Bottom -and [Math]::Abs($bSpecR.Left - $bCpuR.Left) -le 3) ("storage=" + [int]$bStorR.Top + " specs=" + [int]$bSpecR.Top)
+    $bHero = Find-TextPattern $script:win '^Live overview$'; $bCpu = Find-CpuCardHeading; $bSpec = Find-TextPattern $script:win '^System specs$'
+    $b1920texts = Get-Texts $script:win
+    Check "0.36 Basic 1920: only Live overview, CPU and System specs remain (no Memory / Processes / Storage / GPU / Disk / Timers / Quick actions)" ($null -ne $bHero -and $null -ne $bCpu -and $null -ne $bSpec -and -not ($b1920texts -contains 'Memory') -and -not ($b1920texts -contains 'Processes') -and -not ($b1920texts -contains 'Storage') -and -not ($b1920texts -contains 'Timers') -and -not ($b1920texts -contains 'Quick actions') -and @((Get-CoreTileEls)).Count -eq 0)
+    $bHeroPane = Get-CardPane 'Live overview'; $bCpuPane = Get-CpuCardPane; $bSpecPane = Get-CardPane 'System specs'
+    $bHeroR = if ($bHeroPane) { $bHeroPane.Current.BoundingRectangle } else { $bHero.Current.BoundingRectangle }; $bCpuR = if ($bCpuPane) { $bCpuPane.Current.BoundingRectangle } else { $bCpu.Current.BoundingRectangle }; $bSpecR = if ($bSpecPane) { $bSpecPane.Current.BoundingRectangle } else { $bSpec.Current.BoundingRectangle }
+    $bPanesOk = ($null -ne $bHeroPane -and $null -ne $bCpuPane -and $null -ne $bSpecPane)
+    Check "0.36 Basic 1920: Live overview / CPU / System specs are real card panes (accessible Pane bounds)" $bPanesOk ("panes=" + ($null -ne $bHeroPane) + "," + ($null -ne $bCpuPane) + "," + ($null -ne $bSpecPane))
+    Check "0.36 Basic 1920: the three cards are full width, share one left edge and stack hero -> CPU -> specs (no empty gaps/side cells)" ($bPanesOk -and [Math]::Abs($bHeroR.Left - $bCpuR.Left) -le 3 -and [Math]::Abs($bCpuR.Left - $bSpecR.Left) -le 3 -and [Math]::Abs($bHeroR.Width - $bCpuR.Width) -le 3 -and [Math]::Abs($bCpuR.Width - $bSpecR.Width) -le 3 -and $bHeroR.Top -lt $bCpuR.Top -and $bCpuR.Top -lt $bSpecR.Top -and ($bCpuR.Top - $bHeroR.Bottom) -lt 40 -and ($bSpecR.Top - $bCpuR.Bottom) -lt 40) ("hero=" + [int]$bHeroR.Width + " cpu=" + [int]$bCpuR.Width + " spec=" + [int]$bSpecR.Width + " tops=" + [int]$bHeroR.Top + "," + [int]$bCpuR.Top + "," + [int]$bSpecR.Top)
+    $bHint1920 = Find-TextPattern $script:win $basicHintPattern
+    Check "0.36 Basic 1920: hint banner still shown and the CPU card is the short total-only card (no per-core grid)" ($null -ne $bHint1920 -and $bCpuR.Height -lt 420) ("cpuH=" + [int]$bCpuR.Height)
     Click-Nav "Home"; Start-Sleep -Milliseconds 300; Click-Nav "System"; Start-Sleep -Milliseconds 700
     [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 5)
     [void](Save-AppShot "system-basic-1920x1080")
@@ -733,7 +828,8 @@ try {
     [void](Wait-Condition { (Get-Texts $script:win) -contains 'Detailed view' } 6)
     Start-Sleep -Milliseconds 900
     $detailedAgain = Get-Texts $script:win
-    Check "switching back to Detailed restores every card (GPU, Disk activity, GPU details, Timers, Quick actions, per-core summary) and saves SystemViewMode=Detailed" ($detailedAgain -contains 'GPU details' -and $detailedAgain -contains 'Timers' -and $detailedAgain -contains 'Quick actions' -and $detailedAgain -contains 'Disk activity (% active time)' -and @($detailedAgain | Where-Object { $_ -match 'logical processors · avg' }).Count -ge 1 -and (Read-Settings).SystemViewMode -eq 'Detailed' -and $detailedAgain -contains 'Detailed view') ("json=" + (Read-Settings).SystemViewMode)
+    Check "0.36 switching back to Detailed restores every card (Memory, Processes, Storage, GPU, Disk activity, GPU details, Timers, Quick actions, per-core summary) and saves SystemViewMode=Detailed" ($detailedAgain -contains 'Memory' -and $detailedAgain -contains 'Processes' -and $detailedAgain -contains 'Storage' -and $detailedAgain -contains 'GPU details' -and $detailedAgain -contains 'Timers' -and $detailedAgain -contains 'Quick actions' -and (Read-Settings).SystemViewMode -eq 'Detailed' -and @((Get-CoreTileEls)).Count -eq 16)
+    Check "0.36 Detailed view hides the Basic hint banner again" (@($detailedAgain | Where-Object { $_ -like 'Basic view — the essentials*' }).Count -eq 0)
     Check "switching view re-lays out immediately: Detailed order back at 1080 (GPU details above Timers)" ((Find-TextPattern $script:win '^GPU details$').Current.BoundingRectangle.Top -lt (Find-TextPattern $script:win '^Timers$').Current.BoundingRectangle.Top)
 
     # ----- 0.34 Responsive dashboard layouts: 980x680, 1080x760, 1600x1000, 1920x1080 -----
@@ -791,9 +887,33 @@ try {
         [void](Save-AppShot ("system-" + $tag))
     }
     Test-Layout 980 680 "980x680"
+    Test-CoreTiles "980x680" 4 4
+    Test-TileLog "980x680" 4 4
     Test-Layout 1080 760 "1080x760"
+    Test-CoreTiles "1080x760" 8 2
+    Test-TileLog "1080x760" 8 2
     Test-Layout 1600 1000 "1600x1000"
+    Test-CoreTiles "1600x1000" 8 2
     Test-Layout 1920 1080 "1920x1080"
+    Test-CoreTiles "1920x1080" 8 2
+    Test-TileLog "1920x1080" 8 2
+
+    # ----- 0.36 2560x1440 (full-screen work area): all 16 tiles in 8 x 2 inside the CPU card; Detailed + Basic screenshots -----
+    [SysCap]::MoveWindow($hwnd, -3200, 40, 2560, 1440, $true) | Out-Null; Start-Sleep -Milliseconds 1300
+    Click-Nav "Home"; Start-Sleep -Milliseconds 250; Click-Nav "System"; Start-Sleep -Milliseconds 800
+    Test-CoreTiles "2560x1440" 8 2
+    Test-TileLog "2560x1440" 8 2
+    [void](Save-AppShot "system-2560x1440")
+    $rb2560 = Find-Button $script:win 'System view Basic'; if ($rb2560) { Invoke-UiControl $rb2560 }
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 6); Start-Sleep -Milliseconds 900
+    $b2560 = Get-Texts $script:win
+    Check "0.36 Basic 2560: hint + Live overview + CPU total + specs only, no per-core tiles, no advanced cards" ($b2560 -contains 'Live overview' -and $b2560 -contains 'System specs' -and -not ($b2560 -contains 'Memory') -and -not ($b2560 -contains 'Processes') -and -not ($b2560 -contains 'Storage') -and @((Get-CoreTileEls)).Count -eq 0 -and $null -ne (Find-TextPattern $script:win $basicHintPattern))
+    Click-Nav "Home"; Start-Sleep -Milliseconds 300; Click-Nav "System"; Start-Sleep -Milliseconds 700
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 5)
+    [void](Save-AppShot "system-basic-2560x1440")
+    $rd2560 = Find-Button $script:win 'System view Detailed'; if ($rd2560) { Invoke-UiControl $rd2560 }
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Detailed view' } 6); Start-Sleep -Milliseconds 900
+    [SysCap]::MoveWindow($hwnd, -3200, 40, 1080, 760, $true) | Out-Null; Start-Sleep -Milliseconds 900
 
     # ----- Theme: switching to Light keeps the dashboard readable/working; switch back -----
     [SysCap]::MoveWindow($hwnd, -3200, 40, 1080, 760, $true) | Out-Null; Start-Sleep -Milliseconds 600
@@ -816,9 +936,9 @@ try {
     [void](Save-AppShot "system-light")
     Click-Nav "Appearance"; $dark = Find-Button $script:win "Dark theme"; if ($dark) { Invoke-UiControl $dark; [void](Wait-Settings { param($s) $s.Theme -eq "Dark" } 6) }
     Click-Nav "System"; Start-Sleep -Milliseconds 600
-    $shotNames = @('system-980x680.png', 'system-1080x760.png', 'system-1600x1000.png', 'system-1920x1080.png', 'system-timers-active.png', 'system-light.png', 'system-basic-1080x760.png', 'system-basic-1920x1080.png')
+    $shotNames = @('system-980x680.png', 'system-1080x760.png', 'system-1600x1000.png', 'system-1920x1080.png', 'system-2560x1440.png', 'system-timers-active.png', 'system-light.png', 'system-basic-1080x760.png', 'system-basic-1920x1080.png', 'system-basic-2560x1440.png')
     $badShots = @($shotNames | Where-Object { -not (Test-Path (Join-Path $OutDir $_)) -or (Get-Item (Join-Path $OutDir $_)).Length -lt 20000 })
-    Check "DrawToBitmap screenshots saved for 980, 1080, 1600, 1920, timers-active and light" ($badShots.Count -eq 0) ("bad=" + ($badShots -join ', '))
+    Check "0.36 DrawToBitmap screenshots saved for 980, 1080, 1600, 1920, 2560, timers-active, light and Basic 1080/1920/2560" ($badShots.Count -eq 0) ("bad=" + ($badShots -join ', '))
     $darkShotHash = (Get-FileHash (Join-Path $OutDir 'system-1080x760.png')).Hash
     $lightShotHash = (Get-FileHash (Join-Path $OutDir 'system-light.png')).Hash
     Check "Light-theme screenshot differs from the dark one (KPIs, gauges, core grid and graphs recolour)" ($darkShotHash -ne $lightShotHash)
@@ -840,7 +960,7 @@ try {
     Start-Sleep -Milliseconds 1200
     Click-Nav "System"; [void](Wait-TextPattern $script:win '^A live look at this PC\.$' 10); Start-Sleep -Milliseconds 1500
     $restartTexts = Get-Texts $script:win
-    Check "restart: Basic view restored from app-settings.json (state label Basic view, advanced cards still hidden, essentials present)" ($restartTexts -contains 'Basic view' -and -not ($restartTexts -contains 'GPU details') -and -not ($restartTexts -contains 'Timers') -and -not ($restartTexts -contains 'Quick actions') -and $restartTexts -contains 'Storage' -and $restartTexts -contains 'Processes' -and $restartTexts -contains 'System specs') (($restartTexts | Where-Object { $_ -match 'view$|GPU details|Timers|Quick actions' }) -join ' | ')
+    Check "restart: Basic view restored from app-settings.json (state label Basic view, hint shown, advanced cards hidden, essentials present)" ($restartTexts -contains 'Basic view' -and -not ($restartTexts -contains 'GPU details') -and -not ($restartTexts -contains 'Timers') -and -not ($restartTexts -contains 'Quick actions') -and -not ($restartTexts -contains 'Memory') -and -not ($restartTexts -contains 'Processes') -and -not ($restartTexts -contains 'Storage') -and @((Get-CoreTileEls)).Count -eq 0 -and $restartTexts -contains 'System specs' -and @($restartTexts | Where-Object { $_ -like 'Basic view — the essentials*' }).Count -ge 1) (($restartTexts | Where-Object { $_ -match 'view$|GPU details|Timers|Quick actions' }) -join ' | ')
     Check "restart: JSON still SystemViewMode=Basic" ((Read-Settings).SystemViewMode -eq 'Basic')
     $rd = Find-Button $script:win 'System view Detailed'; if ($rd) { Invoke-UiControl $rd }
     [void](Wait-Condition { (Get-Texts $script:win) -contains 'Detailed view' } 6); Start-Sleep -Milliseconds 900
