@@ -2,9 +2,24 @@ using System.Text.Json;
 
 namespace HexVoiceAssistant;
 
+/// <summary>0.34 System page views: "Detailed" (default, full dashboard) or "Basic" (essentials only).</summary>
+public static class SystemViewSettings
+{
+    public const string Detailed = "Detailed";
+    public const string Basic = "Basic";
+
+    /// <summary>Unknown/missing values fall back to Detailed (backward compatible with pre-0.34 settings files).</summary>
+    public static string Normalize(string? value) =>
+        string.Equals((value ?? string.Empty).Trim(), Basic, StringComparison.OrdinalIgnoreCase) ? Basic : Detailed;
+
+    public static bool IsBasic(string? value) => Normalize(value) == Basic;
+}
+
 public sealed class AppSettings
 {
     public string Theme { get; set; } = "System";
+    // 0.34 System page view preference ("Detailed" default or "Basic"); persisted in app-settings.json.
+    public string SystemViewMode { get; set; } = SystemViewSettings.Detailed;
     // Custom accent theme: canonical #RRGGBB strings, a gradient flag and the base palette ("Dark" or "Light").
     public string CustomAccentColor { get; set; } = ThemeColor.DefaultAccentHex;
     public string CustomAccentGradientColor { get; set; } = ThemeColor.DefaultGradientEndHex;
@@ -114,6 +129,7 @@ public static class SettingsStore
     private static void Normalize(AppSettings settings)
     {
         settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
+        settings.SystemViewMode = SystemViewSettings.Normalize(settings.SystemViewMode);
         settings.CustomAccentColor = ThemeColor.NormalizeHex(settings.CustomAccentColor, ThemeColor.DefaultAccentHex);
         settings.CustomAccentGradientColor = ThemeColor.NormalizeHex(settings.CustomAccentGradientColor, ThemeColor.DefaultGradientEndHex);
         settings.CustomThemeBase = ThemeCatalog.NormalizeCustomBase(settings.CustomThemeBase);

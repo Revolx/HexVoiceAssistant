@@ -525,6 +525,7 @@ internal sealed partial class MainForm : Form
         header.Controls.Add(_pageTitle);
         header.Controls.Add(_pageSubtitle);
         WireHeaderMicChip(header);
+        WireSystemViewSelector(header);
         content.Controls.Add(header, 0, 0);
 
         _pageHost = new Panel { Dock = DockStyle.Fill, Tag = "page", Margin = new Padding(0), Padding = new Padding(0) };
@@ -1069,6 +1070,11 @@ internal sealed partial class MainForm : Form
                                 grid.FitToWidth(width, MeasureAutoFitCard);
                                 continue;
                             }
+                            if (child is SystemDashboardPanel dashboard)
+                            {
+                                dashboard.FitToWidth(width, MeasureAutoFitCard);
+                                continue;
+                            }
                             if (child is not CardPanel { AutoFitHeight: true } card) continue;
                             var cardHeight = MeasureAutoFitCard(card, width);
                             if (card.Height != cardHeight) card.Height = cardHeight;
@@ -1123,6 +1129,7 @@ internal sealed partial class MainForm : Form
     private static int MeasurePageChildForLayout(Control child, int width)
     {
         if (child is CardGridPanel grid) return grid.FitToWidth(width, MeasureAutoFitCard);
+        if (child is SystemDashboardPanel dashboard) return dashboard.FitToWidth(width, MeasureAutoFitCard);
         if (child is CardPanel { AutoFitHeight: true } card) return MeasureAutoFitCard(card, width);
         return child.Height;
     }
@@ -1143,6 +1150,10 @@ internal sealed partial class MainForm : Form
     private bool TryApplyWidthSnapshot(ModernScrollPage page, PageLayoutCache cache, int fullWidth, int updateCardHeight, out int contentHeight)
     {
         contentHeight = 0;
+        // The System dashboard has variable column spans per card; cached card heights cannot restore its geometry,
+        // so it always re-measures (its grid itself caches nothing).
+        foreach (Control pageChild in page.Controls)
+            if (pageChild is SystemDashboardPanel) return false;
         WidthLayoutSnapshot? snapshot = null;
         for (var i = 0; i < cache.WidthSnapshots.Count; i++)
         {
@@ -2271,14 +2282,18 @@ internal sealed partial class MainForm : Form
                 page.Visible = true;
             }
             _currentPageName = pageName;
+            UpdateSystemViewSelectorForPage(pageName == "System");
 
             switch (pageName)
             {
                 case "System":
                     _pageTitle.Text = "System";
                     _pageSubtitle.Text = "A live look at this PC.";
-                    // Immediate first reading; the 1 s timer (started below) keeps it live while the page is visible.
-                    RefreshSystemSnapshot();
+                    // The dashboard is prefilled at startup (and primed here if that was somehow skipped): cached
+                    // readings and graph histories are already applied, so the page shows real data on its first
+                    // frame. The 0.5 s timer (started below) refreshes from there; Refresh now forces all caches.
+                    if (!_systemPrimed) PrimeSystemPage();
+                    else UpdateSystemTimersCard();
                     break;
                 case "Hands-free":
                     _pageTitle.Text = "Hands-free";
@@ -2347,8 +2362,29 @@ internal sealed partial class MainForm : Form
     {
         var directory = Environment.GetEnvironmentVariable("HEXVOICE_E2E_SHOT_DIR");
         if (string.IsNullOrWhiteSpace(directory) || IsDisposed || ClientSize.Width <= 0 || ClientSize.Height <= 0) return;
+        ModernScrollPage? scrollPage = null;
+        var restoreOffset = 0;
+        var scrolled = false;
         try
         {
+            // Test-only seam (HEXVOICE_E2E_SHOT_SCROLL=<px>|end): scroll the current page before the DrawToBitmap
+            // capture so harnesses can review lower sections (e.g. the Storage rows) too; restored right after.
+            var scrollSpec = Environment.GetEnvironmentVariable("HEXVOICE_E2E_SHOT_SCROLL");
+            if (!string.IsNullOrWhiteSpace(scrollSpec) && _pages.TryGetValue(_currentPageName, out scrollPage) && scrollPage.Visible && scrollPage.ContentHeight > scrollPage.ClientSize.Height)
+            {
+                var maxScroll = Math.Max(0, scrollPage.ContentHeight - scrollPage.ClientSize.Height);
+                var offset = -1;
+                if (string.Equals(scrollSpec, "end", StringComparison.OrdinalIgnoreCase)) offset = maxScroll;
+                else if (int.TryParse(scrollSpec, out var px)) offset = Math.Clamp(px, 0, maxScroll);
+                if (offset > 0)
+                {
+                    restoreOffset = scrollPage.ScrollOffset;
+                    scrollPage.SetScrollOffset(offset);
+                    _pageScrollBar.SetValue(scrollPage.ScrollOffset);
+                    scrollPage.Refresh();
+                    scrolled = true;
+                }
+            }
             Directory.CreateDirectory(directory);
             var bounds = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
             using var bitmap = new Bitmap(bounds.Width, bounds.Height);
@@ -2358,6 +2394,19 @@ internal sealed partial class MainForm : Form
         catch (Exception ex)
         {
             AppLog.Warn("E2E_SHOT_FAILED: " + ex.Message);
+        }
+        finally
+        {
+            if (scrolled && scrollPage is not null)
+            {
+                try
+                {
+                    scrollPage.SetScrollOffset(restoreOffset);
+                    _pageScrollBar.SetValue(scrollPage.ScrollOffset);
+                    scrollPage.Refresh();
+                }
+                catch { }
+            }
         }
     }
 

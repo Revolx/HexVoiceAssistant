@@ -25,47 +25,79 @@ internal sealed partial class MainForm
         Enabled = false,
     };
 
-    private CardGridPanel _systemCardGrid = null!;
+    private SystemDashboardPanel _systemDashboard = null!;
     private Label _systemTimeLabel = null!;
     private Label _systemDateLabel = null!;
     private Label _systemUptimeLabel = null!;
     private Label _systemNetworkLabel = null!;
     private Label _systemBatteryLabel = null!;
     private Label _systemUpdatedLabel = null!;
-    private Label _systemMemoryLabel = null!;
-    private Label _systemDriveLabel = null!;
-    private Label _systemPcNameLabel = null!;
-    private Label _systemOsLabel = null!;
-    private Label _systemArchLabel = null!;
-    private Label _systemRuntimeLabel = null!;
-    private Label _systemAppVersionLabel = null!;
-    private Label _systemDisplayLabel = null!;
-    private Label _systemCpuLabel = null!;
-    private Label _systemCpuNameLabel = null!;
     private Label _systemBrightnessLabel = null!;
     private Label _systemTimerCountdownLabel = null!;
     private Label _systemTimerDetailLabel = null!;
     private Label _systemQuickStatus = null!;
     private bool _systemQuickActionsDryRun;
+    private SystemLiveBadge _systemLiveBadge = null!;
+    private Label _systemKpiSummaryLabel = null!;
+    private SystemKpiTile _systemKpiCpu = null!;
+    private SystemKpiTile _systemKpiMemory = null!;
+    private SystemKpiTile _systemKpiGpu = null!;
+    private SystemKpiTile _systemKpiDisk = null!;
+    private SystemRingGauge _systemMemoryGauge = null!;
+    private SystemRingGauge _systemGpuGauge = null!;
+    private SystemCoreGrid _systemCoreGrid = null!;
+    private Label _systemCoreSummaryLabel = null!;
+    private Label _systemMemoryLabel = null!;
+    private Label _systemSpecsSummaryLabel = null!;
+    private ModernButton _systemViewSpecsButton = null!;
+    // 0.34 add-ons: Basic/Detailed System view + Storage rows + first-paint prefill state.
+    private CardPanel _systemHeroCard = null!;
+    private CardPanel _systemCpuCard = null!;
+    private CardPanel _systemMemoryCard = null!;
+    private CardPanel _systemGpuCard = null!;
+    private CardPanel _systemDiskCard = null!;
+    private CardPanel _systemProcessesCard = null!;
+    private CardPanel _systemStorageCard = null!;
+    private CardPanel _systemGpuDetailsCard = null!;
+    private CardPanel _systemTimersCard = null!;
+    private CardPanel _systemQuickCard = null!;
+    private CardPanel _systemSpecsCard = null!;
+    private ModernButton _systemViewDetailedButton = null!;
+    private ModernButton _systemViewBasicButton = null!;
+    private Label _systemViewStateLabel = null!;
+    private Panel? _systemViewHeader;
+    private bool _systemViewBasic;
+    private bool _systemPrimed;
 
-    // ----- 0.32 dashboard: live graph histories, all-drive Storage, GPU, Processes, richer About -----
+    // ----- 0.34 live dashboard: 2 Hz graphs (120 samples = 60 s), per-core CPU hero, process summary -----
     private const int SystemHistorySeconds = 60;
+    private const int SystemSamplesPerSecond = 2;
+    private const int SystemHistoryCapacity = SystemHistorySeconds * SystemSamplesPerSecond;
+    private const double SystemSecondsPerSample = 1.0 / SystemSamplesPerSecond;
     private const int SystemProcessRowsShown = 12;
-    private readonly SystemHistory _cpuHistory = new(SystemHistorySeconds);
-    private readonly SystemHistory _memoryHistory = new(SystemHistorySeconds);
-    private readonly SystemHistory _gpuHistory = new(SystemHistorySeconds);
+    private readonly SystemHistory _cpuHistory = new(SystemHistoryCapacity);
+    private readonly SystemHistory _memoryHistory = new(SystemHistoryCapacity);
+    private readonly SystemHistory _gpuHistory = new(SystemHistoryCapacity);
+    private readonly SystemHistory _diskHistory = new(SystemHistoryCapacity);
+    private SystemHistory[] _coreHistories = Array.Empty<SystemHistory>();
+    private int[] _coreValues = Array.Empty<int>();
+    private string _systemCoreSignature = string.Empty;
     private SystemGraphControl _systemCpuGraph = null!;
     private SystemGraphControl _systemMemoryGraph = null!;
     private SystemGraphControl _systemGpuGraph = null!;
+    private SystemGraphControl _systemDiskGraph = null!;
     private Label _systemCpuNowLabel = null!;
     private Label _systemMemoryNowLabel = null!;
     private Label _systemGpuNowLabel = null!;
+    private Label _systemDiskNowLabel = null!;
     private Label _systemCpuStatsLabel = null!;
     private Label _systemMemoryStatsLabel = null!;
     private Label _systemGpuStatsLabel = null!;
+    private Label _systemDiskStatsLabel = null!;
     private TableLayoutPanel _systemDriveRows = null!;
     private Label _systemStorageNote = null!;
-    private readonly List<(string Letter, Label Label)> _systemDriveLabels = new();
+    private readonly List<SystemDriveRow> _systemDriveRowViews = new();
+    private Label _systemStorageStatus = null!;
     private string _systemDriveSignature = string.Empty;
     private Label _systemGpuNamesLabel = null!;
     private Label _systemGpuDriversLabel = null!;
@@ -74,6 +106,7 @@ internal sealed partial class MainForm
     private Label _systemGpuUsageLabel = null!;
     private TableLayoutPanel _systemProcessRows = null!;
     private Label _systemProcessMetaLabel = null!;
+    private Label _systemProcessSummaryLabel = null!;
     private ModernButton _systemProcessCpuButton = null!;
     private ModernButton _systemProcessMemoryButton = null!;
     private bool _systemProcessSortByMemory;
@@ -84,20 +117,8 @@ internal sealed partial class MainForm
     private TableLayoutPanel _systemProcessHeaderRow = null!;
     private readonly List<Label[]> _systemProcessRowLabels = new();
     private readonly List<TableLayoutPanel> _systemProcessRowPanels = new();
-    private Label _systemGpuAboutLabel = null!;
-    private Label _systemGpuDriverAboutLabel = null!;
-    private Label _systemBoardLabel = null!;
-    private Label _systemBiosLabel = null!;
-    private Label _systemCpuDetailsLabel = null!;
-    private Label _systemTotalRamLabel = null!;
-    private Label _systemWindowsEditionLabel = null!;
-
-    // ----- 0.33: disk activity graph, storage usage bars, process search + guarded End task -----
-    private readonly SystemHistory _diskHistory = new(SystemHistorySeconds);
-    private SystemGraphControl _systemDiskGraph = null!;
-    private Label _systemDiskNowLabel = null!;
-    private Label _systemDiskStatsLabel = null!;
-    private readonly List<SystemUsageBar> _systemDriveBars = new();
+    private readonly List<Label> _systemProcessCpuLabels = new();
+    // (_systemDriveBars replaced by the thick SystemDriveBar inside each SystemDriveRow view.)
     private ModernSearchBox _systemProcessSearch = null!;
     private Label _systemProcessStatus = null!;
     private string _systemProcessQuery = string.Empty;
@@ -106,23 +127,25 @@ internal sealed partial class MainForm
     private bool _systemProcessDryRun;
     private System.Windows.Forms.Timer? _systemProcessReloadTimer;
 
-    // Live dashboard state: one 1-second WinForms timer, started only while the System page is on screen and the
-    // window is visible (never while hidden to tray or minimized), and disposed with the form.
+    // Live dashboard state: one 0.5 s WinForms timer, started only while the System page is on screen and the window
+    // is visible (never while hidden to tray or minimized), and disposed with the form.
     private System.Windows.Forms.Timer? _systemTimer;
     private SystemPageSnapshot? _systemSnapshot;
     private int _systemRefreshCount;
     private bool _systemTickLogging;
 
     /// <summary>
-    /// Builds the "System" (This PC) page: a live clock/uptime/network/battery card, the live Timers card
-    /// (countdown + Cancel timer), Quick actions (screenshot / lock / settings / Task Manager / logs), resource usage
-    /// (CPU/memory/system drive/brightness), About this PC (incl. CPU name), and a small pointer to the built-in voice
-    /// controls. Cards sit in the shared responsive card grid: one column at 980/1080, two columns on wide screens
-    /// (This PC | About this PC, Resources | Timers, Quick actions | Voice & windows).
+    /// Builds the 0.34 System dashboard: live 2 Hz overview (KPI tiles for CPU / Memory / GPU / Disk + clock/status
+    /// strip), CPU hero with the total graph and a per-logical-processor heat grid, Memory/GPU/Disk live cards,
+    /// Processes (search/sort/confirmed End task + summary strip), Storage (all drives + usage bars), GPU details,
+    /// Timers, Quick actions and a compact System specs summary whose "View system specs" button opens the read-only
+    /// SystemSpecsDialog. Cards sit in a responsive 12/6/1-column dashboard grid (SystemDashboardPanel, per-card spans):
+    /// 1920 wide = 12 cols, 1600 = 6 cols, 980/1080 = single column in critical order.
     /// </summary>
     private void BuildSystemPage()
     {
         var page = CreatePage("System");
+        _systemViewBasic = SystemViewSettings.IsBasic(_settings.SystemViewMode);
         _systemTickLogging = string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
         // Test-only seam (HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN=1): Quick action buttons log QUICK_ACTION_DRY_RUN and
         // perform no real screenshot/lock/process/log-folder action. Never set in normal runs.
@@ -137,199 +160,205 @@ internal sealed partial class MainForm
             try { _service.StartTimerForTest(TimeSpan.FromSeconds(Math.Min(seededTimerSeconds, 86400))); }
             catch (Exception ex) { AppLog.Warn("SYSTEM_TIMER_SEED_FAILED: " + ex.GetType().Name); }
         }
-        var grid = new CardGridPanel { Width = 760 };
-        _systemCardGrid = grid;
+        var dashboard = new SystemDashboardPanel { Width = 760 };
+        _systemDashboard = dashboard;
 
-        // ----- This PC: clock, date, uptime, network, battery + Refresh now -----
-        var thisPc = new CardPanel { Height = 320, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        thisPc.AccessibleName = "This PC";
-        var thisPcLayout = NewCardLayout(thisPc);
-        AddAutoRow(thisPcLayout, MakeSystemCardHeader("This PC", "Live readings from this computer.", _systemRefreshButton));
+        // ----- 1) Live overview hero: 4 KPI tiles + compact clock/status strip -----
+        var hero = new CardPanel { Height = 320, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        hero.AccessibleName = "Live overview";
+        var heroLayout = NewCardLayout(hero);
+        var heroHeader = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0, 0, 0, 4), Padding = new Padding(0) };
+        heroHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        heroHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        heroHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var heroHeading = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0), Padding = new Padding(0) };
+        heroHeading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        heroHeading.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        heroHeading.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var heroTitle = MakeLabel("Live overview", 11.5F, FontStyle.Bold);
+        heroTitle.Margin = new Padding(0, 0, 0, 2);
+        var heroDesc = MakeLabel("Live performance at a glance — refreshed twice a second while this page is open.", 9F, FontStyle.Regular, "muted");
+        heroHeading.Controls.Add(heroTitle, 0, 0);
+        heroHeading.Controls.Add(heroDesc, 0, 1);
+        heroHeader.Controls.Add(heroHeading, 0, 0);
+        _systemLiveBadge = new SystemLiveBadge { Anchor = AnchorStyles.Top | AnchorStyles.Right, Margin = new Padding(12, 4, 12, 0) };
+        _systemLiveBadge.SetText("LIVE · 0.5 s");
+        heroHeader.Controls.Add(_systemLiveBadge, 1, 0);
+        _systemRefreshButton.Margin = new Padding(12, 0, 0, 0);
+        _systemRefreshButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        heroHeader.Controls.Add(_systemRefreshButton, 2, 0);
+        AddAutoRow(heroLayout, heroHeader);
 
-        _systemTimeLabel = MakeLabel("--:--:-- --", 22F, FontStyle.Bold);
-        _systemTimeLabel.Margin = new Padding(0, 8, 0, 0);
+        var kpiRow = new SystemKpiRow { Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0) };
+        _systemKpiCpu = new SystemKpiTile();
+        _systemKpiMemory = new SystemKpiTile();
+        _systemKpiGpu = new SystemKpiTile();
+        _systemKpiDisk = new SystemKpiTile();
+        kpiRow.AddTile(_systemKpiCpu);
+        kpiRow.AddTile(_systemKpiMemory);
+        kpiRow.AddTile(_systemKpiGpu);
+        kpiRow.AddTile(_systemKpiDisk);
+        AddAutoRow(heroLayout, kpiRow);
+        // Screen-reader / harness friendly numeric mirror of the four painted KPI tiles (UIA text), e.g.
+        // "CPU 32% · Memory 69% · GPU 15% · Disk activity 22%". Also keeps the hero values in the text tree.
+        _systemKpiSummaryLabel = MakeLabel("Measuring live readings...", 8.25F, FontStyle.Regular, "muted");
+        _systemKpiSummaryLabel.Margin = new Padding(0, 8, 0, 0);
+        _systemKpiSummaryLabel.AccessibleDescription = "Live KPI values: CPU, memory, GPU and disk activity percentages.";
+        AddAutoRow(heroLayout, _systemKpiSummaryLabel);
+
+        var liveStrip = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 10, 0, 0), Padding = new Padding(0) };
+        var clockBlock = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 18, 4), Padding = new Padding(0) };
+        clockBlock.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        clockBlock.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        clockBlock.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _systemTimeLabel = MakeLabel("--:--:-- --", 12.5F, FontStyle.Bold);
+        _systemTimeLabel.Margin = new Padding(0);
         _systemTimeLabel.AccessibleDescription = "Current local time.";
-        AddAutoRow(thisPcLayout, _systemTimeLabel);
-        _systemDateLabel = MakeLabel(string.Empty, 10.5F, FontStyle.Regular, "muted");
-        _systemDateLabel.Margin = new Padding(0, 0, 0, 8);
+        _systemDateLabel = MakeLabel(string.Empty, 8.25F, FontStyle.Regular, "muted");
+        _systemDateLabel.Margin = new Padding(0);
         _systemDateLabel.AccessibleDescription = "Today's date.";
-        AddAutoRow(thisPcLayout, _systemDateLabel);
-
-        var liveFacts = MakeSystemFactTable();
-        _systemUptimeLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        clockBlock.Controls.Add(_systemTimeLabel, 0, 0);
+        clockBlock.Controls.Add(_systemDateLabel, 0, 1);
+        liveStrip.Controls.Add(clockBlock);
+        _systemUptimeLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
         _systemUptimeLabel.AccessibleDescription = "How long this PC has been running.";
-        AddSystemFact(liveFacts, "Uptime", _systemUptimeLabel);
-        _systemNetworkLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemNetworkLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
         _systemNetworkLabel.AccessibleDescription = "Active IPv4 network addresses for this PC.";
-        AddSystemFact(liveFacts, "IPv4 address", _systemNetworkLabel);
-        _systemBatteryLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemBatteryLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
         _systemBatteryLabel.AccessibleDescription = "Battery charge and power source, when a battery is present.";
-        AddSystemFact(liveFacts, "Battery", _systemBatteryLabel);
-        AddAutoRow(thisPcLayout, liveFacts);
-
-        _systemUpdatedLabel = MakeLabel(string.Empty, 8.5F, FontStyle.Regular, "muted");
-        _systemUpdatedLabel.Margin = new Padding(0, 8, 0, 0);
-        AddAutoRow(thisPcLayout, _systemUpdatedLabel);
-
-        // ----- Resources: memory + system drive -----
-        var resources = new CardPanel { Height = 190, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        resources.AccessibleName = "Resources";
-        var resourcesLayout = NewCardLayout(resources);
-        AddCardTitle(resourcesLayout, "Resources", "Memory and storage as reported by Windows.");
-        var resourceFacts = MakeSystemFactTable();
-        _systemCpuLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemCpuLabel.AccessibleDescription = "Aggregate CPU usage for this PC.";
-        AddSystemFact(resourceFacts, "CPU usage", _systemCpuLabel);
-        _systemMemoryLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemMemoryLabel.AccessibleDescription = "Physical memory in use out of the total installed.";
-        AddSystemFact(resourceFacts, "Memory", _systemMemoryLabel);
-        _systemDriveLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemDriveLabel.AccessibleDescription = "Free and total space on the drive Windows is installed on.";
-        AddSystemFact(resourceFacts, "System drive", _systemDriveLabel);
-        _systemBrightnessLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemBrightnessLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
         _systemBrightnessLabel.AccessibleDescription = "Monitor brightness reported by DDC/CI for the active display.";
-        AddSystemFact(resourceFacts, "Brightness", _systemBrightnessLabel);
-        AddAutoRow(resourcesLayout, resourceFacts);
-        var resourcesNote = MakeLabel("Read-only: nothing on this page changes your PC.", 8.5F, FontStyle.Regular, "muted");
-        resourcesNote.Margin = new Padding(0, 8, 0, 0);
-        AddAutoRow(resourcesLayout, resourcesNote);
+        liveStrip.Controls.Add(MakeSystemLiveFact("Uptime", _systemUptimeLabel));
+        liveStrip.Controls.Add(MakeSystemLiveFact("IPv4 address", _systemNetworkLabel));
+        liveStrip.Controls.Add(MakeSystemLiveFact("Battery", _systemBatteryLabel));
+        liveStrip.Controls.Add(MakeSystemLiveFact("Brightness", _systemBrightnessLabel));
+        _systemUpdatedLabel = MakeLabel(string.Empty, 8.25F, FontStyle.Regular, "muted");
+        _systemUpdatedLabel.Margin = new Padding(0, 12, 0, 4);
+        liveStrip.Controls.Add(_systemUpdatedLabel);
+        AddAutoRow(heroLayout, liveStrip);
 
-        // ----- About this PC: name, Windows, architecture, runtime, app version, display -----
-        var about = new CardPanel { Height = 300, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        about.AccessibleName = "About this PC";
-        var aboutLayout = NewCardLayout(about);
-        AddCardTitle(aboutLayout, "About this PC", "Read-only details about this Windows PC.");
-        var aboutFacts = MakeSystemFactTable();
-        _systemPcNameLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        AddSystemFact(aboutFacts, "Computer name", _systemPcNameLabel);
-        _systemOsLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        AddSystemFact(aboutFacts, "Windows", _systemOsLabel);
-        _systemWindowsEditionLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemWindowsEditionLabel.AccessibleDescription = "Windows edition, display version and build number.";
-        AddSystemFact(aboutFacts, "Windows edition", _systemWindowsEditionLabel);
-        _systemArchLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        AddSystemFact(aboutFacts, "Architecture", _systemArchLabel);
-        _systemCpuNameLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemCpuNameLabel.AccessibleDescription = "The processor model reported by Windows.";
-        AddSystemFact(aboutFacts, "Processor", _systemCpuNameLabel);
-        _systemCpuDetailsLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemCpuDetailsLabel.AccessibleDescription = "Physical cores, logical threads and base clock speed.";
-        AddSystemFact(aboutFacts, "CPU details", _systemCpuDetailsLabel);
-        _systemTotalRamLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemTotalRamLabel.AccessibleDescription = "Total physical memory installed.";
-        AddSystemFact(aboutFacts, "Total RAM", _systemTotalRamLabel);
-        _systemGpuAboutLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemGpuAboutLabel.AccessibleDescription = "Graphics adapters installed, with dedicated memory where known.";
-        AddSystemFact(aboutFacts, "GPU adapters", _systemGpuAboutLabel);
-        _systemGpuDriverAboutLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemGpuDriverAboutLabel.AccessibleDescription = "Installed graphics driver versions, in adapter order.";
-        AddSystemFact(aboutFacts, "GPU driver", _systemGpuDriverAboutLabel);
-        _systemRuntimeLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        AddSystemFact(aboutFacts, ".NET runtime", _systemRuntimeLabel);
-        _systemAppVersionLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        AddSystemFact(aboutFacts, "App version", _systemAppVersionLabel);
-        _systemDisplayLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        AddSystemFact(aboutFacts, "Display", _systemDisplayLabel);
-        _systemBoardLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemBoardLabel.AccessibleDescription = "Motherboard manufacturer and model from the BIOS registry key.";
-        AddSystemFact(aboutFacts, "Motherboard", _systemBoardLabel);
-        _systemBiosLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemBiosLabel.AccessibleDescription = "BIOS version and release date from the BIOS registry key.";
-        AddSystemFact(aboutFacts, "BIOS", _systemBiosLabel);
-        AddAutoRow(aboutLayout, aboutFacts);
+        // ----- 2) CPU + per-core hero: big total graph + 16-tile per-core heat grid + avg/min/max summary -----
+        var cpu = new CardPanel { Height = 420, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        cpu.AccessibleName = "CPU";
+        var cpuLayout = NewCardLayout(cpu);
+        AddCardTitle(cpuLayout, "CPU", "Total CPU usage and per-logical-processor load — one sample every 0.5 s while this page is open.");
+        var cpuValueRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), Padding = new Padding(0) };
+        cpuValueRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        cpuValueRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _systemCpuNowLabel = MakeLabel("Measuring...", 20F, FontStyle.Bold);
+        _systemCpuNowLabel.Margin = new Padding(0, 0, 14, 0);
+        _systemCpuNowLabel.AccessibleDescription = "Current total CPU usage.";
+        _systemCpuStatsLabel = MakeLabel("Collecting samples...", 8.5F, FontStyle.Regular, "muted");
+        _systemCpuStatsLabel.AutoSize = true;
+        _systemCpuStatsLabel.Anchor = AnchorStyles.Left;
+        _systemCpuStatsLabel.Margin = new Padding(0, 8, 0, 0);
+        _systemCpuStatsLabel.AccessibleDescription = "CPU usage summary: average, minimum and maximum over the last 60 seconds.";
+        cpuValueRow.Controls.Add(_systemCpuNowLabel, 0, 0);
+        cpuValueRow.Controls.Add(_systemCpuStatsLabel, 1, 0);
+        AddAutoRow(cpuLayout, cpuValueRow);
+        _systemCpuGraph = new SystemGraphControl(SystemHistoryCapacity) { GraphName = "CPU usage history graph", Dock = DockStyle.Fill, Height = 112, Margin = new Padding(0, 6, 0, 0) };
+        AddAutoRow(cpuLayout, _systemCpuGraph);
+        _systemCoreSummaryLabel = MakeLabel("Measuring per-core usage...", 8.75F, FontStyle.Regular, "muted");
+        _systemCoreSummaryLabel.Margin = new Padding(0, 10, 0, 4);
+        _systemCoreSummaryLabel.AccessibleDescription = "Summary of per-logical-processor CPU usage: count, average, minimum and maximum.";
+        AddAutoRow(cpuLayout, _systemCoreSummaryLabel);
+        _systemCoreGrid = new SystemCoreGrid { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 0) };
+        AddAutoRow(cpuLayout, _systemCoreGrid);
 
-        // ----- Timers: live countdown for the single voice timer + Cancel timer (same service as voice commands) -----
-        var timers = new CardPanel { Height = 190, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        timers.AccessibleName = "Timers";
-        var timersLayout = NewCardLayout(timers);
-        AddCardTitle(timersLayout, "Timers", "The voice timer you set from hands-free commands.");
-        _systemTimerCountdownLabel = MakeLabel("No timer is running.", 14F, FontStyle.Bold);
-        _systemTimerCountdownLabel.Margin = new Padding(0, 4, 0, 2);
-        _systemTimerCountdownLabel.MaximumSize = new Size(520, 0);
-        _systemTimerCountdownLabel.AccessibleDescription = "Countdown for the active voice timer, or a note that no timer is running.";
-        AddAutoRow(timersLayout, _systemTimerCountdownLabel);
-        _systemTimerDetailLabel = MakeLabel("Say: set a timer for 5 minutes.", 9F, FontStyle.Regular, "muted");
-        _systemTimerDetailLabel.Margin = new Padding(0, 0, 0, 8);
-        _systemTimerDetailLabel.MaximumSize = new Size(520, 0);
-        AddAutoRow(timersLayout, _systemTimerDetailLabel);
-        _systemCancelTimerButton.AccessibleDescription = "Cancel the active timer now; same as saying cancel timer.";
-        _systemCancelTimerButton.Click += OnSystemCancelTimerClicked;
-        AddAutoRow(timersLayout, MakeButtonRow(_systemCancelTimerButton));
+        // ----- 3) Memory, GPU, Disk live cards (ring gauge + big value + graph + summary) -----
+        var memory = new CardPanel { Height = 300, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        memory.AccessibleName = "Memory";
+        var memoryLayout = NewCardLayout(memory);
+        AddCardTitle(memoryLayout, "Memory", "Physical memory in use — one sample every 0.5 s.");
+        var memTop = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(0) };
+        memTop.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        memTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _systemMemoryGauge = new SystemRingGauge { Size = new Size(124, 118), Margin = new Padding(0, 0, 14, 0) };
+        memTop.Controls.Add(_systemMemoryGauge, 0, 0);
+        var memText = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(0), Padding = new Padding(0) };
+        memText.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        memText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        memText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        memText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _systemMemoryNowLabel = MakeLabel("Measuring...", 20F, FontStyle.Bold);
+        _systemMemoryNowLabel.Margin = new Padding(0, 8, 0, 0);
+        _systemMemoryNowLabel.AccessibleDescription = "Current memory usage percentage.";
+        _systemMemoryLabel = MakeLabel(string.Empty, 9F, FontStyle.Regular, "muted");
+        _systemMemoryLabel.MaximumSize = new Size(520, 0);
+        _systemMemoryLabel.Margin = new Padding(0, 4, 0, 0);
+        _systemMemoryLabel.AccessibleDescription = "Physical memory in use out of the total installed.";
+        _systemMemoryStatsLabel = MakeLabel("Collecting samples...", 8.25F, FontStyle.Regular, "muted");
+        _systemMemoryStatsLabel.Margin = new Padding(0, 6, 0, 0);
+        _systemMemoryStatsLabel.AccessibleDescription = "Memory usage summary: average, minimum and maximum over the last 60 seconds.";
+        memText.Controls.Add(_systemMemoryNowLabel, 0, 0);
+        memText.Controls.Add(_systemMemoryLabel, 0, 1);
+        memText.Controls.Add(_systemMemoryStatsLabel, 0, 2);
+        memTop.Controls.Add(memText, 1, 0);
+        AddAutoRow(memoryLayout, memTop);
+        _systemMemoryGraph = new SystemGraphControl(SystemHistoryCapacity) { GraphName = "Memory usage history graph", Dock = DockStyle.Fill, Height = 80, Margin = new Padding(0, 8, 0, 0) };
+        AddAutoRow(memoryLayout, _systemMemoryGraph);
 
-        // ----- Quick actions: the same built-in actions the voice commands run, as plain buttons -----
-        var quick = new CardPanel { Height = 220, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        quick.AccessibleName = "Quick actions";
-        var quickLayout = NewCardLayout(quick);
-        AddCardTitle(quickLayout, "Quick actions", "The same built-in actions as the voice commands. Screenshot saves the active monitor; Lock is immediate.");
-        AddAutoRow(quickLayout, MakeButtonRow(
-            MakeSystemQuickActionButton("Take a screenshot", 150, "screenshot"),
-            MakeSystemQuickActionButton("Lock PC", 92, "lock"),
-            MakeSystemQuickActionButton("Windows settings", 140, "settings"),
-            MakeSystemQuickActionButton("Task Manager", 120, "taskmanager"),
-            MakeSystemQuickActionButton("Open logs", 100, "logs")));
-        _systemQuickStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
-        _systemQuickStatus.AutoSize = true;
-        _systemQuickStatus.MaximumSize = new Size(540, 0);
-        _systemQuickStatus.Margin = new Padding(0, 4, 0, 0);
-        _systemQuickStatus.AccessibleDescription = "Result of the last Quick action.";
-        AddAutoRow(quickLayout, _systemQuickStatus);
-
-        // ----- Performance: live 60-second history graphs for CPU, memory and GPU -----
-        var performance = new CardPanel { Height = 420, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        performance.AccessibleName = "Performance";
-        var performanceLayout = NewCardLayout(performance);
-        AddCardTitle(performanceLayout, "Performance", "Live graphs for the last 60 seconds — one sample per second while this page is open.");
-        AddAutoRow(performanceLayout, MakeSystemGraphBlock("CPU usage", "CPU usage history graph", out _systemCpuNowLabel, out _systemCpuGraph, out _systemCpuStatsLabel));
-        AddAutoRow(performanceLayout, MakeSystemGraphBlock("Memory usage", "Memory usage history graph", out _systemMemoryNowLabel, out _systemMemoryGraph, out _systemMemoryStatsLabel));
-        AddAutoRow(performanceLayout, MakeSystemGraphBlock("GPU utilization", "GPU utilization history graph", out _systemGpuNowLabel, out _systemGpuGraph, out _systemGpuStatsLabel));
-        // Disk activity comes from PDH PhysicalDisk(_Total) "% Disk Time" - labelled truthfully as % active time.
-        AddAutoRow(performanceLayout, MakeSystemGraphBlock("Disk activity (% active time)", "Disk activity history graph", out _systemDiskNowLabel, out _systemDiskGraph, out _systemDiskStatsLabel));
-
-        // ----- Storage: every ready drive, system drive first -----
-        var storage = new CardPanel { Height = 360, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        storage.AccessibleName = "Storage";
-        var storageLayout = NewCardLayout(storage);
-        AddCardTitle(storageLayout, "Storage", "Every ready drive on this PC — free space and usage. The system drive is listed first.");
-        _systemDriveRows = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 0, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(0) };
-        _systemDriveRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        AddAutoRow(storageLayout, _systemDriveRows);
-        _systemStorageNote = MakeLabel("No ready drives found", 8.5F, FontStyle.Regular, "muted");
-        _systemStorageNote.Margin = new Padding(0, 8, 0, 0);
-        _systemStorageNote.AccessibleDescription = "Count and total free space of the ready drives.";
-        AddAutoRow(storageLayout, _systemStorageNote);
-
-        // ----- GPU: adapter names/drivers from the registry + live PDH GPU counters -----
-        var gpu = new CardPanel { Height = 240, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var gpu = new CardPanel { Height = 300, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         gpu.AccessibleName = "GPU";
         var gpuLayout = NewCardLayout(gpu);
-        AddCardTitle(gpuLayout, "GPU", "Graphics adapters and live GPU load from Windows performance counters.");
-        var gpuFacts = MakeSystemFactTable();
-        _systemGpuNamesLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemGpuNamesLabel.AccessibleDescription = "Graphics adapters installed, with dedicated memory where known.";
-        AddSystemFact(gpuFacts, "Graphics", _systemGpuNamesLabel);
-        _systemGpuDriversLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemGpuDriversLabel.AccessibleDescription = "Installed graphics driver versions, in adapter order.";
-        AddSystemFact(gpuFacts, "Driver", _systemGpuDriversLabel);
-        _systemGpuVramTotalLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemGpuVramTotalLabel.AccessibleDescription = "Total dedicated video memory across the graphics adapters.";
-        AddSystemFact(gpuFacts, "Dedicated VRAM", _systemGpuVramTotalLabel);
-        _systemGpuVramUsedLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemGpuVramUsedLabel.AccessibleDescription = "Dedicated GPU memory in use, from GPU Adapter Memory counters.";
-        AddSystemFact(gpuFacts, "VRAM in use", _systemGpuVramUsedLabel);
-        _systemGpuUsageLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
-        _systemGpuUsageLabel.AccessibleDescription = "Live GPU utilization, summed across GPU Engine counters.";
-        AddSystemFact(gpuFacts, "GPU utilization", _systemGpuUsageLabel);
-        AddAutoRow(gpuLayout, gpuFacts);
-        var gpuNote = MakeLabel("Live load sums Windows' GPU Engine counters across all adapters; VRAM in use sums GPU Adapter Memory dedicated usage.", 8.5F, FontStyle.Regular, "muted");
-        gpuNote.MaximumSize = new Size(560, 0);
-        gpuNote.Margin = new Padding(0, 8, 0, 0);
-        AddAutoRow(gpuLayout, gpuNote);
+        AddCardTitle(gpuLayout, "GPU", "Live GPU load and dedicated memory in use from Windows performance counters.");
+        var gpuTop = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(0) };
+        gpuTop.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        gpuTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _systemGpuGauge = new SystemRingGauge { Size = new Size(124, 118), Margin = new Padding(0, 0, 14, 0) };
+        gpuTop.Controls.Add(_systemGpuGauge, 0, 0);
+        var gpuText = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0), Padding = new Padding(0) };
+        gpuText.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        gpuText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        gpuText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _systemGpuNowLabel = MakeLabel("Measuring...", 20F, FontStyle.Bold);
+        _systemGpuNowLabel.Margin = new Padding(0, 8, 0, 0);
+        _systemGpuNowLabel.AccessibleDescription = "Current GPU utilization percentage, summed across GPU Engine counters.";
+        _systemGpuStatsLabel = MakeLabel("Collecting samples...", 8.25F, FontStyle.Regular, "muted");
+        _systemGpuStatsLabel.Margin = new Padding(0, 6, 0, 0);
+        _systemGpuStatsLabel.AccessibleDescription = "GPU utilization summary: average, minimum and maximum over the last 60 seconds.";
+        gpuText.Controls.Add(_systemGpuNowLabel, 0, 0);
+        gpuText.Controls.Add(_systemGpuStatsLabel, 0, 1);
+        gpuTop.Controls.Add(gpuText, 1, 0);
+        AddAutoRow(gpuLayout, gpuTop);
+        _systemGpuGraph = new SystemGraphControl(SystemHistoryCapacity) { GraphName = "GPU utilization history graph", Dock = DockStyle.Fill, Height = 80, Margin = new Padding(0, 8, 0, 0) };
+        AddAutoRow(gpuLayout, _systemGpuGraph);
 
-        // ----- Processes: Task Manager-style top list, 2 s background sampling, By CPU / By memory -----
-        var processes = new CardPanel { Height = 380, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var disk = new CardPanel { Height = 280, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        disk.AccessibleName = "Disk";
+        var diskLayout = NewCardLayout(disk);
+        AddCardTitle(diskLayout, "Disk activity (% active time)", "All physical disks, % active time — one sample every 0.5 s.");
+        var diskTop = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), Padding = new Padding(0) };
+        diskTop.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        diskTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _systemDiskNowLabel = MakeLabel("Measuring...", 20F, FontStyle.Bold);
+        _systemDiskNowLabel.Margin = new Padding(0, 0, 14, 0);
+        _systemDiskNowLabel.AccessibleDescription = "Current disk activity percentage (PhysicalDisk _Total % Disk Time).";
+        _systemDiskStatsLabel = MakeLabel("Collecting samples...", 8.25F, FontStyle.Regular, "muted");
+        _systemDiskStatsLabel.AutoSize = true;
+        _systemDiskStatsLabel.Anchor = AnchorStyles.Left;
+        _systemDiskStatsLabel.Margin = new Padding(0, 8, 0, 0);
+        _systemDiskStatsLabel.AccessibleDescription = "Disk activity summary: average, minimum and maximum over the last 60 seconds.";
+        diskTop.Controls.Add(_systemDiskNowLabel, 0, 0);
+        diskTop.Controls.Add(_systemDiskStatsLabel, 1, 0);
+        AddAutoRow(diskLayout, diskTop);
+        _systemDiskGraph = new SystemGraphControl(SystemHistoryCapacity) { GraphName = "Disk activity history graph", Dock = DockStyle.Fill, Height = 92, Margin = new Padding(0, 8, 0, 0) };
+        AddAutoRow(diskLayout, _systemDiskGraph);
+        var diskNote = MakeLabel("PhysicalDisk(_Total) % Disk Time from Windows performance counters — capped at 100% (several busy disks can read higher).", 8.25F, FontStyle.Regular, "muted");
+        diskNote.MaximumSize = new Size(560, 0);
+        diskNote.Margin = new Padding(0, 8, 0, 0);
+        AddAutoRow(diskLayout, diskNote);
+
+        // ----- 4) Processes: summary strip, search, sort, table, guarded End task -----
+        var processes = new CardPanel { Height = 420, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         processes.AccessibleName = "Processes";
         var processesLayout = NewCardLayout(processes);
-        AddCardTitle(processesLayout, "Processes", "Search by name or PID, sort by CPU or memory, and end a task (with confirmation). Sampled in the background every 2 seconds while this page is open.");
+        AddCardTitle(processesLayout, "Processes", "Search by name or PID, sort by CPU or memory, and end a task (with confirmation). Sampled in the background every second while this page is open.");
+        _systemProcessSummaryLabel = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _systemProcessSummaryLabel.Margin = new Padding(0, 0, 0, 4);
+        _systemProcessSummaryLabel.MaximumSize = new Size(620, 0);
+        _systemProcessSummaryLabel.AccessibleDescription = "Process summary: process count, total threads, total CPU and memory in use.";
+        AddAutoRow(processesLayout, _systemProcessSummaryLabel);
         _systemProcessSearch = new ModernSearchBox
         {
             PlaceholderText = "Search processes by name or PID",
@@ -384,40 +413,157 @@ internal sealed partial class MainForm
         _systemProcessStatus.AccessibleDescription = "Result of the last process search or End task action.";
         AddAutoRow(processesLayout, _systemProcessStatus);
 
-        // ----- Voice & windows: pointer to the built-in voice controls (no duplication of that card) -----
-        var voice = new CardPanel { Height = 170, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
-        voice.AccessibleName = "Voice and windows";
-        var voiceLayout = NewCardLayout(voice);
-        AddCardTitle(voiceLayout, "Voice & windows", "System controls are part of Hex's built-in voice commands.");
-        var voiceBody = MakeLabel("Commands → Voice controls lists the built-in media, volume, power and app controls. Try “volume up”, “mute” or “lock my computer” — they work without setup.", 9.25F, FontStyle.Regular);
-        voiceBody.AutoSize = true;
-        voiceBody.MaximumSize = new Size(560, 0);
-        AddAutoRow(voiceLayout, voiceBody);
-        var voiceNote = MakeLabel("The System page itself is read-only and never sends commands.", 8.5F, FontStyle.Regular, "muted");
-        voiceNote.Margin = new Padding(0, 8, 0, 0);
-        AddAutoRow(voiceLayout, voiceNote);
+        // ----- 5) Storage: every ready drive, system drive first, with usage bars -----
+        var storage = new CardPanel { Height = 360, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        storage.AccessibleName = "Storage";
+        var storageLayout = NewCardLayout(storage);
+        AddCardTitle(storageLayout, "Storage", "Every ready drive — click a drive name or its row to open it in File Explorer. The system drive is listed first.");
+        _systemDriveRows = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 0, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(0) };
+        _systemDriveRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        AddAutoRow(storageLayout, _systemDriveRows);
+        _systemStorageNote = MakeLabel("No ready drives found", 8.5F, FontStyle.Regular, "muted");
+        _systemStorageNote.Margin = new Padding(0, 8, 0, 0);
+        _systemStorageNote.AccessibleDescription = "Count and total free space of the ready drives.";
+        AddAutoRow(storageLayout, _systemStorageNote);
+        _systemStorageStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _systemStorageStatus.Margin = new Padding(0, 4, 0, 0);
+        _systemStorageStatus.AccessibleDescription = "Result of the last Open drive action.";
+        _systemStorageStatus.Visible = false;
+        AddAutoRow(storageLayout, _systemStorageStatus);
 
-        grid.AddCard(thisPc);
-        grid.AddCard(timers);
-        grid.AddCard(quick);
-        grid.AddCard(performance);
-        grid.AddCard(resources);
-        grid.AddCard(storage);
-        grid.AddCard(gpu);
-        grid.AddCard(processes);
-        grid.AddCard(about);
-        grid.AddCard(voice);
-        // Single column (980/1080): This PC → Timers → Quick actions → Performance → Resources → Storage → GPU →
-        // Processes → About this PC → Voice & windows.
-        // Wide (two columns): This PC | About this PC, Performance | GPU, Resources | Timers, Quick actions | Voice & windows,
-        // Storage | Processes.
-        grid.SetWideOrder(thisPc, about, performance, gpu, resources, timers, quick, voice, storage, processes);
-        page.Controls.Add(grid);
+        // ----- 6) GPU details: adapters, drivers, dedicated VRAM, live VRAM in use/utilization -----
+        var gpuDetails = new CardPanel { Height = 260, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        gpuDetails.AccessibleName = "GPU details";
+        var gpuDetailsLayout = NewCardLayout(gpuDetails);
+        AddCardTitle(gpuDetailsLayout, "GPU details", "Adapters, drivers and dedicated memory from the Windows registry and PDH counters.");
+        var gpuFacts = MakeSystemFactTable();
+        _systemGpuNamesLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemGpuNamesLabel.AccessibleDescription = "Graphics adapters installed, with dedicated memory where known.";
+        AddSystemFact(gpuFacts, "Graphics", _systemGpuNamesLabel);
+        _systemGpuDriversLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemGpuDriversLabel.AccessibleDescription = "Installed graphics driver versions, in adapter order.";
+        AddSystemFact(gpuFacts, "Driver", _systemGpuDriversLabel);
+        _systemGpuVramTotalLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemGpuVramTotalLabel.AccessibleDescription = "Total dedicated video memory across the graphics adapters.";
+        AddSystemFact(gpuFacts, "Dedicated VRAM", _systemGpuVramTotalLabel);
+        _systemGpuVramUsedLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemGpuVramUsedLabel.AccessibleDescription = "Dedicated GPU memory in use, from GPU Adapter Memory counters.";
+        AddSystemFact(gpuFacts, "VRAM in use", _systemGpuVramUsedLabel);
+        _systemGpuUsageLabel = MakeLabel(string.Empty, 9.75F, FontStyle.Regular);
+        _systemGpuUsageLabel.AccessibleDescription = "Live GPU utilization, summed across GPU Engine counters.";
+        AddSystemFact(gpuFacts, "GPU utilization", _systemGpuUsageLabel);
+        AddAutoRow(gpuDetailsLayout, gpuFacts);
+        var gpuNote = MakeLabel("Live load sums Windows' GPU Engine counters across all adapters; VRAM in use sums GPU Adapter Memory dedicated usage.", 8.5F, FontStyle.Regular, "muted");
+        gpuNote.MaximumSize = new Size(560, 0);
+        gpuNote.Margin = new Padding(0, 8, 0, 0);
+        AddAutoRow(gpuDetailsLayout, gpuNote);
+
+        // ----- 7) Timers: live countdown for the single voice timer + Cancel timer (same service as voice commands) -----
+        var timers = new CardPanel { Height = 190, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        timers.AccessibleName = "Timers";
+        var timersLayout = NewCardLayout(timers);
+        AddCardTitle(timersLayout, "Timers", "The voice timer you set from hands-free commands.");
+        _systemTimerCountdownLabel = MakeLabel("No timer is running.", 14F, FontStyle.Bold);
+        _systemTimerCountdownLabel.Margin = new Padding(0, 4, 0, 2);
+        _systemTimerCountdownLabel.MaximumSize = new Size(520, 0);
+        _systemTimerCountdownLabel.AccessibleDescription = "Countdown for the active voice timer, or a note that no timer is running.";
+        AddAutoRow(timersLayout, _systemTimerCountdownLabel);
+        _systemTimerDetailLabel = MakeLabel("Say: set a timer for 5 minutes.", 9F, FontStyle.Regular, "muted");
+        _systemTimerDetailLabel.Margin = new Padding(0, 0, 0, 8);
+        _systemTimerDetailLabel.MaximumSize = new Size(520, 0);
+        AddAutoRow(timersLayout, _systemTimerDetailLabel);
+        _systemCancelTimerButton.AccessibleDescription = "Cancel the active timer now; same as saying cancel timer.";
+        _systemCancelTimerButton.Click += OnSystemCancelTimerClicked;
+        AddAutoRow(timersLayout, MakeButtonRow(_systemCancelTimerButton));
+
+        // ----- 8) Quick actions: the same built-in actions the voice commands run, as plain buttons -----
+        var quick = new CardPanel { Height = 220, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        quick.AccessibleName = "Quick actions";
+        var quickLayout = NewCardLayout(quick);
+        AddCardTitle(quickLayout, "Quick actions", "The same built-in actions as the voice commands. Screenshot saves the active monitor; Lock is immediate.");
+        AddAutoRow(quickLayout, MakeButtonRow(
+            MakeSystemQuickActionButton("Take a screenshot", 150, "screenshot"),
+            MakeSystemQuickActionButton("Lock PC", 92, "lock"),
+            MakeSystemQuickActionButton("Windows settings", 140, "settings"),
+            MakeSystemQuickActionButton("Task Manager", 120, "taskmanager"),
+            MakeSystemQuickActionButton("Open logs", 100, "logs")));
+        _systemQuickStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _systemQuickStatus.AutoSize = true;
+        _systemQuickStatus.MaximumSize = new Size(540, 0);
+        _systemQuickStatus.Margin = new Padding(0, 4, 0, 0);
+        _systemQuickStatus.AccessibleDescription = "Result of the last Quick action.";
+        AddAutoRow(quickLayout, _systemQuickStatus);
+
+        // ----- 9) System specs summary + View system specs button (full details live in the dialog) -----
+        var specs = new CardPanel { Height = 180, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        specs.AccessibleName = "System specs";
+        var specsLayout = NewCardLayout(specs);
+        AddCardTitle(specsLayout, "System specs", "Hardware and Windows details live in a read-only dialog — the dashboard stays focused on live readings.");
+        _systemSpecsSummaryLabel = MakeLabel(string.Empty, 10F, FontStyle.Bold);
+        _systemSpecsSummaryLabel.MaximumSize = new Size(900, 0);
+        _systemSpecsSummaryLabel.Margin = new Padding(0, 2, 0, 8);
+        _systemSpecsSummaryLabel.AccessibleDescription = "Short hardware summary; open View system specs for the full details.";
+        AddAutoRow(specsLayout, _systemSpecsSummaryLabel);
+        _systemViewSpecsButton = new ModernButton
+        {
+            Text = "View system specs",
+            Kind = ButtonKind.Primary,
+            Size = new Size(190, 38),
+            Margin = new Padding(0, 0, 10, 8),
+            Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+            AccessibleName = "View system specs",
+            AccessibleDescription = "Open the read-only System specs dialog with Windows, CPU, memory, GPU, storage and firmware details.",
+        };
+        _systemViewSpecsButton.Click += (_, _) => OnSystemViewSpecsClicked();
+        AddAutoRow(specsLayout, MakeButtonRow(_systemViewSpecsButton));
+        var voiceNote = MakeLabel("Voice & windows: media, volume, power and app controls still work by voice — see Commands → Voice controls. The System page never sends commands; its only action is a confirmed End task.", 8.5F, FontStyle.Regular, "muted");
+        voiceNote.MaximumSize = new Size(900, 0);
+        voiceNote.Margin = new Padding(0, 4, 0, 0);
+        AddAutoRow(specsLayout, voiceNote);
+
+        // Reading order = controls order too: hero, CPU hero, memory/GPU/disk, processes+storage, GPU details/timers/quick,
+        // specs. Wide grid (12 cols): hero; CPU; Memory|GPU|Disk; Processes|Storage; GPU details|Timers|Quick actions; specs.
+        // Medium (6 cols): hero; CPU; Memory|GPU|Disk; Processes|Storage; GPU details|Timers|Quick actions; specs.
+        // Narrow: the same order, single column.
+        _systemHeroCard = hero; _systemCpuCard = cpu; _systemMemoryCard = memory; _systemGpuCard = gpu; _systemDiskCard = disk;
+        _systemProcessesCard = processes; _systemStorageCard = storage; _systemGpuDetailsCard = gpuDetails; _systemTimersCard = timers;
+        _systemQuickCard = quick; _systemSpecsCard = specs;
+        dashboard.AddCard(hero, 12, 6);
+        dashboard.AddCard(cpu, 12, 6);
+        dashboard.AddCard(memory, 4, 2);
+        dashboard.AddCard(gpu, 4, 2);
+        dashboard.AddCard(disk, 4, 2);
+        dashboard.AddCard(processes, 8, 4);
+        dashboard.AddCard(storage, 4, 2);
+        dashboard.AddCard(gpuDetails, 4, 2);
+        dashboard.AddCard(timers, 4, 2);
+        dashboard.AddCard(quick, 4, 2);
+        dashboard.AddCard(specs, 12, 6);
+        page.Controls.Add(dashboard);
 
         _systemRefreshButton.Click += (_, _) => RefreshSystemSnapshot(manual: true);
         // Window state (minimized/restored) only drives the live timer: restart + immediate refresh on restore.
         Resize += (_, _) => SyncSystemTimer(refreshIfStarting: true);
         Disposed += (_, _) => DisposeSystemTimer();
+        // Apply the persisted view (Detailed default / Basic) before the first layout; priming happens at the end
+        // of the workspace build (loading view still covering) so the very first System paint has real readings.
+        ApplySystemViewLayout();
+        PrimeSystemPage();
+    }
+
+    /// <summary>One caption/value block in the compact live strip (small muted caption above a 9.25 pt value).</summary>
+    private static TableLayoutPanel MakeSystemLiveFact(string caption, Label value)
+    {
+        var block = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 18, 4), Padding = new Padding(0) };
+        block.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        block.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        block.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var captionLabel = MakeLabel(caption, 7.75F, FontStyle.Bold, "muted");
+        captionLabel.Margin = new Padding(0);
+        value.Margin = new Padding(0);
+        block.Controls.Add(captionLabel, 0, 0);
+        block.Controls.Add(value, 0, 1);
+        return block;
     }
 
     private static TableLayoutPanel MakeSystemFactTable()
@@ -479,7 +625,8 @@ internal sealed partial class MainForm
         if (IsDisposed || _systemTimeLabel is null) return;
         var timing = _systemTickLogging ? Stopwatch.StartNew() : null;
         SystemPageSnapshot? snapshot = null;
-        try { snapshot = SystemPageProvider.Capture(forceBrightnessRefresh: manual, forceProcessRefresh: resampleProcesses); }
+        // Manual Refresh now forces every cache (facts, GPU registry, drives, brightness, process sample) to re-read.
+        try { snapshot = SystemPageProvider.Capture(forceBrightnessRefresh: manual, forceProcessRefresh: resampleProcesses, forceAll: manual); }
         catch (Exception ex) { AppLog.Warn("SYSTEM_INFO_FAILED: " + ex.GetType().Name); }
         var captureMs = timing?.ElapsedMilliseconds ?? 0;
         ApplySystemSnapshot(snapshot);
@@ -497,7 +644,7 @@ internal sealed partial class MainForm
         // and otherwise at most every 6 ticks so small text changes still get a chance to re-wrap.
         _systemLayoutTicks++;
         if (_interfaceReady && _currentPageName == "System" && Visible &&
-            (manual || _systemRelayoutDue || _systemLayoutTicks >= 6))
+            (manual || _systemRelayoutDue || _systemLayoutTicks >= 12))
         {
             _systemLayoutTicks = 0;
             _systemRelayoutDue = false;
@@ -522,16 +669,7 @@ internal sealed partial class MainForm
             _systemNetworkLabel.Text = "Unavailable";
             _systemBatteryLabel.Text = "Unavailable";
             _systemMemoryLabel.Text = "Unavailable";
-            _systemDriveLabel.Text = "Unavailable";
-            _systemCpuLabel.Text = "Unavailable";
-            _systemCpuNameLabel.Text = "Unavailable";
             _systemBrightnessLabel.Text = "Brightness unavailable";
-            _systemPcNameLabel.Text = "Unavailable";
-            _systemOsLabel.Text = "Unavailable";
-            _systemArchLabel.Text = "Unavailable";
-            _systemRuntimeLabel.Text = "Unavailable";
-            _systemAppVersionLabel.Text = "Unavailable";
-            _systemDisplayLabel.Text = "Unavailable";
             _systemUpdatedLabel.Text = "Could not read this PC's readings. Try Refresh now.";
             UpdateSystemDashboard(null);
             _systemRelayoutDue = true;
@@ -543,17 +681,7 @@ internal sealed partial class MainForm
         _systemUptimeLabel.Text = SystemMetrics.FormatUptime(snapshot.Uptime);
         _systemNetworkLabel.Text = SystemMetrics.FormatNetwork(snapshot.IPv4Addresses);
         _systemBatteryLabel.Text = SystemMetrics.FormatBattery(snapshot.BatteryPresent, snapshot.BatteryPercent, snapshot.BatteryOnAc);
-        _systemCpuLabel.Text = SystemMetrics.FormatCpuUsage(snapshot.CpuUsagePercent, snapshot.CpuAvailable);
-        _systemMemoryLabel.Text = SystemMetrics.FormatMemory(snapshot.MemoryUsedBytes, snapshot.MemoryTotalBytes);
-        _systemDriveLabel.Text = SystemMetrics.FormatDrive(snapshot.DriveName, snapshot.DriveReady, snapshot.DriveFreeBytes, snapshot.DriveTotalBytes);
         _systemBrightnessLabel.Text = SystemMetrics.FormatBrightness(snapshot.BrightnessPercent, snapshot.BrightnessAvailable);
-        _systemPcNameLabel.Text = ValueOrUnavailable(snapshot.ComputerName);
-        _systemOsLabel.Text = ValueOrUnavailable(snapshot.OperatingSystem);
-        _systemArchLabel.Text = ValueOrUnavailable(snapshot.Architecture);
-        _systemCpuNameLabel.Text = SystemMetrics.FormatCpuName(snapshot.CpuName);
-        _systemRuntimeLabel.Text = ValueOrUnavailable(snapshot.RuntimeVersion);
-        _systemAppVersionLabel.Text = ValueOrUnavailable(snapshot.AppVersion);
-        _systemDisplayLabel.Text = SystemMetrics.FormatDisplay(snapshot.MonitorCount, snapshot.PrimaryDisplay);
         _systemUpdatedLabel.Text = SystemMetrics.FormatUpdated(snapshot.CapturedAtLocal);
         UpdateSystemDashboard(snapshot);
     }
@@ -756,14 +884,72 @@ internal sealed partial class MainForm
         return block;
     }
 
-    /// <summary>Updates every 0.32 dashboard card from one snapshot (null snapshot = read failed: show fallbacks).</summary>
+    /// <summary>Updates every 0.34 dashboard card from one snapshot (null snapshot = read failed: show fallbacks).</summary>
     private void UpdateSystemDashboard(SystemPageSnapshot? snapshot)
     {
+        UpdateSystemKpis(snapshot);
         UpdateSystemGraphs(snapshot);
+        UpdateSystemCores(snapshot);
         UpdateSystemStorage(snapshot);
         UpdateSystemGpu(snapshot);
         UpdateSystemProcesses(snapshot);
-        UpdateSystemAboutExtras(snapshot);
+        UpdateSystemSpecsSummary(snapshot);
+    }
+
+    /// <summary>KPI tone for a 0..100 reading: normal below 65, warning 65-84, danger at 85+ (same bands as UsageStatus,
+    /// core heat and the ring gauge); muted when unavailable.</summary>
+    private static KpiTone ToneFor(int? percent, bool available) =>
+        !available || percent is null ? KpiTone.Muted : (percent.Value >= 85 ? KpiTone.Danger : (percent.Value >= 65 ? KpiTone.Warning : KpiTone.Normal));
+
+    private static string CpuKpiDetail(SystemPageSnapshot? snapshot)
+    {
+        var n = snapshot?.CoreUsagePercent?.Count ?? snapshot?.CpuThreads ?? 0;
+        return n > 0 ? n.ToString(CultureInfo.InvariantCulture) + " logical processors" : "Total CPU load";
+    }
+
+    private static string GpuKpiDetail(SystemPageSnapshot? snapshot)
+    {
+        if (snapshot is null) return "GPU unavailable";
+        if (snapshot.GpuMemoryUsedBytes is long used && snapshot.GpuMemoryUsedBytes >= 0) return SystemMetrics.FormatBytes(used) + " VRAM in use";
+        return "GPU utilization";
+    }
+
+    /// <summary>Four KPI tiles (CPU, Memory, GPU, Disk): live value, sparkline of the 60 s history, status chip and detail.</summary>
+    private void UpdateSystemKpis(SystemPageSnapshot? snapshot)
+    {
+        if (_systemKpiCpu is null) return;
+        var cpuAvailable = snapshot?.CpuAvailable ?? false;
+        var cpuPercent = snapshot?.CpuUsagePercent;
+        _systemKpiCpu.SetData("CPU",
+            cpuAvailable && cpuPercent is int c ? c.ToString(CultureInfo.InvariantCulture) + "%" : "Unavailable",
+            CpuKpiDetail(snapshot), _cpuHistory.ToArray(), ToneFor(cpuPercent, cpuAvailable));
+        _systemKpiCpu.ChipText = snapshot is null ? "Unavailable" : SystemMetrics.UsageStatus(cpuPercent, cpuAvailable);
+
+        var memPercent = snapshot is null ? null : SystemMetrics.MemoryPercent(snapshot.MemoryUsedBytes, snapshot.MemoryTotalBytes);
+        _systemKpiMemory.SetData("Memory",
+            memPercent is int m ? m.ToString(CultureInfo.InvariantCulture) + "%" : "Unavailable",
+            snapshot is null || snapshot.MemoryTotalBytes <= 0
+                ? "Memory information unavailable"
+                : SystemMetrics.FormatBytes(snapshot.MemoryUsedBytes) + " used of " + SystemMetrics.FormatBytes(snapshot.MemoryTotalBytes),
+            _memoryHistory.ToArray(), ToneFor(memPercent, snapshot is not null && snapshot.MemoryTotalBytes > 0));
+        _systemKpiMemory.ChipText = snapshot is null ? "Unavailable" : SystemMetrics.UsageStatus(memPercent, snapshot.MemoryTotalBytes > 0);
+
+        var gpuAvailable = snapshot?.GpuUsageAvailable ?? false;
+        var gpuPercent = snapshot?.GpuUsagePercent;
+        _systemKpiGpu.SetData("GPU",
+            gpuAvailable && gpuPercent is int g ? g.ToString(CultureInfo.InvariantCulture) + "%" : "Unavailable",
+            GpuKpiDetail(snapshot), _gpuHistory.ToArray(), ToneFor(gpuPercent, gpuAvailable));
+        _systemKpiGpu.ChipText = snapshot is null ? "Unavailable" : SystemMetrics.UsageStatus(gpuPercent, gpuAvailable);
+
+        var diskAvailable = snapshot?.DiskActivityAvailable ?? false;
+        var diskPercent = snapshot?.DiskActivityPercent;
+        _systemKpiDisk.SetData("Disk activity",
+            diskAvailable && diskPercent is int d ? d.ToString(CultureInfo.InvariantCulture) + "%" : "Unavailable",
+            "active time · all disks", _diskHistory.ToArray(), ToneFor(diskPercent, diskAvailable));
+        _systemKpiDisk.ChipText = snapshot is null ? "Unavailable" : SystemMetrics.UsageStatus(diskPercent, diskAvailable);
+        _systemKpiSummaryLabel.Text = snapshot is null
+            ? "Live readings unavailable"
+            : "CPU " + _systemKpiCpu.Value + " · Memory " + _systemKpiMemory.Value + " · GPU " + _systemKpiGpu.Value + " · Disk activity " + _systemKpiDisk.Value;
     }
 
     private void UpdateSystemGraphs(SystemPageSnapshot? snapshot)
@@ -788,10 +974,73 @@ internal sealed partial class MainForm
         _systemMemoryGraph.SetHistory(_memoryHistory.ToArray());
         _systemGpuGraph.SetHistory(_gpuHistory.ToArray());
         _systemDiskGraph.SetHistory(_diskHistory.ToArray());
-        _systemCpuStatsLabel.Text = snapshot is null ? "Collecting samples..." : SystemMetrics.FormatHistorySummary(_cpuHistory);
-        _systemMemoryStatsLabel.Text = snapshot is null ? "Collecting samples..." : SystemMetrics.FormatHistorySummary(_memoryHistory);
-        _systemGpuStatsLabel.Text = snapshot is null ? "Collecting samples..." : (snapshot.GpuUsageAvailable ? SystemMetrics.FormatHistorySummary(_gpuHistory) : "GPU utilization unavailable");
-        _systemDiskStatsLabel.Text = snapshot is null ? "Collecting samples..." : (snapshot.DiskActivityAvailable ? SystemMetrics.FormatHistorySummary(_diskHistory) : "Disk activity unavailable");
+        _systemCpuStatsLabel.Text = snapshot is null ? "Collecting samples..." : SystemMetrics.FormatHistorySummary(_cpuHistory, "%", SystemSecondsPerSample);
+        _systemMemoryStatsLabel.Text = snapshot is null ? "Collecting samples..." : SystemMetrics.FormatHistorySummary(_memoryHistory, "%", SystemSecondsPerSample);
+        _systemGpuStatsLabel.Text = snapshot is null ? "Collecting samples..." : (snapshot.GpuUsageAvailable ? SystemMetrics.FormatHistorySummary(_gpuHistory, "%", SystemSecondsPerSample) : "GPU utilization unavailable");
+        _systemDiskStatsLabel.Text = snapshot is null ? "Collecting samples..." : (snapshot.DiskActivityAvailable ? SystemMetrics.FormatHistorySummary(_diskHistory, "%", SystemSecondsPerSample) : "Disk activity unavailable");
+        _systemMemoryLabel.Text = snapshot is null ? "Unavailable" : SystemMetrics.FormatMemory(snapshot.MemoryUsedBytes, snapshot.MemoryTotalBytes);
+        _systemMemoryGauge.SetValue(memory, memory is int mg ? mg.ToString(CultureInfo.InvariantCulture) + "%" : "--", "Memory");
+        _systemGpuGauge.SetValue(gpu, gpu is int gg ? gg.ToString(CultureInfo.InvariantCulture) + "%" : "--", "GPU");
+    }
+
+    /// <summary>
+    /// Per-core heat grid: one CoreUsage per logical processor with its own 60 s / 120-sample mini history; the summary
+    /// line carries count/average/min/max. First sample is "Measuring...", unsupported queries hide the grid and say
+    /// "Per-core usage unavailable". A change in core count (or availability) marks the page for a structural refit.
+    /// </summary>
+    private void UpdateSystemCores(SystemPageSnapshot? snapshot)
+    {
+        if (_systemCoreGrid is null) return;
+        var cores = snapshot is { CoreUsageAvailable: true } ? snapshot.CoreUsagePercent : null;
+        if (snapshot is null || !snapshot.CoreUsageAvailable)
+        {
+            if (!string.Equals(_systemCoreSignature, "unavailable", StringComparison.Ordinal))
+            {
+                _systemCoreSignature = "unavailable";
+                _systemRelayoutDue = true;
+            }
+            _systemCoreSummaryLabel.Text = "Per-core usage unavailable";
+            _systemCoreSummaryLabel.Visible = !_systemViewBasic;
+            _systemCoreGrid.Visible = false;
+            return;
+        }
+        if (cores is null || cores.Count == 0)
+        {
+            if (!string.Equals(_systemCoreSignature, "measuring", StringComparison.Ordinal))
+            {
+                _systemCoreSignature = "measuring";
+                _systemRelayoutDue = true;
+            }
+            _systemCoreSummaryLabel.Text = "Measuring per-core usage...";
+            _systemCoreSummaryLabel.Visible = !_systemViewBasic;
+            _systemCoreGrid.Visible = !_systemViewBasic;
+            return;
+        }
+        var n = cores.Count;
+        if (_coreHistories.Length != n)
+        {
+            _coreHistories = new SystemHistory[n];
+            for (var i = 0; i < n; i++) _coreHistories[i] = new SystemHistory(SystemHistoryCapacity);
+            _coreValues = new int[n];
+        }
+        var usages = new List<CoreUsage>(n);
+        for (var i = 0; i < n; i++)
+        {
+            var value = Math.Clamp(cores[i], 0, 100);
+            _coreValues[i] = value;
+            _coreHistories[i].Add(value);
+            usages.Add(new CoreUsage(i, "CPU " + (i + 1).ToString(CultureInfo.InvariantCulture), value, _coreHistories[i].ToArray()));
+        }
+        var signature = "cores:" + n.ToString(CultureInfo.InvariantCulture);
+        if (!string.Equals(signature, _systemCoreSignature, StringComparison.Ordinal))
+        {
+            _systemCoreSignature = signature;
+            _systemRelayoutDue = true;
+        }
+        _systemCoreSummaryLabel.Text = SystemMetrics.FormatCoreSummary(cores);
+        _systemCoreSummaryLabel.Visible = !_systemViewBasic;
+        _systemCoreGrid.Visible = !_systemViewBasic;
+        _systemCoreGrid.SetCores(usages);
     }
 
     private void UpdateSystemStorage(SystemPageSnapshot? snapshot)
@@ -811,30 +1060,21 @@ internal sealed partial class MainForm
                 _systemDriveRows.RowStyles.Clear();
                 _systemDriveRows.RowCount = 0;
                 foreach (var control in old) control.Dispose();
-                _systemDriveLabels.Clear();
-                _systemDriveBars.Clear();
+                _systemDriveRowViews.Clear();
                 _systemRelayoutDue = true;
                 foreach (var drive in drives)
                 {
-                    var label = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
-                    label.AutoSize = true;
-                    label.MaximumSize = new Size(620, 0);
-                    label.Margin = new Padding(0, 3, 0, 3);
-                    label.AccessibleDescription = "Drive " + drive.Name + " free space and usage.";
-                    var labelRow = _systemDriveRows.RowCount;
-                    _systemDriveRows.RowCount = labelRow + 1;
+                    // Windows-Storage-style row: folder glyph + natural name (link) + bold % + "X used of Y" +
+                    // thick rounded bar with the percentage inside. Whole row/name/bar opens the fixed drive root.
+                    var row = new SystemDriveRow(drive) { Dock = DockStyle.Fill };
+                    row.ApplyTheme(_palette, _palette.CardBackground);
+                    var captured = drive;
+                    row.OpenRequested += (_, _) => OpenSystemDrive(captured);
+                    var index = _systemDriveRows.RowCount;
+                    _systemDriveRows.RowCount = index + 1;
                     _systemDriveRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                    _systemDriveRows.Controls.Add(label, 0, labelRow);
-                    _systemDriveLabels.Add((drive.Name, label));
-
-                    // Thin themed usage bar under each drive row; accessible name comes from the live percent.
-                    var bar = new SystemUsageBar { Dock = DockStyle.Fill, Height = 8, Margin = new Padding(0, 0, 0, 9) };
-                    bar.ApplyTheme(_palette, _palette.CardBackground);
-                    var barRow = _systemDriveRows.RowCount;
-                    _systemDriveRows.RowCount = barRow + 1;
-                    _systemDriveRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                    _systemDriveRows.Controls.Add(bar, 0, barRow);
-                    _systemDriveBars.Add(bar);
+                    _systemDriveRows.Controls.Add(row, 0, index);
+                    _systemDriveRowViews.Add(row);
                 }
             }
             finally
@@ -842,20 +1082,242 @@ internal sealed partial class MainForm
                 _systemDriveRows.ResumeLayout();
             }
         }
-        for (var i = 0; i < _systemDriveLabels.Count && i < drives.Count; i++)
+        for (var i = 0; i < _systemDriveRowViews.Count && i < drives.Count; i++)
         {
-            var drive = drives[i];
-            var text = SystemMetrics.FormatDriveRow(drive);
-            if (!string.Equals(_systemDriveLabels[i].Label.Text, text, StringComparison.Ordinal)) _systemDriveLabels[i].Label.Text = text;
-            if (i < _systemDriveBars.Count)
-            {
-                var usedPercent = SystemMetrics.DriveUsedPercent(drive.FreeBytes, drive.TotalBytes) ?? 0;
-                var barDetail = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name : drive.Name + " " + drive.VolumeLabel.Trim();
-                _systemDriveBars[i].SetValue(usedPercent, drive.Name, barDetail + " — " + usedPercent.ToString(CultureInfo.InvariantCulture) + "% used, " +
-                    SystemMetrics.FormatBytes(Math.Clamp(drive.FreeBytes, 0, Math.Max(0, drive.TotalBytes))) + " free of " + SystemMetrics.FormatBytes(drive.TotalBytes) + ".");
-            }
+            if (!ReferenceEquals(_systemDriveRowViews[i].Drive, drives[i])) _systemDriveRowViews[i].UpdateDrive(drives[i]);
         }
         _systemStorageNote.Text = SystemMetrics.FormatStorageSummary(drives);
+    }
+
+    /// <summary>
+    /// Storage row / name / bar click: open the drive root in File Explorer. The only path passed to explorer.exe is
+    /// the fixed root built from the snapshot's drive letter (SystemStorageActions.TryGetRoot — never arbitrary text).
+    /// HEXVOICE_E2E_OPEN_DRIVE_DRY_RUN=1 (or the quiet UI harness) only logs OPEN_DRIVE_DRY_RUN path=... and opens
+    /// nothing, so the harness can check the click without launching Explorer.
+    /// </summary>
+    private void OpenSystemDrive(DriveSnapshot drive)
+    {
+        var dryRun = SystemStorageActions.DryRunEnabled();
+        var result = SystemStorageActions.OpenDrive(drive, dryRun: dryRun);
+        try { if (result.LogLine is not null) AppLog.Info(result.LogLine); } catch { }
+        var display = SystemStorageActions.DisplayName(drive);
+        if (_systemStorageStatus is not null)
+        {
+            _systemStorageStatus.Visible = true;
+            if (!result.Success)
+            {
+                _systemStorageStatus.Text = "Couldn't open " + display + " in File Explorer.";
+                _systemStorageStatus.ForeColor = _palette.Danger;
+            }
+            else
+            {
+                _systemStorageStatus.Text = dryRun
+                    ? "Dry run: would open " + result.Root + " in File Explorer."
+                    : "Opened " + display + " in File Explorer.";
+                _systemStorageStatus.ForeColor = _palette.TextSecondary;
+            }
+        }
+        if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
+    }
+
+    // ----- 0.34 add-ons: Detailed / Basic System view, header selector, and first-paint prefill -----
+
+    /// <summary>
+    /// Adds the Detailed / Basic segmented selector to the shared page header (only shown while the System page is
+    /// active). Fixed accessible names ("System view Detailed"/"System view Basic"); the selected state is described
+    /// in AccessibleDescription ("Selected. ...") and shown by the Primary accent segment.
+    /// </summary>
+    private void WireSystemViewSelector(Panel header)
+    {
+        _systemViewHeader = header;
+        _systemViewDetailedButton = new ModernButton
+        {
+            Text = "Detailed",
+            Kind = ButtonKind.Primary,
+            Size = new Size(82, 30),
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+            TabStop = true,
+            Visible = false,
+            AccessibleName = "System view Detailed",
+            AccessibleDescription = "Not selected. Switches to the full System dashboard.",
+        };
+        _systemViewBasicButton = new ModernButton
+        {
+            Text = "Basic",
+            Kind = ButtonKind.Secondary,
+            Size = new Size(82, 30),
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+            TabStop = true,
+            Visible = false,
+            AccessibleName = "System view Basic",
+            AccessibleDescription = "Not selected. Switches to a calmer essentials-only view.",
+        };
+        _systemViewStateLabel = new Label
+        {
+            AutoSize = true,
+            Text = "Detailed view",
+            Font = new Font("Segoe UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = _palette.TextSecondary,
+            UseMnemonic = false,
+            Visible = false,
+            Tag = "muted",
+        };
+        _systemViewStateLabel.AccessibleDescription = "The System view currently selected: Detailed or Basic.";
+        _systemViewDetailedButton.Click += (_, _) => SetSystemViewMode(basic: false, persist: true);
+        _systemViewBasicButton.Click += (_, _) => SetSystemViewMode(basic: true, persist: true);
+        header.Controls.Add(_systemViewStateLabel);
+        header.Controls.Add(_systemViewDetailedButton);
+        header.Controls.Add(_systemViewBasicButton);
+        _systemViewDetailedButton.SizeChanged += (_, _) => PositionSystemViewSelector();
+        _systemViewBasicButton.SizeChanged += (_, _) => PositionSystemViewSelector();
+        _micChip.SizeChanged += (_, _) => PositionSystemViewSelector();
+        header.Resize += (_, _) => PositionSystemViewSelector();
+        PositionSystemViewSelector();
+    }
+
+    private void PositionSystemViewSelector()
+    {
+        if (_systemViewHeader is null || _systemViewDetailedButton is null || _systemViewBasicButton is null) return;
+        var header = _systemViewHeader;
+        var right = Math.Max(0, header.ClientSize.Width - _micChip.Width - 14);
+        var basicLeft = Math.Max(0, right - _systemViewBasicButton.Width);
+        var detailedLeft = Math.Max(0, basicLeft - _systemViewDetailedButton.Width - 6);
+        _systemViewDetailedButton.Location = new Point(detailedLeft, 10);
+        _systemViewBasicButton.Location = new Point(basicLeft, 10);
+        if (_systemViewStateLabel is not null)
+        {
+            var stateW = TextRenderer.MeasureText(_systemViewStateLabel.Text ?? string.Empty, _systemViewStateLabel.Font).Width;
+            _systemViewStateLabel.Location = new Point(Math.Max(0, detailedLeft - stateW - 12), 17);
+        }
+    }
+
+    /// <summary>Shows the view selector only on the System page (the mic chip stays on every page).</summary>
+    private void UpdateSystemViewSelectorForPage(bool onSystem)
+    {
+        if (_systemViewDetailedButton is null || _systemViewBasicButton is null) return;
+        if (_systemViewDetailedButton.Visible != onSystem) _systemViewDetailedButton.Visible = onSystem;
+        if (_systemViewBasicButton.Visible != onSystem) _systemViewBasicButton.Visible = onSystem;
+        if (_systemViewStateLabel is not null && _systemViewStateLabel.Visible != onSystem) _systemViewStateLabel.Visible = onSystem;
+        if (onSystem)
+        {
+            PositionSystemViewSelector();
+            _systemViewDetailedButton.BringToFront();
+            _systemViewBasicButton.BringToFront();
+        }
+    }
+
+    /// <summary>
+    /// Switches Detailed (all cards) ↔ Basic (hero KWIs, CPU total graph, Memory, Processes, Storage, specs).
+    /// Persists to app-settings.json (SystemViewMode) unless persist:false (initial apply), then re-lays out the
+    /// dashboard immediately (per-view spans; hidden cards stay alive and keep their state).
+    /// </summary>
+    private void SetSystemViewMode(bool basic, bool persist)
+    {
+        var changed = _systemViewBasic != basic;
+        _systemViewBasic = basic;
+        if (persist)
+        {
+            _settings.SystemViewMode = basic ? SystemViewSettings.Basic : SystemViewSettings.Detailed;
+            SaveSettings();
+        }
+        ApplySystemViewLayout();
+        if (changed && _systemTickLogging)
+        {
+            try { AppLog.Info("SYSTEM_VIEW: " + (basic ? "Basic" : "Detailed")); } catch { }
+        }
+    }
+
+    private void ApplySystemViewLayout()
+    {
+        if (_systemDashboard is null || _systemHeroCard is null) return;
+        var detailed = !_systemViewBasic;
+        if (_systemViewStateLabel is not null)
+        {
+            _systemViewStateLabel.Text = detailed ? "Detailed view" : "Basic view";
+            _systemViewStateLabel.ForeColor = _palette.TextSecondary;
+            _systemViewStateLabel.AccessibleDescription = "Selected System view: " + (detailed ? "Detailed" : "Basic") + ".";
+            PositionSystemViewSelector();
+        }
+        if (_systemViewDetailedButton is not null)
+        {
+            _systemViewDetailedButton.Kind = detailed ? ButtonKind.Primary : ButtonKind.Secondary;
+            _systemViewDetailedButton.AccessibleDescription = detailed
+                ? "Selected. Shows every System card: live graphs, per-core grid, GPU, Disk, Timers and Quick actions."
+                : "Not selected. Switches to the full System dashboard.";
+            _systemViewDetailedButton.Invalidate();
+        }
+        if (_systemViewBasicButton is not null)
+        {
+            _systemViewBasicButton.Kind = detailed ? ButtonKind.Secondary : ButtonKind.Primary;
+            _systemViewBasicButton.AccessibleDescription = detailed
+                ? "Not selected. Switches to a calmer essentials-only view."
+                : "Selected. Shows the essentials: KPI overview, CPU total graph, Memory, Processes, Storage and System specs.";
+            _systemViewBasicButton.Invalidate();
+        }
+        var hero = new SystemDashboardCard(_systemHeroCard, 12, 6);
+        var cpu = new SystemDashboardCard(_systemCpuCard, 12, 6);
+        var memory = new SystemDashboardCard(_systemMemoryCard, 4, 2);
+        var processes = new SystemDashboardCard(_systemProcessesCard, 8, 4);
+        var specs = new SystemDashboardCard(_systemSpecsCard, 12, 6);
+        if (detailed)
+        {
+            _systemDashboard.SetView(new[]
+            {
+                hero, cpu, memory,
+                new SystemDashboardCard(_systemGpuCard, 4, 2),
+                new SystemDashboardCard(_systemDiskCard, 4, 2),
+                processes,
+                new SystemDashboardCard(_systemStorageCard, 4, 2),
+                new SystemDashboardCard(_systemGpuDetailsCard, 4, 2),
+                new SystemDashboardCard(_systemTimersCard, 4, 2),
+                new SystemDashboardCard(_systemQuickCard, 4, 2),
+                specs,
+            });
+        }
+        else
+        {
+            // Basic: hero → CPU (total graph only) → Memory + Processes → Storage (full width) → System specs.
+            _systemDashboard.SetView(new[]
+            {
+                hero, cpu, memory, processes,
+                new SystemDashboardCard(_systemStorageCard, 12, 6),
+                specs,
+            });
+        }
+        UpdateSystemCores(_systemSnapshot);
+        if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
+    }
+
+    /// <summary>
+    /// First-paint prefill (0.34 add-on): while the startup loading view is still covering the workspace (or before
+    /// ShowPage paints the System page if it was somehow not primed), take a baseline snapshot, wait ~260 ms and take
+    /// a second snapshot with real CPU/per-core/process deltas (forced process resample), then one more sample
+    /// ~260 ms later, and apply all of them. This seeds the 2 Hz graph histories, KPI tiles, gauges, per-core grid
+    /// and process table so the first System frame shows real readings — no 'Measuring...', 'Collecting...',
+    /// 'Waiting for per-core samples...' or 'Scanning processes...' placeholders. Honest unavailable counters stay
+    /// unavailable. Timings are logged as SYSTEM_PREFILL ms=... for the startup audit.
+    /// </summary>
+    private void PrimeSystemPage()
+    {
+        if (_systemPrimed) return;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var first = SystemPageProvider.Capture();
+            ApplySystemSnapshot(first);
+            Thread.Sleep(260);
+            var second = SystemPageProvider.Capture(forceBrightnessRefresh: true, forceProcessRefresh: true);
+            ApplySystemSnapshot(second);
+            Thread.Sleep(260);
+            var third = SystemPageProvider.Capture();
+            ApplySystemSnapshot(third);
+        }
+        catch (Exception ex)
+        {
+            try { AppLog.Warn("SYSTEM_PREFILL_FAILED: " + ex); } catch { }
+        }
+        _systemPrimed = true;
+        try { AppLog.Info("SYSTEM_PREFILL ms=" + sw.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)); } catch { }
     }
 
     private void UpdateSystemGpu(SystemPageSnapshot? snapshot)
@@ -884,18 +1346,15 @@ internal sealed partial class MainForm
         _systemGpuVramTotalLabel.Text = totalText;
         _systemGpuVramUsedLabel.Text = usedText;
         _systemGpuUsageLabel.Text = usageText;
-        _systemGpuAboutLabel.Text = names;
-        _systemGpuDriverAboutLabel.Text = drivers;
     }
 
-    private void UpdateSystemAboutExtras(SystemPageSnapshot? snapshot)
+    /// <summary>Compact one-line hardware summary under the dashboard; full details open in SystemSpecsDialog.</summary>
+    private void UpdateSystemSpecsSummary(SystemPageSnapshot? snapshot)
     {
-        if (_systemBoardLabel is null) return;
-        _systemWindowsEditionLabel.Text = snapshot is null ? "Unavailable" : ValueOrUnavailable(snapshot.WindowsEdition);
-        _systemCpuDetailsLabel.Text = snapshot is null ? "Unavailable" : SystemMetrics.FormatCpuDetails(snapshot.CpuCores, snapshot.CpuThreads, snapshot.CpuBaseMhz);
-        _systemTotalRamLabel.Text = snapshot is null || snapshot.MemoryTotalBytes <= 0 ? "Unavailable" : SystemMetrics.FormatBytes(snapshot.MemoryTotalBytes) + " installed";
-        _systemBoardLabel.Text = snapshot is null ? "Unavailable" : ValueOrUnavailable(snapshot.Motherboard);
-        _systemBiosLabel.Text = snapshot is null ? "Unavailable" : ValueOrUnavailable(snapshot.Bios);
+        if (_systemSpecsSummaryLabel is null) return;
+        _systemSpecsSummaryLabel.Text = snapshot is null
+            ? "System specs unavailable"
+            : SystemMetrics.FormatSpecsSummary(snapshot.WindowsEdition, snapshot.CpuName, snapshot.MemoryTotalBytes, snapshot.Gpus);
     }
 
     private void UpdateSystemProcesses(SystemPageSnapshot? snapshot)
@@ -903,10 +1362,13 @@ internal sealed partial class MainForm
         if (_systemProcessRows is null) return;
         if (snapshot is null)
         {
+            _systemProcessSummaryLabel.Text = "Process summary unavailable";
             _systemProcessMetaLabel.Text = "Processes unavailable";
             SetSystemProcessRows(null);
             return;
         }
+        _systemProcessSummaryLabel.Text = SystemMetrics.FormatProcessSummary(snapshot.ProcessCount, snapshot.ProcessThreadCount,
+            snapshot.ProcessTotalCpuPercent, snapshot.ProcessTotalMemoryBytes);
         // Search/rank runs over ALL readable live processes (not just the previous top-12), so a process outside the
         // default top list is still findable by name or PID.
         var all = snapshot.AllProcesses ?? snapshot.Processes;
@@ -926,8 +1388,8 @@ internal sealed partial class MainForm
         }
         var top = SystemMetrics.RankProcesses(matched, _systemProcessSortByMemory, SystemProcessRowsShown).ToList();
         _systemProcessMetaLabel.Text = query.Length == 0
-            ? "Top " + top.Count + " of " + snapshot.ProcessCount + " processes · CPU % is the share of all cores · refreshed every 2 s"
-            : "Top " + top.Count + " of " + matched.Count + " matching processes · CPU % is the share of all cores · refreshed every 2 s";
+            ? "Top " + top.Count + " of " + snapshot.ProcessCount + " processes · CPU % is the share of all cores · refreshed every 1 s"
+            : "Top " + top.Count + " of " + matched.Count + " matching processes · CPU % is the share of all cores · refreshed every 1 s";
         SetSystemProcessRows(top);
     }
 
@@ -968,25 +1430,36 @@ internal sealed partial class MainForm
         if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
     }
 
+    /// <summary>Inline CPU heat tint for one process row: neutral at ~0, accent-blue low, amber mid, red hot.</summary>
+    private Color ProcessCpuHeat(double cpuPercent)
+    {
+        var p = Math.Clamp(cpuPercent, 0, 100) / 100.0;
+        if (p <= 0.01) return _palette.CardBackground;
+        var tone = p >= 0.5 ? _palette.Danger : (p >= 0.2 ? _palette.Warning : _palette.Accent);
+        return ThemeColor.Blend(_palette.CardBackground, tone, Math.Min(0.5, 0.10 + p * 0.55));
+    }
+
     /// <summary>
-    /// Builds the Processes table once (header + a fixed pool of 12 data rows) so the 2-second refresh only changes
-    /// label text and row visibility — nothing is created or disposed while the page is live. That keeps the UI
-    /// Automation tree stable for screen readers and the UI harness.
+    /// Builds the Processes table once (header + a fixed pool of 12 data rows) so the 1-second refresh only changes
+    /// label text, heat tints and row visibility — nothing is created or disposed while the page is live. That keeps
+    /// the UI Automation tree stable for screen readers and the UI harness.
     /// </summary>
     private void BuildSystemProcessTable()
     {
-        _systemProcessHeaderRow = MakeSystemProcessRowControl("Process", "PID", "CPU", "Memory", header: true, out _, out _, out _, out _, out _);
+        _systemProcessHeaderRow = MakeSystemProcessRowControl("Process", "PID", "CPU", "Threads", "Memory", header: true,
+            out _, out _, out _, out _, out _, out _);
         _systemProcessHeaderRow.Visible = false;
         AddSystemProcessTableRow(_systemProcessHeaderRow);
         for (var i = 0; i < SystemProcessRowsShown; i++)
         {
             var rowIndex = i;
-            var row = MakeSystemProcessRowControl(string.Empty, string.Empty, "0.0%", string.Empty, header: false,
-                out var nameLabel, out var pidLabel, out var cpuLabel, out var memoryLabel, out var endButton);
+            var row = MakeSystemProcessRowControl(string.Empty, string.Empty, "0.0%", "0", string.Empty, header: false,
+                out var nameLabel, out var pidLabel, out var cpuLabel, out var threadsLabel, out var memoryLabel, out var endButton);
             row.Visible = false;
             AddSystemProcessTableRow(row);
             _systemProcessRowPanels.Add(row);
-            _systemProcessRowLabels.Add(new[] { nameLabel, pidLabel, cpuLabel, memoryLabel });
+            _systemProcessRowLabels.Add(new[] { nameLabel, pidLabel, cpuLabel, threadsLabel, memoryLabel });
+            _systemProcessCpuLabels.Add(cpuLabel);
             if (endButton is not null)
             {
                 endButton.Click += (_, _) => OnSystemProcessEndClicked(rowIndex);
@@ -1010,7 +1483,7 @@ internal sealed partial class MainForm
         var signature = list.Count == 0
             ? string.Empty
             : string.Join("|", list.Select(p => p.Pid.ToString(CultureInfo.InvariantCulture) + ":" + p.Name + ":" +
-                  p.CpuPercent.ToString("0.00", CultureInfo.InvariantCulture) + ":" + p.WorkingSetBytes.ToString(CultureInfo.InvariantCulture)));
+                  p.CpuPercent.ToString("0.00", CultureInfo.InvariantCulture) + ":" + p.WorkingSetBytes.ToString(CultureInfo.InvariantCulture) + ":" + p.ThreadCount));
         if (string.Equals(signature, _systemProcessSignature, StringComparison.Ordinal)) return;
         _systemProcessSignature = signature;
         if (list.Count != _systemProcessVisibleCount) _systemRelayoutDue = true;
@@ -1033,7 +1506,9 @@ internal sealed partial class MainForm
                 cells[0].Text = process.Name;
                 cells[1].Text = process.Pid.ToString(CultureInfo.InvariantCulture);
                 cells[2].Text = SystemMetrics.FormatProcessCpu(process.CpuPercent);
-                cells[3].Text = SystemMetrics.FormatProcessMemory(process.WorkingSetBytes);
+                cells[3].Text = process.ThreadCount.ToString(CultureInfo.InvariantCulture);
+                cells[4].Text = SystemMetrics.FormatProcessMemory(process.WorkingSetBytes);
+                if (i < _systemProcessCpuLabels.Count) _systemProcessCpuLabels[i].BackColor = ProcessCpuHeat(process.CpuPercent);
                 cells[0].AccessibleDescription = "Process name " + process.Name + " (PID " + process.Pid.ToString(CultureInfo.InvariantCulture) + ").";
                 if (i < _systemProcessEndButtons.Count)
                 {
@@ -1050,19 +1525,20 @@ internal sealed partial class MainForm
         }
     }
 
-    private static TableLayoutPanel MakeSystemProcessRowControl(string name, string pid, string cpu, string memory, bool header,
-        out Label nameLabel, out Label pidLabel, out Label cpuLabel, out Label memoryLabel, out ModernButton? endButton)
+    private static TableLayoutPanel MakeSystemProcessRowControl(string name, string pid, string cpu, string threads, string memory, bool header,
+        out Label nameLabel, out Label pidLabel, out Label cpuLabel, out Label threadsLabel, out Label memoryLabel, out ModernButton? endButton)
     {
         var row = new TableLayoutPanel
         {
             AutoSize = true,
             Dock = DockStyle.Fill,
-            ColumnCount = 5,
+            ColumnCount = 6,
             RowCount = 1,
             Margin = new Padding(0, header ? 0 : 1, 0, header ? 2 : 1),
             Padding = new Padding(0),
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -1081,20 +1557,26 @@ internal sealed partial class MainForm
         pidLabel.AutoSize = true;
         pidLabel.TextAlign = ContentAlignment.MiddleRight;
         pidLabel.Margin = new Padding(8, header ? 0 : 4, 0, 0);
-        pidLabel.MinimumSize = new Size(46, 0);
+        pidLabel.MinimumSize = new Size(44, 0);
         row.Controls.Add(pidLabel, 1, 0);
         cpuLabel = MakeLabel(cpu, size, style, header ? "muted" : null);
         cpuLabel.AutoSize = true;
         cpuLabel.TextAlign = ContentAlignment.MiddleRight;
         cpuLabel.Margin = new Padding(10, header ? 0 : 4, 0, 0);
-        cpuLabel.MinimumSize = new Size(52, 0);
+        cpuLabel.MinimumSize = new Size(50, 0);
         row.Controls.Add(cpuLabel, 2, 0);
+        threadsLabel = MakeLabel(threads, size, style, header ? "muted" : null);
+        threadsLabel.AutoSize = true;
+        threadsLabel.TextAlign = ContentAlignment.MiddleRight;
+        threadsLabel.Margin = new Padding(10, header ? 0 : 4, 0, 0);
+        threadsLabel.MinimumSize = new Size(32, 0);
+        row.Controls.Add(threadsLabel, 3, 0);
         memoryLabel = MakeLabel(memory, size, style, header ? "muted" : null);
         memoryLabel.AutoSize = true;
         memoryLabel.TextAlign = ContentAlignment.MiddleRight;
         memoryLabel.Margin = new Padding(10, header ? 0 : 4, 0, 0);
-        memoryLabel.MinimumSize = new Size(70, 0);
-        row.Controls.Add(memoryLabel, 3, 0);
+        memoryLabel.MinimumSize = new Size(68, 0);
+        row.Controls.Add(memoryLabel, 4, 0);
         if (header)
         {
             var endHeader = MakeLabel("End task", size, FontStyle.Bold, "muted");
@@ -1102,7 +1584,7 @@ internal sealed partial class MainForm
             endHeader.TextAlign = ContentAlignment.MiddleRight;
             endHeader.Margin = new Padding(10, 0, 0, 0);
             endHeader.MinimumSize = new Size(50, 0);
-            row.Controls.Add(endHeader, 4, 0);
+            row.Controls.Add(endHeader, 5, 0);
             endButton = null;
         }
         else
@@ -1118,12 +1600,10 @@ internal sealed partial class MainForm
                 AccessibleName = "End task",
                 AccessibleDescription = "End this process after a confirmation.",
             };
-            row.Controls.Add(endButton, 4, 0);
+            row.Controls.Add(endButton, 5, 0);
         }
         return row;
     }
-
-    // ----- 0.33: guarded End task (per-row button -> themed danger confirmation -> guards -> kill -> reload) -------
 
     private static ProcessEndProbe ProbeSystemProcessForEnd(int pid)
     {
@@ -1244,6 +1724,15 @@ internal sealed partial class MainForm
         if (!IsDisposed && _currentPageName == "System" && Visible) RefreshSystemSnapshot();
     }
 
+    /// <summary>"View system specs": opens the read-only System specs dialog for the latest snapshot (wired to SystemSpecsDialog).</summary>
+    private void OnSystemViewSpecsClicked()
+    {
+        SystemPageSnapshot? snapshot = _systemSnapshot;
+        if (snapshot is null) return;
+        try { SystemSpecsDialog.Show(FindForm(), _palette, snapshot); }
+        catch (Exception ex) { AppLog.Warn("SYSTEM_SPECS_DIALOG_FAILED: " + ex.GetType().Name); }
+    }
+
     private static string ValueOrUnavailable(string? value) =>
         string.IsNullOrWhiteSpace(value) ? "Unavailable" : value!.Trim();
 
@@ -1263,7 +1752,7 @@ internal sealed partial class MainForm
         var wasRunning = _systemTimer is { Enabled: true };
         if (_systemTimer is null)
         {
-            _systemTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+            _systemTimer = new System.Windows.Forms.Timer { Interval = 500 };
             _systemTimer.Tick += OnSystemTimerTick;
         }
         if (!wasRunning)
