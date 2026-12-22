@@ -730,12 +730,60 @@ internal sealed partial class MainForm : Form
         var viewportHeight = page.ClientSize.Height;
         if (fullWidth <= 0 || viewportHeight <= 0) return;
         var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
-        LayoutPageCore(page, force: false);
+        // Window-state transitions (maximize / restore) change the window size BEFORE WM_SIZE reaches us. The
+        // re-measure below can take 100-900 ms; without freezing redraw Windows would repaint the half-laid-out tree
+        // in many separate child WM_PAINTs during that time - the "blank black cells that fill in a split second
+        // later" glitch. Freeze redraw for the whole transition, lay out + measure, then do ONE synchronous
+        // bottom-up repaint (the same all-at-once pattern as the startup reveal and the atomic page switch).
+        var frozen = false;
+        var composited = false;
+        try
+        {
+            if (IsHandleCreated)
+            {
+                // Freeze redraw FIRST: ApplyComposited/FRAMECHANGED itself triggers a paint of the resized window with
+                // the old child geometry, which would flash a stale-width frame.
+                StartupRevealNative.SendMessage(Handle, 0x000B /* WM_SETREDRAW */, IntPtr.Zero, IntPtr.Zero);
+                frozen = true;
+                // Bottom-to-top off-screen composition for the duration of the transition: the OS then presents the
+                // tree only once every child has painted, even on slower machines / at 2560x1440 full screen.
+                StartupRevealNative.ApplyComposited(Handle);
+                composited = true;
+            }
+            LayoutPageCore(page, force: false);
+        }
+        finally
+        {
+            if (frozen) FinishAtomicResizePaint();
+            if (composited) StartupRevealNative.DropComposited(Handle);
+        }
         if (timing is not null)
         {
             UiTiming.Log("resize-immediate page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + fullWidth + " height=" + viewportHeight + " reason=" + reason + " state=" + WindowState);
         }
         DeferPrelayoutAfterResize();
+    }
+
+    /// <summary>
+    /// Ends the redraw freeze taken around a window-state transition layout (maximize, restore, minimize->maximize,
+    /// discrete resize): invalidates the whole tree, releases WM_SETREDRAW and paints every child synchronously in
+    /// this UI turn, so DWM presents the final geometry+content as one complete frame (no blank-cell intermediates).
+    /// </summary>
+    private void FinishAtomicResizePaint()
+    {
+        try
+        {
+            Invalidate(true);
+            foreach (Control child in Controls) child.Invalidate(true);
+            StartupRevealNative.SendMessage(Handle, 0x000B /* WM_SETREDRAW */, new IntPtr(1), IntPtr.Zero);
+            StartupRevealNative.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero,
+                0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0400); // INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW | FRAME
+            Update();
+        }
+        catch
+        {
+            try { StartupRevealNative.SendMessage(Handle, 0x000B, new IntPtr(1), IntPtr.Zero); } catch { }
+        }
     }
 
     private void EnsureResizeLayoutTimer()
