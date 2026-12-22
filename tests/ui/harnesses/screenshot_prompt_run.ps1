@@ -111,6 +111,8 @@ try {
     $env:HEXVOICE_E2E_SKIP_LOADING = "1"
     $env:HEXVOICE_E2E_SCREENSHOT_DIR = $shotDir
     $env:HEXVOICE_E2E_SHAREX_PATH = $fakeShareX
+    $env:HEXVOICE_E2E_OPEN_URL_DRY_RUN = "1"
+    $env:HEXVOICE_E2E_QUICK_ACTION_SCREENSHOT_DRY_RUN = "1"
     foreach ($k in @("HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN", "HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_LEVEL_FAKE", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
 
     $serverArgs = @($UiFakeApi, "--discovery", $discovery, "--calls", $calls, "--events", $events, "--scenario", $scenarioPath)
@@ -299,6 +301,17 @@ try {
     $bubbleEl = Find-MainElement "What appears on screen when a command is triggered."
     $startupEl = Find-MainElement "Startup & behavior"
     Check "0.33 Settings orders Screenshots after Floating bubble and before Startup & behavior" (($null -ne $shotsEl) -and ($null -ne $bubbleEl) -and ($null -ne $startupEl) -and ($bubbleEl.Current.BoundingRectangle.Top -lt $shotsEl.Current.BoundingRectangle.Top) -and ($shotsEl.Current.BoundingRectangle.Top -lt $startupEl.Current.BoundingRectangle.Top)) ("bubble=" + $(if ($bubbleEl) { $bubbleEl.Current.BoundingRectangle.Top } else { "missing" }) + " shots=" + $(if ($shotsEl) { $shotsEl.Current.BoundingRectangle.Top } else { "missing" }) + " startup=" + $(if ($startupEl) { $startupEl.Current.BoundingRectangle.Top } else { "missing" }))
+    $eyebrowShortcuts = Find-MainElement "SHORTCUTS"
+    $eyebrowListening = Find-MainElement "LISTENING"
+    $eyebrowScreens = Find-MainElement "SCREENSHOTS"
+    $eyebrowApplication = Find-MainElement "APPLICATION"
+    $shortcutHeadingEl = Find-MainElement "Push-to-talk shortcut"
+    $micBodyEl = Find-MainElement "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it."
+    Check "0.35 Settings group eyebrows: SHORTCUTS, LISTENING, SCREENSHOTS, APPLICATION in order before their cards" (($null -ne $eyebrowShortcuts) -and ($null -ne $eyebrowListening) -and ($null -ne $eyebrowScreens) -and ($null -ne $eyebrowApplication) -and ($null -ne $shortcutHeadingEl) -and ($null -ne $micBodyEl) -and ($eyebrowShortcuts.Current.BoundingRectangle.Top -lt $shortcutHeadingEl.Current.BoundingRectangle.Top) -and ($eyebrowShortcuts.Current.BoundingRectangle.Top -lt $eyebrowListening.Current.BoundingRectangle.Top) -and ($eyebrowListening.Current.BoundingRectangle.Top -lt $micBodyEl.Current.BoundingRectangle.Top) -and ($eyebrowListening.Current.BoundingRectangle.Top -lt $eyebrowScreens.Current.BoundingRectangle.Top) -and ($eyebrowScreens.Current.BoundingRectangle.Top -lt $shotsEl.Current.BoundingRectangle.Top) -and ($eyebrowScreens.Current.BoundingRectangle.Top -lt $eyebrowApplication.Current.BoundingRectangle.Top) -and ($eyebrowApplication.Current.BoundingRectangle.Top -lt $startupEl.Current.BoundingRectangle.Top)) ("eyebrows=" + ($null -ne $eyebrowShortcuts) + "," + ($null -ne $eyebrowListening) + "," + ($null -ne $eyebrowScreens) + "," + ($null -ne $eyebrowApplication))
+    $logoOnHome = Find-MainElement "Hex logo"
+    Check "0.35 content header shows the Hex logo mark (shared across pages)" ($null -ne $logoOnHome)
+    $getShareXEl = Find-MainElement "Get ShareX" "Button"
+    Check "0.35 Settings has a visible Get ShareX link" ($null -ne $getShareXEl)
 
     $builtInEl = Find-MainElement "Screenshot tool Built-in" "Button"
     $sharexEl = Find-MainElement "Screenshot tool ShareX" "Button"
@@ -411,8 +424,161 @@ try {
     Check "provider=ShareX immediate + delayed launched fake ShareX twice (no prompt, no built-in file)" (($sharexNow2 -eq ($baseSharex + 2)) -and ($argLines2.Count -eq ($baseArgs + 2)) -and (-not $providerPromptSeen) -and ($providerLog -notmatch "SCREENSHOT_SAVED") -and ($pngsAfter.Count -eq 4)) ("baseSharex=" + $baseSharex + " now=" + $sharexNow2 + " baseArgs=" + $baseArgs + " args=" + $argLines2.Count + " prompt=" + $providerPromptSeen + " pngs=" + $pngsAfter.Count + " newLog=" + $providerLog.Substring(0, [Math]::Min(500, $providerLog.Length)))
     Check "provider=ShareX delayed fired: SCREENSHOT_TIMER_FIRED then SHAREX_SCREENSHOT, no capture log" (($timerNow2 -eq ($baseTimer + 1)) -and ($providerLog -match "SCREENSHOT_TIMER_FIRED seconds=1") -and ($providerLog -match "SHAREX_SCREENSHOT path=" + [regex]::Escape($fakeShareX)) -and ($providerLog -notmatch "SCREENSHOT_SAVED")) $providerLog.Substring(0, [Math]::Min(700, $providerLog.Length))
     Check "all five ShareX launches used only -RectangleRegion" (($argLines2.Count -eq 5) -and (@($argLines2 | Where-Object { $_.Trim() -eq "-RectangleRegion" }).Count -eq 5)) ("lines=" + $argLines2.Count)
-    $proc = $proc2
-    $server = $server2
+
+    # ----- 0.35 Quick action "Take a screenshot": honours provider/Ask (using the screenshot quick-action dry-run seam) -----
+    function Find-ElementIn([IntPtr]$windowHandle, [string]$name, [string]$wantType = "") {
+        if ($windowHandle -eq [IntPtr]::Zero) { return $null }
+        $ui = [System.Windows.Automation.AutomationElement]::FromHandle($windowHandle)
+        $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+        $els = $ui.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+        for ($i = 0; $i -lt $els.Count; $i++) {
+            if ($wantType -eq "" -or $els[$i].Current.ControlType.ProgrammaticName -eq ("ControlType." + $wantType)) { return $els[$i] }
+        }
+        return $null
+    }
+    function Invoke-ElementIn([IntPtr]$windowHandle, [string]$name, [string]$wantType = "Button") {
+        $el = Find-ElementIn $windowHandle $name $wantType
+        if ($el) { Invoke-UiControl $el; return $true }
+        return $false
+    }
+    function Get-ArgsCount([string]$path) {
+        if (Test-Path $path) { return @(Get-Content $path | Where-Object { $_.Trim() -ne "" }).Count }
+        return 0
+    }
+    function Get-PngCount { return @(Get-ChildItem -LiteralPath $shotDir -Filter *.png -ErrorAction SilentlyContinue).Count }
+
+    # (1) provider=ShareX selected (app2 still running): quick action uses ShareX directly, no prompt, dry-run launch only.
+    $qaBaseLen = (Read-Log).Length
+    $qaBaseArgs = Get-ArgsCount $sharexArgs
+    $qaBasePng = Get-PngCount
+    $sysNav = Invoke-ElementIn $mainH2 "System"
+    Start-Sleep -Milliseconds 900
+    $quickClicked = Invoke-ElementIn $mainH2 "Take a screenshot"
+    Start-Sleep -Milliseconds 900
+    $qaLog = (Read-Log).Substring($qaBaseLen)
+    $qaPromptSeen = ([HexShotCap]::FindWindow($proc2.Id, $promptTitle) -ne [IntPtr]::Zero)
+    $qaSharexStatus = Find-ElementIn $mainH2 "Dry run: ShareX not launched."
+    Check "0.35 quick action with ShareX selected: no prompt, dry-run ShareX planned (no launch, no file)" (($null -ne $sysNav) -and $quickClicked -and ($qaLog -match "QUICK_ACTION_DRY_RUN action=screenshot") -and ($qaLog -match "SHAREX_SCREENSHOT path=" + [regex]::Escape($fakeShareX)) -and (-not $qaPromptSeen) -and ((Get-ArgsCount $sharexArgs) -eq $qaBaseArgs) -and ((Get-PngCount) -eq $qaBasePng) -and ($null -ne $qaSharexStatus)) ("nav=" + ($null -ne $sysNav) + " click=" + $quickClicked + " prompt=" + $qaPromptSeen + " args=" + (Get-ArgsCount $sharexArgs) + "/" + $qaBaseArgs + " pngs=" + (Get-PngCount) + "/" + $qaBasePng + " log=" + $qaLog.Substring(0, [Math]::Min(400, $qaLog.Length)))
+
+    # (2) Built-in + Ask what to capture ON: quick action opens the real themed prompt; choosing Screen 2 is dry-run (no file).
+    $setNav = Invoke-ElementIn $mainH2 "Settings"
+    Start-Sleep -Milliseconds 800
+    $builtInForQa = Invoke-ElementIn $mainH2 "Screenshot tool Built-in"
+    Start-Sleep -Milliseconds 700
+    $qaSettings1 = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    $sysNav2 = Invoke-ElementIn $mainH2 "System"
+    Start-Sleep -Milliseconds 900
+    $qaPromptBaseLen = (Read-Log).Length
+    $quickClicked2 = Invoke-ElementIn $mainH2 "Take a screenshot"
+    $quickPromptH = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(7)
+    while ((Get-Date) -lt $deadline -and $quickPromptH -eq [IntPtr]::Zero) {
+        $quickPromptH = [HexShotCap]::FindWindow($proc2.Id, $promptTitle)
+        if ($quickPromptH -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 120 }
+    }
+    $quickPromptSeen = ($quickPromptH -ne [IntPtr]::Zero)
+    $quickPromptClicked = $false
+    if ($quickPromptSeen) {
+        try {
+            $qdlg = [System.Windows.Automation.AutomationElement]::FromHandle($quickPromptH)
+            $qbtnCond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+            $qbtns = $qdlg.FindAll([System.Windows.Automation.TreeScope]::Descendants, $qbtnCond)
+            for ($i = 0; $i -lt $qbtns.Count; $i++) {
+                if ($qbtns[$i].Current.Name -like "Screen 2*") { Invoke-UiControl $qbtns[$i]; $quickPromptClicked = $true; break }
+            }
+        } catch { }
+        Start-Sleep -Milliseconds 850
+    }
+    $qaLog2 = (Read-Log).Substring($qaPromptBaseLen)
+    $qaStatus2 = Find-ElementIn $mainH2 "Dry run: screenshot not saved."
+    Check "0.35 quick action with Built-in + Ask ON: prompt opens, chosen screen is dry-run (no file, no prompt left)" (($builtInForQa -and ($qaSettings1.ScreenshotTool -eq "Built-in") -and ($qaSettings1.ScreenshotAskWhatToCapture -eq $true)) -and $quickPromptSeen -and $quickPromptClicked -and ($qaLog2 -match "QUICK_ACTION_DRY_RUN action=screenshot") -and ($qaLog2 -match "SCREENSHOT_DRY_RUN") -and ($qaLog2 -notmatch "SCREENSHOT_SAVED") -and ((Get-PngCount) -eq $qaBasePng) -and ($null -ne $qaStatus2) -and ([HexShotCap]::FindWindow($proc2.Id, $promptTitle) -eq [IntPtr]::Zero)) ("promptSeen=" + $quickPromptSeen + " clicked=" + $quickPromptClicked + " pngs=" + (Get-PngCount) + "/" + $qaBasePng + " status=" + ($null -ne $qaStatus2) + " log=" + $qaLog2.Substring(0, [Math]::Min(400, $qaLog2.Length)))
+
+    # (3) Built-in + Ask OFF: quick action captures the active monitor directly (dry-run seam logs only; no prompt/files).
+    $setNav2 = Invoke-ElementIn $mainH2 "Settings"
+    Start-Sleep -Milliseconds 800
+    $askQaEl = Find-ElementIn $mainH2 "Ask what to capture" "CheckBox"
+    $askToggleWorked = $false
+    if ($askQaEl) {
+        try {
+            $askQaPattern = $askQaEl.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+            if ($askQaPattern.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) { $askQaPattern.Toggle() }
+            Start-Sleep -Milliseconds 700
+            $askToggleWorked = $true
+        } catch { }
+    }
+    $qaSettings2 = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    $sysNav3 = Invoke-ElementIn $mainH2 "System"
+    Start-Sleep -Milliseconds 900
+    $qaPromptBaseLen3 = (Read-Log).Length
+    $quickClicked3 = Invoke-ElementIn $mainH2 "Take a screenshot"
+    Start-Sleep -Milliseconds 900
+    $qaLog3 = (Read-Log).Substring($qaPromptBaseLen3)
+    $qaPromptSeen3 = ([HexShotCap]::FindWindow($proc2.Id, $promptTitle) -ne [IntPtr]::Zero)
+    $qaStatus3 = Find-ElementIn $mainH2 "Dry run: screenshot not saved."
+    Check "0.35 quick action with Built-in + Ask OFF: direct active-monitor path (dry-run), no prompt, no file" ($askToggleWorked -and ($qaSettings2.ScreenshotTool -eq "Built-in") -and ($qaSettings2.ScreenshotAskWhatToCapture -eq $false) -and $quickClicked3 -and (-not $qaPromptSeen3) -and ($qaLog3 -match "QUICK_ACTION_DRY_RUN action=screenshot") -and ($qaLog3 -match "SCREENSHOT_DRY_RUN") -and ($qaLog3 -notmatch "SCREENSHOT_SAVED") -and ((Get-PngCount) -eq $qaBasePng) -and ($null -ne $qaStatus3)) ("askOffSaved=" + ($qaSettings2.ScreenshotAskWhatToCapture -eq $false) + " prompt=" + $qaPromptSeen3 + " log=" + $qaLog3.Substring(0, [Math]::Min(400, $qaLog3.Length)))
+
+    # Prepare phase 3: Built-in + Ask back on for the missing-ShareX Settings checks, then restart with ShareX missing.
+    $setNav3 = Invoke-ElementIn $mainH2 "Settings"
+    Start-Sleep -Milliseconds 800
+    $askQaEl2 = Find-ElementIn $mainH2 "Ask what to capture" "CheckBox"
+    if ($askQaEl2) { try { $p2 = $askQaEl2.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); if ($p2.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::Off) { $p2.Toggle() }; Start-Sleep -Milliseconds 700 } catch { } }
+    $qaSettings3 = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    Check "quick-action phase leaves Built-in + Ask on before missing-ShareX phase" (($qaSettings3.ScreenshotTool -eq "Built-in") -and ($qaSettings3.ScreenshotAskWhatToCapture -eq $true)) ("tool=" + $qaSettings3.ScreenshotTool + " ask=" + $qaSettings3.ScreenshotAskWhatToCapture)
+    try { if ($proc2 -and -not $proc2.HasExited) { $proc2.CloseMainWindow() | Out-Null; if (-not $proc2.WaitForExit(6000)) { $proc2.Kill(); $proc2.WaitForExit(3000) | Out-Null } } } catch { }
+    try { if ($server2 -and -not $server2.HasExited) { $server2.Kill(); $server2.WaitForExit(3000) | Out-Null } } catch { }
+
+    # ----- 0.35 ShareX missing: Settings stays usable, clicking ShareX/Get ShareX opens the GitHub download page (dry-run seam) -----
+    $missingShareX = Join-Path $root "missing-sharex.exe"
+    $env:HEXVOICE_E2E_SHAREX_PATH = $missingShareX
+    $scenario3Path = Join-Path $root "scenario3.json"
+    $discovery3 = Join-Path $root "discovery3.json"
+    $calls3 = Join-Path $root "calls3.jsonl"
+    $events3 = Join-Path $root "events3.jsonl"
+    $server3Log = Join-Path $root "server3.log"
+    $server3Err = Join-Path $root "server3.err.log"
+    $scenario3 = @{ name = "screenshot-settings-missing-sharex"; sessions = @(); defaultSession = @{ levels = @(); partials = @(); finishTranscript = "" } }
+    [System.IO.File]::WriteAllText($scenario3Path, ($scenario3 | ConvertTo-Json -Depth 10), $utf8)
+    $env:HEXVOICE_HEX_API_CONFIG = $discovery3
+    $env:HEX_E2E_CLI_LOG = (Join-Path $root "cli3.jsonl")
+    $server3 = Start-Process -FilePath $UiPython -ArgumentList @($UiFakeApi, "--discovery", $discovery3, "--calls", $calls3, "--events", $events3, "--scenario", $scenario3Path) -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardOutput $server3Log -RedirectStandardError $server3Err
+    $deadline = (Get-Date).AddSeconds(12)
+    while (-not (Test-Path $discovery3) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 80 }
+    $proc3 = Start-Process -FilePath $UiApp -ArgumentList "--portable" -WorkingDirectory $root -PassThru
+    $mainH3 = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(15)
+    while ($mainH3 -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline) {
+        $mainH3 = [HexShotCap]::FindWindow($proc3.Id, "Hex Voice Assistant")
+        if ($mainH3 -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 150 }
+    }
+    Check "missing-ShareX phase app window appears" ($mainH3 -ne [IntPtr]::Zero) ("pid=" + $proc3.Id)
+    $missingNav = Invoke-ElementIn $mainH3 "Settings"
+    Start-Sleep -Milliseconds 1000
+    $missingSharexPill = Find-ElementIn $mainH3 "Screenshot tool ShareX" "Button"
+    $missingGetSharex = Find-ElementIn $mainH3 "Get ShareX" "Button"
+    $missingStatusEl = Find-ElementIn $mainH3 "ShareX not found. Install ShareX to use it as the screenshot tool."
+    $missingCurrentEl = Find-ElementIn $mainH3 "Current screenshot tool: Built-in"
+    $missingPillEnabled = ($null -ne $missingSharexPill) -and $missingSharexPill.Current.IsEnabled
+    Check "0.35 missing ShareX: Settings shows not-found status, enabled clickable ShareX pill and Get ShareX link" (($null -ne $missingNav) -and ($null -ne $missingStatusEl) -and $missingPillEnabled -and ($null -ne $missingGetSharex) -and ($null -ne $missingCurrentEl)) ("status=" + ($null -ne $missingStatusEl) + " pill=" + ($null -ne $missingSharexPill) + " enabled=" + $missingPillEnabled + " get=" + ($null -ne $missingGetSharex))
+    $openBaseLen = (Read-Log).Length
+    $missingPillClicked = Invoke-ElementIn $mainH3 "Screenshot tool ShareX"
+    Start-Sleep -Milliseconds 900
+    $openLog1 = (Read-Log).Substring($openBaseLen)
+    $settingsAfterMissingClick = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    $emDash = [string][char]0x2014
+    $inlineMissingText = "ShareX isn't installed " + $emDash + " opened the ShareX download page."
+    $inlineMissing = Find-ElementIn $mainH3 $inlineMissingText
+    $currentAfterMissingClick = Find-ElementIn $mainH3 "Current screenshot tool: Built-in"
+    Check "0.35 clicking ShareX while missing opens the GitHub download page (dry-run) and does NOT select ShareX" ($missingPillClicked -and ($openLog1 -match [regex]::Escape("OPEN_URL_DRY_RUN url=https://github.com/ShareX/ShareX/releases/latest")) -and ($settingsAfterMissingClick.ScreenshotTool -eq "Built-in") -and ($openLog1 -notmatch "SCREENSHOT_TOOL: ShareX") -and ($null -ne $inlineMissing) -and ($null -ne $currentAfterMissingClick)) ("clicked=" + $missingPillClicked + " tool=" + $settingsAfterMissingClick.ScreenshotTool + " inline=" + ($null -ne $inlineMissing) + " log=" + $openLog1.Substring(0, [Math]::Min(400, $openLog1.Length)))
+    $openBaseLen2 = (Read-Log).Length
+    $getSharexClicked = Invoke-ElementIn $mainH3 "Get ShareX"
+    Start-Sleep -Milliseconds 700
+    $openLog2 = (Read-Log).Substring($openBaseLen2)
+    $settingsAfterGet = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    Check "0.35 visible Get ShareX link opens the same GitHub release page without changing the tool" ($getSharexClicked -and ($openLog2 -match [regex]::Escape("OPEN_URL_DRY_RUN url=https://github.com/ShareX/ShareX/releases/latest")) -and ($settingsAfterGet.ScreenshotTool -eq "Built-in")) ("clicked=" + $getSharexClicked + " tool=" + $settingsAfterGet.ScreenshotTool)
+    $fullLogNow = Read-Log
+    Check "0.35 no real browser/Settings launch occurred in the quiet harness (URL seam only)" (($fullLogNow -notmatch "OPEN_URL url=") -and ($fullLogNow -notmatch "OPEN_URL_FAILED")) "real OPEN_URL log found"
+    $proc = $proc3
+    $server = $server3
 }
 catch { Check "screenshot-prompt harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
 finally {
