@@ -41,16 +41,33 @@ internal static class SystemSpecsDialog
         var host = owner as Form;
         var useOwner = host is not null && !host.IsDisposed && host.IsHandleCreated && host.Visible && host.WindowState != FormWindowState.Minimized;
         using var dialog = new SpecsDialog(palette, snapshot);
-        if (useOwner)
+        // Build and lay out every control (and create their handles) while the form is still invisible, so the very
+        // first visible frame is already the complete, correctly sized spec sheet (no blank/partial dialog frames).
+        dialog.PrepareForShow();
+        if (!UiTestMode.Quiet)
         {
-            dialog.StartPosition = FormStartPosition.CenterParent;
-            dialog.ShowDialog(host);
+            dialog.StartPosition = FormStartPosition.Manual;
+            dialog.Location = CenterLocation(dialog.Size, useOwner ? host!.Bounds : (Rectangle?)null);
         }
-        else
+        if (useOwner) dialog.ShowDialog(host);
+        else dialog.ShowDialog();
+    }
+
+    private static Point CenterLocation(Size dialogSize, Rectangle? ownerBounds)
+    {
+        var screen = ownerBounds is Rectangle b && b.Width > 0
+            ? Screen.FromRectangle(b).WorkingArea
+            : Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        var x = screen.Left + (screen.Width - dialogSize.Width) / 2;
+        var y = screen.Top + (screen.Height - dialogSize.Height) / 2;
+        if (ownerBounds is Rectangle owner && owner.Width > 0 && owner.Height > 0)
         {
-            if (!UiTestMode.Quiet) dialog.StartPosition = FormStartPosition.CenterScreen;
-            dialog.ShowDialog();
+            x = owner.Left + (owner.Width - dialogSize.Width) / 2;
+            y = owner.Top + (owner.Height - dialogSize.Height) / 2;
         }
+        x = Math.Max(screen.Left, Math.Min(x, screen.Right - dialogSize.Width));
+        y = Math.Max(screen.Top, Math.Min(y, screen.Bottom - dialogSize.Height));
+        return new Point(x, y);
     }
 
     /// <summary>Clipboard text for one value row: "Label: value", or "C: value" for drive labels that already end with a colon.</summary>
@@ -60,6 +77,14 @@ internal static class SystemSpecsDialog
         var v = (value ?? string.Empty).Trim();
         if (l.Length == 0) return v;
         return l.EndsWith(":", StringComparison.Ordinal) ? l + " " + v : l + ": " + v;
+    }
+
+    /// <summary>Accessible name for a row's copy button: "Copy <label>: <value>" with newlines collapsed (so screen readers announce what will be copied).</summary>
+    internal static string AccessibleNameForRow(string label, string value)
+    {
+        var flat = (value ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+        while (flat.Contains("  ", StringComparison.Ordinal)) flat = flat.Replace("  ", " ");
+        return "Copy " + FormatRowCopyText(label, flat);
     }
 
     /// <summary>Short status wording after a row copy: "Copied: Computer name" / "Copied: C" (trailing drive colon trimmed).</summary>
@@ -468,8 +493,8 @@ internal static class SystemSpecsDialog
                 Font = CopyGlyphFont,
                 Kind = ButtonKind.Ghost,
                 Size = new Size(26, 24),
-                AccessibleName = "Copy " + labelText,
-                AccessibleDescription = valueText,
+                AccessibleName = AccessibleNameForRow(labelText, valueText),
+                AccessibleDescription = "Click to copy " + labelText + ": " + valueText,
                 TabStop = true,
                 TabIndex = 0,
                 Margin = new Padding(2, 2, 0, 2),
@@ -688,7 +713,8 @@ internal static class SystemSpecsDialog
 
             Text = WindowTitle;
             Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
-            AutoScaleMode = AutoScaleMode.Font;
+            // Layout is pre-computed with measured fonts in PrepareForShow; AutoScale.Font would re-run the whole tree.
+            AutoScaleMode = AutoScaleMode.None;
             StartPosition = FormStartPosition.Manual;
             BackColor = palette.WindowBackground;
             ForeColor = palette.TextPrimary;
@@ -1118,7 +1144,8 @@ internal static class SystemSpecsDialog
             if (_driverResultRow.ValueLabel is null || _driverResultRow.ValueLabel.IsDisposed) return;
             _driverResultRow.ValueLabel.Text = text;
             _driverResultRow.ValueLabel.ForeColor = color;
-            _driverResultRow.CopyButton.AccessibleDescription = text;
+            _driverResultRow.CopyButton.AccessibleName = AccessibleNameForRow(_driverResultRow.Label, text);
+            _driverResultRow.CopyButton.AccessibleDescription = "Click to copy " + _driverResultRow.Label + ": " + text;
             _driverResultRow.ValueLabel.AccessibleDescription = "Click to copy " + _driverResultRow.Label;
             _view.RefreshLayout();
             SyncScrollBar();
@@ -1262,6 +1289,34 @@ internal static class SystemSpecsDialog
             }
             if ((keyData & (Keys.Control | Keys.Alt | Keys.Shift)) == 0 && HandleScrollKey(key)) return true;
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>
+        /// Pre-show pass: create the form + child handles and perform the expensive first layout while the form is still
+        /// invisible (CreateControl() alone is a no-op for hidden forms, so the handles are forced explicitly).
+        /// ShowDialog then only makes the already-laid-out window visible, so UIA/content are ready on the first frame.
+        /// </summary>
+        internal void PrepareForShow()
+        {
+            if (IsDisposed) return;
+            try
+            {
+                var _ = Handle;
+                ForceChildHandles(this);
+                PerformLayout();
+                PerformLayout(); // second pass settles nested AutoSize rows whose heights depend on wrapped text
+                SyncScrollBar();
+            }
+            catch { }
+        }
+
+        private static void ForceChildHandles(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                try { var _ = child.Handle; } catch { }
+                ForceChildHandles(child);
+            }
         }
 
         protected override void OnShown(EventArgs e)

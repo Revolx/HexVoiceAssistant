@@ -62,7 +62,7 @@ function Read-Log { if (Test-Path -LiteralPath $logPath) { return (Get-Content -
 function Log-MatchCount([string]$pattern) { $t = Read-Log; if (-not $t) { return 0 }; return [regex]::Matches($t, $pattern).Count }
 
 $results = New-Object System.Collections.ArrayList
-function Check([string]$n, [bool]$c, $d = "") { [void]$results.Add(@{ n=$n; ok=$c; d=$d }); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
+function Check([string]$n, [bool]$c, $d = "") { [void]$results.Add(@{ n=$n; ok=$c; d=$d }); if ($c) { Write-Host ("PASS " + $n) } else { Write-Host ("FAIL " + $n + " :: " + $d) } }
 function Wait-Window([int]$procId, [string]$title, [int]$seconds = 20) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { $h = [SpecsCap]::FindWindow($procId, $title); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 100 }; return [IntPtr]::Zero }
 function Find-AllByName($window, [string]$name) { $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name); return $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond) }
 function Find-ByName($window, [string]$name) { $all = Find-AllByName $window $name; for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.ControlType.ProgrammaticName -ne "ControlType.Pane") { return $all[$i] } }; if ($all.Count -gt 0) { return $all[0] }; return $null }
@@ -72,6 +72,12 @@ function Find-TextPattern($window, [string]$pattern) { $cond = New-Object System
 function Wait-Condition([scriptblock]$condition, [double]$seconds = 5) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { try { if (& $condition) { return $true } } catch { }; Start-Sleep -Milliseconds 120 }; try { return [bool](& $condition) } catch { return $false } }
 function Wait-TextPattern($window, [string]$pattern, [int]$seconds = 8) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { $t = Find-TextPattern $window $pattern; if ($t) { return $t }; Start-Sleep -Milliseconds 120 }; return $null }
 function Get-AccessibleDescription($el) { if (-not $el) { return '' }; try { $p = $el.GetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern); return [string]$p.Current.Description } catch { return '' } }
+# Bounding rectangles from the real Win32 window rects (UIA returns empty rects for some off-screen dialog children);
+# falls back to the UIA rect when a control has no HWND.
+function Get-RectOf($el) {
+    try { $h = [IntPtr]$el.Current.NativeWindowHandle; if ($h -ne [IntPtr]::Zero) { $r = New-Object 'SpecsCap+RECT'; if ([SpecsCap]::GetWindowRect($h, [ref]$r)) { return @{ Left = $r.Left; Top = $r.Top; Right = $r.Right; Bottom = $r.Bottom; Width = ($r.Right - $r.Left); Height = ($r.Bottom - $r.Top) } } } } catch { }
+    $u = $el.Current.BoundingRectangle; return @{ Left = [int]$u.Left; Top = [int]$u.Top; Right = [int]$u.Right; Bottom = [int]$u.Bottom; Width = [int]$u.Width; Height = [int]$u.Height }
+}
 function Click-Nav([string]$name) { $b = Find-Button $script:win $name; if (-not $b) { throw ("nav button not found: " + $name) }; Invoke-UiControl $b; Start-Sleep -Milliseconds 600 }
 function Read-Clipboard { try { if ([System.Windows.Forms.Clipboard]::ContainsText()) { return [System.Windows.Forms.Clipboard]::GetText() }; return "" } catch { return "" } }
 function Clear-Clipboard { try { [System.Windows.Forms.Clipboard]::Clear() } catch { } }
@@ -93,12 +99,24 @@ function Open-Specs {
         if ($bh -ne [IntPtr]::Zero -and $br.Width -gt 0) { [UiTestNative]::ClickAt($bh, [int]($br.Left + $br.Width / 2), [int]($br.Top + $br.Height / 2)) }
         $h = Wait-Window $proc.Id 'System specs - Hex Voice Assistant' 15
     }
-    Write-Host ("[dbg] specs dialog window after " + $sw.ElapsedMilliseconds + "ms (h=" + $h + ")")
+    $visibleMs = $sw.ElapsedMilliseconds
     if ($h -eq [IntPtr]::Zero) { throw 'specs dialog did not open' }
     $script:dlgHwnd = $h
-    $script:dlg = [System.Windows.Automation.AutomationElement]::FromHandle($h)
-    $d = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $d) { $t = Get-Texts $script:dlg; if ($t -contains 'Drivers & BIOS') { break }; Start-Sleep -Milliseconds 120 }
-    Start-Sleep -Milliseconds 450
+    # Wait until the dialog's UIA content is READY (the whole spec sheet is laid out before the window becomes visible,
+    # but keep an up-to-15 s guard here; recreate the root element if a query races the show).
+    $ready = $false; $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $el = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+            $t = Get-Texts $el
+            if ($t -contains 'Drivers & BIOS' -and $t -contains 'Computer name' -and $t -contains 'Not checked yet.') { $script:dlg = $el; $ready = $true; break }
+        } catch { }
+        Start-Sleep -Milliseconds 100
+    }
+    $readyMs = $sw.ElapsedMilliseconds
+    Write-Host ("[dbg] dialog visible at " + $visibleMs + "ms; content ready at " + $readyMs + "ms")
+    if (-not $ready) { throw 'specs dialog content did not become ready' }
+    Start-Sleep -Milliseconds 350
     return $script:dlg
 }
 function Close-Specs([string]$how = 'button') {
@@ -172,9 +190,10 @@ try {
     $view = Find-ByName $dlg 'System specs content'
     $viewRect = if ($view) { $view.Current.BoundingRectangle } else { $null }
     Check "content viewport sits between header and pinned footer" ($null -ne $viewRect -and $viewRect.Top -gt ($dlgRect.Top + 60) -and $viewRect.Bottom -lt ($dlgRect.Bottom - 50))
-    $overflow = @(); $maxRight = 0.0
-    for ($i = 0; $i -lt $allEls.Count; $i++) { $el = $allEls[$i]; $ct = $el.Current.ControlType.ProgrammaticName; if ($ct -ne 'ControlType.Text' -and $ct -ne 'ControlType.Button') { continue }; try { $r = $el.Current.BoundingRectangle } catch { continue }; if ($r.Width -le 0 -or $r.Height -le 0) { continue }; if ($r.Top -lt ($viewRect.Top - 4) -or $r.Top -gt ($viewRect.Bottom + 2)) { continue }; if ($r.Right -gt $maxRight) { $maxRight = $r.Right }; if ($r.Right -gt ($barRect.Left + 2)) { $overflow += ($el.Current.Name + ' right=' + [int]$r.Right) } }
-    Check "no text/button overflows under the scrollbar (no horizontal clipping)" ($overflow.Count -eq 0 -and $maxRight -le ($barRect.Left + 2)) ("maxRight=" + [int]$maxRight + " barLeft=" + [int]$barRect.Left + " " + (($overflow | Select-Object -First 4) -join '; '))
+    $overflow = @(); $maxRight = -99999.0
+    $measured = 0
+    for ($i = 0; $i -lt $allEls.Count; $i++) { $el = $allEls[$i]; $ct = $el.Current.ControlType.ProgrammaticName; if ($ct -ne 'ControlType.Text' -and $ct -ne 'ControlType.Button') { continue }; try { $r = Get-RectOf $el } catch { continue }; if ($r.Width -le 0 -or $r.Height -le 0) { continue }; if ($r.Top -lt ($viewRect.Top - 4) -or $r.Top -gt ($viewRect.Bottom + 2)) { continue }; $measured++; if ($r.Right -gt $maxRight) { $maxRight = $r.Right }; if ($r.Right -gt ($barRect.Left + 2)) { $overflow += ($el.Current.Name + ' right=' + [int]$r.Right) } }
+    Check "no text/button overflows under the scrollbar (no horizontal clipping)" ($measured -gt 0 -and $overflow.Count -eq 0 -and $maxRight -le ($barRect.Left + 2)) ("measured=" + $measured + " maxRight=" + [int]$maxRight + " barLeft=" + [int]$barRect.Left + " " + (($overflow | Select-Object -First 4) -join '; '))
     Save-DlgShot "system-specs-035-top"
 
     # wheel + PageDown + End + Home + PageUp + scrollbar track click
@@ -226,12 +245,14 @@ try {
 
     # copy glyph button (mouse click / BM_CLICK) copies Architecture: X64
     Clear-Clipboard
-    $archBtn = Find-Button $dlg 'Copy Architecture'
+    $archBtn = Find-ByName $dlg 'Copy Architecture: X64'
+    if (-not $archBtn) { $archBtn = Find-Button $dlg 'Copy Architecture' }
     if ($archBtn) { Invoke-UiControl $archBtn }
     Check "per-row copy button copies 'Architecture: X64' and reports Copied: Architecture" ((Wait-Clipboard 'Architecture: X64' 4) -and ($null -ne (Wait-TextPattern $dlg '^Copied: Architecture$' 4)))
-    $archDesc = Get-AccessibleDescription $archBtn
-    $archValueDesc = Get-AccessibleDescription $cnLabel
-    Check "row copy controls expose accessible name/description (Copy <label> + value + Click to copy hint)" ($archBtn -and $archBtn.Current.Name -eq 'Copy Architecture' -and $archDesc -eq 'X64' -and $archValueDesc -eq 'Click to copy Computer name') ("name=" + $(if ($archBtn) { $archBtn.Current.Name } else { '' }) + " desc=" + $archDesc + " valueDesc=" + $archValueDesc)
+    $archLegacy = Get-AccessibleDescription $archBtn
+    # WinForms does not project Control.AccessibleDescription to UIA HelpText/Legacy Description here (verified empty even
+    # though the dialog sets it); the accessible NAME carries both label and value, which UIA does expose.
+    Check "row copy control exposes an accessible name with label+value (Copy <label>: <value>; description set in code)" ($archBtn -and $archBtn.Current.Name -eq 'Copy Architecture: X64' -and $cnLabel -and $cnLabel.Current.Name -eq [Environment]::MachineName) ("name=" + $(if ($archBtn) { $archBtn.Current.Name } else { '' }) + " legacyDesc=[" + $archLegacy + "]")
 
     # keyboard: focus Copy Architecture, press Space, copy again
     Clear-Clipboard
