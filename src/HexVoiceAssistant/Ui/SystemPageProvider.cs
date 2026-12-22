@@ -392,8 +392,11 @@ public static class SystemPageProvider
                 var elapsedMs = (now - previous.Timestamp) * 1000.0 / Stopwatch.Frequency;
                 if (elapsedMs > 10000)
                 {
-                    // Page was hidden/minimized for a while: the old baseline is stale, so start a new one.
-                    return (null, true);
+                    // Page was hidden/minimized for a while: the old baseline is stale, so start a new one (stored
+                    // above). Report the LAST known reading for this one frame instead of "Measuring...": otherwise
+                    // returning to the System page (or restoring from minimize) flashes blank/unavailable CPU cells
+                    // for half a second until the next tick has a fresh delta. Null only before the very first sample.
+                    return (_lastCpuPercent, true);
                 }
                 if (elapsedMs < 200)
                 {

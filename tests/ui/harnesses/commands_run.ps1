@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName UIAutomationClient
@@ -21,6 +21,7 @@ public static class HexCmdCap {
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     public static IntPtr FindWindow(int processId, string title) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
@@ -204,6 +205,59 @@ try {
     Check "Voice controls has short one-line group hints (no long essays)" ($notes.media -and $notes.volume -and $notes.power -and $notes.apps -and $notes.windows -and $notes.system -and $notes.screenshots -and $notes.utilities) ("media=$($notes.media) volume=$($notes.volume) power=$($notes.power) apps=$($notes.apps) windows=$($notes.windows) system=$($notes.system) screenshots=$($notes.screenshots) utilities=$($notes.utilities)")
     $notClickable = $false; foreach($tn in $textNames){ if($tn -match "Nothing here is clickable"){ $notClickable = $true } }
     Check "Voice controls says it is a non-clickable reference (plain text, no pills)" $notClickable
+    # ----- 0.35 Voice controls scales with the window: no 780 px cap, balanced 2 / 3 / 4 columns -----
+    function Get-VoiceColumns {
+        $names = @("Media", "Volume & display", "Power", "Apps", "Windows", "System & info", "Screenshots", "Utilities")
+        $xs = @()
+        foreach($hn in $names){ $e = Find-Text $script:win ('^' + [regex]::Escape($hn) + '$'); if($e){ $xs += [int][Math]::Round($e.Current.BoundingRectangle.Left) } }
+        return @($xs | Sort-Object -Unique)
+    }
+    function Get-VoiceTextBlockWidth { $e = Find-Text $script:win '^Built in: no local AI model'; if($e){ return [int][Math]::Round($e.Current.BoundingRectangle.Width) }; return -1 }
+    function Get-VoicePageOverflow {
+        $barAll = Find-AllByName $script:win 'Page scroll'; $bar = if($barAll.Count -gt 0){ $barAll[0] } else { $null }; if(-not $bar){ return -1 }
+        $vr = $bar.Current.BoundingRectangle; $wr = $script:win.Current.BoundingRectangle
+        $all = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $n = 0
+        for($i=0;$i -lt $all.Count;$i++){
+            $ct = $all[$i].Current.ControlType.ProgrammaticName; if($ct -ne 'ControlType.Text' -and $ct -ne 'ControlType.Button' -and $ct -ne 'ControlType.Edit'){ continue }
+            $r = $all[$i].Current.BoundingRectangle; if($r.Width -le 0 -or $r.Height -le 0){ continue }
+            if($r.Left -lt ($wr.Left + 200)){ continue }
+            if($r.Right -gt ($vr.Left + 18)){ $n++ }
+        }
+        return $n
+    }
+    function Scroll-VoiceToBottom {
+        $barAll = Find-AllByName $script:win 'Page scroll'; $bar = if($barAll.Count -gt 0){ $barAll[0] } else { $null }; if(-not $bar){ return $false }
+        $h=[IntPtr]$bar.Current.NativeWindowHandle; $r=$bar.Current.BoundingRectangle
+        [UiTestNative]::ClickAt($h, [int]($r.Left + $r.Width/2), [int]($r.Top + $r.Height*0.92))
+        Start-Sleep -Milliseconds 900; return $true
+    }
+    $wideChecks2 = @(
+        @{ W=980;  H=680;  Cols=2 },
+        @{ W=1600; H=1000; Cols=3 },
+        @{ W=1920; H=1080; Cols=4 }
+    )
+    foreach($wc in $wideChecks2){
+        [HexCmdCap]::MoveWindow($mainH, -3200, 40, $wc.W, $wc.H, $true) | Out-Null
+        Start-Sleep -Milliseconds 1200
+        $cols2 = Get-VoiceColumns; $tw2 = Get-VoiceTextBlockWidth; $ov2 = Get-VoicePageOverflow
+        Check ("0.35 Voice controls at " + $wc.W + ": " + $wc.Cols + " balanced columns, card fills the content width (no 780 px cap), no overflow") ($cols2.Count -eq $wc.Cols -and $tw2 -ge ($wc.W - 430) -and $ov2 -eq 0) ("cols=" + $cols2.Count + " textWidth=" + $tw2 + " overflow=" + $ov2 + " lefts=" + ($cols2 -join ","))
+        if($wc.W -eq 1920){ [void](Scroll-VoiceToBottom); Save-Shot "commands-voice-controls-1920" $mainH }
+    }
+    # 2560x1440 primary display: maximize -> 4 balanced columns, card spans the window, no overflow.
+    [HexCmdCap]::ShowWindow($mainH, 3) | Out-Null
+    Start-Sleep -Milliseconds 1600
+    $colsMax = Get-VoiceColumns; $twMax = Get-VoiceTextBlockWidth; $ovMax = Get-VoicePageOverflow
+    $maxRect = $script:win.Current.BoundingRectangle
+    Check "0.35 Voice controls at 2560 full screen: four balanced columns, card spans the window, no overflow" ($colsMax.Count -eq 4 -and $twMax -ge 2000 -and $ovMax -eq 0 -and $maxRect.Width -ge 2400) ("cols=" + $colsMax.Count + " textWidth=" + $twMax + " overflow=" + $ovMax + " window=" + [int]$maxRect.Width)
+    [void](Scroll-VoiceToBottom); Save-Shot "commands-voice-controls-maximized-2560" $mainH
+    [HexCmdCap]::ShowWindow($mainH, 9) | Out-Null
+    Start-Sleep -Milliseconds 900
+    [HexCmdCap]::MoveWindow($mainH, -3200, 40, 1080, [Math]::Min(900, $area.Height - 40), $true) | Out-Null
+    Start-Sleep -Milliseconds 1000
+    $colsBack = Get-VoiceColumns; $twBack = Get-VoiceTextBlockWidth
+    Check "0.35 back at 1080: Voice controls returns to two columns and the narrow layout" ($colsBack.Count -eq 2 -and $twBack -le 800) ("cols=" + $colsBack.Count + " textWidth=" + $twBack)
+
 
     # Command search filters the list without touching the file.
     Set-Value $script:win "Search commands" "chrome"
