@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.36.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.37.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -96,7 +96,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.36.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.36.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.36.0.0** and ProductVersion **0.36.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.37.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.37.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.37.0.0** and ProductVersion **0.37.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -118,19 +118,19 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.36.0",
-  "title": "All CPU cores visible, richer CPU card and a simpler Basic view",
+  "version": "0.37.0",
+  "title": "CPU cores above the fold, live CPU speed and a two-card Basic view",
   "changes": [
-    "All 16 CPU cores now show in Detailed",
-    "CPU card: model, cores, clock and heat legend",
-    "Basic view is now just the essentials",
-    "Clearer view hint and layout polish",
+    "CPU cores now visible at 1080 without scrolling",
+    "Live CPU speed in the CPU card",
+    "Basic view: just overview and CPU graph",
+    "System specs button in the Basic hint",
     "Bug fixes and polish"
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.36.0 release notes](#0360-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.37.0 release notes](#0370-release-notes).
 
 ### How the app decides what to show
 
@@ -151,9 +151,18 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.37.0 release notes
+
+**0.37.0 — current release**
+
+- **All 16 CPU cores are above the fold at 1080 too (0.37.0).** 0.36 fixed the clipped second row (all 16 existed in the card), but at a **1080×760** window the whole core grid was still below the fold — you had to scroll to see any CPU tile (hero filled the top, then CPU title/hardware/graph/summary). The CPU card inner order is now: title → hardware line → big current % + avg/min/max → per-core summary + heat legend → **16-tile grid** → **total 60 s graph last**. All 16 tiles at 1080 are at **609–745 px vs viewport bottom 770 — above the fold, no scrolling**; at 1920 they are 580–716 (viewport 1090); at 2560 everything including the graph is visible. 980×680 keeps the 4×4 grid with scrolling (hero + CPU header already fill a 680 window; making that 8×2 was not cheap). Measured in the 0.37 harness and screenshot `after-system-1080x760.png`. To make the reorder stable: the core grid height is primed to `ComputeHeight(width)` inside `MeasureAutoFitCard` before TLP layout (it was being measured from stale squeezed Height 76 → clipped row 2); the CPU graph is capped at its 112 px design height with `MaximumSize` (TLP slack was stretching it via a GetPreferredSize feedback loop); CPU description is 20 px with tighter margins. The total graph now sits below the cores at every width; at 1080 it is below the fold (scroll). Unit/harness updated (1080 tile viewport-bounds checks).
+- **Live CPU speed (“Speed”, like Task Manager).** New cached PDH query for `Processor Information(_Total)\% Processor Performance` × base clock (first sample establishes a baseline; unavailable/failure omits the part). Displayed in the CPU hardware line: **`11th Gen Intel Core i7-11700K · 8 cores · 16 logical processors · 3.60 GHz base · ~4.55 GHz now`** (clamped 0.5–8.0 GHz; rounded 2 dp; approximate marked with `~` and “now”). This is the live effective clock, not WMI’s static `CurrentClockSpeed`; base always stays. `SystemMetrics.CpuSpeedGhz` + `FormatCpuHardwareLine(currentGhz)` unit-tested (125.8%×3.6=4.53; clamps; nulls; base-only fallback). No L2/L3 cache/socket additions in the specs dialog (skipped for time/risk).
+- **Basic view — now just two cards.** Basic = **Live overview** (KPI tiles + LIVE badge + clock/status strip + Refresh now) + **CPU total graph only** (no per-core grid, summary or legend), both full width. The **System specs card is removed from Basic**; a Basic-only hint row above the hero holds the hint text on the left and a **View system specs** button on the right (opens the same read-only dialog; verified open/close; no overlap at 980/1080/1920). Detailed keeps the specs card + its own button; only one View system specs button is visible at a time. Hint row is hidden in Detailed; selector/`SystemViewMode` persistence/restart-restore/2 Hz timer unchanged. At 1080 the hint row + two cards fit: CPU card bottom 769 vs viewport 770. A running timer keeps counting (no chip); its countdown stays Detailed-only. `SystemViewLayoutPlan.Basic` now has 2 entries.
+- **Tests/docs (0.37.0).** Unit **3413 → 3416** (+3: live CPU speed math/format, Basic two-card plan, 1080 viewport bounds); `system_page_run` **212 → 216** checks: 1080×760 all 16 tile rectangles inside the **viewport** without scrolling + 1920/2560 inside card, CPU order/graph placement, live speed header regex/base fallback, Basic exactly Live overview + CPU total graph (no System specs card), hint-row View system specs button opens/closes the dialog and does not overlap, Basic 2-card screenshots at 1080/1920/2560; quiet_polish 36/36 (2560 System screenshot), unit 3416/3416. Harness totals **25 harnesses, 1195 checks** (core 882 + extended 313); other counts unchanged. See [Testing](TESTING.md#coverage-notes) and the GitHub release notes for the release-EXE suite/update/install. Screenshots refreshed: 1080/1920/2560/980/1600 Detailed, Basic 1080/1920/2560, light, 0.37 What’s new; README (~1,100 words).
+- **Limits (0.37):** at 1080 the CPU **total graph is below the fold** (cores + header visible); at 980×680 the 4×4 grid and graph need scrolling; at 1080 tiles are ~84 px (label/%/sparkline). Live speed is approximate (PDH % of base) and omitted when the counter is unavailable; no temperature/fan/voltage/per-core clock; no cache/socket fields added. Basic deliberately hides specs card/Memory/Processes/Storage/GPU/Disk/GPU details/Timers/Quick actions/per-core; View system specs remains one click away in the hint row; timer countdown only in Detailed. All 0.36/0.35 limits remain (specs dialog first-open wait, WUA fake outcomes/no installs or BIOS flash, graph motion only big graphs + KPI sparklines, full-screen old geometry during layout, loading prewarm ~4 s, tick ~55 ms on this VM, unsigned SmartScreen, in-place updates, calculator decimal-only, Google/YouTube only, named-window UWP exclusions, session-only timers).
 ## 0.36.0 release notes
 
-**0.36.0 — current release**
+**0.36.0 — previous release**
 
 - **All 16 CPU cores now actually show (0.36.0).** Root cause: the System dashboard measures each card with `layout.GetPreferredSize()`, but a `TableLayoutPanel` measures non-AutoSize `Dock=Fill` children from their *current* Height. The per-core grid had previously been squeezed to **78 px** instead of **136 px** (two rows), so the CPU card measured ~363 px while its content needed ~430 px; it clipped after the first 8 tiles (CPU 1–8) and could squeeze the 60 s graph. Fix in `MeasureAutoFitCard`: for single-column card layouts also sum each row's real need (`max(child.Height, child.GetPreferredSize(columnWidth).Height) + margin`) and use the larger of TLP preferred and row sum. After fix at 1920: CPU card **450 px**, grid **1570×144 px**, rows at 23/44/…/136 — **CPU 1–16 all inside the card** (tile bounds 789–925 inside card 499–949); at 2560 tiles 795–931 inside 505–961. `SystemCoreGrid.WideMinWidth` 900 → **700**, so the **1080 window now also gets 8 columns × 2 rows** (tiles ~84 px wide; CPU label, %, sparkline readable) instead of 4×4, while 980 stays 4 columns × 4 rows; 1600/1920/2560 stay 8×2. All 16 tiles remain live at 2 Hz. Before evidence: `tests/ui/.work/shots/sysprobe-20261222-200045/sys-1920x1080.png`, `sys-2560x1440.png` (only CPU 1–8); after: `tests/ui/.work/shots/p2-20261222-201751/` (1920 detailed+basic, 2560). `SYSTEM_CORES_TILES` (test seam) logs grid/tile screen rects.
 - **CPU card shows more CPU things.** New hardware line above the graph: **`11th Gen Intel Core i7-11700K · 8 cores · 16 logical processors · 3.60 GHz base`** (`SystemMetrics.FormatCpuHardwareLine`). A heat **legend** now sits beside the per-core summary with accent/amber/danger dots: **calm <65% · warm 65–84% · hot ≥85%**. Keeps the 60 s total graph at full height, current value, avg/min/max, per-core summary and all 16 core tiles. No temperature/clock sensors are shown (no reliable local source); model/cores/base clock come from the existing snapshot.
