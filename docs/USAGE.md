@@ -78,6 +78,18 @@ HexVoiceAssistant.exe --portable
 - In-app update installation and Start with Windows require the installed copy and are unavailable in portable mode.
 - Push-to-talk and hands-free both work when Hex is available; hands-free still requires opt-in consent and the Hex requirements above.
 
+### Microsoft Store build (MSIX, 0.38.0)
+
+A **Microsoft Store edition** can be packaged and submitted as MSIX from the repo’s `packaging/` folder — see [Microsoft Store build](STORE.md) for the account, identity and submission steps. Store-installed apps are re-signed by Microsoft, so they do **not** show the SmartScreen “Unknown publisher” prompt. The Store edition behaves slightly differently from the direct installer:
+
+- **Updates are managed by the Microsoft Store.** Startup GitHub update checks are skipped; the Updates page explains this and its button becomes **Check Store updates**, which opens Microsoft Store → Library → Get updates (`ms-windows-store://downloadsandupdates`). No GitHub download or in-place EXE replacement runs in the Store build. The tray item uses the same Store path. The version card and **What’s new** still work.
+- **No custom installer, install-location dialog, shortcuts registry entries or custom uninstaller.** The Store handles installation, the Start Menu entry, updates and uninstall. The first-run licence consent still appears.
+- **Start with Windows is hidden** in the Store build for now (replaced by a muted note). Use the direct-download edition if you need it today.
+- **The custom Uninstall button is hidden**; Settings → Advanced points to Windows Settings → Apps → Installed apps, or the Microsoft Store. Open logs still works.
+- **Helpful to know:** the Store build is still full-trust, with the same voice commands, System dashboard, specs/driver check, screenshots and themes. Voice still requires the separately installed Hex app; `--portable` and the helper modes (`--apply-update`, `--uninstall`, `--uninstall-worker`) are ignored in the packaged build.
+- **Data:** settings, mappings, licence acceptance and logs use the same `%LOCALAPPDATA%\HexVoiceAssistant` folder as the direct edition (verified in a local packaged test), so a direct install and the Store edition share settings when both exist; only one instance runs at a time. Store uninstall does not run the custom uninstaller, so that folder can remain and be removed manually.
+- Store signing covers the Store install only. A GitHub-downloaded EXE remains unsigned and still shows the SmartScreen prompt unless separately certificate-signed.
+
 ### Start in the tray
 
 **--minimized** starts the app in the notification area instead of showing the window. On a first-run install the flag is forwarded to the installed copy. **Start with Windows** creates a Startup-folder shortcut that uses this flag. Bring the window back from the tray icon or by launching the app again. A minimized autostart skips the startup loading view and builds the workspace directly (see [Loading screen and window layout](#loading-screen-and-window-layout)).
@@ -94,7 +106,7 @@ HexVoiceAssistant.exe --portable
 | HexVoiceAssistant.exe --uninstall-worker | Internal uninstall-helper mode, launched automatically from a temporary copy. |
 | HexVoiceAssistant.exe ... `--install-dir <folder>` | Internal helper argument for update/uninstall helpers targeting the chosen install folder. |
 
-Other helper-only switches (for example --parent-pid, --no-launch, and --remove-data) are passed by the app itself and are not needed for normal use.
+Other helper-only switches (for example --parent-pid, --no-launch, and --remove-data) are passed by the app itself and are not needed for normal use. In the packaged Microsoft Store build, `--portable` is treated as a normal launch and the update/uninstall helper modes are ignored (the Store manages those).
 
 ## The seven pages
 
