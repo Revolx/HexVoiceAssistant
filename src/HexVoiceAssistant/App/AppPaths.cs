@@ -34,6 +34,8 @@ public static class AppPaths
 
     public static void SetInstallLocation(string directory)
     {
+        if (StoreMode.IsPackaged)
+            throw new InvalidOperationException("The Microsoft Store manages the install location; install-location.txt is not written in packaged mode.");
         var full = Path.GetFullPath(directory);
         Directory.CreateDirectory(DataRoot);
         File.WriteAllText(InstallLocationFilePath, full, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));

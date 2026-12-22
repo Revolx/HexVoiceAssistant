@@ -157,6 +157,12 @@ internal sealed partial class MainForm
     private void OnStartWithWindowsChanged(object? sender, EventArgs e)
     {
         if (_suppressSettingEvents) return;
+        if (StoreMode.IsPackaged)
+        {
+            // 0.38: the Store build has no StartupTask yet; never write a Startup shortcut/registry entry.
+            AppLog.Info("STORE_MODE_STARTUP_UNAVAILABLE");
+            return;
+        }
         var enabled = _startWithWindowsToggle.Checked;
         try
         {
@@ -455,6 +461,9 @@ internal sealed partial class MainForm
     {
         var active = state is AssistantState.Starting or AssistantState.Listening or AssistantState.Recording or
             AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping;
+        var store = StoreMode.IsPackaged;
+        // Store mode is "installed-like" for update checks even though InstallationService.IsRunningInstalled() is
+        // false inside an MSIX package; uninstall/start-with stay based on the real unpackaged install flag.
         var installed = !_portable && InstallationService.IsRunningInstalled();
         var canStart = state is AssistantState.Stopped or AssistantState.Error && !_maintenanceBusy && !_shutdownStarted && !_micTestRecording && !_micTestPlaying;
         var canStop = active && state != AssistantState.Stopping && !_shutdownStarted;
@@ -462,25 +471,36 @@ internal sealed partial class MainForm
         // Checking for updates never touches the microphone or the assistant, so it is allowed while the assistant
         // is active (hands-free users should be able to re-check any time, including when up to date). Only a
         // staged "Restart to update" still needs the assistant stopped; uninstall keeps using canMaintain.
-        var canCheckUpdates = installed && !_maintenanceBusy && !_updateFlowRunning && !_shutdownStarted
+        // 0.38: in Store mode Check Store updates is enabled even though IsRunningInstalled() is false, and it is
+        // always allowed while the assistant runs (there is never an in-app staged/restarting update).
+        var canCheckUpdates = (installed || store) && !_maintenanceBusy && !_updateFlowRunning && !_shutdownStarted
             && (_pendingUpdatePath is null || !active);
         var canChangeSettings = !_maintenanceBusy && !_shutdownStarted;
 
-        var updateDownloading = _updatePanelState == UpdatePanelState.Downloading;
-        _checkUpdatesButton.Text = _pendingUpdatePath is not null ? "Restart to update" : updateDownloading ? "Downloading..." : "Check for updates";
-        _trayUpdateItem.Text = _pendingUpdatePath is not null ? "Restart to update" : "Check for updates";
+        var updateDownloading = !store && _updatePanelState == UpdatePanelState.Downloading;
+        if (store)
+        {
+            // Store builds never show Restart to update / Downloading... — Store owns downloading and installing.
+            _checkUpdatesButton.Text = StoreMode.UpdatesButtonText;
+            _trayUpdateItem.Text = StoreMode.UpdatesButtonText;
+        }
+        else
+        {
+            _checkUpdatesButton.Text = _pendingUpdatePath is not null ? "Restart to update" : updateDownloading ? "Downloading..." : "Check for updates";
+            _trayUpdateItem.Text = _pendingUpdatePath is not null ? "Restart to update" : "Check for updates";
+        }
         _startButton.Enabled = canStart;
         _stopButton.Enabled = canStop;
         _checkUpdatesButton.Enabled = canCheckUpdates;
-        _uninstallButton.Enabled = canMaintain;
+        _uninstallButton.Enabled = canMaintain && !store;
         _addCommandButton.Enabled = !_commandsLoadFailed && !_maintenanceBusy && !_shutdownStarted;
         _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _openLogsButton.Enabled = !_shutdownStarted;
         _trayStartItem.Enabled = canStart;
         _trayStopItem.Enabled = canStop;
         _trayUpdateItem.Enabled = canCheckUpdates;
-        _startWithWindowsToggle.Enabled = installed && canChangeSettings;
-        _updateOnLaunchToggle.Enabled = installed && canChangeSettings;
+        _startWithWindowsToggle.Enabled = !store && installed && canChangeSettings;
+        _updateOnLaunchToggle.Enabled = !store && installed && canChangeSettings;
         _minimizeToggle.Enabled = canChangeSettings;
         _startToggle.Enabled = canChangeSettings;
         UpdatePushToTalkUi(active);
@@ -492,6 +512,18 @@ internal sealed partial class MainForm
     private void UpdateMaintenanceHints(bool active)
     {
         if (_updatesNote is null || _advancedNote is null) return;
+
+        if (StoreMode.IsPackaged)
+        {
+            // 0.38 Microsoft Store copy: Store-managed updates/removal, never the GitHub/uninstaller hints.
+            _updatesNote.Text = StoreMode.UpdatesNote;
+            _updatesNote.Tag = "muted";
+            _updatesNote.ForeColor = _palette.TextSecondary;
+            _advancedNote.Text = StoreMode.UninstallNote;
+            _advancedNote.Tag = "muted";
+            _advancedNote.ForeColor = _palette.TextSecondary;
+            return;
+        }
 
         // Update checks work while the assistant is running (they never stop or interrupt listening), so the
         // note no longer asks the user to stop first. Uninstall still requires stopping (see _advancedNote).
@@ -580,6 +612,12 @@ internal sealed partial class MainForm
     private async Task UninstallAsync()
     {
         if (_maintenanceBusy || _service.IsActive || _shutdownStarted) return;
+        if (StoreMode.IsPackaged)
+        {
+            // 0.38: Store builds use Windows Settings -> Apps or the Microsoft Store to uninstall; never our worker.
+            AppLog.Info("STORE_MODE_COMMAND_SKIPPED mode=Uninstall handledByStore=true");
+            return;
+        }
         if (!InstallationService.IsRunningInstalled()) return;
 
         var installDirectory = Path.GetDirectoryName(AppPaths.CurrentExecutablePath) ?? AppPaths.InstallDirectory;

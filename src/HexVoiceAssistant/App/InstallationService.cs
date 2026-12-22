@@ -14,6 +14,8 @@ public static class InstallationService
 
     public static string? InstallSelf(string? installDirectory = null, Action<int, string>? progress = null)
     {
+        if (StoreMode.IsPackaged)
+            throw new InvalidOperationException("The Microsoft Store manages installation of Hex Voice Assistant.");
         var directory = string.IsNullOrWhiteSpace(installDirectory) ? AppPaths.DefaultInstallDirectory : Path.GetFullPath(installDirectory);
         var source = AppPaths.CurrentExecutablePath;
         var target = Path.Combine(directory, AppInfo.ExecutableName);
@@ -192,6 +194,7 @@ public static class InstallationService
     /// </summary>
     public static string? RegisterInstalledApp()
     {
+        if (StoreMode.IsPackaged) return null; // never create an HKCU Uninstall entry in Store mode
         var exe = AppPaths.InstalledExePath;
         if (!File.Exists(exe)) return "The Windows Installed apps entry could not be updated because the installed executable was not found.";
         try
@@ -227,6 +230,7 @@ public static class InstallationService
     /// <summary>Repairs the Installed apps entry for installed launches/upgrades when it is missing or stale.</summary>
     public static void EnsureInstalledRegistration()
     {
+        if (StoreMode.IsPackaged) return; // the MSIX manifest owns the Store app entry; never write HKCU Uninstall
         if (!AppPaths.IsCurrentProcessInstalled) return;
         try
         {
@@ -272,6 +276,7 @@ public static class InstallationService
     /// </summary>
     public static void EnsureStartMenuShortcut(bool force = false)
     {
+        if (StoreMode.IsPackaged) return; // the Store manifest owns Start Menu entries; never create shortcuts in packaged mode
         var target = AppPaths.InstalledExePath;
         if (!File.Exists(target)) return;
         var shortcut = AppPaths.StartMenuShortcutPath;
@@ -302,6 +307,8 @@ public static class InstallationService
 
     public static void SetStartWithWindows(bool enabled)
     {
+        if (StoreMode.IsPackaged)
+            throw new InvalidOperationException("Start with Windows is not available in the Microsoft Store build yet.");
         if (!AppPaths.IsCurrentProcessInstalled)
             throw new InvalidOperationException("Start with Windows is available only for the installed app.");
 
@@ -322,6 +329,7 @@ public static class InstallationService
 
     public static void SyncStartWithWindows(bool enabled)
     {
+        if (StoreMode.IsPackaged) return; // never write a Startup shortcut from a packaged launch
         if (!AppPaths.IsCurrentProcessInstalled) return;
         try { SetStartWithWindows(enabled); }
         catch (Exception ex) { AppLog.Warn("STARTUP_SHORTCUT_SYNC_FAILED: " + ex.Message); }
@@ -402,6 +410,8 @@ public static class InstallationService
 
     public static void LaunchUninstallWorker(bool removeData, string? installDirectory = null)
     {
+        if (StoreMode.IsPackaged)
+            throw new InvalidOperationException("The Microsoft Store manages removal of Hex Voice Assistant.");
         var source = AppPaths.CurrentExecutablePath;
         var workerDirectory = Path.Combine(Path.GetTempPath(), "HexVoiceAssistant-uninstall-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(workerDirectory);
@@ -426,6 +436,7 @@ public static class InstallationService
 
     public static int RunUninstallWorker(int parentPid, bool removeData, string? installDirectory = null)
     {
+        if (StoreMode.IsPackaged) return 0; // Store builds never run the custom uninstall worker
         try
         {
             WaitForProcessExit(parentPid, TimeSpan.FromSeconds(60));

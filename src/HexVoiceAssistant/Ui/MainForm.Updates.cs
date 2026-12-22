@@ -322,6 +322,12 @@ internal sealed partial class MainForm
     private async Task CheckForUpdatesAsync()
     {
         if (_maintenanceBusy || _updateFlowRunning || _shutdownStarted) return;
+        if (StoreMode.IsPackaged)
+        {
+            // 0.38 Microsoft Store build: no GitHub check/download at all — open Microsoft Store -> Library -> Get updates.
+            OpenStoreUpdatesPage();
+            return;
+        }
         if (_pendingUpdatePath is not null)
         {
             // A staged update can only be applied after the assistant stops. Check for updates stays usable while
@@ -353,8 +359,21 @@ internal sealed partial class MainForm
         await RunUpdateCheckAsync(automatic: false, _lifetimeCts.Token);
     }
 
+    /// <summary>Store-mode update button/tray action: opens the Microsoft Store updates page and reports status.</summary>
+    private void OpenStoreUpdatesPage()
+    {
+        if (_updateFlowRunning || _shutdownStarted) return;
+        AppLog.Info("STORE_UPDATES_REQUESTED");
+        if (StoreMode.OpenUpdatesPage())
+            SetUpdateStatus(StoreMode.UpdatesOpeningStatus, "accent");
+        else
+            SetUpdateStatus(StoreMode.UpdatesOpenFailedStatus, "warning"); // no failure popup in Store mode
+        UpdateControlStates(_currentState);
+    }
+
     private async Task CheckForUpdatesOnLaunchAsync()
     {
+        if (StoreMode.IsPackaged) return; // Store updates are delivered by the Store; never auto-check GitHub
         if (!_settings.CheckForUpdatesOnLaunch || _portable || !InstallationService.IsRunningInstalled()) return;
         if (_maintenanceBusy || _shutdownStarted || _updateFlowRunning) return;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
@@ -369,6 +388,7 @@ internal sealed partial class MainForm
     private async Task RunUpdateCheckAsync(bool automatic, CancellationToken token)
     {
         if (_updateFlowRunning || _shutdownStarted || IsDisposed) return;
+        if (StoreMode.IsPackaged) return; // defence in depth: no GitHub network/update path in the Store build
         _updateFlowRunning = true;
         if (!automatic) _maintenanceBusy = true;
         UpdateControlStates(_currentState);
@@ -452,6 +472,7 @@ internal sealed partial class MainForm
     private void ApplyPendingUpdate()
     {
         if (_maintenanceBusy || _updateFlowRunning || _service.IsActive || _shutdownStarted) return;
+        if (StoreMode.IsPackaged) return; // defence in depth: no custom updater launch in the Store build
         var path = _pendingUpdatePath;
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
         {
@@ -486,6 +507,7 @@ internal sealed partial class MainForm
 
     private void LaunchPendingUpdateOnExit()
     {
+        if (StoreMode.IsPackaged) return;
         var path = _pendingUpdatePath;
         var tag = _pendingUpdateTag;
         _pendingUpdatePath = null;
