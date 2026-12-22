@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.36.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.37.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -31,6 +31,13 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.36.0**. 
 - For a non-default Hex install, add the folder containing hex.com to PATH, then stop and start the assistant.
 - For hands-free, confirm Hex 3.9.0 or later on Windows, its local API available, and a GGUF streaming model selected. Hands-free does not silently fall back to push-to-talk; stop the assistant and turn the mode off to use push-to-talk.
 
+## CPU above the fold at 1080, live speed and two-card Basic (0.37.0)
+
+- **At 1080×760 you could not see any CPU tiles without scrolling (0.36).** 0.37 reorders the CPU card: title → hardware line → big % + stats → per-core summary + heat legend → **16 tiles (8×2)** → total 60 s graph last. At 1080 all 16 tile rectangles are at **609–745 px** (viewport bottom 770) — above the fold, no scroll. At 1920 they are 580–716; at 2560 everything including graph is visible. At 980×680 the 4×4 grid and graph still need scrolling. The total graph is now below the cores everywhere; at 1080 it is below the fold.
+- **“~4.55 GHz now” in the CPU header.** That is the approximate live effective clock: PDH `Processor Information(_Total)\% Processor Performance` × base clock (e.g. 125.8% × 3.60 = 4.53 GHz), clamped 0.5–8 GHz. It is not WMI CurrentClockSpeed (static 3600). If the counter is unavailable, only the base clock is shown. No temperature/fan/voltage/per-core clock.
+- **Basic is now two cards.** Live overview + CPU total graph only. The System specs card is gone from Basic; **View system specs** is in the Basic hint row (right side) and opens the same dialog. Detailed keeps its specs card/button. Hint hidden in Detailed; only one View system specs button visible at a time. Selector/persistence/restart unchanged. A running timer keeps counting; countdown only in Detailed.
+- **Layout oddities after 0.37:** CPU header/value/summary/legend/tiles come first, graph last; description is one compact line; graph capped ~112 px. At 1080×760 Basic the CPU card bottom is ~769 vs viewport 770 (fits); at very narrow widths the hint wraps and the View button moves to the right of the wrapped text (no overlap verified at 980/1080/1920).
+
 ## CPU cores, simpler Basic view and 0.36.0
 
 - **Not all 16 CPU cores showing (fixed in 0.36.0).** 0.34/0.35 measured the CPU card from a previously squeezed core grid (78 px instead of 136 px), so only CPU 1–8 showed and the second row was clipped; at 2560 the graph could also collapse. 0.36 measures each row's real need, grows the CPU card (~450 px at 1920), and all 16 tiles (CPU 1–16) are inside the card. 1080×760 now also uses 8 columns × 2 rows (~84 px tiles); 980×680 uses 4×4 (scroll for the lower rows); 1600/1920/2560 use 8×2.
@@ -54,7 +61,7 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.36.0**. 
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.36.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.37.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -179,7 +186,7 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.36.0.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.37.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.

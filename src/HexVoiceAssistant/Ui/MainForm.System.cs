@@ -51,6 +51,8 @@ internal sealed partial class MainForm
     private FlowLayoutPanel _systemCoreLegend = null!;
     private Label[] _systemCoreLegendDots = Array.Empty<Label>();
     private Label _systemBasicHint = null!;
+    private TableLayoutPanel _systemBasicHintRow = null!;
+    private ModernButton _systemBasicSpecsButton = null!;
     private Label _systemMemoryLabel = null!;
     private Label _systemSpecsSummaryLabel = null!;
     private ModernButton _systemViewSpecsButton = null!;
@@ -242,13 +244,20 @@ internal sealed partial class MainForm
         AddAutoRow(heroLayout, liveStrip);
 
         // ----- 2) CPU + per-core hero: big total graph + 16-tile per-core heat grid + avg/min/max summary -----
-        var cpu = new CardPanel { Height = 420, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var cpu = new CardPanel { Height = 420, Padding = new Padding(20, 16, 20, 12), Margin = new Padding(0) };
         cpu.AccessibleName = "CPU";
         var cpuLayout = NewCardLayout(cpu);
         AddCardTitle(cpuLayout, "CPU", "Total CPU usage and per-logical-processor load — one sample every 0.5 s while this page is open.");
-        // 0.36: one concise hardware line (model · physical cores · logical processors · base clock) above the graph.
+        // 0.37: the CPU card is the densest card — its one-line description gets a compact 20 px body (instead of the
+        // 36 px two-line body used elsewhere) so the 16 per-core tiles fit above the fold at 1080x760.
+        if (cpuLayout.Controls.Count >= 2 && cpuLayout.Controls[1] is Label cpuDesc)
+        {
+            cpuDesc.Height = 20;
+            cpuDesc.Margin = new Padding(0, 0, 0, 4);
+        }
+        // 0.36: one concise hardware line (model · physical cores · logical processors · base clock [+ live speed]).
         _systemCpuHardwareLabel = MakeLabel("Reading processor details...", 9F, FontStyle.Regular, "muted");
-        _systemCpuHardwareLabel.Margin = new Padding(0, 0, 0, 6);
+        _systemCpuHardwareLabel.Margin = new Padding(0, 0, 0, 2);
         _systemCpuHardwareLabel.AccessibleDescription = "CPU model, physical core count, logical processor count and base clock.";
         AddAutoRow(cpuLayout, _systemCpuHardwareLabel);
         var cpuValueRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0), Padding = new Padding(0) };
@@ -265,13 +274,11 @@ internal sealed partial class MainForm
         cpuValueRow.Controls.Add(_systemCpuNowLabel, 0, 0);
         cpuValueRow.Controls.Add(_systemCpuStatsLabel, 1, 0);
         AddAutoRow(cpuLayout, cpuValueRow);
-        _systemCpuGraph = new SystemGraphControl(SystemHistoryCapacity) { GraphName = "CPU usage history graph", Dock = DockStyle.Fill, Height = 112, Margin = new Padding(0, 6, 0, 0) };
-        AddAutoRow(cpuLayout, _systemCpuGraph);
         _systemCoreSummaryLabel = MakeLabel("Measuring per-core usage...", 8.75F, FontStyle.Regular, "muted");
         _systemCoreSummaryLabel.Margin = new Padding(0);
         _systemCoreSummaryLabel.Anchor = AnchorStyles.Left;
         _systemCoreSummaryLabel.AccessibleDescription = "Summary of per-logical-processor CPU usage: count, average, minimum and maximum.";
-        var coreSummaryRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 10, 0, 4), Padding = new Padding(0) };
+        var coreSummaryRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 6, 0, 0), Padding = new Padding(0) };
         coreSummaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         coreSummaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         coreSummaryRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -286,8 +293,16 @@ internal sealed partial class MainForm
         AddSystemLegendItem(_systemCoreLegend, _systemCoreLegendDots, 2, "hot ≥85%");
         coreSummaryRow.Controls.Add(_systemCoreLegend, 1, 0);
         AddAutoRow(cpuLayout, coreSummaryRow);
-        _systemCoreGrid = new SystemCoreGrid { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 0) };
+        _systemCoreGrid = new SystemCoreGrid { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 0) };
         AddAutoRow(cpuLayout, _systemCoreGrid);
+        // 0.37: the total graph now sits BELOW the per-core grid, so the 16 tiles come right after the header, big
+        // value and per-core summary and fit above the fold at a 1080x760 window (the graph scrolls below it there;
+        // at 1920/2560 everything is still visible without scrolling).
+        // 0.37: the graph is the last row now; cap its height at the designed 112 px so a TableLayoutPanel with slack
+        // cannot stretch it (SystemGraphControl.GetPreferredSize returns its current Height, which would otherwise
+        // feed the auto-fit measurement and grow the card on every tick).
+        _systemCpuGraph = new SystemGraphControl(SystemHistoryCapacity) { GraphName = "CPU usage history graph", Dock = DockStyle.Fill, Height = 112, MaximumSize = new Size(0, 112), Margin = new Padding(0, 8, 0, 0) };
+        AddAutoRow(cpuLayout, _systemCpuGraph);
 
         // ----- 3) Memory, GPU, Disk live cards (ring gauge + big value + graph + summary) -----
         var memory = new CardPanel { Height = 300, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
@@ -563,14 +578,34 @@ internal sealed partial class MainForm
         dashboard.AddCard(timers, 4, 2);
         dashboard.AddCard(quick, 4, 2);
         dashboard.AddCard(specs, 12, 6);
-        // 0.36 Basic-only hint at the top of the page (right below the view selector in the header); hidden in Detailed.
+        // 0.37 Basic hint row at the top of the page (right below the view selector in the header): hint text on the
+        // left and the only Basic action — View system specs — on the right. Hidden in Detailed (the System specs card
+        // with its own button is shown there instead); only one View system specs button is visible at a time.
+        _systemBasicHintRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 6), Padding = new Padding(0) };
+        _systemBasicHintRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _systemBasicHintRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _systemBasicHintRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _systemBasicHint = MakeLabel(SystemViewLayoutPlan.BasicHint, 8.75F, FontStyle.Regular, "muted");
         _systemBasicHint.AutoSize = false;
+        _systemBasicHint.Dock = DockStyle.Fill;
         _systemBasicHint.Height = 36;
-        _systemBasicHint.Margin = new Padding(0, 0, 0, 10);
+        _systemBasicHint.Margin = new Padding(0, 0, 12, 0);
         _systemBasicHint.TextAlign = ContentAlignment.MiddleLeft;
         _systemBasicHint.AccessibleDescription = "Basic view explanation: the essentials at a glance. Switch to Detailed for per-core CPU, processes, storage, GPU and disk, timers and quick actions.";
-        page.Controls.Add(_systemBasicHint);
+        _systemBasicHintRow.Controls.Add(_systemBasicHint, 0, 0);
+        _systemBasicSpecsButton = new ModernButton
+        {
+            Text = "View system specs",
+            Kind = ButtonKind.Primary,
+            Size = new Size(190, 38),
+            Margin = new Padding(0),
+            Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+            AccessibleName = "View system specs",
+            AccessibleDescription = "Open the read-only System specs dialog with Windows, CPU, memory, GPU, storage and firmware details.",
+        };
+        _systemBasicSpecsButton.Click += (_, _) => OnSystemViewSpecsClicked();
+        _systemBasicHintRow.Controls.Add(_systemBasicSpecsButton, 1, 0);
+        page.Controls.Add(_systemBasicHintRow);
         page.Controls.Add(dashboard);
 
         _systemRefreshButton.Click += (_, _) => RefreshSystemSnapshot(manual: true);
@@ -1202,7 +1237,7 @@ internal sealed partial class MainForm
         {
             _systemCpuHardwareLabel.Text = snapshot is null
                 ? "CPU details unavailable"
-                : SystemMetrics.FormatCpuHardwareLine(snapshot.CpuName, snapshot.CpuCores, snapshot.CpuThreads, snapshot.CpuBaseMhz);
+                : SystemMetrics.FormatCpuHardwareLine(snapshot.CpuName, snapshot.CpuCores, snapshot.CpuThreads, snapshot.CpuBaseMhz, snapshot.CpuCurrentGhz);
         }
         if (_systemCoreLegendDots.Length == 3)
         {
@@ -1483,15 +1518,16 @@ internal sealed partial class MainForm
         {
             _systemViewBasicButton.Kind = detailed ? ButtonKind.Secondary : ButtonKind.Primary;
             _systemViewBasicButton.AccessibleDescription = detailed
-                ? "Not selected. Switches to the simple essentials-only view: live overview, CPU total graph and a short System specs summary."
-                : "Selected. Shows only the essentials: live overview, CPU total graph and a short System specs summary.";
+                ? "Not selected. Switches to the two-card essentials view: live overview and the CPU total graph."
+                : "Selected. Shows two cards only: live overview and the CPU total graph. View system specs opens the specs dialog from the hint row.";
             _systemViewBasicButton.Invalidate();
         }
         // Assign unconditionally: Control.Visible reads false while the page is not yet shown, so a compare-and-set would
         // leave the hint visible on the very first Detailed layout (seen in the 0.36 probe).
-        if (_systemBasicHint is not null) _systemBasicHint.Visible = !detailed;
-        // 0.36: both plans are data (SystemViewLayoutPlan): Basic = Live overview + CPU(total) + System specs, all full
-        // width; Detailed = every card. Cards not in the plan stay alive but hidden, so switching back keeps state.
+        if (_systemBasicHintRow is not null) _systemBasicHintRow.Visible = !detailed;
+        // 0.37: both plans are data (SystemViewLayoutPlan): Basic = Live overview + CPU(total) only, both full width
+        // (View system specs lives in the Basic hint row); Detailed = every card. Cards not in the plan stay alive but
+        // hidden, so switching back keeps state.
         var panels = new Dictionary<string, CardPanel>(StringComparer.Ordinal)
         {
             ["Live overview"] = _systemHeroCard,

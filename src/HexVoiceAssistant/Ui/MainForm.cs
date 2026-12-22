@@ -1199,9 +1199,19 @@ internal sealed partial class MainForm : Form
     {
         var layout = card.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
         if (layout is null) return card.Height;
+        var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
+        // 0.37: TableLayoutPanel sizes an AutoSize row from a non-AutoSize child's *current* Height. Prime the per-core
+        // grid to the height its width needs (136 px at 8 cols, 280 px at 4 cols) before the layout passes below,
+        // otherwise the grid row keeps the stale squeezed Height (76) and the second core row is clipped.
+        foreach (var coreGrid in layout.Controls.OfType<SystemCoreGrid>())
+        {
+            if (!coreGrid.Visible) continue;
+            var gridWidth = Math.Max(80, innerWidth - coreGrid.Margin.Horizontal);
+            var gridHeight = coreGrid.ComputeHeight(gridWidth);
+            if (coreGrid.Height != gridHeight) coreGrid.Height = gridHeight;
+        }
         layout.PerformLayout();
         card.PerformLayout();
-        var innerWidth = Math.Max(160, width - card.Padding.Horizontal);
         var preferred = layout.GetPreferredSize(new Size(innerWidth, 0)).Height;
         // TableLayoutPanel.GetPreferredSize only asks AutoSize children for their preferred height; a Dock=Fill
         // child (the per-core grid, a graph) is measured from its *current* Height, which the previous squeezed

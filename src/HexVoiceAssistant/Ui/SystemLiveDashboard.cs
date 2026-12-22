@@ -198,7 +198,6 @@ internal static class SystemViewLayoutPlan
     {
         ("Live overview", 12, 6),
         ("CPU", 12, 6),
-        ("System specs", 12, 6),
     };
 
     public static readonly (string Name, int Wide, int Medium)[] Detailed =

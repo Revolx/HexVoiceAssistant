@@ -282,7 +282,7 @@ public static class SystemMetrics
     /// "11th Gen Intel Core i7-11700K · 8 cores · 16 logical processors · 3.60 GHz base" — missing parts omitted,
     /// "CPU details unavailable" when nothing is known.
     /// </summary>
-    public static string FormatCpuHardwareLine(string? cpuName, int cores, int threads, int baseMhz)
+    public static string FormatCpuHardwareLine(string? cpuName, int cores, int threads, int baseMhz, double? currentGhz = null)
     {
         var parts = new List<string>();
         var name = ShortCpuName(cpuName);
@@ -290,7 +290,22 @@ public static class SystemMetrics
         if (cores > 0) parts.Add(cores == 1 ? "1 core" : cores.ToString(CultureInfo.InvariantCulture) + " cores");
         if (threads > 0) parts.Add(threads == 1 ? "1 logical processor" : threads.ToString(CultureInfo.InvariantCulture) + " logical processors");
         if (baseMhz > 0) parts.Add((baseMhz / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " GHz base");
+        if (currentGhz is double now && now > 0 && baseMhz > 0) parts.Add("~" + now.ToString("0.00", CultureInfo.InvariantCulture) + " GHz now");
         return parts.Count == 0 ? "CPU details unavailable" : string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// 0.37 live CPU speed: PDH "\Processor Information(_Total)\% Processor Performance" is a percentage of the base
+    /// clock (e.g. 125.8% of 3.60 GHz = 4.53 GHz). Clamped to a sensible 0.5..8.0 GHz; null when unknown/invalid so
+    /// the UI simply omits the "~X GHz now" part (base clock always stays).
+    /// </summary>
+    public static double? CpuSpeedGhz(double? performancePercent, int baseMhz)
+    {
+        if (performancePercent is null || double.IsNaN(performancePercent.Value) || double.IsInfinity(performancePercent.Value)) return null;
+        if (baseMhz <= 0) return null;
+        var ghz = performancePercent.Value / 100.0 * (baseMhz / 1000.0);
+        if (double.IsNaN(ghz) || double.IsInfinity(ghz)) return null;
+        return Math.Clamp(Math.Round(ghz, 2, MidpointRounding.AwayFromZero), 0.5, 8.0);
     }
 
     /// <summary>"Micro-Star International Co., Ltd. · MPG Z590 GAMING EDGE WIFI (MS-7D07)" - missing parts omitted.</summary>

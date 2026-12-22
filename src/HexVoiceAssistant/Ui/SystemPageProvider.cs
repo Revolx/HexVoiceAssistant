@@ -64,6 +64,8 @@ public sealed record SystemPageSnapshot(
     int CpuCores = 0,
     int CpuThreads = 0,
     int CpuBaseMhz = 0,
+    // 0.37: live CPU speed in GHz from PDH % Processor Performance x base clock; null = unavailable (omit 'now').
+    double? CpuCurrentGhz = null,
     // 0.33: all readable processes (search source) + disk activity from PhysicalDisk(_Total) % Disk Time.
     IReadOnlyList<ProcessSnapshot>? AllProcesses = null,
     int? DiskActivityPercent = null,
@@ -156,6 +158,7 @@ public static class SystemPageProvider
         var disk = ReadDiskActivity();
         var processes = ReadProcessesCached(force || forceProcessRefresh);
         var about = ReadAboutCached(forceAll);
+        var cpuSpeed = ReadCpuSpeed(about.BaseMhz);
         var hardware = SystemHardwareDetails.Capture();
         var snapshot = new SystemPageSnapshot(
             CapturedAtLocal: now,
@@ -197,6 +200,7 @@ public static class SystemPageProvider
             CpuCores: about.Cores,
             CpuThreads: about.Threads,
             CpuBaseMhz: about.BaseMhz,
+            CpuCurrentGhz: cpuSpeed,
             AllProcesses: processes.All,
             DiskActivityPercent: disk.Percent,
             DiskActivityAvailable: disk.Available,
@@ -978,6 +982,64 @@ public static class SystemPageProvider
             catch
             {
                 return (null, false);
+            }
+        }
+    }
+
+    // ----- live CPU speed (0.37): PDH \Processor Information(_Total)\% Processor Performance x base clock -----
+
+    private static readonly object CpuSpeedPdhGate = new();
+    private static bool _cpuSpeedPdhAttempted;
+    private static IntPtr _cpuSpeedPdhQuery;
+    private static IntPtr _cpuSpeedCounter;
+    private static bool _cpuSpeedCounterOk;
+    private static bool _cpuSpeedCollectedOnce;
+
+    /// <summary>Current CPU speed (GHz) = PDH % Processor Performance x base clock. One shared query, collected once
+    /// per page tick; the first collect is only a baseline (null). Any failure just yields null (omit the "now" part).</summary>
+    private static double? ReadCpuSpeed(int baseMhz)
+    {
+        lock (CpuSpeedPdhGate)
+        {
+            try
+            {
+                if (baseMhz <= 0) return null;
+                if (!_cpuSpeedPdhAttempted)
+                {
+                    _cpuSpeedPdhAttempted = true;
+                    try
+                    {
+                        if (PdhOpenQueryW(null, IntPtr.Zero, out var query) == 0 && query != IntPtr.Zero)
+                        {
+                            _cpuSpeedPdhQuery = query;
+                            _cpuSpeedCounterOk = PdhAddEnglishCounterW(query, @"\Processor Information(_Total)\% Processor Performance", IntPtr.Zero, out var counter) == 0;
+                            if (_cpuSpeedCounterOk) _cpuSpeedCounter = counter;
+                            else
+                            {
+                                PdhCloseQuery(query);
+                                _cpuSpeedPdhQuery = IntPtr.Zero;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        _cpuSpeedPdhQuery = IntPtr.Zero;
+                    }
+                }
+                if (_cpuSpeedPdhQuery == IntPtr.Zero || !_cpuSpeedCounterOk) return null;
+                if (PdhCollectQueryData(_cpuSpeedPdhQuery) != 0) return null;
+                if (!_cpuSpeedCollectedOnce)
+                {
+                    _cpuSpeedCollectedOnce = true;
+                    return null;
+                }
+                if (!TryReadPdhArray(_cpuSpeedCounter, out var sum, out var anyValid, out _)) return null;
+                if (!anyValid) return null;
+                return SystemMetrics.CpuSpeedGhz(sum, baseMhz);
+            }
+            catch
+            {
+                return null;
             }
         }
     }
