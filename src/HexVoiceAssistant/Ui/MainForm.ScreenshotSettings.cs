@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
@@ -10,8 +11,11 @@ namespace HexVoiceAssistant;
 /// </summary>
 internal sealed partial class MainForm
 {
+    private const string ShareXDownloadUrl = "https://github.com/ShareX/ShareX/releases/latest";
+
     private ModernButton _screenshotToolBuiltInButton = null!;
     private ModernButton _screenshotToolShareXButton = null!;
+    private ModernButton _screenshotGetShareXButton = null!;
     private ToggleSwitch _screenshotAskToggle = new();
     private Label _screenshotToolStateLabel = null!;
     private Label _screenshotShareXStatus = null!;
@@ -40,6 +44,18 @@ internal sealed partial class MainForm
         };
         buttons.Controls.Add(_screenshotToolBuiltInButton);
         buttons.Controls.Add(_screenshotToolShareXButton);
+        _screenshotGetShareXButton = new ModernButton
+        {
+            Text = "Get ShareX",
+            Kind = ButtonKind.Link,
+            Size = new Size(110, 30),
+            Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+            AccessibleName = "Get ShareX",
+            AccessibleDescription = "Open the official ShareX releases page on GitHub in your default browser.",
+            Margin = new Padding(2, 3, 0, 0),
+        };
+        _screenshotGetShareXButton.Click += (_, _) => OnGetShareXClicked();
+        buttons.Controls.Add(_screenshotGetShareXButton);
         AddAutoRow(layout, buttons);
 
         _screenshotToolStateLabel = MakeLabel(string.Empty, 8.5F, FontStyle.Regular, "muted");
@@ -94,7 +110,17 @@ internal sealed partial class MainForm
     {
         if (_screenshotUiSyncing || _maintenanceBusy || _shutdownStarted) return;
         tool = ScreenshotSettings.NormalizeTool(tool);
-        if (tool == ScreenshotSettings.ShareX && string.IsNullOrWhiteSpace(ShareXSupport.FindExecutable())) return; // disabled/unavailable
+        if (tool == ScreenshotSettings.ShareX && string.IsNullOrWhiteSpace(ShareXSupport.FindExecutable()))
+        {
+            // ShareX missing: clicking the option must NOT select it — open the download page and explain inline.
+            var opened = OpenShareXDownloadPage();
+            RefreshScreenshotSettingsUi();
+            _screenshotShareXStatus.Text = opened
+                ? "ShareX isn't installed — opened the ShareX download page."
+                : "ShareX isn't installed. Could not open the download page — visit github.com/ShareX/ShareX/releases/latest.";
+            AppLog.Info("SCREENSHOT_SHAREX_MISSING: opened=" + (opened ? "true" : "false"));
+            return;
+        }
         if (ScreenshotSettings.NormalizeTool(_settings.ScreenshotTool) == tool)
         {
             RefreshScreenshotSettingsUi();
@@ -104,6 +130,53 @@ internal sealed partial class MainForm
         SaveSettings();
         AppLog.Info("SCREENSHOT_TOOL: " + tool);
         RefreshScreenshotSettingsUi();
+    }
+
+    private void OnGetShareXClicked()
+    {
+        if (_screenshotUiSyncing || _maintenanceBusy || _shutdownStarted) return;
+        var opened = OpenShareXDownloadPage();
+        AppLog.Info("SCREENSHOT_GET_SHAREX: opened=" + (opened ? "true" : "false"));
+        if (string.IsNullOrWhiteSpace(ShareXSupport.FindExecutable()))
+        {
+            _screenshotShareXStatus.Text = opened
+                ? "ShareX isn't installed — opened the ShareX download page."
+                : "ShareX isn't installed. Could not open the download page — visit github.com/ShareX/ShareX/releases/latest.";
+        }
+    }
+
+    /// <summary>Opens the official ShareX releases page in the default browser; test seam logs only.</summary>
+    private static bool OpenShareXDownloadPage()
+    {
+        if (string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_OPEN_URL_DRY_RUN"), "1", StringComparison.Ordinal))
+        {
+            AppLog.Info("OPEN_URL_DRY_RUN url=" + ShareXDownloadUrl);
+            return true;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(ShareXDownloadUrl) { UseShellExecute = true });
+            AppLog.Info("OPEN_URL url=" + ShareXDownloadUrl);
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or PlatformNotSupportedException or IOException)
+        {
+            AppLog.Warn("OPEN_URL_FAILED: " + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>Uppercase eyebrow heading above a Settings group (SHORTCUTS, LISTENING, SCREENSHOTS, APPLICATION).</summary>
+    private Label MakeSettingsSectionLabel(string text)
+    {
+        var label = MakeLabel(text, 8.25F, FontStyle.Bold, "accent");
+        label.AutoSize = false;
+        label.Height = 24;
+        label.Margin = new Padding(2, 12, 0, 6);
+        label.TextAlign = ContentAlignment.BottomLeft;
+        label.UseMnemonic = false;
+        label.Padding = new Padding(2, 0, 0, 0);
+        return label;
     }
 
     private void OnScreenshotAskToggleChanged(object? sender, EventArgs e)
@@ -134,10 +207,16 @@ internal sealed partial class MainForm
             _screenshotToolBuiltInButton.Invalidate();
 
             _screenshotToolShareXButton.Kind = sharexSelected ? ButtonKind.Primary : ButtonKind.Secondary;
-            _screenshotToolShareXButton.Enabled = sharexAvailable && !_maintenanceBusy && !_shutdownStarted;
+            // 0.35: the ShareX option stays clickable when ShareX is missing — clicking opens the download page
+            // (never selects ShareX). The pill is only disabled while maintenance/shutdown is in progress.
+            _screenshotToolShareXButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
             _screenshotToolShareXButton.AccessibleDescription = (sharexSelected ? "Selected" : "Not selected") +
-                (sharexAvailable ? string.Empty : "; Unavailable: ShareX not found");
+                (sharexAvailable ? string.Empty : "; ShareX not installed: click to open the ShareX download page");
             _screenshotToolShareXButton.Invalidate();
+            if (_screenshotGetShareXButton is not null)
+            {
+                _screenshotGetShareXButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+            }
 
             _screenshotToolStateLabel.Text = "Current screenshot tool: " + tool;
             if (sharexAvailable)

@@ -156,6 +156,10 @@ try {
     $script:win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
     if (-not $script:win) { throw "UIA window not found" }
 
+    $homeLogo = Find-ByName "Hex logo"
+    $homeTitleText = Find-ByTypeInWindow $script:win "Home" "Text"
+    Check "content header shows the Hex logo to the left of the page title (Home)" (($null -ne $homeLogo) -and ($null -ne $homeTitleText) -and ($homeLogo.Current.BoundingRectangle.Left -lt $homeTitleText.Current.BoundingRectangle.Left) -and ($homeLogo.Current.BoundingRectangle.Width -ge 28) -and ($homeLogo.Current.BoundingRectangle.Width -le 48)) ("logo=" + $(if ($homeLogo) { $homeLogo.Current.BoundingRectangle } else { "missing" }) + " title=" + $(if ($homeTitleText) { $homeTitleText.Current.BoundingRectangle } else { "missing" }))
+
     $nav = Find-VisibleInvokable "Hands-free"
     Check "Hands-free nav button present" ($null -ne $nav)
     Invoke-Visible "Hands-free"
@@ -194,6 +198,18 @@ try {
     Check "Screenshots card sits after Floating bubble and before Startup & behavior" ($bubbleBodyTop -lt $screenshotBodyTop -and $screenshotBodyTop -lt $startupHeadingTop) ("bubble=" + $bubbleBodyTop + " screenshots=" + $screenshotBodyTop + " startup=" + $startupHeadingTop)
     Check "Settings Screenshots card hosts Built-in/ShareX tool pills and Ask what to capture toggle" (($null -ne (Find-ByName "Screenshot tool Built-in")) -and ($null -ne (Find-ByName "Screenshot tool ShareX")) -and ($null -ne (Find-ByName "Ask what to capture")) -and ($null -ne (Find-ByName "Screenshot tool")))
     Check "Screenshots card states that all-monitors and clipboard stay built-in" ($null -ne (Find-ByName "Built-in captures each screen, All monitors or to the clipboard. ShareX opens ShareX's region-capture window for immediate and delayed screenshots. Screenshot all monitors and Copy screenshot to clipboard always stay built-in.")) "helper not found"
+    Check "Settings section eyebrows exist: SHORTCUTS, LISTENING, SCREENSHOTS, APPLICATION" (($null -ne (Find-ByName "SHORTCUTS")) -and ($null -ne (Find-ByName "LISTENING")) -and ($null -ne (Find-ByName "SCREENSHOTS")) -and ($null -ne (Find-ByName "APPLICATION")))
+    $eyebrowShortcuts = (Find-ByName "SHORTCUTS").Current.BoundingRectangle.Top
+    $eyebrowListening = (Find-ByName "LISTENING").Current.BoundingRectangle.Top
+    $eyebrowScreens = (Find-ByName "SCREENSHOTS").Current.BoundingRectangle.Top
+    $eyebrowApplication = (Find-ByName "APPLICATION").Current.BoundingRectangle.Top
+    Check "Settings groups are ordered SHORTCUTS < LISTENING < SCREENSHOTS < APPLICATION and each eyebrow precedes its card" ($eyebrowShortcuts -lt $shortcutTop -and $eyebrowShortcuts -lt $eyebrowListening -and $eyebrowListening -lt $micBodyTop -and $eyebrowListening -lt $eyebrowScreens -and $eyebrowScreens -lt $screenshotBodyTop -and $eyebrowScreens -lt $eyebrowApplication -and $eyebrowApplication -lt $startupHeadingTop) ("SHORTCUTS=" + $eyebrowShortcuts + " shortcutCard=" + $shortcutTop + " LISTENING=" + $eyebrowListening + " mic=" + $micBodyTop + " SCREENSHOTS=" + $eyebrowScreens + " shots=" + $screenshotBodyTop + " APPLICATION=" + $eyebrowApplication + " startup=" + $startupHeadingTop)
+    Check "Settings keeps the Hex logo in the content header" (($null -ne (Find-ByName "Hex logo")) -and ((Find-ByName "Hex logo").Current.BoundingRectangle.Width -ge 28)) ("logo=" + $(if (Find-ByName "Hex logo") { (Find-ByName "Hex logo").Current.BoundingRectangle } else { "missing" }))
+    $sharexTextCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+    $sharexTextEls = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sharexTextCondition)
+    $sharexStatusFound = $false
+    for ($i = 0; $i -lt $sharexTextEls.Count; $i++) { $n = $sharexTextEls[$i].Current.Name; if ($n -like "ShareX detected:*" -or $n -like "ShareX not found*") { $sharexStatusFound = $true; break } }
+    Check "Settings shows ShareX detected/not-found status and a Get ShareX link" ($sharexStatusFound -and ($null -ne (Find-ByName "Get ShareX"))) ("status=" + $sharexStatusFound + " getShareX=" + ($null -ne (Find-ByName "Get ShareX")))
 
     # ----- Auto endpoint: the old 3-10 s preset buttons are replaced by a themed slider (250-10000 ms, 250 ms step) -----
     $graceSlider = Find-Slider "Silence grace"

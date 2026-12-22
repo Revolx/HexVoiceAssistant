@@ -535,6 +535,7 @@ internal sealed partial class MainForm : Form
         _pageSubtitle.Location = new Point(1, 34);
         header.Controls.Add(_pageTitle);
         header.Controls.Add(_pageSubtitle);
+        AddContentHeaderLogo(header);
         WireHeaderMicChip(header);
         WireSystemViewSelector(header);
         content.Controls.Add(header, 0, 0);
@@ -2071,6 +2072,7 @@ internal sealed partial class MainForm : Form
     private void BuildSettingsPage()
     {
         var page = CreatePage("Settings");
+        page.Controls.Add(MakeSettingsSectionLabel("SHORTCUTS"));
 
         var behavior = new CardPanel { Height = 316, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var behaviorLayout = NewCardLayout(behavior);
@@ -2192,10 +2194,13 @@ internal sealed partial class MainForm : Form
 
         // ----- listening & overlays (moved from Hands-free in 0.32): microphone incl. hear-yourself, silence grace,
         // floating bubble. They live here regardless of whether hands-free mode is on. -----
+        page.Controls.Add(MakeSettingsSectionLabel("LISTENING"));
         page.Controls.Add(BuildMicrophoneCard());
         page.Controls.Add(BuildSilenceGraceCard());
         page.Controls.Add(BuildFloatingBubbleCard());
+        page.Controls.Add(MakeSettingsSectionLabel("SCREENSHOTS"));
         page.Controls.Add(BuildScreenshotSettingsCard());
+        page.Controls.Add(MakeSettingsSectionLabel("APPLICATION"));
         page.Controls.Add(behavior);
 
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
@@ -2441,6 +2446,7 @@ internal sealed partial class MainForm : Form
                     case "Settings":
                         _ = EnsureMicrophoneLoadedAsync();
                         _ = RefreshHexDictationAsync();
+                        RefreshScreenshotSettingsUi(); // 0.35: re-detect ShareX each time Settings opens
                         break;
                 }
 
