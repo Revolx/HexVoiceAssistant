@@ -445,14 +445,14 @@ internal sealed class SystemKpiTile : SystemLiveControl
 /// <summary>
 /// Responsive per-logical-core heat grid. Each tile shows the core label, a big rounded percent and a heat-coloured bar
 /// (or tiny sparkline when History is supplied): calm accent for low load, amber at >= 65% (Warm), red at >= 85% (Hot)
-/// with a soft glow. Columns: 8 at >= 900 px, 4 at >= 400 px, 2 below. AutoHeight (default, when Dock == None) sizes the
+/// with a soft glow. Columns: 8 at >= 700 px (so a 1080-wide window shows 8 x 2 compact rows), 4 at >= 400 px, 2 below. AutoHeight (default, when Dock == None) sizes the
 /// control to rows * 64 + gaps; otherwise call ComputeHeight(width) / GetPreferredSize and set Height yourself.
 /// </summary>
 internal sealed class SystemCoreGrid : SystemLiveControl
 {
     public const int TileHeight = 64;
     public const int TileGap = 8;
-    public const int WideMinWidth = 900;
+    public const int WideMinWidth = 700;
     public const int NarrowMinWidth = 400;
     public const int WideColumns = 8;
     public const int NarrowColumns = 4;
@@ -505,6 +505,7 @@ internal sealed class SystemCoreGrid : SystemLiveControl
         _partialSpark = false;
         SetAccessible(SummaryText(_cores), SummaryDescription(_cores), AccessibleRole.Grouping);
         ApplyAutoHeight();
+        SyncTileProxies();
         Invalidate();
         RequestMotionFrame();
     }
@@ -642,6 +643,7 @@ internal sealed class SystemCoreGrid : SystemLiveControl
         base.OnResize(e);
         _partialSpark = false;
         ApplyAutoHeight();
+        SyncTileProxies();
         Invalidate();
     }
 
@@ -651,6 +653,96 @@ internal sealed class SystemCoreGrid : SystemLiveControl
         return new Size(w, ComputeHeight(w));
     }
 
+    /// <summary>0.36: exact tile rectangle (control coordinates) for core <paramref name="index"/> — the same maths
+    /// OnPaint uses, shared by tests, the accessibility children and the tile-layout test log.</summary>
+    internal static RectangleF TileRectAt(int width, int coreCount, int index)
+    {
+        if (index < 0 || index >= coreCount) return RectangleF.Empty;
+        var cols = ColumnsForWidth(width, coreCount);
+        if (cols <= 0) return RectangleF.Empty;
+        var tileW = (width - TileGap * (cols - 1)) / (float)cols;
+        if (tileW < 1f) return RectangleF.Empty;
+        return new RectangleF((index % cols) * (tileW + TileGap), (index / cols) * (TileHeight + TileGap), tileW, TileHeight);
+    }
+
+    internal RectangleF TileRectFor(int index) => TileRectAt(Width, _cores.Length, index);
+
+    internal Rectangle TileBoundsFor(int index) => Rectangle.Round(TileRectFor(index));
+
+    /// <summary>Test-only layout seam (HEXVOICE_E2E_SYSTEM_TICKS=1): logs the screen-space rectangle of the grid and
+    /// every tile whenever the geometry changes, so the harness can prove all 16 tiles sit inside the grid/card and
+    /// are not clipped (the custom control's UIA bounding rectangle is not reliable inside the scrolled page).</summary>
+    private string _tileLogSignature = string.Empty;
+    private void LogTileLayoutForTest()
+    {
+        if (_cores.Length == 0 || Width <= 0 || Height <= 0) return;
+        Rectangle grid;
+        try { grid = RectangleToScreen(ClientRectangle); } catch { return; }
+        var sig = grid.X + "," + grid.Y + "," + grid.Width + "," + grid.Height + ":" + _cores.Length;
+        if (sig == _tileLogSignature) return;
+        _tileLogSignature = sig;
+        try
+        {
+            var cols = ColumnsForWidth(Width, _cores.Length);
+            var sb = new System.Text.StringBuilder();
+            for (var i = 0; i < _cores.Length; i++)
+            {
+                var r = RectangleToScreen(TileBoundsFor(i));
+                if (i > 0) sb.Append(';');
+                sb.Append(i + 1).Append(':').Append(r.X).Append(',').Append(r.Y).Append(',').Append(r.Width).Append(',').Append(r.Height);
+            }
+            AppLog.Info("SYSTEM_CORES_TILES grid=" + grid.X + "," + grid.Y + "," + grid.Width + "," + grid.Height + " w=" + Width + " h=" + Height + " cols=" + cols + " rows=" + RowsFor(_cores.Length, cols) + " count=" + _cores.Length + " tiles=" + sb);
+        }
+        catch { }
+    }
+
+    // ----- 0.36 tile accessibility: one real child control per tile (empty region = invisible, no paint cost) -----
+    // The custom control used to expose only the summary string through UIA, which is how clipping went unnoticed
+    // (all 16 names were "present" while half were painted outside the card). Each tile now has a child control at
+    // the tile's exact bounds, so UIA reports both a name ("CPU 9, 42%") and the real rectangle to check clipping.
+    private CoreTileProxy[] _tileProxies = Array.Empty<CoreTileProxy>();
+
+    private sealed class CoreTileProxy : Control
+    {
+        public CoreTileProxy()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            TabStop = false;
+            AccessibleRole = AccessibleRole.StaticText;
+            Region = new Region(Rectangle.Empty);
+        }
+        protected override void OnPaint(PaintEventArgs e) { }
+        protected override void OnPaintBackground(PaintEventArgs pevent) { }
+    }
+
+    private void SyncTileProxies()
+    {
+        var n = _cores.Length;
+        if (_tileProxies.Length != n)
+        {
+            foreach (var old in _tileProxies) { Controls.Remove(old); old.Dispose(); }
+            _tileProxies = new CoreTileProxy[n];
+            for (var i = 0; i < n; i++)
+            {
+                var proxy = new CoreTileProxy();
+                Controls.Add(proxy);
+                _tileProxies[i] = proxy;
+            }
+        }
+        for (var i = 0; i < n; i++)
+        {
+            var p = _tileProxies[i];
+            var core = _cores[i];
+            var pct = (int)Math.Round(double.IsNaN(core.Percent) ? 0 : Math.Clamp(core.Percent, 0, 100), MidpointRounding.AwayFromZero);
+            var name = "CPU " + (i + 1).ToString(CultureInfo.InvariantCulture) + ", " + pct.ToString(CultureInfo.InvariantCulture) + "%";
+            if (p.AccessibleName != name) p.AccessibleName = name;
+            if (p.Text != name) p.Text = name;
+            p.AccessibleDescription = "Logical processor " + (i + 1).ToString(CultureInfo.InvariantCulture) + " current load.";
+            var b = TileBoundsFor(i);
+            if (p.Bounds != b) p.Bounds = b;
+        }
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
@@ -658,6 +750,7 @@ internal sealed class SystemCoreGrid : SystemLiveControl
         if (palette is null) { g.Clear(BackColor); return; }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        if (string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal)) LogTileLayoutForTest();
         // Per-frame motion repaints only the invalidated 12 px spark strips (a partial clip), not every tile.
         var partial = _partialSpark;
         _partialSpark = false;
@@ -692,9 +785,7 @@ internal sealed class SystemCoreGrid : SystemLiveControl
         for (var i = 0; i < _cores.Length; i++)
         {
             var c = _cores[i];
-            var col = i % cols;
-            var row = i / cols;
-            var rect = new RectangleF(col * (tileW + gap), row * (TileHeight + gap), tileW, TileHeight);
+            var rect = TileRectFor(i);
             DrawTile(g, palette, rect, c, i < _sparks.Length ? _sparks[i] : null);
         }
     }

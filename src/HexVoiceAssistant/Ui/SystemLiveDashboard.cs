@@ -185,3 +185,34 @@ internal sealed class SystemKpiRow : Panel
         }
     }
 }
+
+/// <summary>
+/// 0.36: the two System view plans as data, so unit tests can assert that Basic really is the small essentials-only
+/// set (Live overview + CPU total + System specs — all full width) and that Detailed keeps every card.
+/// </summary>
+internal static class SystemViewLayoutPlan
+{
+    public const string BasicHint = "Basic view — the essentials at a glance. Switch to Detailed for per-core CPU, processes, storage, GPU & disk, timers and quick actions.";
+
+    public static readonly (string Name, int Wide, int Medium)[] Basic =
+    {
+        ("Live overview", 12, 6),
+        ("CPU", 12, 6),
+        ("System specs", 12, 6),
+    };
+
+    public static readonly (string Name, int Wide, int Medium)[] Detailed =
+    {
+        ("Live overview", 12, 6),
+        ("CPU", 12, 6),
+        ("Memory", 4, 2),
+        ("GPU", 4, 2),
+        ("Disk", 4, 2),
+        ("Processes", 8, 4),
+        ("Storage", 4, 2),
+        ("GPU details", 4, 2),
+        ("Timers", 4, 2),
+        ("Quick actions", 4, 2),
+        ("System specs", 12, 6),
+    };
+}

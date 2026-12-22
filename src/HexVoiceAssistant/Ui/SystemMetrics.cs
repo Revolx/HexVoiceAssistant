@@ -277,6 +277,22 @@ public static class SystemMetrics
         return parts.Count == 0 ? "CPU details unavailable" : string.Join(", ", parts);
     }
 
+    /// <summary>
+    /// Compact CPU hardware line for the CPU card header (0.36):
+    /// "11th Gen Intel Core i7-11700K · 8 cores · 16 logical processors · 3.60 GHz base" — missing parts omitted,
+    /// "CPU details unavailable" when nothing is known.
+    /// </summary>
+    public static string FormatCpuHardwareLine(string? cpuName, int cores, int threads, int baseMhz)
+    {
+        var parts = new List<string>();
+        var name = ShortCpuName(cpuName);
+        if (!string.IsNullOrEmpty(name) && !name.Equals("CPU", StringComparison.Ordinal)) parts.Add(name);
+        if (cores > 0) parts.Add(cores == 1 ? "1 core" : cores.ToString(CultureInfo.InvariantCulture) + " cores");
+        if (threads > 0) parts.Add(threads == 1 ? "1 logical processor" : threads.ToString(CultureInfo.InvariantCulture) + " logical processors");
+        if (baseMhz > 0) parts.Add((baseMhz / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " GHz base");
+        return parts.Count == 0 ? "CPU details unavailable" : string.Join(" · ", parts);
+    }
+
     /// <summary>"Micro-Star International Co., Ltd. · MPG Z590 GAMING EDGE WIFI (MS-7D07)" - missing parts omitted.</summary>
     public static string FormatBoard(string? manufacturer, string? product)
     {
