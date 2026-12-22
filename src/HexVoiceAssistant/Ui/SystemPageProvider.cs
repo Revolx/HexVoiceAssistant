@@ -73,7 +73,11 @@ public sealed record SystemPageSnapshot(
     bool CoreUsageAvailable = true,
     int ProcessThreadCount = 0,
     double ProcessTotalCpuPercent = 0,
-    long ProcessTotalMemoryBytes = 0);
+    long ProcessTotalMemoryBytes = 0,
+    // 0.35: System specs dialog driver/BIOS details read from registry (Display class drivers + CPU microcode).
+    // Null means not captured; defaults keep older construction sites (tests) compiling.
+    IReadOnlyList<GpuDriverSnapshot>? GpuDrivers = null,
+    CpuMicrocodeSnapshot? CpuMicrocode = null);
 
 /// <summary>
 /// The System page's read-only data provider (unique to the System page; voice/PC info readouts elsewhere use their own provider).
@@ -102,6 +106,7 @@ public static class SystemPageProvider
     {
         AboutCache.Invalidate();
         GpuRegistryCache.Invalidate();
+        SystemHardwareDetails.Invalidate();
         lock (DrivesGate) { _drivesCache = null; _drivesCacheTicks = 0; }
         lock (BrightnessGate) { _brightnessReadTicks = 0; }
         lock (SnapshotGate) { _lastSnapshot = null; _lastSnapshotTicks = 0; }
@@ -151,6 +156,7 @@ public static class SystemPageProvider
         var disk = ReadDiskActivity();
         var processes = ReadProcessesCached(force || forceProcessRefresh);
         var about = ReadAboutCached(forceAll);
+        var hardware = SystemHardwareDetails.Capture();
         var snapshot = new SystemPageSnapshot(
             CapturedAtLocal: now,
             Uptime: TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64)),
@@ -198,7 +204,9 @@ public static class SystemPageProvider
             CoreUsageAvailable: cores.Available,
             ProcessThreadCount: processes.ThreadCount,
             ProcessTotalCpuPercent: processes.TotalCpuPercent,
-            ProcessTotalMemoryBytes: processes.TotalMemoryBytes);
+            ProcessTotalMemoryBytes: processes.TotalMemoryBytes,
+            GpuDrivers: hardware.GpuDrivers,
+            CpuMicrocode: hardware.CpuMicrocode);
         lock (SnapshotGate)
         {
             _lastSnapshot = snapshot;
