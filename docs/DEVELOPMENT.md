@@ -1,6 +1,6 @@
 # Development
 
-This guide is for contributors building Hex Voice Assistant from source. The current release is **0.33.0**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
+This guide is for contributors building Hex Voice Assistant from source. The current release is **0.34.0**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
 
 ## Prerequisites
 

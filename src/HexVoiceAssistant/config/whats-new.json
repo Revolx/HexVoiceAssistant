@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.34.0",
+      "title": "Live System dashboard: per-core CPU, 2 Hz graphs, reordered, specs behind a button",
+      "changes": [
+        "System page redesigned: live dashboard first",
+        "New: per-core CPU tiles and 2 Hz graphs",
+        "Faster, richer Processes tab",
+        "System specs now behind a button",
+        "Bug fixes and polish"
+      ]
+    },
+    {
       "version": "0.33.0",
       "title": "Task Manager actions, voice info, screenshot settings and polish",
       "changes": [

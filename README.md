@@ -9,7 +9,7 @@ and the app turns what you said into an approved action — a built-in command, 
 Optional **Hands-free** mode listens for a wake phrase instead. Push-to-talk is the default; hands-free is strictly opt-in.
 It ships as one self-contained WinForms EXE, with no separate .NET runtime or installer package. Release notes and the full version-by-version changelog are kept in the docs: [Changelog and release notes](docs/UPDATES.md#whats-new-and-changelog).
 
-**Current version:** **0.33.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.34.0** · [Download the latest release](https://github.com/Revolx/HexVoiceAssistant/releases) · [What's new](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![Hex Voice Assistant main window in the Dark theme](docs/images/main-window.png)
 
@@ -37,20 +37,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 - **More system tools by voice.** Open **Windows settings pages** (Bluetooth, Wi-Fi/network, display, sound, Windows Update, startup apps, notifications, power and sleep, storage, keyboard, mouse, installed apps, date and time, language, taskbar, privacy) and **common folders/tools** (Documents, Pictures, Videos, Music, Desktop, home folder, Recycle Bin, Control Panel, Device Manager, Services, Disk Management, Event Viewer). **Empty Recycle Bin**, **Hibernate**, **Shut down in 30 minutes** and **Restart in 1 hour** (10 seconds–24 hours) always ask for confirmation first; **Cancel shutdown** stops a scheduled countdown. **Turn off the screen** turns monitors off until any key or mouse click. Also **Open Windows Terminal / PowerShell / Command Prompt / Notepad / Calculator / Paint / Task Scheduler / Resource Monitor / Computer Management / Performance Monitor / System Information / Disk Cleanup**, and extra settings pages (default apps, camera, microphone/location privacy, VPN, proxy, advanced network, recovery, optional features, multitasking, clipboard, developers, sign-in options, accessibility, lock screen, personalization). Also ask **What CPU do I have?**, **CPU usage**, **What version of Windows?**, **What's my computer name?**, **How much disk space is left on D:?** or **What's my screen resolution?**. Ask **What time is it?**, **What is the date?**, **How much disk space is left?**, **How much memory is free?**, **What is my IP address?**, **How long has my PC been running?**, **Battery level**, or **System status** for a local readout.
 - **System dashboard by voice (0.33.0).** Ask **What's my GPU?**, **GPU usage**, **How much VRAM is in use?**, **What's using my CPU?**, **What's using my memory?**, **How many processes are running?**, **List my drives**, **How much RAM do I have?** or **What's my motherboard?** — answered locally from the same readings as the System page, in the tray notification and Home history; only the kind is logged. Existing **CPU usage**, **What CPU do I have?**, **RAM usage**, **disk space** and timer readouts keep their old wording.
-- **Timers and a live System page.** Say **Set a timer for 5 minutes** (or 30 seconds, 1 hour 30 minutes), **Timer status**, **Cancel timer**. When it ends, a sound plays and a **Timer finished** entry is added to Home history; timers are session-only and can run while the assistant is stopped. The **System** page is now a detailed live dashboard: 60-second themed graphs for **CPU, memory, GPU and disk activity**, **all drives** with free/total/percent and usage bars, a **GPU** card (names, drivers, VRAM in use, live utilization), an actionable Task Manager-style **Processes** card (search by name or PID; top 12 by CPU or memory; **End task** with a danger confirmation and system-process guards; refreshed every 2 s while visible), and a richer **About this PC** (Windows edition/build, CPU cores/threads/clock, RAM, GPU/driver, motherboard, BIOS). It still shows the time/date, uptime, network address, battery, Brightness, **Timers** (with **Cancel timer**) and **Quick actions** (**Take a screenshot**, **Lock PC**, **Windows settings**, **Task Manager**, **Open logs**) — refreshed live while visible, with **Refresh now**.
-
-
-### A look at the app
-
-| Hands-free | Commands |
-| --- | --- |
-| ![Hands-free page (0.32): mode, wake/stop phrases, privacy and the pointer to Settings](docs/images/hands-free.png) | ![Commands page with command rows and Add command / Restore defaults](docs/images/commands-page.png) |
-| ![Add command editor with app categories, compact view and installed app search](docs/images/command-editor.png) | ![What's new summary inside the version card, including skipped versions](docs/images/updates-whats-new.png) |
-
-![Appearance page showing the seven-theme gallery](docs/images/themes.png)
-
-## Requirements
-
+- **Timers and a live System page (0.34.0 redesign).** Say **Set a timer for 5 minutes** (or 30 seconds, 1 hour 30 minutes), **Timer status**, **Cancel timer**. The **System** page is now a live performance dashboard, critical readings first: a **Live overview** hero with large **CPU / Memory / GPU / Disk** KPI tiles (refreshed at 2 Hz, 0.5 s) plus clock, uptime, network, battery, Brightness, a **LIVE · 0.5 s** badge and **Refresh now**; a **CPU hero** with a 60-second total graph and a **per-logical-processor heat grid** (16 tiles with mini histories, amber/red heat) and average/min/max summary; **Memory, GPU and Disk** live cards with ring gauges, big values and graphs (60 s at 2 Hz); a faster **Processes** card (summary strip with process/thread counts, CPU and memory; 1-second refresh; search by name or PID; By CPU / By memory; inline CPU bars; **End task** with danger confirmation and system/own guards); **Storage** (all drives with usage bars); **GPU details**; **Timers** (**Cancel timer**); **Quick actions** (**Take a screenshot**, **Lock PC**, **Windows settings**, **Task Manager**, **Open logs**); and a compact **System specs** summary whose **View system specs** button opens a read-only dialog with Windows/edition/build, CPU cores/threads/base, RAM, GPU adapters/drivers/VRAM, storage summary, motherboard, BIOS and more (Copy details / Close). Layout spreads into a 12-column dashboard at 1920 (KPI hero → CPU/cores → Memory | GPU | Disk → Processes | Storage → GPU details | Timers | Quick actions → specs), 6-column medium and one critical-first column at 980/1080. Sampling and graphs pause when the page is hidden/minimized. Earlier About-wall content moved into the specs dialog.
 - Windows 10 or 11, x64.
 - [Hex](https://anoma.ly/hex) installed, signed in, and working with your microphone. Hex's CLI must be at %APPDATA%\hex\bin\hex.com
   or available on PATH as hex.com or hex.exe.
@@ -60,7 +47,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.33.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
+1. Download **HexVoiceAssistant-0.34.0.exe** (or **HexVoiceAssistant.exe**) from the [Releases page](https://github.com/Revolx/HexVoiceAssistant/releases);
    each release also includes SHA256SUMS.txt and LICENSE. Or [build it yourself](docs/DEVELOPMENT.md#build-test-and-publish).
 2. Run the EXE and accept the license. On first run, keep the default folder (%LOCALAPPDATA%\Programs\HexVoiceAssistant) or choose a dedicated custom folder.
    The app installs per-user, creates Desktop and Start Menu shortcuts plus an Installed apps entry, then opens the installed copy.
@@ -69,7 +56,7 @@ It ships as one self-contained WinForms EXE, with no separate .NET runtime or in
 4. Keep the app current from **Updates → Check for updates**. You can also enable **Check for updates when this app opens** so verified updates download in the background
    and install when you fully exit, or use **Restart to update** to apply one immediately.
 
-> **SmartScreen:** v0.33.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
+> **SmartScreen:** v0.34.0 is unsigned, so a manual download can show **Windows protected your PC / Unknown publisher** — including the versioned copy.
 > Verify the file's SHA-256 against SHA256SUMS.txt, then choose **More info → Run anyway**. In-app updates avoid the browser prompt; the real fix is trusted code signing.
 > See [Code signing and SmartScreen](docs/CODE_SIGNING.md) and [Troubleshooting](docs/TROUBLESHOOTING.md#windows-smartscreen-says-windows-protected-your-pc).
 
