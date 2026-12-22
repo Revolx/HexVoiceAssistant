@@ -310,13 +310,18 @@ public static class SystemMetrics
     /// <summary>Working set in the same binary units as the rest of the page ("512 MB").</summary>
     public static string FormatProcessMemory(long workingSetBytes) => FormatBytes(Math.Max(0, workingSetBytes));
 
-    /// <summary>"avg 15% · min 4% · max 38% · last 23 s" for a rolling graph history; "Collecting samples..." when empty.</summary>
-    public static string FormatHistorySummary(SystemHistory? history, string unit = "%")
+    /// <summary>
+    /// "avg 15% · min 4% · max 38% · last 23 s" for a rolling graph history; "Collecting samples..." when empty.
+    /// <paramref name="secondsPerSample"/> defaults to 1 (1 Hz); the 2 Hz dashboard passes 0.5 so 120 samples still
+    /// read "last 60 s".
+    /// </summary>
+    public static string FormatHistorySummary(SystemHistory? history, string unit = "%", double secondsPerSample = 1)
     {
         if (history is null || history.Count == 0) return "Collecting samples...";
         var inv = CultureInfo.InvariantCulture;
+        var seconds = Math.Max(1, (int)Math.Round(history.Count * secondsPerSample, MidpointRounding.AwayFromZero));
         return "avg " + history.Average.ToString("0.#", inv) + unit + " · min " + history.Min.ToString("0.#", inv) + unit +
-               " · max " + history.Max.ToString("0.#", inv) + unit + " · last " + history.Count.ToString(inv) + " s";
+               " · max " + history.Max.ToString("0.#", inv) + unit + " · last " + seconds.ToString(inv) + " s";
     }
 
     /// <summary>"12 drives · 1.4 TB free of 15.2 TB total" (or "No ready drives found").</summary>
@@ -489,6 +494,105 @@ public static class SystemMetrics
         catch (InvalidOperationException) { return ProcessEndAttempt.Failed("already_exited"); }
         catch { return ProcessEndAttempt.Failed("kill_failed"); }
         return new ProcessEndAttempt(true, false, null, FormatProcessEndedLog(expectedName, pid));
+    }
+
+    // ----- 0.34: per-core CPU helpers, KPI status, process summary, specs summary -------------------------------
+
+    /// <summary>
+    /// One logical processor's busy percentage from Idle/Kernel/User deltas. Kernel includes idle, so
+    /// busy = kernel + user - idle (same formula as the aggregate CPU graph); negative deltas (counter reset) -> 0;
+    /// clamped 0..100 and rounded half away from zero.
+    /// </summary>
+    public static int CoreUsageFromDeltas(long idleDelta, long kernelDelta, long userDelta)
+    {
+        if (idleDelta < 0 || kernelDelta < 0 || userDelta < 0) return 0;
+        var total = kernelDelta + userDelta;
+        if (total <= 0) return 0;
+        var busy = total - idleDelta;
+        return (int)Math.Round(Math.Clamp(busy * 100.0 / total, 0.0, 100.0), MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>Average across per-core readings (0..100, rounded), or null when there are none.</summary>
+    public static int? CoreAverage(IReadOnlyList<int>? cores)
+    {
+        if (cores is null || cores.Count == 0) return null;
+        double sum = 0;
+        foreach (var c in cores) sum += Math.Clamp(c, 0, 100);
+        return (int)Math.Round(sum / cores.Count, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>"16 logical processors · avg 12% · min 4% · max 38%", or "Per-core usage unavailable".</summary>
+    public static string FormatCoreSummary(IReadOnlyList<int>? cores)
+    {
+        if (cores is null || cores.Count == 0) return "Per-core usage unavailable";
+        int min = 100, max = 0;
+        double sum = 0;
+        foreach (var raw in cores)
+        {
+            var c = Math.Clamp(raw, 0, 100);
+            if (c < min) min = c;
+            if (c > max) max = c;
+            sum += c;
+        }
+        var inv = CultureInfo.InvariantCulture;
+        return cores.Count.ToString(inv) + (cores.Count == 1 ? " logical processor" : " logical processors") +
+               " · avg " + (sum / cores.Count).ToString("0.#", inv) + "% · min " + min.ToString(inv) + "% · max " + max.ToString(inv) + "%";
+    }
+
+    /// <summary>Heat bucket for a per-core tile: 0 calm, 1 warm, 2 hot (negative clamps to 0).</summary>
+    public static int CoreHeatLevel(int percent) => percent < 40 ? 0 : (percent < 75 ? 1 : 2);
+
+    /// <summary>KPI status chip: "Normal" below 75%, "High" at/above; "Measuring..." / "Unavailable" otherwise.</summary>
+    public static string UsageStatus(int? percent, bool available = true)
+    {
+        if (!available) return "Unavailable";
+        if (percent is null) return "Measuring...";
+        // Same 65/85 bands as the KPI tile tone, core heat grid and ring gauge, so a "High" chip always has the
+        // warning/danger colour (and a "Normal" chip the accent/normal colour).
+        return percent.Value >= 65 ? "High" : "Normal";
+    }
+
+    /// <summary>Process summary strip: "190 processes · 2,345 threads · 23.4% CPU · 12.4 GB memory".</summary>
+    public static string FormatProcessSummary(int processCount, int threadCount, double totalCpuPercent, long totalMemoryBytes)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        var cpu = double.IsNaN(totalCpuPercent) || totalCpuPercent < 0 ? 0 : Math.Min(100.0, totalCpuPercent);
+        return Math.Max(0, processCount).ToString("N0", inv) + " processes · " + Math.Max(0, threadCount).ToString("N0", inv) + " threads · " +
+               cpu.ToString("0.0", inv) + "% CPU · " + FormatBytes(Math.Max(0, totalMemoryBytes)) + " memory";
+    }
+
+    /// <summary>Short processor name for the specs summary: drops "(R)"/"(TM)", "CPU" and the "@ 3.60GHz" suffix.</summary>
+    public static string ShortCpuName(string? cpuName)
+    {
+        var raw = (cpuName ?? string.Empty).Replace("(R)", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("(TM)", string.Empty, StringComparison.OrdinalIgnoreCase);
+        raw = raw.Replace(" CPU", string.Empty, StringComparison.OrdinalIgnoreCase);
+        var at = raw.IndexOf(" @ ", StringComparison.Ordinal);
+        if (at > 0) raw = raw[..at];
+        raw = string.Join(" ", raw.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return raw.Length == 0 ? "CPU" : raw;
+    }
+
+    /// <summary>Short OS line for the specs summary: "Windows 10 Pro 26H2 · build 26300.10251" -> "Windows 10 Pro 26H2".</summary>
+    public static string ShortWindowsEdition(string? edition)
+    {
+        var raw = (edition ?? string.Empty).Trim();
+        var cut = raw.IndexOf(" · build", StringComparison.OrdinalIgnoreCase);
+        if (cut > 0) raw = raw[..cut].Trim();
+        return raw.Length == 0 ? "Windows" : raw;
+    }
+
+    /// <summary>Compact specs line: "Windows 10 Pro 26H2 · 11th Gen Intel Core i7-11700K · 31.8 GB RAM · NVIDIA GeForce RTX 3080 Ti".</summary>
+    public static string FormatSpecsSummary(string? windowsEdition, string? cpuName, long memoryTotalBytes, IReadOnlyList<GpuSnapshot>? gpus)
+    {
+        var parts = new List<string> { ShortWindowsEdition(windowsEdition), ShortCpuName(cpuName) };
+        if (memoryTotalBytes > 0) parts.Add(FormatBytes(memoryTotalBytes) + " RAM");
+        if (gpus is { Count: > 0 })
+        {
+            foreach (var gpu in gpus)
+                if (!string.IsNullOrWhiteSpace(gpu.Name)) { parts.Add(gpu.Name.Trim()); break; }
+        }
+        return string.Join(" · ", parts);
     }
 
     /// <summary>Per-process CPU share from a TotalProcessorTime delta: delta / elapsed / cores * 100, clamped 0..100.</summary>

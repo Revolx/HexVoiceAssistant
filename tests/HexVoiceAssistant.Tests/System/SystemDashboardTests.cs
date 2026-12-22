@@ -509,4 +509,167 @@ public class SystemDashboardTests
         var unavailable = snapshot with { DiskActivityAvailable = false };
         Assert.Equal("Disk activity unavailable", SystemMetrics.FormatDiskActivity(unavailable.DiskActivityPercent, unavailable.DiskActivityAvailable));
     }
+
+    // ----- 0.34: per-core CPU helpers, KPI status, process summary, specs summary, 2 Hz summaries -----
+
+    [Theory]
+    [InlineData(88, 100, 0, 12)]      // kernel includes idle: (100-88)/100 = 12%
+    [InlineData(0, 50, 50, 100)]      // all busy
+    [InlineData(100, 100, 0, 0)]      // all idle
+    [InlineData(10, 12, 8, 50)]       // total 20, busy 10
+    [InlineData(175, 200, 0, 13)]     // 12.5% -> 13
+    [InlineData(2, 3, 0, 33)]         // 33.33% -> 33
+    [InlineData(1, 3, 0, 67)]         // 66.67% -> 67
+    public void CoreUsageFromDeltas_UsesSameBusyFormulaAsAggregate_AndRounds(long idle, long kernel, long user, int expected)
+    {
+        Assert.Equal(expected, SystemMetrics.CoreUsageFromDeltas(idle, kernel, user));
+    }
+
+    [Fact]
+    public void CoreUsageFromDeltas_NegativeOrEmptyDeltasAreZero()
+    {
+        Assert.Equal(0, SystemMetrics.CoreUsageFromDeltas(-1, 100, 0));
+        Assert.Equal(0, SystemMetrics.CoreUsageFromDeltas(10, -2, 0));
+        Assert.Equal(0, SystemMetrics.CoreUsageFromDeltas(10, 100, -1));
+        Assert.Equal(0, SystemMetrics.CoreUsageFromDeltas(0, 0, 0));
+    }
+
+    [Fact]
+    public void CoreAverage_AveragesClampedReadingsOrReturnsNull()
+    {
+        Assert.Null(SystemMetrics.CoreAverage(null));
+        Assert.Null(SystemMetrics.CoreAverage(Array.Empty<int>()));
+        Assert.Equal(20, SystemMetrics.CoreAverage(new[] { 10, 20, 30 }));
+        Assert.Equal(10, SystemMetrics.CoreAverage(new[] { 10, 10, 11 }));
+        Assert.Equal(50, SystemMetrics.CoreAverage(new[] { 150, -5 })); // 100 + 0 -> 50
+    }
+
+    [Fact]
+    public void FormatCoreSummary_ShowsCountAverageMinAndMax_OrUnavailable()
+    {
+        Assert.Equal("Per-core usage unavailable", SystemMetrics.FormatCoreSummary(null));
+        Assert.Equal("Per-core usage unavailable", SystemMetrics.FormatCoreSummary(Array.Empty<int>()));
+        var sixteen = new int[16];
+        for (var i = 0; i < 16; i++) sixteen[i] = i * 6; // 0..90 -> avg 45
+        Assert.Equal("16 logical processors · avg 45% · min 0% · max 90%", SystemMetrics.FormatCoreSummary(sixteen));
+        Assert.Equal("3 logical processors · avg 20% · min 10% · max 30%", SystemMetrics.FormatCoreSummary(new[] { 10, 20, 30 }));
+        Assert.Equal("1 logical processor · avg 42% · min 42% · max 42%", SystemMetrics.FormatCoreSummary(new[] { 42 }));
+        Assert.Equal("2 logical processors · avg 10.5% · min 10% · max 11%", SystemMetrics.FormatCoreSummary(new[] { 10, 11 }));
+    }
+
+    [Theory]
+    [InlineData(-5, 0)]
+    [InlineData(0, 0)]
+    [InlineData(39, 0)]
+    [InlineData(40, 1)]
+    [InlineData(74, 1)]
+    [InlineData(75, 2)]
+    [InlineData(100, 2)]
+    public void CoreHeatLevel_UsesCalmWarmHotBands(int percent, int expected)
+    {
+        Assert.Equal(expected, SystemMetrics.CoreHeatLevel(percent));
+    }
+
+    [Fact]
+    public void UsageStatus_IsNormalBelow65_HighAtOrAbove_OrMeasuringUnavailable()
+    {
+        Assert.Equal("Measuring...", SystemMetrics.UsageStatus(null));
+        Assert.Equal("Unavailable", SystemMetrics.UsageStatus(null, available: false));
+        Assert.Equal("Unavailable", SystemMetrics.UsageStatus(99, available: false));
+        Assert.Equal("Normal", SystemMetrics.UsageStatus(0));
+        Assert.Equal("Normal", SystemMetrics.UsageStatus(64));
+        Assert.Equal("High", SystemMetrics.UsageStatus(65));
+        Assert.Equal("High", SystemMetrics.UsageStatus(100));
+    }
+
+    [Fact]
+    public void FormatProcessSummary_ShowsCountsThreadsCpuAndMemory()
+    {
+        var text = SystemMetrics.FormatProcessSummary(190, 2345, 23.44, 12 * 1024L * 1024 * 1024 + 400L * 1024 * 1024);
+        Assert.Equal("190 processes · 2,345 threads · 23.4% CPU · 12.4 GB memory", text);
+        var clamped = SystemMetrics.FormatProcessSummary(-1, -5, 120, -1);
+        Assert.Equal("0 processes · 0 threads · 100.0% CPU · 0 B memory", clamped);
+        Assert.Equal("5 processes · 10 threads · 0.0% CPU · 1 GB memory", SystemMetrics.FormatProcessSummary(5, 10, double.NaN, 1024L * 1024 * 1024));
+    }
+
+    [Fact]
+    public void ShortCpuName_AndShortWindowsEdition_AreCompactForSpecsSummary()
+    {
+        Assert.Equal("11th Gen Intel Core i7-11700K", SystemMetrics.ShortCpuName("11th Gen Intel(R) Core(TM) i7-11700K @ 3.60GHz"));
+        Assert.Equal("AMD Ryzen 7 5800X 8-Core Processor", SystemMetrics.ShortCpuName("AMD Ryzen 7 5800X 8-Core Processor"));
+        Assert.Equal("CPU", SystemMetrics.ShortCpuName("  "));
+        Assert.Equal("Windows 10 Pro 26H2", SystemMetrics.ShortWindowsEdition("Windows 10 Pro 26H2 · build 26300.10251"));
+        Assert.Equal("Windows 11 Pro", SystemMetrics.ShortWindowsEdition("Windows 11 Pro"));
+        Assert.Equal("Windows", SystemMetrics.ShortWindowsEdition(null));
+    }
+
+    [Fact]
+    public void FormatSpecsSummary_JoinsOsCpuRamAndPrimaryGpu_OmittingUnknownParts()
+    {
+        var gpus = new[]
+        {
+            new GpuSnapshot("NVIDIA GeForce RTX 3080 Ti", "32.0.16.1714", 12 * GiB),
+            new GpuSnapshot("Intel(R) UHD Graphics 750", "32.0.101.7088", 0),
+        };
+        Assert.Equal("Windows 10 Pro 26H2 · 11th Gen Intel Core i7-11700K · 31.8 GB RAM · NVIDIA GeForce RTX 3080 Ti",
+            SystemMetrics.FormatSpecsSummary("Windows 10 Pro 26H2 · build 26300.10251", "11th Gen Intel(R) Core(TM) i7-11700K @ 3.60GHz", (long)(31.8 * GiB), gpus));
+        Assert.Equal("Windows 11 Pro · Intel Core i5", SystemMetrics.FormatSpecsSummary("Windows 11 Pro", "Intel Core i5", 0, null));
+        Assert.Equal("Windows · CPU · 16 GB RAM", SystemMetrics.FormatSpecsSummary(null, null, 16 * GiB, Array.Empty<GpuSnapshot>()));
+    }
+
+    [Fact]
+    public void FormatHistorySummary_At2Hz_ReportsSecondsFromHalfSecondSamples()
+    {
+        var history = new SystemHistory(120);
+        for (var i = 0; i < 120; i++) history.Add(i % 100);
+        var summary = SystemMetrics.FormatHistorySummary(history, "%", 0.5);
+        Assert.EndsWith("last 60 s", summary);
+        var shortHistory = new SystemHistory(120);
+        shortHistory.Add(10); shortHistory.Add(20); shortHistory.Add(30); shortHistory.Add(40);
+        Assert.Equal("avg 25% · min 10% · max 40% · last 2 s", SystemMetrics.FormatHistorySummary(shortHistory, "%", 0.5));
+        // Default remains 1 Hz for older callers/tests.
+        Assert.EndsWith("last 4 s", SystemMetrics.FormatHistorySummary(shortHistory));
+    }
+
+    [Fact]
+    public void ProcessSnapshot_ThreadCountDefaultsToZero_AndIsCarriedByFiltering()
+    {
+        var noThreads = new ProcessSnapshot("legacy", 10, 1, 1024);
+        Assert.Equal(0, noThreads.ThreadCount);
+        var withThreads = new ProcessSnapshot("browser", 20, 2, 4096, 37);
+        Assert.Equal(37, withThreads.ThreadCount);
+        var all = new[] { noThreads, withThreads };
+        Assert.Same(withThreads, SystemMetrics.FilterProcesses(all, "browser").Single());
+        Assert.Equal(37, SystemMetrics.SelectTopProcesses(all, null, byMemory: true, take: 2)[0].ThreadCount);
+    }
+
+    [Fact]
+    public void Snapshot_034FieldsDefaultAndAcceptInjectedCoresAndProcessTotals()
+    {
+        var snapshot = new SystemPageSnapshot(
+            CapturedAtLocal: new DateTimeOffset(2026, 12, 21, 20, 30, 0, TimeSpan.FromHours(13)),
+            Uptime: TimeSpan.FromHours(4), MemoryUsedBytes: 14 * GiB, MemoryTotalBytes: 32 * GiB,
+            DriveName: "C:", DriveReady: true, DriveFreeBytes: 45 * GiB, DriveTotalBytes: 464 * GiB,
+            IPv4Addresses: Array.Empty<string>(), BatteryPresent: false, BatteryPercent: null, BatteryOnAc: false,
+            ComputerName: "DESKTOP-TEST", OperatingSystem: "Windows", Architecture: "X64", RuntimeVersion: ".NET 8.0",
+            AppVersion: "0.34.0", MonitorCount: 2, PrimaryDisplay: "2560 × 1440");
+        Assert.Null(snapshot.CoreUsagePercent);
+        Assert.True(snapshot.CoreUsageAvailable);
+        Assert.Equal(0, snapshot.ProcessThreadCount);
+        Assert.Equal(0, snapshot.ProcessTotalCpuPercent);
+        Assert.Equal(0, snapshot.ProcessTotalMemoryBytes);
+        var cores = Enumerable.Repeat(25, 16).ToList();
+        var full = snapshot with
+        {
+            CoreUsagePercent = cores, CoreUsageAvailable = true,
+            ProcessThreadCount = 4200, ProcessTotalCpuPercent = 21.5, ProcessTotalMemoryBytes = 21 * GiB,
+        };
+        Assert.Equal(16, full.CoreUsagePercent!.Count);
+        Assert.Equal(25, SystemMetrics.CoreAverage(full.CoreUsagePercent));
+        Assert.Equal("16 logical processors · avg 25% · min 25% · max 25%", SystemMetrics.FormatCoreSummary(full.CoreUsagePercent));
+        Assert.Equal(21.5, full.ProcessTotalCpuPercent);
+        Assert.Equal(4200, full.ProcessThreadCount);
+        var unavailable = snapshot with { CoreUsageAvailable = false };
+        Assert.False(unavailable.CoreUsageAvailable);
+    }
 }

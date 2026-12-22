@@ -39,7 +39,7 @@
     List harnesses and tiers, then exit.
 
 .PARAMETER TimeoutSeconds
-    Per-harness timeout (default 300). A timed-out harness is killed and fails.
+    Per-harness timeout (default 600; raised in 0.34 because system_page_run now has 187 checks and app priming adds time). A timed-out harness is killed and fails.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui/run.ps1
@@ -58,7 +58,7 @@ param(
     [switch]$BuildOnly,
     [switch]$List,
     [switch]$RenderShots,
-    [int]$TimeoutSeconds = 300
+    [int]$TimeoutSeconds = 600
 )
 
 $ErrorActionPreference = "Stop"
@@ -93,7 +93,7 @@ $catalog = @(
     [pscustomobject]@{ Name = "scrollbar_run"; Tier = "core"; Type = "ps1"; File = "scrollbar_run.ps1"; What = "Themed page / installed-apps scrollbars; inline Commands list" },
     [pscustomobject]@{ Name = "whats_new_run"; Tier = "core"; Type = "ps1"; File = "whats_new_run.ps1"; What = "What's new summaries after updates and for older LastRunVersion" },
     [pscustomobject]@{ Name = "quiet_polish_run"; Tier = "core"; Type = "ps1"; File = "quiet_polish_run.ps1"; What = "Loading view, quiet window properties, mic preload, Save phrases at 980/1080/1920" },
-    [pscustomobject]@{ Name = "system_page_run"; Tier = "core"; Type = "ps1"; File = "system_page_run.ps1"; What = "System (This PC) page: live clock/uptime/memory/disk/network/battery, About this PC, Refresh now, 1 s timer only while visible, 980/1080/1920 layout, Light theme" },
+    [pscustomobject]@{ Name = "system_page_run"; Tier = "core"; Type = "ps1"; File = "system_page_run.ps1"; What = "System dashboard 0.34 + add-ons: 2 Hz live overview, CPU hero/per-core grid, Memory/GPU/Disk, Processes (Threads, 1 s, search/sort/confirmed End), Windows-style Storage rows (Open button + OPEN_DRIVE_DRY_RUN), GPU details, Timers, Quick actions, specs dialog, prefilled first paint (no placeholders), persisted Detailed/Basic view, 980/1080/1600/1920 layouts, Light theme" },
     [pscustomobject]@{ Name = "system_process_dry_run"; Tier = "core"; Type = "ps1"; File = "system_process_dry_run.ps1"; What = "System Processes dry-run seam: search helper, End task logs PROCESS_END_DRY_RUN and never kills/confirms (helper stays alive)" },
 [pscustomobject]@{ Name = "resize_perf_run"; Tier = "core"; Type = "ps1"; File = "resize_perf_run.ps1"; What = "Smooth window resize/maximize: coalesced layout previews, deferred prelayout, final layout at 980/1080/1600/1920, scroll sanity" },
     [pscustomobject]@{ Name = "state_run"; Tier = "extended"; Type = "ps1"; File = "state_run.ps1"; What = "Assistant lifecycle against the fake API: stale consent, PTT, unavailable" },
@@ -152,7 +152,7 @@ if (($selectedInteractive.Count -gt 0) -and (-not $AllowVisible)) {
 }
 
 # Clear any stale HEXVOICE_* test overrides from the caller, except the UI runner knobs below.
-$staleVars = @("HEXVOICE_MIC_TEST_FAKE_SECONDS", "HEXVOICE_E2E_TIMING", "HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_DATA_ROOT", "HEXVOICE_INSTALL_ROOT", "HEXVOICE_DESKTOP_DIR", "HEXVOICE_STARTUP_DIR", "HEXVOICE_START_MENU_DIR", "HEXVOICE_UNINSTALL_REGISTRY_KEY", "HEXVOICE_START_MENU_SEARCH_DIRS", "HEXVOICE_APPS_FOLDER_ENTRIES", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_TICKS", "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN", "HEXVOICE_E2E_SCREENSHOT_DIR", "HEXVOICE_E2E_SHAREX_PATH", "HEXVOICE_E2E_MUTE_TIMER_SOUND", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_TEST_DEVICE", "HEXVOICE_MIC_LEVEL_FAKE", "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEX_E2E_CLI_LOG", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE")
+$staleVars = @("HEXVOICE_MIC_TEST_FAKE_SECONDS", "HEXVOICE_E2E_TIMING", "HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_DATA_ROOT", "HEXVOICE_INSTALL_ROOT", "HEXVOICE_DESKTOP_DIR", "HEXVOICE_STARTUP_DIR", "HEXVOICE_START_MENU_DIR", "HEXVOICE_UNINSTALL_REGISTRY_KEY", "HEXVOICE_START_MENU_SEARCH_DIRS", "HEXVOICE_APPS_FOLDER_ENTRIES", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_TICKS", "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN", "HEXVOICE_E2E_OPEN_DRIVE_DRY_RUN", "HEXVOICE_E2E_SCREENSHOT_DIR", "HEXVOICE_E2E_SHAREX_PATH", "HEXVOICE_E2E_MUTE_TIMER_SOUND", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_TEST_DEVICE", "HEXVOICE_MIC_LEVEL_FAKE", "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEX_E2E_CLI_LOG", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE")
 foreach ($name in $staleVars) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
 
 New-Item -ItemType Directory -Force -Path $work, $logDir, $runRoot, $shotDir, $objRoot | Out-Null

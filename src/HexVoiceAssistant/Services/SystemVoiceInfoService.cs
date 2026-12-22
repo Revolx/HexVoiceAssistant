@@ -43,6 +43,7 @@ public sealed class SystemVoiceInfoService
     };
 
     private readonly Func<SystemPageSnapshot> _capture;
+    private readonly Func<SystemPageSnapshot> _captureFresh;
     private readonly Func<SystemVoiceTopCpuSample> _topCpuSample;
     private readonly Func<IReadOnlyList<ProcessSnapshot>> _memoryFallback;
     private readonly Func<int> _liveProcessCount;
@@ -55,10 +56,14 @@ public sealed class SystemVoiceInfoService
         Func<IReadOnlyList<ProcessSnapshot>>? memoryFallback = null,
         Func<int>? liveProcessCount = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
-        string? ownProcessName = null)
+        string? ownProcessName = null,
+        Func<SystemPageSnapshot>? captureFresh = null)
     {
         _ownProcessName = string.IsNullOrWhiteSpace(ownProcessName) ? SafeOwnProcessName() : ownProcessName!.Trim();
-        _capture = capture ?? (() => SystemPageProvider.Capture());
+        // 0.34: reuse the System page's cached snapshot (prefill + 2 Hz timer) while it is fresh; only capture when
+        // no recent snapshot exists. Tests that inject a fake capture keep their retry behaviour via _captureFresh.
+        _capture = capture ?? (() => SystemPageProvider.GetOrCaptureSnapshot());
+        _captureFresh = captureFresh ?? capture ?? (() => SystemPageProvider.Capture());
         _topCpuSample = topCpuSample ?? (() => SampleTopCpu(CpuSampleWindow, _ownProcessName));
         _memoryFallback = memoryFallback ?? (() => SampleMemoryProcesses(_ownProcessName));
         _liveProcessCount = liveProcessCount ?? CountLiveProcesses;
@@ -113,13 +118,13 @@ public sealed class SystemVoiceInfoService
                 // The first PDH collect is only a baseline, so retry once after a short pause for a live sample.
                 await _delay(GpuRetryDelay, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                snapshot = _capture();
+                snapshot = _captureFresh();
             }
             else if (kind == SystemVoiceInfoKind.Vram && snapshot.GpuMemoryUsedBytes is null && snapshot.GpuMemoryAvailable)
             {
                 await _delay(GpuRetryDelay, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                snapshot = _capture();
+                snapshot = _captureFresh();
             }
 
             return kind switch
