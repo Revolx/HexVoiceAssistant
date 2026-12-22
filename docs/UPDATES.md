@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.33.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.34.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -96,7 +96,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.33.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.33.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.33.0.0** and ProductVersion **0.33.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.34.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.34.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.34.0.0** and ProductVersion **0.34.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -118,19 +118,19 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.33.0",
-  "title": "Task Manager actions, voice info, screenshot settings and polish",
+  "version": "0.34.0",
+  "title": "Live System dashboard: per-core CPU, 2 Hz graphs, reordered, specs behind a button",
   "changes": [
-    "Task Manager: search and end tasks",
-    "New: GPU, process and drive voice readouts",
-    "Screenshot settings and copy-to-clipboard choice",
-    "Disk activity graph and drive usage bars",
-    "Resize polish and bug fixes"
+    "System page redesigned: live dashboard first",
+    "New: per-core CPU tiles and 2 Hz graphs",
+    "Faster, richer Processes tab",
+    "System specs now behind a button",
+    "Bug fixes and polish"
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.33.0 release notes](#0330-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.34.0 release notes](#0340-release-notes).
 
 ### How the app decides what to show
 
@@ -153,7 +153,7 @@ The marker contains only version information. It is not a transcript or any othe
 
 ## 0.33.0 release notes
 
-**0.33.0 — current release**
+**0.33.0 — previous release**
 
 - **Processes: search + End task (0.33.0).** The System page **Processes** card is now actionable: a themed **Search processes** field filters **all readable live processes** by name or PID (e.g. `msedge`, `1234`, `pid:1234`) before the top-12 pick; meta reads `Top 12 of 187 matching processes …`, no-match message, clear button. Each row has an **End** button → danger confirmation *End `<name>` (PID `<pid>`)? Unsaved work may be lost.* (Cancel default / End task) → single `Process.Kill`, wait up to 3 s, reload, status *Ended …*, log `PROCESS_ENDED name=… pid=…`. Failures: `PROCESS_END_FAILED reason=access_denied|already_exited|stale|kill_failed|protected|own_app|system_pid` with readable status. Guards refuse own PID, PID 0/4, Idle/System/Registry/smss/csrss/wininit/services/lsass/winlogon/Memory Compression/Secure System and session-0 processes before any dialog. No tree kill, no undo, no elevation; guards are a safety net. Real harmless test: temp `ping.exe` copy (`HexVoiceProcTest.exe`) ended after confirmation and row removed (`PROCESS_ENDED name=HexVoiceProcTest pid=31600`); a second helper was left alive on Cancel; own-app guard refused with `PROCESS_END_FAILED reason=own_app`; dry-run seam `HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN=1` logs `PROCESS_END_DRY_RUN name=… pid=…` and kills nothing (new **`system_process_dry_run` 7 checks**). Search works on the ~2 s sample; ~190 readable processes; no command-line/user/status/window columns.
 - **Storage usage bars + Disk activity graph (0.33.0).** Every ready drive row now has a thin themed **usage bar** (accent; danger tone at ≥90%), accessible name e.g. *C: usage 92 percent*; still all 12 drives, system first, ~5 s cache; not clickable/no focus. **Performance** gains a 4th 60-second graph: **Disk activity (% active time)** from PDH `PhysicalDisk(_Total)\% Disk Time` (first **Measuring...**, clamped 0–100, **Disk activity unavailable** fallback, avg/min/max/last 60 s; no read/write split or per-disk graph). All four graphs follow Dark/Light/Custom themes; summaries/history pause off-page.
