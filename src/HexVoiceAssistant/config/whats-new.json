@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.37.0",
+      "title": "CPU cores above the fold, live CPU speed and a two-card Basic view",
+      "changes": [
+        "CPU cores now visible at 1080 without scrolling",
+        "Live CPU speed in the CPU card",
+        "Basic view: just overview and CPU graph",
+        "System specs button in the Basic hint",
+        "Bug fixes and polish"
+      ]
+    },
+    {
       "version": "0.36.0",
       "title": "All CPU cores visible, richer CPU card and a simpler Basic view",
       "changes": [
