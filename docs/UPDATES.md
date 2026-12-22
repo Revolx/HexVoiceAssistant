@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.35.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.36.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -96,7 +96,7 @@ Each release ships four assets:
 | SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
 | LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
 
-For v0.35.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.35.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.35.0.0** and ProductVersion **0.35.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.36.0 the assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.36.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.36.0.0** and ProductVersion **0.36.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -118,19 +118,19 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.35.0",
-  "title": "Smoother graphs, copyable specs, driver checks and polish",
+  "version": "0.36.0",
+  "title": "All CPU cores visible, richer CPU card and a simpler Basic view",
   "changes": [
-    "Smoother, fluid System graphs",
-    "System specs: copy rows, drivers & BIOS",
-    "Quick screenshot uses your chosen method",
-    "Full-screen repaint and built-in scaling fixes",
-    "Settings cleanup and ShareX download link"
+    "All 16 CPU cores now show in Detailed",
+    "CPU card: model, cores, clock and heat legend",
+    "Basic view is now just the essentials",
+    "Clearer view hint and layout polish",
+    "Bug fixes and polish"
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.35.0 release notes](#0350-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.36.0 release notes](#0360-release-notes).
 
 ### How the app decides what to show
 
@@ -151,9 +151,18 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.36.0 release notes
+
+**0.36.0 — current release**
+
+- **All 16 CPU cores now actually show (0.36.0).** Root cause: the System dashboard measures each card with `layout.GetPreferredSize()`, but a `TableLayoutPanel` measures non-AutoSize `Dock=Fill` children from their *current* Height. The per-core grid had previously been squeezed to **78 px** instead of **136 px** (two rows), so the CPU card measured ~363 px while its content needed ~430 px; it clipped after the first 8 tiles (CPU 1–8) and could squeeze the 60 s graph. Fix in `MeasureAutoFitCard`: for single-column card layouts also sum each row's real need (`max(child.Height, child.GetPreferredSize(columnWidth).Height) + margin`) and use the larger of TLP preferred and row sum. After fix at 1920: CPU card **450 px**, grid **1570×144 px**, rows at 23/44/…/136 — **CPU 1–16 all inside the card** (tile bounds 789–925 inside card 499–949); at 2560 tiles 795–931 inside 505–961. `SystemCoreGrid.WideMinWidth` 900 → **700**, so the **1080 window now also gets 8 columns × 2 rows** (tiles ~84 px wide; CPU label, %, sparkline readable) instead of 4×4, while 980 stays 4 columns × 4 rows; 1600/1920/2560 stay 8×2. All 16 tiles remain live at 2 Hz. Before evidence: `tests/ui/.work/shots/sysprobe-20261222-200045/sys-1920x1080.png`, `sys-2560x1440.png` (only CPU 1–8); after: `tests/ui/.work/shots/p2-20261222-201751/` (1920 detailed+basic, 2560). `SYSTEM_CORES_TILES` (test seam) logs grid/tile screen rects.
+- **CPU card shows more CPU things.** New hardware line above the graph: **`11th Gen Intel Core i7-11700K · 8 cores · 16 logical processors · 3.60 GHz base`** (`SystemMetrics.FormatCpuHardwareLine`). A heat **legend** now sits beside the per-core summary with accent/amber/danger dots: **calm <65% · warm 65–84% · hot ≥85%**. Keeps the 60 s total graph at full height, current value, avg/min/max, per-core summary and all 16 core tiles. No temperature/clock sensors are shown (no reliable local source); model/cores/base clock come from the existing snapshot.
+- **Basic view is now much simpler.** **Basic = exactly three full-width pieces:** **Live overview** (KPI tiles + LIVE badge + clock/status strip + Refresh now) → **CPU** (total 60 s graph + avg/min/max only; no per-core grid, summary or legend) → **System specs** summary row (one-line hardware summary + **View system specs**). Everything else is hidden in Basic: Memory card, Processes, Storage, GPU and Disk live cards, GPU details, Timers and Quick actions. A Basic-only hint banner above the hero reads: *“Basic view — the essentials at a glance. Switch to Detailed for per-core CPU, processes, storage, GPU & disk, timers and quick actions.”* (hidden in Detailed). Both views are now driven by testable `SystemViewLayoutPlan.Basic`/`Detailed` data (Basic: Live overview, CPU, System specs; Detailed: all 11 cards). The selector, `SystemViewMode` persistence, Detailed default and restart-restore are unchanged; switching re-lays out immediately. A running timer keeps counting; its countdown card is detailed-only (no timer chip in Basic). Basic fits ~one screen at 1080; Basic/Detailed screenshots refreshed at 1080/1920/2560.
+- **Tests/docs (0.36.0).** Unit **3394 → 3413** (+19); `system_page_run` **187 → 212** checks, all green on the merged tree; harness totals **25 harnesses, 1191 checks** (core 878 + extended 313). See [Testing](TESTING.md#coverage-notes) for details and the GitHub release notes for the release-EXE run. New unit coverage for all-16 layout/height/tile bounds, `WideMinWidth` 700 (8 cols at 1080, 4 at 980), CPU hardware line, legend, view plan and Basic hint; `system_page_run` updated: Basic shows overview + CPU total + specs and hides Memory/Processes/Storage/GPU/Disk/GPU details/Timers/Quick/per-core, Basic hint visible, Detailed restores all; all 16 core tile rectangles inside the CPU card at 1920/2560 (and 2 rows at 1080, 4 at 980); CPU hardware line/legend checks; 1920/2560 Detailed+Basic screenshots. Version/What's new/docs/screenshots updated (README ~1,100 words; links checked).
+- **Limits:** no CPU temperature, live clock speed, fan, voltage or per-core clock — only Windows-provided usage %, model, physical/logical counts and base clock; 16 logical processors is this PC (the UI adapts to the reported count); at 980×680 the 4×4 core grid needs scrolling; Basic deliberately hides processes/storage/etc. and a timer's countdown; Basic hint wraps to two lines at narrow widths; `WideMinWidth=700` gives ~84 px tiles at 1080 (CPU label + % + sparkline fit; no extra details); the clipped-grid bug was a layout-measure bug that also existed in 0.34/0.35; no other pages changed. All 0.35 limits remain (specs dialog first-open wait, no UIA ScrollPattern, WUA fake outcomes/no installs/BIOS flash, graph motion only big graphs+KPI sparklines, full-screen old geometry during layout, loading/prewarm, tick ~55 ms on this VM, earlier limits).
 ## 0.35.0 release notes
 
-**0.35.0 — current release**
+**0.35.0 — previous release**
 
 - **Smoother, fluid System graphs (0.35.0).** New `Ui/SystemMotion.cs`: one shared 30 fps scheduler (33 ms Timer, 320 ms visual ease between the 500 ms data samples) that runs only while easing controls are visible on screen and stops itself when the page is hidden/minimized or the last ease finishes. `SystemGraphControl` now draws smooth Catmull-Rom→Bezier curves, a **fractional sliding window** (old 120-sample frame → new frame, no hard jump), a rising newest point and a pulsing marker; KPI sparklines ease/slide too with partial-rectangle repaint. 16 per-core mini-sparklines and both ring gauges stay static (still refreshed at 2 Hz, smooth curves) to keep cost low. Data/accessible text/history counts stay immediate (motion is visual only); `HEXVOICE_E2E_MOTION=0` bypasses animation, `HEXVOICE_E2E_MOTION_TIMING=1` logs `MOTION_STATS` fps/frames. 14 new `SystemMotionTests`. Lab paint cost after trimming: graph mid-animation ~1.87 ms (was ~10.6 ms), KPI spark partial ~0.53 ms, grid full ~6.75 ms at 2 Hz — estimated ~9.6 ms per animated frame (~10–18% of one core worst case on this VM). A clean live FPS number could not be captured under the shared-desktop load (motion ON/OFF showed ~6% CPU delta; the System page itself was ~31% under that load); timer stops on Home/minimize (observed 0–1%). Core mini-charts/rings not animated; no data cadence change.
 - **Full-screen blank cells fixed; maximize/restore is atomic.** Reproduced on the 2560×1440 primary display with high-rate visible frames. Root cause: `WM_SIZE` did lay out synchronously, but Windows then painted child controls in many separate `WM_PAINT`s over ~150–350 ms — frames showed old-width content, then cards/graphs at new widths with blank dark cells and text arriving progressively (Home “Assistant stopped”, empty KPI/core tiles). Fix: around state-transition layout, freeze with `WM_SETREDRAW`, temporarily apply `WS_EX_COMPOSITED` + `FRAMECHANGED`, lay out, then invalidate, unfreeze and do one synchronous `RedrawWindow(INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW|FRAME)` + `Update`, then drop composited. After-fix capture: the window holds the old geometry for the whole layout, then the complete new frame lands (no half-painted/partial-cell frames). Also fixed a second blank cause: opening System >10 s after the last sample hit the stale-CPU-baseline branch and showed `Unavailable`/`Measuring…` for ~0.5 s; it now returns the last known reading for that tick (null only on the very first sample). **Residual:** the old geometry is still visible during the synchronous layout (Home ~140 ms, System ~530 ms, Commands ~330 ms under capture load), so this is a complete-frame swap, not an overlay/zero-frame transition; a 2560 capture confirmed partial-cell frames are gone, not a mathematically zero-intermediate timeline. Evidence: `tests/ui/.work/shots/fs-repro-*`, `sheet2-home-comp2-final.jpg`, before `sheet-home-max.jpg`/`sheet-system-max.jpg`.
