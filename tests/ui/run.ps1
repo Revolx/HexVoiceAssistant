@@ -39,7 +39,7 @@
     List harnesses and tiers, then exit.
 
 .PARAMETER TimeoutSeconds
-    Per-harness timeout (default 300). A timed-out harness is killed and fails.
+    Per-harness timeout (default 600; raised in 0.34 because system_page_run now has 187 checks and app priming adds time). A timed-out harness is killed and fails.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui/run.ps1
@@ -58,7 +58,7 @@ param(
     [switch]$BuildOnly,
     [switch]$List,
     [switch]$RenderShots,
-    [int]$TimeoutSeconds = 300
+    [int]$TimeoutSeconds = 600
 )
 
 $ErrorActionPreference = "Stop"

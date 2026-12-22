@@ -104,6 +104,10 @@ internal sealed partial class MainForm : Form
     private int _layoutPasses;
     private double _layoutMsTotal;
     private bool _pageSwitchInProgress;
+    // True while a ShowPage swap is frozen/re-painted so the page change is painted all at once.
+    private bool _pageSwitchComposited;
+    // True after the loading-view startup prewarm captured a fresh System snapshot; the first System visit reuses it.
+    private bool _systemPrewarmed;
     private bool _prelayoutBusy;
     // Resize coalescing: page.Resize must not run the full auto-fit layout synchronously on every WM_SIZE.
     // While the user is still resizing/dragging we only stretch the page children cheaply (resize-preview); one
@@ -405,6 +409,17 @@ internal sealed partial class MainForm : Form
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
+        /// <summary>Adds WS_EX_COMPOSITED (bottom-to-top off-screen composition) for the duration of an atomic UI swap.</summary>
+        internal static void ApplyComposited(IntPtr hWnd)
+        {
+            const int GwlExStyle = -20;
+            var ex = GetWindowLongPtr(hWnd, GwlExStyle).ToInt64();
+            if ((ex & 0x02000000L) != 0) return;
+            SetWindowLongPtr(hWnd, GwlExStyle, new IntPtr(ex | 0x02000000L));
+            // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+            SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);
+        }
+
         internal static void DropComposited(IntPtr hWnd)
         {
             const int GwlExStyle = -20;
@@ -426,16 +441,12 @@ internal sealed partial class MainForm : Form
             if (IsDisposed) return;
             MaybeCaptureUiForTest("loading");
             InitializeInterfaceCore();
-            // Hidden-page prelayout is expensive (the Hands-free page alone measured ~420 ms). Do not let it
-            // start until the built UI has been revealed and painted its first frame.
-            _prelayoutTimer?.Stop();
-            _prelayoutQueue.Clear();
+            // Build/measure every hidden page once behind the loading view while it still covers the window: this fills
+            // the per-width layout snapshot cache and the System snapshot before the reveal. Page switches then reuse the
+            // built pages and cached layout, and no delayed prelayout sweep is left to block the freshly revealed UI.
+            PrewarmAllPagesForStartup();
             RevealBuiltInterface();
             RunPostShowStartup();
-            // Warm the hidden pages once the first real frame is on screen (after this paint turn).
-            // Warm the hidden pages only after the first real frame has had time to settle: the first warm-up of the
-            // Commands page is still ~1 s, so starting it 40 ms after the reveal would stutter the freshly shown UI.
-            BeginInvoke(new Action(() => { if (!IsDisposed && _interfaceReady) DeferPrelayoutAfterResize(PrelayoutAfterStartupQuietMs); }));
         }
         catch (Exception ex)
         {
@@ -1445,9 +1456,91 @@ internal sealed partial class MainForm : Form
         {
             UiTiming.Log("prelayout page=" + page.Name + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + targetWidth + " height=" + targetHeight + " remaining=" + _prelayoutQueue.Count);
         }
-        FinishPrelayoutTick();
     }
 
+    /// <summary>
+    /// Startup prewarm for the normal loading-view launch: create the hidden pages' native handles and measure/lay out
+    /// every hidden page once at the current content width while the loading view still covers the window. This fills
+    /// the per-width layout snapshot cache (and a fresh System snapshot) before the reveal, so the first visit to any
+    /// page only swaps the already-built page and reuses the cached layout - instead of a delayed post-reveal prelayout
+    /// sweep blocking the fresh UI for seconds. Theme/settings edits and resizes keep using the existing cache invalidation.
+    /// </summary>
+    private void PrewarmAllPagesForStartup()
+    {
+        if (IsDisposed || !_interfaceReady || _prelayoutBusy || _layoutInProgress || _pageSwitchInProgress) return;
+        var targetWidth = _pageHost.ClientSize.Width - _pageScrollBar.Width;
+        var targetHeight = _pageHost.ClientSize.Height;
+        if (targetWidth <= 0 || targetHeight <= 0) return;
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+        var pages = 0;
+        StopPrelayoutForResize(); // cancel the deferred post-reveal sweep: everything is warmed once, right here.
+        _prelayoutBusy = true;
+        ModernScrollPage? systemPage = null;
+        try
+        {
+            _prelayoutQueue.Clear();
+            _warmQueue.Clear();
+            var others = new List<ModernScrollPage>();
+            foreach (var candidate in _pages.Values)
+            {
+                if (candidate.IsDisposed || candidate.Visible) continue;
+                if (string.Equals(candidate.Name, "System", StringComparison.Ordinal)) systemPage = candidate;
+                // Commands is the one heavy page whose first show costs ~1.6-3 s; leave it lazy so the loading view stays
+                // shorter. Its first visit still prepares data while the old page is visible and swaps atomically.
+                else if (!string.Equals(candidate.Name, "Commands", StringComparison.Ordinal)) others.Add(candidate);
+            }
+            _warmQueue.Clear(); // handle creation happens inside the first Visible=true of each page; no separate slice pass
+
+            void Measure(ModernScrollPage candidate)
+            {
+                var pageTiming = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+                // Suspend layout while the hidden page becomes visible: showing it normally runs an implicit first layout of
+                // every child before our measured pass, which is where the expensive Commands/System show cost came from.
+                candidate.SuspendLayout();
+                try
+                {
+                    candidate.Dock = DockStyle.None;
+                    candidate.SetBounds(0, 0, targetWidth, targetHeight);
+                    candidate.Visible = true;
+                }
+                finally { candidate.ResumeLayout(false); }
+                try { LayoutPageCore(candidate, force: false); }
+                finally { candidate.Visible = false; candidate.Dock = DockStyle.Fill; }
+                pages++;
+                if (pageTiming is not null)
+                    UiTiming.Log("prewarm page=" + candidate.Name + " ms=" + pageTiming.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + targetWidth + " height=" + targetHeight);
+            }
+
+            foreach (var candidate in others) Measure(candidate);
+
+            if (systemPage is not null && !systemPage.IsDisposed)
+            {
+                // Capture the first System reading while still behind the loading view, then measure its populated content
+                // so the cached layout matches what the first System visit will show (no re-read, no placeholder layout).
+                try
+                {
+                    // PrimeSystemPage already captured the baseline/delta/delta readings behind the loading view
+                    // (hflayout 0.34); do not pay for a second sensor capture here. If priming was skipped for any
+                    // reason, do it now; either way the first System visit reuses this snapshot.
+                    if (!_systemPrimed) PrimeSystemPage();
+                    _systemPrewarmed = true;
+                }
+                catch { _systemPrewarmed = false; }
+                // Measure the populated System content too: its first show+layout is ~0.7 s and, measured here, the first
+                // System visit only swaps the already-built page (measured selective-prewarm first visit: 2.3 s without).
+                _pageLayoutCache.Remove(systemPage);
+                Measure(systemPage);
+            }
+        }
+        finally
+        {
+            _prelayoutQueue.Clear();
+            _warmQueue.Clear();
+            _prelayoutBusy = false;
+        }
+        if (timing is not null)
+            UiTiming.Log("prewarm-done pages=" + pages + " ms=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " width=" + targetWidth + " height=" + targetHeight);
+    }
     private void FinishPrelayoutTick()
     {
         if (_prelayoutQueue.Count == 0 && _warmQueue.Count == 0) _prelayoutTimer?.Stop();
@@ -2256,6 +2349,8 @@ internal sealed partial class MainForm : Form
         return "Hex's dictation shortcut is now " + display + (string.Equals(display, hexBinding, StringComparison.OrdinalIgnoreCase) ? "." : " (" + hexBinding + ").");
     }
 
+    /// <summary>Page switch, made atomic for the user: expensive data refreshes run first while the outgoing page is still on
+    /// screen, then the incoming page is revealed in one composited, fully repainted turn (no skeleton/partial frame).</summary>
     private void ShowPage(string pageName)
     {
         var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
@@ -2268,93 +2363,158 @@ internal sealed partial class MainForm : Form
         }
 
         var alreadyShowing = page.Visible;
-        _pageSwitchInProgress = true;
         var refreshCommands = false;
+        var atomicSwap = false;
         try
         {
-            if (!alreadyShowing)
+            _pageSwitchInProgress = true;
+            try
             {
-                // Bring the incoming page to the front BEFORE showing it: that way its Dock=Fill bounds are
-                // worked out once, at the final (scrollbar-reserved) width, instead of a transient full-width
-                // layout followed by an immediate re-layout after BringToFront.
-                foreach (var candidate in _pages.Values) candidate.Visible = false;
-                page.BringToFront();
-                page.Visible = true;
-            }
-            _currentPageName = pageName;
-            UpdateSystemViewSelectorForPage(pageName == "System");
+                // Phase 1 - prepare the incoming page while the outgoing page is still fully visible. The expensive
+                // parts of a switch (the first System sensor capture is ~0.5-1.4 s; rebuilding command rows is
+                // ~0.25 s) must not leave the page host half-erased or with placeholder-looking boxes on screen.
+                switch (pageName)
+                {
+                    case "System":
+                        // Reuse the snapshot captured while the loading view was up for the first System visit (so switching
+                        // does not re-read every sensor/process synchronously); the 0.5 s timer started below refreshes it live.
+                        // BuildSystemPage already primed the page with a fresh baseline/delta/delta sample (also behind the
+                        // loading view in the normal path). Reuse it for the first paint; the live timer refreshes from there.
+                        if (_systemPrewarmed) _systemPrewarmed = false;
+                        else if (!_systemPrimed) PrimeSystemPage();
+                        break;
+                    case "Commands":
+                        // Rebuilding every command row is the single most expensive part of opening this page.
+                        // Do it only when applications.json changed since the list was last built (edits, restores
+                        // and hand-edited/corrupt files all change the file stamp).
+                        refreshCommands = CommandsSourceChanged();
+                        if (refreshCommands) RefreshCommandsList();
+                        break;
+                    case "Settings":
+                        _ = EnsureMicrophoneLoadedAsync();
+                        _ = RefreshHexDictationAsync();
+                        break;
+                }
 
-            switch (pageName)
+                // Phase 2 - atomic swap: freeze redraw (WM_SETREDRAW) so the old page stays untouched until the new
+                // page is laid out; EndAtomicPageSwitch does one synchronous whole-tree repaint and releases it.
+                if (!alreadyShowing) BeginAtomicPageSwitch();
+                atomicSwap = _pageSwitchComposited;
+                if (!alreadyShowing)
+                {
+                    // Bring the incoming page to the front BEFORE showing it: that way its Dock=Fill bounds are
+                    // worked out once, at the final (scrollbar-reserved) width, instead of a transient full-width
+                    // layout followed by an immediate re-layout after BringToFront.
+                    foreach (var candidate in _pages.Values) candidate.Visible = false;
+                    page.BringToFront();
+                    page.Visible = true;
+                }
+                _currentPageName = pageName;
+                UpdateSystemViewSelectorForPage(pageName == "System");
+
+                switch (pageName)
+                {
+                    case "System":
+                        _pageTitle.Text = "System";
+                        _pageSubtitle.Text = "A live look at this PC.";
+                        // The dashboard is prefilled at startup (and primed above if that was somehow skipped): cached
+                        // readings and graph histories are already applied, so the page shows real data on its first
+                        // frame. The 0.5 s timer (started below) refreshes from there; Refresh now forces all caches.
+                        if (!_systemPrimed) PrimeSystemPage();
+                        else UpdateSystemTimersCard();
+                        break;
+                    case "Hands-free":
+                        _pageTitle.Text = "Hands-free";
+                        _pageSubtitle.Text = "Wake-phrase commands with live captions.";
+                        break;
+                    case "Appearance":
+                        _pageTitle.Text = "Appearance";
+                        _pageSubtitle.Text = "Choose the look and feel of your assistant.";
+                        break;
+                    case "Commands":
+                        _pageTitle.Text = "Commands";
+                        _pageSubtitle.Text = "Manage phrases and what they open, right inside the app.";
+                        break;
+                    case "Updates":
+                        _pageTitle.Text = "Updates";
+                        _pageSubtitle.Text = "Keep Hex Voice Assistant current.";
+                        break;
+                    case "Settings":
+                        _pageTitle.Text = "Settings";
+                        _pageSubtitle.Text = "Listening, shortcuts, startup behavior and advanced tools.";
+                        break;
+                    default:
+                        _pageTitle.Text = "Home";
+                        _pageSubtitle.Text = "Your assistant at a glance.";
+                        break;
+                }
+
+                _navHome.Selected = pageName == "Home";
+                _navSystem.Selected = pageName == "System";
+                _navHandsFree.Selected = pageName == "Hands-free";
+                _navAppearance.Selected = pageName == "Appearance";
+                _navCommands.Selected = pageName == "Commands";
+                _navUpdates.Selected = pageName == "Updates";
+                _navSettings.Selected = pageName == "Settings";
+
+                // Update every dynamic label first; the single layout pass below then measures the fresh content.
+                RefreshHandsFreeUi();
+            }
+            finally
             {
-                case "System":
-                    _pageTitle.Text = "System";
-                    _pageSubtitle.Text = "A live look at this PC.";
-                    // The dashboard is prefilled at startup (and primed here if that was somehow skipped): cached
-                    // readings and graph histories are already applied, so the page shows real data on its first
-                    // frame. The 0.5 s timer (started below) refreshes from there; Refresh now forces all caches.
-                    if (!_systemPrimed) PrimeSystemPage();
-                    else UpdateSystemTimersCard();
-                    break;
-                case "Hands-free":
-                    _pageTitle.Text = "Hands-free";
-                    _pageSubtitle.Text = "Wake-phrase commands with live captions.";
-                    break;
-                case "Appearance":
-                    _pageTitle.Text = "Appearance";
-                    _pageSubtitle.Text = "Choose the look and feel of your assistant.";
-                    break;
-                case "Commands":
-                    _pageTitle.Text = "Commands";
-                    _pageSubtitle.Text = "Manage phrases and what they open, right inside the app.";
-                    // Rebuilding every command row is the single most expensive part of opening this page.
-                    // Do it only when applications.json changed since the list was last built (edits, restores
-                    // and hand-edited/corrupt files all change the file stamp).
-                    refreshCommands = CommandsSourceChanged();
-                    if (refreshCommands) RefreshCommandsList();
-                    break;
-                case "Updates":
-                    _pageTitle.Text = "Updates";
-                    _pageSubtitle.Text = "Keep Hex Voice Assistant current.";
-                    break;
-                case "Settings":
-                    _pageTitle.Text = "Settings";
-                    _pageSubtitle.Text = "Listening, shortcuts, startup behavior and advanced tools.";
-                    _ = EnsureMicrophoneLoadedAsync();
-                    _ = RefreshHexDictationAsync();
-                    break;
-                default:
-                    _pageTitle.Text = "Home";
-                    _pageSubtitle.Text = "Your assistant at a glance.";
-                    break;
+                _pageSwitchInProgress = false;
             }
 
-            _navHome.Selected = pageName == "Home";
-            _navSystem.Selected = pageName == "System";
-            _navHandsFree.Selected = pageName == "Hands-free";
-            _navAppearance.Selected = pageName == "Appearance";
-            _navCommands.Selected = pageName == "Commands";
-            _navUpdates.Selected = pageName == "Updates";
-            _navSettings.Selected = pageName == "Settings";
-
-            // Update every dynamic label first; the single layout pass below then measures the fresh content.
-            RefreshHandsFreeUi();
+            if (refreshCommands) _pageLayoutCache.Remove(page);
+            LayoutPageCore(page, force: refreshCommands);
+            if (pageName == "Updates") RelayoutUpdateCard();
+            if (pageName == "Commands") _commandsSourceStamp = ReadCommandsSourceStamp();
+            // Only the System page runs the live timer; showing any other page (or leaving System) stops it.
+            SyncSystemTimer();
         }
         finally
         {
-            _pageSwitchInProgress = false;
+            if (atomicSwap) EndAtomicPageSwitch();
         }
-
-        if (refreshCommands) _pageLayoutCache.Remove(page);
-        LayoutPageCore(page, force: refreshCommands);
-        if (pageName == "Updates") RelayoutUpdateCard();
-        if (pageName == "Commands") _commandsSourceStamp = ReadCommandsSourceStamp();
-        // Only the System page runs the 1 s live timer; showing any other page (or leaving System) stops it.
-        SyncSystemTimer();
         if (timing is not null)
         {
             UiTiming.Log("showpage page=" + pageName + " totalMs=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " layouts=" + _layoutPasses + " layoutMs=" + _layoutMsTotal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
         }
         if (UiTestMode.Quiet && IsHandleCreated) BeginInvoke(new Action(() => MaybeCaptureUiForTest("page-" + pageName.ToLowerInvariant())));
+    }
+
+    /// <summary>Enables WS_EX_COMPOSITED for an atomic page swap (ignored while the startup reveal's own composited
+    /// style / loading view is active). Pair with <see cref="EndAtomicPageSwitch"/>.</summary>
+    private void BeginAtomicPageSwitch()
+    {
+        if (_pageSwitchComposited || !IsHandleCreated) return;
+        try
+        {
+            // Freeze redraw for the swap itself: the old page stays on screen untouched until the new page is laid out.
+            StartupRevealNative.SendMessage(Handle, 0x000B /* WM_SETREDRAW */, IntPtr.Zero, IntPtr.Zero);
+            _pageSwitchComposited = true;
+        }
+        catch { }
+    }
+
+    /// <summary>Paints the whole newly shown page tree synchronously under composition, then drops the temporary
+    /// composited style so the user only ever sees the complete incoming page.</summary>
+    private void EndAtomicPageSwitch()
+    {
+        if (!_pageSwitchComposited) return;
+        _pageSwitchComposited = false;
+        try
+        {
+            // Repaint the whole new page tree synchronously in this UI turn (one WM_PAINT cycle for every child), then
+            // release the redraw freeze - the first frame the user sees is the complete incoming page.
+            Invalidate(true);
+            foreach (Control child in Controls) child.Invalidate(true);
+            StartupRevealNative.SendMessage(Handle, 0x000B, new IntPtr(1), IntPtr.Zero);
+            StartupRevealNative.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero,
+                0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0400); // INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW | FRAME
+            Update();
+        }
+        catch { }
     }
 
     /// <summary>Test-only: render the window off-screen to PNGs when HEXVOICE_E2E_SHOT_DIR is set (no desktop capture needed).</summary>
