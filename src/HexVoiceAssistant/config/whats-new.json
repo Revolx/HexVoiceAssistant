@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.38.0",
+      "title": "Microsoft Store-ready MSIX package and Store-aware build",
+      "changes": [
+        "Store-ready MSIX package build",
+        "Store build updates via Microsoft Store",
+        "Store build hides custom installer/uninstaller",
+        "Same app for direct downloads",
+        "Bug fixes and polish"
+      ]
+    },
+    {
       "version": "0.37.0",
       "title": "CPU cores above the fold, live CPU speed and a two-card Basic view",
       "changes": [
