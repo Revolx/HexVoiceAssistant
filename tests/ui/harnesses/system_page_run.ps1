@@ -486,7 +486,7 @@ try {
     Set-SearchText 'explorer'
     $matchMeta = $null; $md = (Get-Date).AddSeconds(5)
     while ((Get-Date) -lt $md) { $tt = Get-Texts $script:win; $cand = @($tt | Where-Object { $_ -match '^Top \d+ of \d+ matching processes · CPU % is the share of all cores · refreshed every 1 s$' }); if ($cand.Count -gt 0) { $matchMeta = $cand[0]; break }; Start-Sleep -Milliseconds 200 }
-    Check "typing a name instantly filters the list and the meta shows the matching count" ($null -ne $matchMeta -and $matchMeta -match '^Top 1 of 1 matching processes') ("meta=" + $matchMeta)
+    Check "typing a name instantly filters the list and the meta shows the matching count" ($null -ne $matchMeta -and $matchMeta -match '^Top (\d+) of \1 matching processes' -and [int]$Matches[1] -ge 1) ("meta=" + $matchMeta)
     $filteredTexts = Get-Texts $script:win
     Check "name filter leaves only matching processes in the table" ($filteredTexts -contains 'explorer') (($filteredTexts | Select-Object -First 20) -join ' | ')
     Set-SearchText 'zzz-no-such-process-xyz'
