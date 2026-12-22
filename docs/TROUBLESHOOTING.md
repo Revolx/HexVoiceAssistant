@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.34.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.35.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -31,9 +31,23 @@ This page collects fixes for common problems in **Hex Voice Assistant 0.34.0**. 
 - For a non-default Hex install, add the folder containing hex.com to PATH, then stop and start the assistant.
 - For hands-free, confirm Hex 3.9.0 or later on Windows, its local API available, and a GGUF streaming model selected. Hands-free does not silently fall back to push-to-talk; stop the assistant and turn the mode off to use push-to-talk.
 
+## System specs, copy, drivers & BIOS, and 0.35 UI problems
+
+- **System specs dialog takes a moment on first open.** It lays itself out hidden before becoming visible (no empty/glitched window): first open ~0.65–1.65 s here, later ~0.65–1.3 s. Esc/X/Close work; content scrolls immediately. If it never appears, check the log for `SYSTEM_SPECS_DIALOG_FAILED`.
+- **Scrolling / no native white bar.** 0.35 uses a themed custom scrollbar on the right (accessible name *Specs scroll*), not the white Windows bar. Mouse wheel over the content, PageUp/PageDown/Home/End/arrows, or click/drag the track. There is no UIA ScrollPattern on the custom view (wheel/keys/bar work).
+- **Copying values.** Click any value or its copy icon; footer shows *Copied: <label>*. Keyboard: Tab to a copy button then Space/Enter. **Copy details** copies everything; **Copy BIOS steps** copies the guide. If the clipboard is busy, try again; values are never logged.
+- **Driver update check is slow / finds nothing / fails.** **Check for driver updates** is a read-only Windows Update search and can take ~15–25 s (17.7 s here; 0 updates offered on this PC). Windows Update may offer none because drivers are already installed or the vendor supplies them. Use **Open Windows Update** or the GPU vendor page (NVIDIA App/GeForce Experience, AMD Software, Intel Driver & Support Assistant). On error the button re-enables to retry. Hex downloads/installs nothing.
+- **BIOS “may be out of date”.** Only an age heuristic (≥2.0 years from the SMBIOS release date; here 1.A0, 10 Jul 2024 → ~2.4 years), not a vulnerability verdict. BIOS updates are manual and vendor-specific: follow the 5 numbered steps, confirm the exact motherboard model, use AC power/backup, follow MSI instructions. Hex never flashes BIOS.
+- **ShareX option when ShareX is missing.** The ShareX pill stays clickable: clicking it or **Get ShareX** opens https://github.com/ShareX/ShareX/releases/latest in your browser and shows *ShareX isn't installed — opened the ShareX download page.*; the tool stays Built-in. Install ShareX then reopen Settings to re-detect. If the browser does not open, copy the URL from the message.
+- **Quick actions → Take a screenshot asks more/different than before.** It follows **Settings → Screenshots**: *Ask what to capture* On → screen/All monitors/ShareX/Cancel prompt; Ask Off → direct active-monitor capture; tool = ShareX → ShareX region capture. Choose Built-in + Ask Off for the old one-click active-monitor behavior.
+- **Full-screen/maximize still pauses briefly.** Repaint is now atomic: old geometry is held during the synchronous layout (Home ~0.14 s, System ~0.53 s, Commands ~0.33 s in 0.35 captures, load-dependent), then one complete frame appears — no half-painted cards or blank cells filling in with text. Slow PCs take longer. If text is missing permanently, note the page/log and report.
+- **Voice controls columns.** At wider windows the built-in card reflows to 2 columns (980–1299), 3 (1300–1699) or 4 (1700+/2560 full screen); group order is balanced, not the original reading order. All 71 phrases remain; narrow the window for a different column count.
+- **Graphs look animated / CPU use.** 0.35 eases graphs and KPI sparklines at ~30 fps (33 ms timer, 320 ms ease); per-core mini-histories and ring gauges stay static at 2 Hz. Motion stops on Home/minimize. On a very busy desktop frames can be delayed; data cadence is unchanged. `HEXVOICE_E2E_MOTION=0` is a test seam only.
+- **Header logo / settings groups.** The 36 px Hex logo sits left of every page title (plus sidebar/titlebar). Settings has headings SHORTCUTS, LISTENING, SCREENSHOTS and APPLICATION; existing controls keep their names.
+
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.34.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.35.0 is the current release and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE, which the updater does not download.
@@ -158,7 +172,7 @@ See [Updates and What's new](UPDATES.md#troubleshooting-update-issues) for the c
 - **Check the SHA-256** (a browser duplicate such as HexVoiceAssistant (1).exe is fine if the hash matches):
 
   ```powershell
-  Get-FileHash .\HexVoiceAssistant-0.34.0.exe -Algorithm SHA256
+  Get-FileHash .\HexVoiceAssistant-0.35.0.exe -Algorithm SHA256
   ```
 
   Compare it with SHA256SUMS.txt on the release (both EXE names share the same hash) and any EXE SHA-256 shown in that release's notes or announcement.
