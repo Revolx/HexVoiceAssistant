@@ -37,8 +37,7 @@ jobs = [
     ("02-system-basic.png", root / "docs" / "images" / "system-basic.png", "cover"),
     ("03-home.png", root / "tests" / "ui" / ".work" / "shots" / "quiet-polish" / "home-2560.png", "cover"),
     ("04-settings.png", root / "docs" / "images" / "settings-listening.png", "cover"),
-    ("05-whats-new.png", root / "docs" / "images" / "updates-whats-new.png", "pad"),
-    ("06-voice-controls.png", root / "tests" / "ui" / ".work" / "shots" / "commands" / "commands-voice-controls-maximized-2560.png", "cover"),
+    ("05-voice-controls.png", root / "tests" / "ui" / ".work" / "shots" / "commands" / "commands-voice-controls-maximized-2560.png", "cover"),
 ]
 for name, src, mode in jobs:
     if not src.exists():
