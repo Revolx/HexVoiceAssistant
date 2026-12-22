@@ -10,6 +10,8 @@ internal enum AppMode
     ApplyUpdate,
     Uninstall,
     UninstallWorker,
+    /// <summary>0.38: in Microsoft Store mode the custom apply-update/uninstall commands are ignored (Store owns them).</summary>
+    StoreNoOp,
 }
 
 internal sealed record CommandLineOptions(AppMode Mode, bool StartMinimized, int ParentPid, bool RemoveData, bool NoLaunch, string? InstallDirectory = null)
@@ -68,6 +70,21 @@ internal sealed record CommandLineOptions(AppMode Mode, bool StartMinimized, int
 
         return new CommandLineOptions(mode, startMinimized, parentPid, removeData, noLaunch, installDirectory);
     }
+
+    /// <summary>
+    /// 0.38 Store mode: --portable is ignored (treated as a normal packaged launch), and the custom updater /
+    /// uninstaller command modes become a quick no-op because the Microsoft Store owns updates and removal.
+    /// </summary>
+    public CommandLineOptions NormalizeForStoreMode(bool packaged)
+    {
+        if (!packaged) return this;
+        return Mode switch
+        {
+            AppMode.Portable => this with { Mode = AppMode.Normal },
+            AppMode.ApplyUpdate or AppMode.Uninstall or AppMode.UninstallWorker => this with { Mode = AppMode.StoreNoOp },
+            _ => this,
+        };
+    }
 }
 
 internal static class Program
@@ -105,6 +122,20 @@ internal static class Program
         };
 
         var options = CommandLineOptions.Parse(args);
+        var packaged = StoreMode.IsPackaged;
+        if (packaged)
+        {
+            // One-time marker for tests/support. Packaged launches skip the custom installer, Start Menu/uninstall
+            // registration and repair, and custom update/uninstall commands; the Store owns all of those.
+            AppLog.Info("STORE_MODE_ACTIVE packaged=true");
+            var requestedMode = options.Mode;
+            options = options.NormalizeForStoreMode(packaged: true);
+            if (options.Mode == AppMode.StoreNoOp)
+            {
+                AppLog.Info("STORE_MODE_COMMAND_SKIPPED mode=" + requestedMode + " handledByStore=true");
+                return 0;
+            }
+        }
 
         if (options.Mode == AppMode.ApplyUpdate)
         {
@@ -142,7 +173,7 @@ internal static class Program
 
         if (!EnsureLicenseAccepted()) return 0;
 
-        if (options.Mode != AppMode.Portable && !InstallationService.IsRunningInstalled())
+        if (!packaged && options.Mode != AppMode.Portable && !InstallationService.IsRunningInstalled())
         {
             try
             {
@@ -187,9 +218,10 @@ internal static class Program
             }
         }
 
-        if (options.Mode != AppMode.Portable && InstallationService.IsRunningInstalled())
+        if (!packaged && options.Mode != AppMode.Portable && InstallationService.IsRunningInstalled())
         {
             // Repair entries for installs that predate Start Menu/Installed apps registration (or if they were removed).
+            // Never in Microsoft Store mode: the package manifest owns shortcuts and the installed-apps entry.
             InstallationService.EnsureStartMenuShortcut();
             InstallationService.EnsureInstalledRegistration();
         }

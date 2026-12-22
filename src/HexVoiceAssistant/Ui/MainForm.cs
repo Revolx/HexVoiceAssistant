@@ -315,7 +315,7 @@ internal sealed partial class MainForm : Form
         _statusLabel.Text = TitleForState(_currentState);
         UpdateControlStates(_currentState);
         ShowPage("Home");
-        if (InstallationService.IsRunningInstalled())
+        if (!StoreMode.IsPackaged && InstallationService.IsRunningInstalled())
             InstallationService.SyncStartWithWindows(_settings.StartWithWindows);
         _interfaceReady = true;
 
@@ -2084,9 +2084,17 @@ internal sealed partial class MainForm : Form
         versionRow.Controls.Add(versionLeft, 0, 0);
         versionRow.Controls.Add(_checkUpdatesButton, 1, 0);
         AddAutoRow(updatesLayout, versionRow);
+        if (StoreMode.IsPackaged)
+        {
+            // 0.38 Microsoft Store build: updates come from the Store; there is no GitHub check, in-app download,
+            // automatic launch check or Restart to update flow.
+            _updateStatus.Text = StoreMode.UpdatesInitialStatus;
+            _updateStatus.Tag = "muted";
+            _checkUpdatesButton.Text = StoreMode.UpdatesButtonText;
+        }
         AddAutoRow(updatesLayout, _updateStatus);
         AddUpdateStateControls(updatesLayout);
-        _updatesNote = MakeLabel("Updates are downloaded from GitHub Releases and verified before they run.", 9F, FontStyle.Regular, "muted");
+        _updatesNote = MakeLabel(StoreMode.IsPackaged ? StoreMode.UpdatesNote : "Updates are downloaded from GitHub Releases and verified before they run.", 9F, FontStyle.Regular, "muted");
         _updatesNote.MaximumSize = new Size(620, 0);
         AddAutoRow(updatesLayout, _updatesNote);
         AddWhatsNewControls(updatesLayout);
@@ -2094,14 +2102,17 @@ internal sealed partial class MainForm : Form
         RefreshWhatsNewUi();
         RelayoutUpdateCard();
 
-        var automatic = new CardPanel { Height = 196, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
-        var automaticLayout = NewCardLayout(automatic);
-        AddCardTitle(automaticLayout, "Automatic checks", "Updates are handled inside the app — no popups or separate update windows.");
-        _updateOnLaunchToggle.Checked = _settings.CheckForUpdatesOnLaunch;
-        _updateOnLaunchToggle.CheckedChanged += OnCheckForUpdatesOnLaunchChanged;
-        var row = MakeSettingRow("Check for updates when this app opens", "Checks on launch and downloads a verified update in the background. It installs when you exit, or via Restart to update in Updates. No popup; progress is shown in Updates.", _updateOnLaunchToggle);
-        AddAutoRow(automaticLayout, row);
-        page.Controls.Add(automatic);
+        if (!StoreMode.IsPackaged)
+        {
+            var automatic = new CardPanel { Height = 196, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+            var automaticLayout = NewCardLayout(automatic);
+            AddCardTitle(automaticLayout, "Automatic checks", "Updates are handled inside the app — no popups or separate update windows.");
+            _updateOnLaunchToggle.Checked = _settings.CheckForUpdatesOnLaunch;
+            _updateOnLaunchToggle.CheckedChanged += OnCheckForUpdatesOnLaunchChanged;
+            var row = MakeSettingRow("Check for updates when this app opens", "Checks on launch and downloads a verified update in the background. It installs when you exit, or via Restart to update in Updates. No popup; progress is shown in Updates.", _updateOnLaunchToggle);
+            AddAutoRow(automaticLayout, row);
+            page.Controls.Add(automatic);
+        }
     }
 
     private void BuildSettingsPage()
@@ -2125,7 +2136,20 @@ internal sealed partial class MainForm : Form
 
         rows.Controls.Add(MakeSettingRow("Minimize to system tray when closed", "Closing the window keeps the assistant running in the tray.", _minimizeToggle), 0, 0);
         rows.Controls.Add(MakeSettingRow("Start listening when this app opens", "Begin listening automatically when the app launches, using hands-free when it is on.", _startToggle), 0, 1);
-        rows.Controls.Add(MakeSettingRow("Start with Windows (runs minimized to the tray)", "Open this app automatically when you sign in.", _startWithWindowsToggle), 0, 2);
+        if (StoreMode.IsPackaged)
+        {
+            // 0.38: the Store build does not implement the StartupTask yet; no toggle and never a startup shortcut.
+            _startWithWindowsToggle.Enabled = false;
+            var startupNote = MakeLabel(StoreMode.StartupUnavailableNote, 9F, FontStyle.Regular, "muted");
+            startupNote.AutoSize = true;
+            startupNote.MaximumSize = new Size(620, 0);
+            startupNote.Margin = new Padding(0, 10, 0, 4);
+            rows.Controls.Add(startupNote, 0, 2);
+        }
+        else
+        {
+            rows.Controls.Add(MakeSettingRow("Start with Windows (runs minimized to the tray)", "Open this app automatically when you sign in.", _startWithWindowsToggle), 0, 2);
+        }
         AddAutoRow(behaviorLayout, rows);
 
         var shortcut = new CardPanel { Height = 560, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
@@ -2240,16 +2264,19 @@ internal sealed partial class MainForm : Form
 
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var advancedLayout = NewCardLayout(advanced);
-        AddCardTitle(advancedLayout, "Advanced", "Troubleshoot the assistant or remove it from this Windows account.");
-        _advancedNote = MakeLabel("Uninstalling asks whether to also remove your settings, logs, and command mappings.", 9F, FontStyle.Regular, "muted");
+        AddCardTitle(advancedLayout, "Advanced", StoreMode.IsPackaged ? StoreMode.AdvancedStoreDescription : "Troubleshoot the assistant or remove it from this Windows account.");
+        _advancedNote = MakeLabel(StoreMode.IsPackaged ? StoreMode.UninstallNote : "Uninstalling asks whether to also remove your settings, logs, and command mappings.", 9F, FontStyle.Regular, "muted");
         _advancedNote.AutoSize = false;
-        _advancedNote.Height = 38;
+        _advancedNote.Height = StoreMode.IsPackaged ? 42 : 38;
         _advancedNote.Dock = DockStyle.Fill;
         _advancedNote.Margin = new Padding(0, 0, 0, 4);
         AddAutoRow(advancedLayout, _advancedNote);
         _openLogsButton.Click += (_, _) => OpenLogsFolder();
         _uninstallButton.Click += async (_, _) => await UninstallAsync();
-        AddAutoRow(advancedLayout, MakeButtonRow(_openLogsButton, _uninstallButton));
+        _uninstallButton.Visible = !StoreMode.IsPackaged;
+        var advancedButtons = new List<Control> { _openLogsButton };
+        if (!StoreMode.IsPackaged) advancedButtons.Add(_uninstallButton);
+        AddAutoRow(advancedLayout, MakeButtonRow(advancedButtons.ToArray()));
         page.Controls.Add(advanced);
     }
 
@@ -2784,7 +2811,7 @@ internal sealed partial class MainForm : Form
         _trayMenu = new ContextMenuStrip();
         _trayStartItem = new ToolStripMenuItem("Start assistant", null, async (_, _) => await StartAssistantAsync());
         _trayStopItem = new ToolStripMenuItem("Stop assistant", null, async (_, _) => await StopAssistantAsync());
-        _trayUpdateItem = new ToolStripMenuItem("Check for updates", null, async (_, _) => await CheckForUpdatesAsync());
+        _trayUpdateItem = new ToolStripMenuItem(StoreMode.IsPackaged ? StoreMode.UpdatesButtonText : "Check for updates", null, async (_, _) => await CheckForUpdatesAsync());
         _trayCommandsItem = new ToolStripMenuItem("Commands...", null, (_, _) => { ShowFromTray(); ShowPage("Commands"); });
         var settingsItem = new ToolStripMenuItem("Settings...", null, (_, _) => { ShowFromTray(); ShowPage("Settings"); });
         _trayMenu.Items.Add(new ToolStripMenuItem("Open Hex Voice Assistant", null, (_, _) => ShowFromTray()));

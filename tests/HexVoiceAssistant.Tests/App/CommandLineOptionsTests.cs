@@ -173,4 +173,58 @@ public class CommandLineOptionsTests
         Assert.False(options.RemoveData);
         Assert.False(options.NoLaunch);
     }
+
+    [Fact]
+    public void NormalizeForStoreMode_Unpackaged_LeavesEveryModeUnchanged()
+    {
+        foreach (var args in new[]
+        {
+            Array.Empty<string>(),
+            new[] { "--portable" },
+            new[] { "--apply-update", "--parent-pid", "123" },
+            new[] { "--uninstall" },
+            new[] { "--uninstall-worker", "--parent-pid", "55", "--remove-data" },
+        })
+        {
+            var parsed = CommandLineOptions.Parse(args);
+            var normalized = parsed.NormalizeForStoreMode(packaged: false);
+            Assert.Equal(parsed.Mode, normalized.Mode);
+            Assert.Equal(parsed.StartMinimized, normalized.StartMinimized);
+            Assert.Equal(parsed.ParentPid, normalized.ParentPid);
+            Assert.Equal(parsed.RemoveData, normalized.RemoveData);
+            Assert.Equal(parsed.NoLaunch, normalized.NoLaunch);
+            Assert.Equal(parsed.InstallDirectory, normalized.InstallDirectory);
+        }
+    }
+
+    [Fact]
+    public void NormalizeForStoreMode_Packaged_PortableBecomesNormalAndKeepsOtherFlags()
+    {
+        var parsed = CommandLineOptions.Parse(new[] { "--portable", "--minimized" });
+        var normalized = parsed.NormalizeForStoreMode(packaged: true);
+        Assert.Equal(AppMode.Normal, normalized.Mode);
+        Assert.True(normalized.StartMinimized);
+    }
+
+    [Theory]
+    [InlineData("--apply-update --parent-pid 1234", "ApplyUpdate")]
+    [InlineData("--uninstall", "Uninstall")]
+    [InlineData("--uninstall-worker --parent-pid 77 --remove-data", "UninstallWorker")]
+    [InlineData("--portable --uninstall", "Uninstall")]
+    public void NormalizeForStoreMode_Packaged_UpdateAndUninstallCommandsAreIgnored(string commandLine, string originalMode)
+    {
+        var parsed = ParseCommandLine(commandLine);
+        Assert.Equal(originalMode, parsed.Mode.ToString());
+        var normalized = parsed.NormalizeForStoreMode(packaged: true);
+        Assert.Equal(AppMode.StoreNoOp, normalized.Mode);
+    }
+
+    [Fact]
+    public void NormalizeForStoreMode_Packaged_NormalLaunchStaysNormal()
+    {
+        var parsed = CommandLineOptions.Parse(new[] { "--minimized" });
+        var normalized = parsed.NormalizeForStoreMode(packaged: true);
+        Assert.Equal(AppMode.Normal, normalized.Mode);
+        Assert.True(normalized.StartMinimized);
+    }
 }

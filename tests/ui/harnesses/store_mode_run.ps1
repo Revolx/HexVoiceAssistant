@@ -1,0 +1,191 @@
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class StoreCap {
+    public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    public static IntPtr Find(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
+}
+"@
+. (Join-Path (Split-Path -Parent $PSScriptRoot) "support/common.ps1")
+$Exe = $UiApp
+$FakeHex = $UiFakeHex
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$root = Join-Path $UiRunRoot ("store-mode-" + $stamp)
+$data = Join-Path $root "data"
+$licData = Join-Path $root "license-data"
+$shotDir = Join-Path $UiShots "store-mode"
+if (Test-Path $shotDir) { Remove-Item $shotDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $data, $licData, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $shotDir | Out-Null
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$true; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; LastRunVersion="0.17.0" }
+[System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
+$licSettings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; ActivationMode="PushToTalk" }
+[System.IO.File]::WriteAllText((Join-Path $licData "app-settings.json"), ($licSettings | ConvertTo-Json), $utf8)
+[System.IO.File]::WriteAllText((Join-Path $root "hex-state.json"), '{"microphone":"Fake USB Microphone"}', $utf8)
+$env:HEXVOICE_DATA_ROOT=$data
+$env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install")
+$env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop")
+$env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup")
+$env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu")
+$env:HEXVOICE_HEX_PATH=$FakeHex
+$env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl")
+$env:HEX_E2E_SETTINGS_STATE=(Join-Path $root "hex-state.json")
+$env:HEX_E2E_DEVICES="Fake USB Microphone;Fake Headset Microphone"
+$env:HEXVOICE_E2E_QUIET="1"
+$env:HEXVOICE_E2E_SKIP_LOADING="1"
+$env:HEXVOICE_E2E_SHOT_DIR=$shotDir
+$env:HEXVOICE_E2E_STORE_MODE="1"
+$env:HEXVOICE_E2E_OPEN_URL_DRY_RUN="1"
+$env:HEXVOICE_E2E_STORE_OPEN_DRY_RUN="1"
+$regKeyPath = "Software\HexVoiceAssistant-E2E\StoreMode-" + $stamp
+$env:HEXVOICE_UNINSTALL_REGISTRY_KEY = $regKeyPath
+foreach ($k in @("HEXVOICE_HEX_API_CONFIG","HEXVOICE_UPDATE_FEED_URL","HEXVOICE_E2E_LOADING_MS","HEXVOICE_E2E_SHOW_TRAY_MENU","HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN","HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN","HEXVOICE_E2E_SCREENSHOT_DIR","HEXVOICE_E2E_SHAREX_PATH","HEXVOICE_E2E_STORE_OPEN_DRY_RUN_X")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
+$results = New-Object System.Collections.ArrayList
+function Check([string]$n,[bool]$c,$d="") { [void]$results.Add(@{n=$n;ok=$c;d=$d}); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
+function Wait-Window([int]$procId,[string]$title,[int]$seconds=20) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ $h=[StoreCap]::Find($procId,$title); if($h -ne [IntPtr]::Zero){ return $h }; Start-Sleep -Milliseconds 80 }; return [IntPtr]::Zero }
+function Close-App($p,$h) { if($p -and -not $p.HasExited){ if($h -ne [IntPtr]::Zero){ [StoreCap]::PostMessage($h,0x0010,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null }; if(-not $p.WaitForExit(6000)){ try { $p.Kill() } catch {}; $p.WaitForExit(3000) | Out-Null } } }
+function Find-ByName($window,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond) }
+function Find-Button($window,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.Button"){ return $all[$i] } }; return $null }
+function Click-Button($window,[string]$name) { $b=Find-Button $window $name; if(-not $b){ throw "button not found: $name" }; Invoke-UiControl $b; Start-Sleep -Milliseconds 650 }
+function Find-TextContaining($window,[string]$text) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.Name -like "*$text*"){ return $all[$i] } }; return $null }
+function Find-Text($window,[string]$text) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.Name -eq $text){ return $all[$i] } }; return $null }
+function Get-Texts($window) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); $arr=@(); for($i=0;$i -lt $all.Count;$i++){ $arr += $all[$i].Current.Name }; return $arr }
+function Read-Log { $p=Join-Path $data "logs/activity.log"; for($i=0;$i -lt 6;$i++){ if(Test-Path -LiteralPath $p){ try { return (Get-Content -Raw -LiteralPath $p) } catch { } }; Start-Sleep -Milliseconds 80 }; return "" }
+$proc = $null; $hwnd = [IntPtr]::Zero
+try {
+    # ===== A: first run in Store mode: consent still appears; installer does NOT =====
+    $env:HEXVOICE_DATA_ROOT = $licData
+    $licProc = Start-Process -FilePath $Exe -PassThru
+    $licHwnd = Wait-Window $licProc.Id "License agreement - Hex Voice Assistant" 25
+    Check "0.38 Store first run: license consent dialog still appears" ($licHwnd -ne [IntPtr]::Zero) ("hwnd=" + $licHwnd)
+    $licInstallDialog = [StoreCap]::Find($licProc.Id, "Install Hex Voice Assistant")
+    $licInstallingDialog = [StoreCap]::Find($licProc.Id, "Installing Hex Voice Assistant")
+    Check "0.38 Store first run: no InstallOptions/InstallProgress dialog with consent" (($licInstallDialog -eq [IntPtr]::Zero) -and ($licInstallingDialog -eq [IntPtr]::Zero)) ("install=" + $licInstallDialog + " installing=" + $licInstallingDialog)
+    if ($licHwnd -ne [IntPtr]::Zero) { [StoreCap]::PostMessage($licHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
+    $licExited = $licProc.WaitForExit(8000); if (-not $licExited) { try { $licProc.Kill() } catch { } }
+    $licLog = ""
+    $licLogPath = Join-Path $licData "logs/activity.log"
+    if (Test-Path $licLogPath) { $licLog = Get-Content -Raw -LiteralPath $licLogPath }
+    Check "0.38 Store first run: closing consent exits without install/registration" ($licExited -and ($licLog -match "STORE_MODE_ACTIVE packaged=true") -and ($licLog -match "LICENSE_DECLINED") -and ($licLog -notmatch "INSTALL_|START_MENU_SHORTCUT_READY|INSTALLED_APPS_REGISTERED")) ("exited=" + $licExited + " log=" + $licLog.Substring(0, [Math]::Min(500, $licLog.Length)))
+    $env:HEXVOICE_DATA_ROOT = $data
+
+    # ===== B: accepted-license Store launch: main window, no installer, no writes/registration =====
+    $proc = Start-Process -FilePath $Exe -PassThru
+    $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
+    Check "0.38 Store-mode main window appears without installer" ($hwnd -ne [IntPtr]::Zero) ("hwnd=" + $hwnd)
+    $win = if ($hwnd -ne [IntPtr]::Zero) { [System.Windows.Automation.AutomationElement]::FromHandle($hwnd) } else { $null }
+    $ready = $false; if ($win) { $d=(Get-Date).AddSeconds(12); while((Get-Date) -lt $d -and -not $ready){ $ready = ($null -ne (Find-Button $win "Start assistant")) -or ($null -ne (Find-Button $win "Stop assistant")); if(-not $ready){ Start-Sleep -Milliseconds 120 } } }
+    Start-Sleep -Milliseconds 600
+    $installDialog = [StoreCap]::Find($proc.Id, "Install Hex Voice Assistant")
+    $installingDialog = [StoreCap]::Find($proc.Id, "Installing Hex Voice Assistant")
+    Check "0.38 Store launch shows the workspace, no installer dialogs" ($ready -and ($installDialog -eq [IntPtr]::Zero) -and ($installingDialog -eq [IntPtr]::Zero)) ("ready=" + $ready + " install=" + $installDialog + " installing=" + $installingDialog)
+    $logStart = Read-Log
+    Check "0.38 startup logs STORE_MODE_ACTIVE packaged=true" ($logStart -match "STORE_MODE_ACTIVE packaged=true") $logStart.Substring(0, [Math]::Min(400, $logStart.Length))
+    Check "0.38 startup created no install/registration/startup/update logs" ($logStart -notmatch "INSTALL_|START_MENU_SHORTCUT_READY|INSTALLED_APPS_REGISTERED|UNINSTALL_|STARTUP_SHORTCUT|UPDATE_|UPDATE_ON_LAUNCH") ([regex]::Matches($logStart, "(?:INSTALL_|START_MENU_SHORTCUT_READY|INSTALLED_APPS_REGISTERED|UNINSTALL_|STARTUP_SHORTCUT|UPDATE_)[^
+]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
+    $installLocationExists = Test-Path (Join-Path $data "install-location.txt")
+    $installFiles = @(Get-ChildItem -LiteralPath (Join-Path $root "install") -Force -Recurse -ErrorAction SilentlyContinue).Count
+    $desktopFiles = @(Get-ChildItem -LiteralPath (Join-Path $root "desktop") -Force -ErrorAction SilentlyContinue).Count
+    $startupFiles = @(Get-ChildItem -LiteralPath (Join-Path $root "startup") -Force -ErrorAction SilentlyContinue).Count
+    $startMenuFiles = @(Get-ChildItem -LiteralPath (Join-Path $root "startmenu") -Force -Recurse -ErrorAction SilentlyContinue).Count
+    Check "0.38 no install-location.txt, Start Menu/Startup/Desktop shortcut or install copy was created" ((-not $installLocationExists) -and ($installFiles -eq 0) -and ($desktopFiles -eq 0) -and ($startupFiles -eq 0) -and ($startMenuFiles -eq 0)) ("location=" + $installLocationExists + " install=" + $installFiles + " desktop=" + $desktopFiles + " startup=" + $startupFiles + " startmenu=" + $startMenuFiles)
+    $uninstallRegExists = Test-Path ("HKCU:\" + $regKeyPath)
+    Check "0.38 no HKCU Uninstall registration key was created (isolated registry path)" (-not $uninstallRegExists) ("key=" + $regKeyPath + " exists=" + $uninstallRegExists)
+    $seeded = Get-Content -Raw -LiteralPath (Join-Path $data "app-settings.json") | ConvertFrom-Json
+    Check "0.38 seeded CheckForUpdatesOnLaunch=true was NOT acted on at launch (no UPDATE_ logs)" ($seeded.CheckForUpdatesOnLaunch -eq $true -and ($logStart -notmatch "UPDATE_")) ("setting=" + $seeded.CheckForUpdatesOnLaunch)
+
+    # ===== C: Updates page in Store mode =====
+    Click-Button $win "Updates"
+    Start-Sleep -Milliseconds 650
+    Check "0.38 Updates page shows Store initial status" ($null -ne (Find-Text $win "Updates are handled by the Microsoft Store.")) "initial status text missing"
+    $storeUpdatesBtn = Find-Button $win "Check Store updates"
+    Check "0.38 Updates button is 'Check Store updates' (enabled, not 'Check for updates')" (($null -ne $storeUpdatesBtn) -and $storeUpdatesBtn.Current.IsEnabled -and ($null -eq (Find-Button $win "Check for updates"))) ("storeBtn=" + ($null -ne $storeUpdatesBtn) + " enabled=" + $(if($storeUpdatesBtn){ $storeUpdatesBtn.Current.IsEnabled } else { "n/a" }))
+    Check "0.38 Updates note explains Store-managed updates" (($null -ne (Find-TextContaining $win "The Microsoft Store installs updates automatically.")) -and ($null -ne (Find-TextContaining $win "Use Check Store updates to open Microsoft Store"))) "store note missing"
+    Check "0.38 Updates page has no GitHub note, Automatic checks card or launch-check toggle" (($null -eq (Find-TextContaining $win "Updates are downloaded from GitHub")) -and ($null -eq (Find-TextContaining $win "Automatic checks")) -and ($null -eq (Find-TextContaining $win "Check for updates when this app opens"))) "unpackaged update text still present"
+    $whatsBtn = Find-Button $win "Hide what's new"
+    if (-not $whatsBtn) { $whatsBtn = Find-Button $win "What's new" }
+    Check "0.38 What's new is still available in Store mode" ($null -ne $whatsBtn) "no What's new button"
+    $whatsInitialCount = @((Get-Texts $win) | Where-Object { $_ -match '^Version 0\.' }).Count
+    $whatsInitialExpanded = ($null -ne (Find-Button $win "Hide what's new")) -and ($whatsInitialCount -ge 2)
+    $whatsCollapsed = $false; $whatsReopened = $false; $whatsCollapsedCount = -1; $whatsReopenedCount = -1
+    if ($whatsInitialExpanded) { Click-Button $win "Hide what's new"; Start-Sleep -Milliseconds 500; $whatsCollapsedCount = @((Get-Texts $win) | Where-Object { $_ -match '^Version 0\.' }).Count; $whatsCollapsed = ($null -ne (Find-Button $win "What's new")) -and ($whatsCollapsedCount -lt $whatsInitialCount); Click-Button $win "What's new"; Start-Sleep -Milliseconds 600; $whatsReopenedCount = @((Get-Texts $win) | Where-Object { $_ -match '^Version 0\.' }).Count; $whatsReopened = ($null -ne (Find-Button $win "Hide what's new")) -and ($whatsReopenedCount -ge 2) }
+    Check "0.38 What's new summary expands/collapses in Store mode" ($whatsInitialExpanded -and $whatsCollapsed -and $whatsReopened) ("expanded=" + $whatsInitialExpanded + "/" + $whatsInitialCount + " collapsed=" + $whatsCollapsed + "/" + $whatsCollapsedCount + " reopened=" + $whatsReopened + "/" + $whatsReopenedCount)
+    $logBeforeClick = Read-Log
+    Click-Button $win "Check Store updates"
+    Start-Sleep -Milliseconds 800
+    $logAfterClick = Read-Log
+    $deltaClick = if ($logAfterClick.Length -gt $logBeforeClick.Length) { $logAfterClick.Substring($logBeforeClick.Length) } else { "" }
+    Check "0.38 Check Store updates logs OPEN_URL_DRY_RUN for ms-windows-store://downloadsandupdates only" (($deltaClick -match "OPEN_URL_DRY_RUN url=ms-windows-store://downloadsandupdates") -and ($deltaClick -notmatch "github.com") -and ($deltaClick -notmatch "UPDATE_CHECK|UPDATE_AVAILABLE|UPDATE_DOWNLOAD|UPDATE_STAGED|UPDATE_LAUNCHED|UPDATE_FAILED")) $deltaClick.Substring(0, [Math]::Min(500, $deltaClick.Length))
+    Check "0.38 Check Store updates shows the Store opening status and keeps the Store button" (($null -ne (Find-TextContaining $win "Updates for the Microsoft Store version are delivered by the Microsoft Store.")) -and ($null -ne (Find-Button $win "Check Store updates")) -and ($null -eq (Find-Button $win "Restart to update")) -and ($null -eq (Find-Button $win "Downloading..."))) "status or button state wrong after Store click"
+    Check "0.38 Store update click never hit GitHub or downloaded/installed anything" (($logAfterClick -notmatch "UPDATE_|github.com|GITHUB|UPDATE_STAGED|UPDATE_ON_LAUNCH_FAILED") -and ($logAfterClick -notmatch "STORE_UPDATES_OPEN_FAILED")) ([regex]::Matches($logAfterClick, "(?:UPDATE_|github.com)[^
+]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
+
+    # ===== D: Settings in Store mode =====
+    Click-Button $win "Settings"
+    Start-Sleep -Milliseconds 800
+    $oldStartupTitle = Find-ByName $win "Start with Windows (runs minimized to the tray)"
+    $oldStartupDesc = Find-ByName $win "Open this app automatically when you sign in."
+    $startupNote = Find-TextContaining $win "Start with Windows is not available in the Microsoft Store build yet."
+    Check "0.38 Settings hides the Start with Windows row/toggle and shows the Store note" (($null -eq $oldStartupTitle) -and ($null -eq $oldStartupDesc) -and ($null -ne $startupNote)) ("oldTitle=" + ($null -ne $oldStartupTitle) + " oldDesc=" + ($null -ne $oldStartupDesc) + " note=" + ($null -ne $startupNote))
+    $uninstallBtn = Find-Button $win "Uninstall Hex Voice Assistant..."
+    $oldUninstallNote = Find-ByName $win "Uninstalling asks whether to also remove your settings, logs, and command mappings."
+    $storeUninstallNote = Find-TextContaining $win "To uninstall Hex Voice Assistant, use Windows Settings"
+    $openLogsBtn = Find-Button $win "Open logs"
+    Check "0.38 Settings hides the Uninstall button and old note, shows Store uninstall note, keeps Open logs" (($null -eq $uninstallBtn) -and ($null -eq $oldUninstallNote) -and ($null -ne $storeUninstallNote) -and ($null -ne $openLogsBtn)) ("uninstallBtn=" + ($null -ne $uninstallBtn) + " oldNote=" + ($null -ne $oldUninstallNote) + " storeNote=" + ($null -ne $storeUninstallNote) + " openLogs=" + ($null -ne $openLogsBtn))
+    $storeStartupHeading = Find-Text $win "Startup & behavior"
+    $storeAdvancedHeading = Find-Text $win "Advanced"
+    Check "0.38 Settings keeps Startup & behavior / Advanced cards and avoids the old uninstall wording" (($null -ne $storeStartupHeading) -and ($null -ne $storeAdvancedHeading) -and ($null -eq (Find-TextContaining $win "Troubleshoot the assistant or remove it from this Windows account."))) ("startup=" + ($null -ne $storeStartupHeading) + " advanced=" + ($null -ne $storeAdvancedHeading))
+    $storeNoteBounds = if ($startupNote) { $startupNote.Current.BoundingRectangle } else { $null }
+    $advancedNoteBounds = if ($storeUninstallNote) { $storeUninstallNote.Current.BoundingRectangle } else { $null }
+    Check "0.38 Store notes fit inside their auto-fit cards (Startup note before Advanced; uninstall note inside Advanced)" (($null -ne $storeNoteBounds) -and ($null -ne $advancedNoteBounds) -and ($null -ne $storeStartupHeading) -and ($null -ne $storeAdvancedHeading) -and ($storeNoteBounds.Top -gt $storeStartupHeading.Current.BoundingRectangle.Top) -and ($storeNoteBounds.Bottom -le $storeAdvancedHeading.Current.BoundingRectangle.Top) -and ($advancedNoteBounds.Top -gt $storeAdvancedHeading.Current.BoundingRectangle.Top) -and ($advancedNoteBounds.Bottom -le $advancedNoteBounds.Top + 48)) ("note=" + $storeNoteBounds + " advHeading=" + $(if ($storeAdvancedHeading) { $storeAdvancedHeading.Current.BoundingRectangle } else { "missing" }) + " advNote=" + $advancedNoteBounds)
+
+    # ===== E: Hands-free sign-in summary in Store mode =====
+    Click-Button $win "Hands-free"
+    Start-Sleep -Milliseconds 750
+    $storeSummary = Find-TextContaining $win "isn't available in the Microsoft Store build."
+    Check "0.38 Hands-free sign-in summary explains Start with Windows is unavailable in the Store build" (($null -ne $storeSummary) -and ($null -eq (Find-TextContaining $win "Sign-in start is available in the installed app.")) -and ($null -eq (Find-TextContaining $win "At sign-in: Hex does not start automatically."))) ("storeSummary=" + ($null -ne $storeSummary))
+
+    # ===== F: Store mode ignores the custom uninstall/apply-update command modes =====
+    $logBaseU = (Read-Log).Length
+    $pU = Start-Process -FilePath $Exe -ArgumentList @("--uninstall") -PassThru
+    $uExited = $pU.WaitForExit(8000); if (-not $uExited) { try { $pU.Kill() } catch { } }
+    $logAfterU = Read-Log
+    $uDelta = if ($logAfterU.Length -gt $logBaseU) { $logAfterU.Substring($logBaseU) } else { "" }
+    Check "0.38 Store mode: --uninstall exits 0 quickly, no custom uninstall, logs STORE_MODE_COMMAND_SKIPPED" ($uExited -and ($pU.ExitCode -eq 0) -and ($uDelta -match "STORE_MODE_ACTIVE packaged=true") -and ($uDelta -match "STORE_MODE_COMMAND_SKIPPED mode=Uninstall handledByStore=true") -and ($uDelta -notmatch "UNINSTALL_REQUESTED|UNINSTALL_STARTED|UNINSTALL_START_FAILED")) ("exited=" + $uExited + " code=" + $(if($uExited){ $pU.ExitCode } else { "n/a" }) + " log=" + $uDelta.Substring(0, [Math]::Min(400, $uDelta.Length)))
+    $logBaseA = (Read-Log).Length
+    $pA = Start-Process -FilePath $Exe -ArgumentList @("--apply-update", "--parent-pid", "999999", "--no-launch") -PassThru
+    $aExited = $pA.WaitForExit(8000); if (-not $aExited) { try { $pA.Kill() } catch { } }
+    $logAfterA = Read-Log
+    $aDelta = if ($logAfterA.Length -gt $logBaseA) { $logAfterA.Substring($logBaseA) } else { "" }
+    Check "0.38 Store mode: --apply-update exits 0 quickly, no updater, logs STORE_MODE_COMMAND_SKIPPED" ($aExited -and ($pA.ExitCode -eq 0) -and ($aDelta -match "STORE_MODE_COMMAND_SKIPPED mode=ApplyUpdate handledByStore=true") -and ($aDelta -notmatch "UPDATE_APPLY|UPDATE_LAUNCHED|UPDATE_STAGED")) ("exited=" + $aExited + " code=" + $(if($aExited){ $pA.ExitCode } else { "n/a" }) + " log=" + $aDelta.Substring(0, [Math]::Min(400, $aDelta.Length)))
+
+    # ===== G: clean quit + no errors + evidence =====
+    Close-App $proc $hwnd
+    $closed = $proc.HasExited
+    Check "0.38 Store-mode app quits cleanly" $closed ("hasExited=" + $closed)
+    $fullLog = Read-Log
+    $errors = @($fullLog -split "`r?`n" | Where-Object { $_ -match "\[ERROR\]" })
+    Check "0.38 activity log has no ERROR lines in Store mode" ($errors.Count -eq 0) ("errors=" + $errors.Count + " first=" + $(if ($errors.Count -gt 0) { $errors[0].Substring(0, [Math]::Min(300, $errors[0].Length)) } else { "" }))
+    Check "0.38 Store-mode page screenshots rendered (Updates/Settings/Hands-free)" ((Test-Path (Join-Path $shotDir "page-updates.png")) -and (Test-Path (Join-Path $shotDir "page-settings.png")) -and (Test-Path (Join-Path $shotDir "page-hands-free.png"))) ("shotDir=" + $shotDir)
+}
+catch { Check "store-mode harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
+finally {
+    try { Remove-Item ("HKCU:\" + $regKeyPath) -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+    try { if ($proc -and -not $proc.HasExited) { Close-App $proc $hwnd } } catch { }
+    try { Get-Process -Name HexVoiceAssistant -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$UiWork*" } | ForEach-Object { try { $_.Kill() } catch { } } } catch { }
+    $bad = @($results | Where-Object { -not $_.ok })
+    Write-Host ("RESULT " + ($results.Count - $bad.Count) + "/" + $results.Count + " passed; root=" + $root)
+    foreach ($x in $bad) { Write-Host ("FAILED: " + $x.n + " :: " + $x.d) }
+    if ($bad.Count -gt 0) { exit 1 }
+}

@@ -63,6 +63,8 @@ public static class UpdateService
 
     public static async Task<AvailableUpdate?> GetLatestAvailableAsync(Version currentVersion, CancellationToken cancellationToken)
     {
+        if (StoreMode.IsPackaged)
+            throw new InvalidOperationException("Updates in the Microsoft Store build are handled by the Microsoft Store.");
         using var response = await ApiClient.GetAsync(LatestReleaseFeedUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         if (!response.IsSuccessStatusCode)
@@ -105,6 +107,8 @@ public static class UpdateService
 
     public static async Task<string> DownloadAndVerifyAsync(AvailableUpdate update, IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)
     {
+        if (StoreMode.IsPackaged)
+            throw new InvalidOperationException("Updates in the Microsoft Store build are handled by the Microsoft Store.");
         var stagingDirectory = Path.Combine(Path.GetTempPath(), "HexVoiceAssistant-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stagingDirectory);
         try
@@ -183,6 +187,8 @@ public static class UpdateService
 
     public static void LaunchUpdater(string downloadedExecutablePath, bool launch = true)
     {
+        if (StoreMode.IsPackaged)
+            throw new InvalidOperationException("Updates in the Microsoft Store build are handled by the Microsoft Store.");
         if (!InstallationService.IsRunningInstalled())
             throw new InvalidOperationException("Updates are available only for the installed app.");
         if (!File.Exists(downloadedExecutablePath))
@@ -206,6 +212,7 @@ public static class UpdateService
 
     public static int RunApplyUpdate(int parentPid, bool launch, string? installDirectory = null)
     {
+        if (StoreMode.IsPackaged) return 0; // the Store updates the package itself; never apply a GitHub update
         try
         {
             InstallationService.WaitForProcessExit(parentPid, TimeSpan.FromSeconds(60));
