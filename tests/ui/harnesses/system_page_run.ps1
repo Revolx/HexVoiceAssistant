@@ -61,6 +61,7 @@ $env:HEXVOICE_E2E_SYSTEM_TIMER_SECONDS="600"; $env:HEXVOICE_E2E_MUTE_TIMER_SOUND
 # Quick actions dry-run: the five buttons must only log QUICK_ACTION_DRY_RUN and do nothing real. Point the screenshot
 # seam at an empty scratch folder so any real screenshot would show up as a file there.
 $env:HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN="1"
+$env:HEXVOICE_E2E_OPEN_DRIVE_DRY_RUN="1"   # test-only: Storage row clicks log OPEN_DRIVE_DRY_RUN path=... and open nothing
 Remove-Item Env:HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN -ErrorAction SilentlyContinue   # real End task tests run below; dry-run seam has its own harness
 $quickShotDir = Join-Path $root "quick-action-shots"; New-Item -ItemType Directory -Force -Path $quickShotDir | Out-Null
 $env:HEXVOICE_E2E_SCREENSHOT_DIR=$quickShotDir
@@ -175,6 +176,16 @@ try {
     Click-Nav "System"
     $subtitle = Wait-TextPattern $script:win '^A live look at this PC\.$' 10
     Check "System page header: title 'System' + subtitle 'A live look at this PC.'" ($null -ne $subtitle -and $null -ne (Find-Button $script:win "System"))
+    # 0.36 add-on: the System dashboard is prefilled at startup (3 captures incl. 2 x 260 ms waits), so the first
+    # System frame must already show real readings and graph histories — no placeholder/loading boxes.
+    $firstTexts = Get-Texts $script:win
+    $placeholderHits = @($firstTexts | Where-Object { $_ -match '^(Measuring\.\.\.|Measuring per-core usage\.\.\.|Measuring live readings\.\.\.|Collecting samples\.\.\.|Collecting\.\.\.|Scanning processes\.\.\.|Waiting for per-core samples\.\.\.)$' })
+    Check "first System paint: no placeholder/loading labels — prefill already painted real readings" ($placeholderHits.Count -eq 0) (($placeholderHits | Select-Object -First 6) -join ' | ')
+    Check "first System paint: numeric KPI summary, 16-core summary and all four graph summaries present immediately" ($null -ne (Find-TextPattern $script:win '^CPU \d{1,3}% · Memory \d{1,3}% · GPU \d{1,3}% · Disk activity \d{1,3}%$') -and $null -ne (Find-TextPattern $script:win ('^' + [Environment]::ProcessorCount + ' logical processors · avg ')) -and @($firstTexts | Where-Object { $_ -match '^avg .* last \d+ s$' }).Count -ge 4) ("stats=" + @($firstTexts | Where-Object { $_ -match '^avg .* last \d+ s$' }).Count)
+    Check "first System paint: process table already populated (no 'Scanning processes...')" (@($firstTexts | Where-Object { $_ -match '^\d+\.\d%$' }).Count -ge 8 -and @($firstTexts | Where-Object { $_ -match '^Top \d+ of \d+ processes' }).Count -ge 1) ("rows=" + @($firstTexts | Where-Object { $_ -match '^\d+\.\d%$' }).Count)
+    Check "first System paint: storage rows already present (one 'used of' line per ready drive)" (@($firstTexts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB|TB) used of \d+(\.\d+)? (B|KB|MB|GB|TB)$' }).Count -ge 8) ("usedOf=" + @($firstTexts | Where-Object { $_ -match ' used of ' }).Count)
+    $prefillLine = @(((Read-Log) -split '\r?\n') | Where-Object { $_ -match 'SYSTEM_PREFILL ms=(\d+)' })
+    Check "first-paint prefill logged with its duration (SYSTEM_PREFILL ms=...)" ($prefillLine.Count -ge 1 -and ((Read-Log) -notmatch 'SYSTEM_PREFILL_FAILED')) ($prefillLine -join ' | ')
     Start-Sleep -Milliseconds 4200
     [void](Save-AppShot "system-1080x760")
     Copy-Item -Force (Join-Path $OutDir "system-1080x760.png") (Join-Path $OutDir "system-timers-active.png")
@@ -275,28 +286,54 @@ try {
     $gpuUtilVal = Value-After $gpuTexts 'GPU utilization'
     Check "GPU details: GPU utilization row shows the live numeric percentage" ($null -ne $gpuUtilVal -and $gpuUtilVal -match '^\d{1,3}%$' -and [int]$gpuUtilVal.TrimEnd('%') -le 100) ("value=" + $gpuUtilVal)
 
-    # ----- 0.34 Storage: every ready drive + usage bars -----
+    # ----- 0.36 Storage: Windows-Storage-like rows (folder glyph + natural name + bold % + used-of + thick bar),
+    # clickable Open button -> OPEN_DRIVE_DRY_RUN seam (no Explorer is launched in the quiet harness) -----
     $readyDrives = @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady } | Sort-Object Name)
-    $driveRows = @($texts | Where-Object { $_ -match '^[A-Z]:\s+.* free of .*\(\d+% used\)' })
-    Check "Storage lists a row for every ready drive" ($driveRows.Count -eq $readyDrives.Count -and $readyDrives.Count -ge 4) ("rows=" + $driveRows.Count + " ready=" + $readyDrives.Count)
-    $driveLetters = @($driveRows | ForEach-Object { $_.Substring(0, 1) } | Sort-Object)
-    $expectedLetters = @($readyDrives | ForEach-Object { $_.Name.Substring(0, 1) } | Sort-Object)
-    Check "Storage includes all drive letters (D:, F:, Y: among them)" (($driveLetters -join ',') -eq ($expectedLetters -join ',') -and $driveLetters -contains 'D' -and $driveLetters -contains 'F' -and $driveLetters -contains 'Y') ("letters=" + ($driveLetters -join ',') + " expected=" + ($expectedLetters -join ','))
-    Check "system drive C: is listed first and marked (system)" ($driveRows.Count -gt 0 -and $driveRows[0].StartsWith('C:') -and $driveRows[0] -match '\(system\)') ($driveRows[0])
-    $cDriveInfo = $readyDrives | Where-Object { $_.Name -eq 'C:\' } | Select-Object -First 1
-    $cPct = [int][math]::Round(($cDriveInfo.TotalSize - $cDriveInfo.AvailableFreeSpace) * 100.0 / $cDriveInfo.TotalSize, [MidpointRounding]::AwayFromZero)
-    Check "C: row shows free/total and the correct used percent" ($driveRows[0] -match ('^C:  .* free of .* \(' + $cPct + '% used\)')) ("expected=" + $cPct + "% row=" + $driveRows[0])
+    $driveOrder = @($readyDrives | Where-Object { $_.Name -eq 'C:\' }) + @($readyDrives | Where-Object { $_.Name -ne 'C:\' } | Sort-Object Name)
+    $allEls2 = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $openButtons = @(); $barNames = @()
+    for ($i = 0; $i -lt $allEls2.Count; $i++) {
+        $ct = $allEls2[$i].Current.ControlType.ProgrammaticName; $nm = $allEls2[$i].Current.Name
+        if ($ct -eq 'ControlType.Button' -and $nm -match '^Open [A-Z]: in File Explorer$') { $openButtons += $nm }
+        if ($nm -match '^[A-Z]: usage \d{1,3} percent$') { $barNames += $nm }
+    }
+    Check "Storage: one 'Open X: in File Explorer' folder/name button per ready drive (accessible, enabled)" ($openButtons.Count -eq $readyDrives.Count -and $readyDrives.Count -ge 4) ("buttons=" + $openButtons.Count + " drives=" + $readyDrives.Count)
+    $expectedOpen = @($driveOrder | ForEach-Object { 'Open ' + $_.Name.Substring(0, 2) + ' in File Explorer' })
+    Check "Storage: system drive C: is listed first and every ready drive letter has an Open button in order (A:, B:, D:, F:, Y: among them)" (($openButtons -join '|') -eq ($expectedOpen -join '|') -and $openButtons[0] -eq 'Open C: in File Explorer' -and ($openButtons -join ',') -match 'Open D: in File Explorer' -and ($openButtons -join ',') -match 'Open F: in File Explorer' -and ($openButtons -join ',') -match 'Open Y: in File Explorer') ("order=" + ($openButtons -join ' , '))
+    $usedOfLabels = @($texts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB|TB) used of \d+(\.\d+)? (B|KB|MB|GB|TB)$' })
+    Check "Storage: every drive row shows 'X used of Y' (one per ready drive)" ($usedOfLabels.Count -eq $readyDrives.Count) ("labels=" + $usedOfLabels.Count)
+    $rowPercents = @()
+    for ($i = 0; $i -lt $texts.Count; $i++) {
+        if ($texts[$i] -match '^\d+(\.\d+)? (B|KB|MB|GB|TB) used of \d+(\.\d+)? (B|KB|MB|GB|TB)$') {
+            for ($j = $i + 1; $j -lt [Math]::Min($texts.Count, $i + 3); $j++) { if ($texts[$j] -match '^\d{1,3}%$') { $rowPercents += $texts[$j]; break } }
+        }
+    }
+    Check "Storage: each row has a bold usage % right after its used-of line" ($rowPercents.Count -eq $readyDrives.Count) ("percents=" + ($rowPercents -join ','))
+    $pctOk = $rowPercents.Count -eq $driveOrder.Count
+    if ($pctOk) { for ($i = 0; $i -lt $driveOrder.Count; $i++) { $got = [int]$rowPercents[$i].TrimEnd('%'); $exp = [int][math]::Round(($driveOrder[$i].TotalSize - $driveOrder[$i].AvailableFreeSpace) * 100.0 / $driveOrder[$i].TotalSize, [MidpointRounding]::AwayFromZero); if ([Math]::Abs($got - $exp) -gt 1) { $pctOk = $false } } }
+    Check "Storage: row percentages match the live DriveInfo used % (within 1 point)" $pctOk ("got=" + ($rowPercents -join ',') + " expected=" + (@($driveOrder | ForEach-Object { [int][math]::Round(($_.TotalSize - $_.AvailableFreeSpace) * 100.0 / $_.TotalSize, [MidpointRounding]::AwayFromZero) }) -join ','))
+    $expectedBarNames = @($driveOrder | ForEach-Object { $l = $_.Name.Substring(0, 1); $p = [int][math]::Round(($_.TotalSize - $_.AvailableFreeSpace) * 100.0 / $_.TotalSize, [MidpointRounding]::AwayFromZero); $l + ': usage ' + $p + ' percent' })
+    Check "Storage: thick usage bars expose 'X: usage N percent' ProgressBar names for every drive in row order" ($barNames.Count -eq $readyDrives.Count -and (($barNames | ForEach-Object { [int]([regex]::Match($_, '\d+').Value) }) -join ',') -eq (($expectedBarNames | ForEach-Object { [int]([regex]::Match($_, '\d+').Value) }) -join ',') -and $barNames[0] -match '^C: usage \d{1,3} percent$') ("bars=" + $barNames.Count + " first=" + $(if ($barNames.Count) { $barNames[0] } else { 'none' }))
     $storageSummary = @($texts | Where-Object { $_ -match '^\d+ drives? · .+ free of .+ total$' })
     Check "Storage summary states drive count and free/total capacity" ($storageSummary.Count -eq 1 -and $storageSummary[0] -match ('^' + $readyDrives.Count + ' drives? · ')) ($storageSummary -join ' | ')
-    $barEls = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    $barNames = @()
-    for ($i = 0; $i -lt $barEls.Count; $i++) { $bn = $barEls[$i].Current.Name; if ($bn -match '^[A-Z]: usage \d{1,3} percent$') { $barNames += $bn } }
-    Check "Storage shows one usage bar per drive with an accessible 'C: usage N percent' name" ($barNames.Count -eq $readyDrives.Count -and $readyDrives.Count -ge 4) ("bars=" + $barNames.Count + " ready=" + $readyDrives.Count)
-    $barLetters = @($barNames | ForEach-Object { $_.Substring(0, 1) } | Sort-Object)
-    Check "usage bar names cover every drive letter (C:, D:, F:, Y: included)" (($barLetters -join ',') -eq ($expectedLetters -join ',') -and $barLetters -contains 'C' -and $barLetters -contains 'D' -and $barLetters -contains 'F' -and $barLetters -contains 'Y') ("letters=" + ($barLetters -join ','))
-    $cBarName = @($barNames | Where-Object { $_ -like 'C: usage *' }) | Select-Object -First 1
-    $cBarPct = -1; if ($cBarName -and $cBarName -match '^C: usage (\d{1,3}) percent$') { $cBarPct = [int]$Matches[1] }
-    Check "C: usage bar percent matches the drive's live used percentage (within 1%)" ($cBarPct -ge 0 -and [Math]::Abs($cBarPct - $cPct) -le 1 -and $cBarPct -le 100) ("bar=" + $cBarPct + " expected=" + $cPct)
+    Check "Storage description explains that clicking a drive name/row opens File Explorer" ($texts -contains 'Every ready drive — click a drive name or its row to open it in File Explorer. The system drive is listed first.') (($texts | Where-Object { $_ -like 'Every ready drive*' }) -join ' | ')
+    $cRoot = [string]$driveOrder[0].Name
+    $openCLog0 = ([regex]::Matches((Read-Log), 'OPEN_DRIVE_DRY_RUN path=')).Count
+    $openC = Find-Button $script:win 'Open C: in File Explorer'
+    Check "Storage: C: folder/name button is present, enabled and keyboard focusable" ($null -ne $openC -and $openC.Current.IsEnabled -and $openC.Current.IsKeyboardFocusable)
+    if ($openC) { Invoke-UiControl $openC }
+    [void](Wait-Condition { ([regex]::Matches((Read-Log), 'OPEN_DRIVE_DRY_RUN path=')).Count -ge ($openCLog0 + 1) } 5)
+    $logOpenC = Read-Log
+    Check "Clicking the C: drive name logs OPEN_DRIVE_DRY_RUN path=C:\ and never launches Explorer (dry-run seam)" ($logOpenC -match ('OPEN_DRIVE_DRY_RUN path=' + [regex]::Escape($cRoot)) -and $logOpenC -notmatch '\] \[INFO\] OPEN_DRIVE path=') ("dryC=" + ([regex]::Matches($logOpenC, 'OPEN_DRIVE_DRY_RUN path=')).Count)
+    $afterOpenTexts = Get-Texts $script:win
+    Check "Storage shows the dry-run feedback after clicking C:" (@($afterOpenTexts | Where-Object { $_ -match ('^Dry run: would open ' + [regex]::Escape($cRoot) + ' in File Explorer\.$') }).Count -ge 1) (($afterOpenTexts | Where-Object { $_ -match '^Dry run' }) -join ' | ')
+    $secondDrive = $driveOrder[1]; $secondRoot = [string]$secondDrive.Name; $secondLetter = $secondDrive.Name.Substring(0, 1)
+    $openSecond = Find-Button $script:win ('Open ' + $secondLetter + ': in File Explorer')
+    if ($openSecond) { Invoke-UiControl $openSecond }
+    [void](Wait-Condition { (Read-Log) -match ('OPEN_DRIVE_DRY_RUN path=' + [regex]::Escape($secondRoot)) } 5)
+    $logOpenSecond = Read-Log
+    Check ("Clicking another drive row (" + $secondLetter + ":) logs its fixed root OPEN_DRIVE_DRY_RUN path=" + $secondRoot) ($logOpenSecond -match ('OPEN_DRIVE_DRY_RUN path=' + [regex]::Escape($secondRoot)) -and $logOpenSecond -notmatch '\] \[INFO\] OPEN_DRIVE path=') ("letter=" + $secondLetter)
+    Check "no real File Explorer launch or OPEN_DRIVE_FAILED was logged during the Storage click tests" ($logOpenSecond -notmatch '\] \[INFO\] OPEN_DRIVE path=' -and $logOpenSecond -notmatch 'OPEN_DRIVE_FAILED')
 
     # ----- 0.34 LIVE CADENCE: 2 Hz ticks, 2 Hz histories, 2 Hz per-core samples -----
     $c0 = RefreshCount; $core0 = ([regex]::Matches((Read-Log), 'SYSTEM_CORES: n=')).Count
@@ -306,7 +343,9 @@ try {
     $h1 = HistorySeconds (Get-Texts $script:win)
     Check "live cadence: ~2 ticks per second (>= 3 SYSTEM_REFRESH ticks in 2.15 s)" ($c1 -ge ($c0 + 3)) ("before=" + $c0 + " after=" + $c1)
     Check "per-core sampling runs at ~2 Hz too (>= 3 SYSTEM_CORES samples in 2.15 s)" ($core1 -ge ($core0 + 3)) ("before=" + $core0 + " after=" + $core1)
-    Check "graph histories grow at ~2 samples/s (last-N seconds grows by 3-6 over 2.15 s)" ($h1 -gt $h0 -and ($h1 - $h0) -ge 3 -and ($h1 - $h0) -le 6) ("before=" + $h0 + " after=" + $h1)
+    $growOk = ($h1 -gt $h0 -and ($h1 - $h0) -ge 3 -and ($h1 - $h0) -le 6)
+    $saturated = ($h0 -eq 60 -and $h1 -eq 60)
+    Check "graph histories grow at ~2 samples/s (grows 3-6 over 2.15 s, or already at the full 60 s window)" ($growOk -or $saturated) ("before=" + $h0 + " after=" + $h1)
 
     # ----- Refresh now (manual) -----
     $m0 = ManualCount; $rBefore = RefreshCount
@@ -413,7 +452,11 @@ try {
     }
     Check "Processes meta states top-N of total and the 1 s cadence" ($null -ne $procLine -and $procTop -eq $cpuCells.Count) ("text=" + $(if ($procLine) { $procLine } else { "missing" }))
     Check "Processes summary strip shows process count, threads, CPU% and memory" ($null -ne $sumLine -and $sumCount -eq $procTotal -and $sumThreads -gt 0 -and $sumCpu -ge 0 -and $sumCpu -le 100) ("summary=" + $(if ($sumLine) { $sumLine } else { "missing" }) + " metaTotal=" + $procTotal)
-    Check "CPU column is numeric and sorted descending under By CPU" ($cpuCells.Count -ge 8 -and (Sequence-Descending $cpuCells)) ($cpuCells -join ', ')
+    # UIA enumeration over ~160 elements can straddle a 1 s process refresh, mixing two row orders; re-read a
+    # consistent snapshot a few times before judging the sort (the data itself is sorted by the app).
+    $cpuSorted = ($cpuCells.Count -ge 8 -and (Sequence-Descending $cpuCells))
+    for ($sortTry = 0; -not $cpuSorted -and $sortTry -lt 8; $sortTry++) { Start-Sleep -Milliseconds 250; $tmpCells = @((Get-Texts $script:win) | Where-Object { $_ -match '^\d+\.\d%$' }); if ($tmpCells.Count -ge 8 -and (Sequence-Descending $tmpCells)) { $cpuCells = $tmpCells; $cpuSorted = $true } }
+    Check "CPU column is numeric and sorted descending under By CPU" $cpuSorted ($cpuCells -join ', ')
     $memCells = @($processTexts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB)$' })
     Check "Memory column shows working-set values for the same rows" ($memCells.Count -eq $cpuCells.Count) ("cpu=" + $cpuCells.Count + " mem=" + $memCells.Count)
     $threadCells = @($processTexts | Where-Object { $_ -match '^\d{1,3}$' })
@@ -652,6 +695,47 @@ try {
     } else { Check "specs dialog: Esc closes it" $false 'dialog did not reopen' }
     Check "after closing the specs dialog the System page is still live (KPI summary + Refresh now)" ($null -ne (Find-TextPattern $script:win '^CPU \d{1,3}% · Memory \d{1,3}% · GPU \d{1,3}% · Disk activity \d{1,3}%$') -and $null -ne (Find-Button $script:win 'Refresh now'))
 
+    # ----- 0.36 Basic / Detailed System view: header selector, hidden advanced cards, per-view spans, JSON save -----
+    $viewBasicBtn = Find-Button $script:win 'System view Basic'
+    $viewDetailedBtn = Find-Button $script:win 'System view Detailed'
+    Check "header: Detailed / Basic two-option System view selector present and enabled" ($null -ne $viewBasicBtn -and $null -ne $viewDetailedBtn -and $viewBasicBtn.Current.IsEnabled -and $viewDetailedBtn.Current.IsEnabled)
+    $stateTexts = Get-Texts $script:win
+    Check "header selector: accessible names 'System view Basic' / 'System view Detailed' and selected state label 'Detailed view' (default)" ($viewBasicBtn.Current.Name -eq 'System view Basic' -and $viewDetailedBtn.Current.Name -eq 'System view Detailed' -and $stateTexts -contains 'Detailed view' -and -not ($stateTexts -contains 'Basic view'))
+    Check "default view is Detailed: advanced cards present before switching (GPU, Disk activity, GPU details, Timers, Quick actions, per-core summary)" ($texts -contains 'GPU details' -and $texts -contains 'Timers' -and $texts -contains 'Quick actions' -and $texts -contains 'Disk activity (% active time)' -and @($texts | Where-Object { $_ -match 'logical processors · avg' }).Count -ge 1)
+    Invoke-UiControl $viewBasicBtn
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 6)
+    Start-Sleep -Milliseconds 900
+    $basicTexts = Get-Texts $script:win
+    Check "Basic view selected: state label says 'Basic view' and app-settings.json persists SystemViewMode=Basic" ($basicTexts -contains 'Basic view' -and (Read-Settings).SystemViewMode -eq 'Basic') ("json=" + (Read-Settings).SystemViewMode)
+    Check "Basic view keeps the essentials: Live overview KPI summary + clock strip, CPU total graph/summary, Memory, Processes, Storage, System specs" ($basicTexts -contains 'Live overview' -and $basicTexts -contains 'CPU' -and $basicTexts -contains 'Memory' -and $basicTexts -contains 'Processes' -and $basicTexts -contains 'Storage' -and $basicTexts -contains 'System specs' -and @($basicTexts | Where-Object { $_ -match '^avg .* last \d+ s$' }).Count -eq 2 -and @($basicTexts | Where-Object { $_ -match '^CPU \d{1,3}% · Memory' }).Count -ge 1) ("stats=" + @($basicTexts | Where-Object { $_ -match '^avg ' }).Count)
+    Check "Basic view hides the advanced cards: no GPU card, Disk activity, GPU details, Timers, Quick actions and no per-core grid summary" (-not ($basicTexts -contains 'GPU details') -and -not ($basicTexts -contains 'Timers') -and -not ($basicTexts -contains 'Quick actions') -and -not ($basicTexts -contains 'Disk activity (% active time)') -and @($basicTexts | Where-Object { $_ -match 'logical processors · avg' }).Count -eq 0 -and -not ($basicTexts -contains 'GPU')) (($basicTexts | Where-Object { $_ -match 'GPU|Timers|Quick actions|Disk activity|logical processors' }) -join ' | ')
+    Check "Basic view keeps Processes fully usable (search field, rows, meta, sort buttons)" ($null -ne (Find-ByName $script:win 'Search processes') -and @($basicTexts | Where-Object { $_ -match '^\d+\.\d%$' }).Count -ge 8 -and @($basicTexts | Where-Object { $_ -match '^Top \d+ of \d+ processes' }).Count -ge 1 -and $null -ne (Find-Button $script:win 'Sort processes by memory'))
+    $bH = @{}; foreach ($hn in @('Live overview','CPU','Memory','Processes','Storage','System specs')) { $el = Find-TextPattern $script:win ('^' + [regex]::Escape($hn) + '$'); $bH[$hn] = if ($el) { [int]$el.Current.BoundingRectangle.Top } else { -1 } }
+    Check "Basic 1080: calmer single-column order — hero → CPU → Memory → Processes → Storage → System specs" ($bH['Live overview'] -ge 0 -and $bH['Live overview'] -lt $bH['CPU'] -and $bH['CPU'] -lt $bH['Memory'] -and $bH['Memory'] -lt $bH['Processes'] -and $bH['Processes'] -lt $bH['Storage'] -and $bH['Storage'] -lt $bH['System specs']) (($bH.GetEnumerator() | Sort-Object Value | ForEach-Object { $_.Key + '=' + $_.Value }) -join ', ')
+    $barB = Find-ByName $script:win "Page scroll"; $vbB = $barB.Current.BoundingRectangle
+    $bAll = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); $bOver = @(); $bCnt = 0
+    for ($i = 0; $i -lt $bAll.Count; $i++) { $elx = $bAll[$i]; $ct = $elx.Current.ControlType.ProgrammaticName; if ($ct -ne 'ControlType.Text' -and $ct -ne 'ControlType.Button' -and $ct -ne 'ControlType.Edit') { continue }; $r = $elx.Current.BoundingRectangle; if ($r.Width -le 0 -or $r.Height -le 0 -or $r.Left -lt ($vbB.Left - 4)) { continue }; $bCnt++; if ($r.Right -gt ($vbB.Right + 2)) { $bOver += ($elx.Current.Name + ' right=' + [int]$r.Right) } }
+    Check "Basic 1080: no horizontal overflow (incl. the wide Storage rows)" ($bOver.Count -eq 0) ("items=" + $bCnt + " " + (($bOver | Select-Object -First 4) -join '; '))
+    Click-Nav "Home"; Start-Sleep -Milliseconds 300; Click-Nav "System"; Start-Sleep -Milliseconds 700
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 5)
+    [void](Save-AppShot "system-basic-1080x760")
+    [SysCap]::MoveWindow($hwnd, -3200, 40, 1920, 1080, $true) | Out-Null; Start-Sleep -Milliseconds 1100
+    $bHero = Find-TextPattern $script:win '^Live overview$'; $bCpu = Find-TextPattern $script:win '^CPU$'; $bMem = Find-TextPattern $script:win '^Memory$'; $bProc = Find-TextPattern $script:win '^Processes$'; $bStor = Find-TextPattern $script:win '^Storage$'; $bSpec = Find-TextPattern $script:win '^System specs$'
+    $bHeroR = $bHero.Current.BoundingRectangle; $bCpuR = $bCpu.Current.BoundingRectangle; $bMemR = $bMem.Current.BoundingRectangle; $bProcR = $bProc.Current.BoundingRectangle; $bStorR = $bStor.Current.BoundingRectangle; $bSpecR = $bSpec.Current.BoundingRectangle
+    Check "Basic 1920: Memory and Processes share a row (Memory left, Processes right) below the full-width CPU card" ([Math]::Abs($bMemR.Top - $bProcR.Top) -le 24 -and $bMemR.Left -lt $bProcR.Left -and $bCpuR.Top -lt $bMemR.Top -and [Math]::Abs($bCpuR.Left - $bHeroR.Left) -le 3) ("mem=" + [int]$bMemR.Top + ',' + [int]$bMemR.Left + " proc=" + [int]$bProcR.Top + ',' + [int]$bProcR.Left)
+    Check "Basic 1920: Storage and System specs are full-width rows below Memory/Processes (no big holes beside them)" ($bStorR.Top -gt $bProcR.Top -and [Math]::Abs($bStorR.Left - $bCpuR.Left) -le 3 -and $bSpecR.Top -gt $bStorR.Bottom -and [Math]::Abs($bSpecR.Left - $bCpuR.Left) -le 3) ("storage=" + [int]$bStorR.Top + " specs=" + [int]$bSpecR.Top)
+    Click-Nav "Home"; Start-Sleep -Milliseconds 300; Click-Nav "System"; Start-Sleep -Milliseconds 700
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 5)
+    [void](Save-AppShot "system-basic-1920x1080")
+    [SysCap]::MoveWindow($hwnd, -3200, 40, 1080, 760, $true) | Out-Null; Start-Sleep -Milliseconds 700
+    $viewDetailedBtn = Find-Button $script:win 'System view Detailed'
+    if ($viewDetailedBtn) { Invoke-UiControl $viewDetailedBtn }
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Detailed view' } 6)
+    Start-Sleep -Milliseconds 900
+    $detailedAgain = Get-Texts $script:win
+    Check "switching back to Detailed restores every card (GPU, Disk activity, GPU details, Timers, Quick actions, per-core summary) and saves SystemViewMode=Detailed" ($detailedAgain -contains 'GPU details' -and $detailedAgain -contains 'Timers' -and $detailedAgain -contains 'Quick actions' -and $detailedAgain -contains 'Disk activity (% active time)' -and @($detailedAgain | Where-Object { $_ -match 'logical processors · avg' }).Count -ge 1 -and (Read-Settings).SystemViewMode -eq 'Detailed' -and $detailedAgain -contains 'Detailed view') ("json=" + (Read-Settings).SystemViewMode)
+    Check "switching view re-lays out immediately: Detailed order back at 1080 (GPU details above Timers)" ((Find-TextPattern $script:win '^GPU details$').Current.BoundingRectangle.Top -lt (Find-TextPattern $script:win '^Timers$').Current.BoundingRectangle.Top)
+
     # ----- 0.34 Responsive dashboard layouts: 980x680, 1080x760, 1600x1000, 1920x1080 -----
     function Test-Layout([int]$w, [int]$h, [string]$tag) {
         [SysCap]::MoveWindow($hwnd, -3200, 40, $w, $h, $true) | Out-Null
@@ -732,19 +816,42 @@ try {
     [void](Save-AppShot "system-light")
     Click-Nav "Appearance"; $dark = Find-Button $script:win "Dark theme"; if ($dark) { Invoke-UiControl $dark; [void](Wait-Settings { param($s) $s.Theme -eq "Dark" } 6) }
     Click-Nav "System"; Start-Sleep -Milliseconds 600
-    $shotNames = @('system-980x680.png', 'system-1080x760.png', 'system-1600x1000.png', 'system-1920x1080.png', 'system-timers-active.png', 'system-light.png')
+    $shotNames = @('system-980x680.png', 'system-1080x760.png', 'system-1600x1000.png', 'system-1920x1080.png', 'system-timers-active.png', 'system-light.png', 'system-basic-1080x760.png', 'system-basic-1920x1080.png')
     $badShots = @($shotNames | Where-Object { -not (Test-Path (Join-Path $OutDir $_)) -or (Get-Item (Join-Path $OutDir $_)).Length -lt 20000 })
     Check "DrawToBitmap screenshots saved for 980, 1080, 1600, 1920, timers-active and light" ($badShots.Count -eq 0) ("bad=" + ($badShots -join ', '))
     $darkShotHash = (Get-FileHash (Join-Path $OutDir 'system-1080x760.png')).Hash
     $lightShotHash = (Get-FileHash (Join-Path $OutDir 'system-light.png')).Hash
     Check "Light-theme screenshot differs from the dark one (KPIs, gauges, core grid and graphs recolour)" ($darkShotHash -ne $lightShotHash)
+    # ----- 0.36 persistence across restart: choose Basic → close → relaunch same data root → Basic restored -----
+    $finalHist = HistorySeconds (Get-Texts $script:win)
+    Check "graph histories hold a full 60 s window before the restart (last 60 s)" ($finalHist -eq 60) ("historySeconds=" + $finalHist)
+    $rb = Find-Button $script:win 'System view Basic'
+    if ($rb) { Invoke-UiControl $rb }
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 6)
+    Check "pre-restart: Basic selected and persisted to app-settings.json" ((Get-Texts $script:win) -contains 'Basic view' -and (Read-Settings).SystemViewMode -eq 'Basic')
+    [SysCap]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    [void](Wait-Condition { try { return $proc.HasExited } catch { return $true } } 12)
+    Start-Sleep -Milliseconds 700
+    $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
+    $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
+    $script:win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    Check "restart: window reopens on the same data root" ($hwnd -ne [IntPtr]::Zero)
+    [SysCap]::MoveWindow($hwnd, -3200, 40, 1080, 760, $true) | Out-Null
+    Start-Sleep -Milliseconds 1200
+    Click-Nav "System"; [void](Wait-TextPattern $script:win '^A live look at this PC\.$' 10); Start-Sleep -Milliseconds 1500
+    $restartTexts = Get-Texts $script:win
+    Check "restart: Basic view restored from app-settings.json (state label Basic view, advanced cards still hidden, essentials present)" ($restartTexts -contains 'Basic view' -and -not ($restartTexts -contains 'GPU details') -and -not ($restartTexts -contains 'Timers') -and -not ($restartTexts -contains 'Quick actions') -and $restartTexts -contains 'Storage' -and $restartTexts -contains 'Processes' -and $restartTexts -contains 'System specs') (($restartTexts | Where-Object { $_ -match 'view$|GPU details|Timers|Quick actions' }) -join ' | ')
+    Check "restart: JSON still SystemViewMode=Basic" ((Read-Settings).SystemViewMode -eq 'Basic')
+    $rd = Find-Button $script:win 'System view Detailed'; if ($rd) { Invoke-UiControl $rd }
+    [void](Wait-Condition { (Get-Texts $script:win) -contains 'Detailed view' } 6); Start-Sleep -Milliseconds 900
+    $afterRestartDetailed = Get-Texts $script:win
+    Check "after restart: Detailed restores every card and saves SystemViewMode=Detailed" ($afterRestartDetailed -contains 'GPU details' -and $afterRestartDetailed -contains 'Timers' -and $afterRestartDetailed -contains 'Quick actions' -and $afterRestartDetailed -contains 'Detailed view' -and (Read-Settings).SystemViewMode -eq 'Detailed')
+
     # ----- Log hygiene -----
     $log = Read-Log
     Check "activity log has no ERROR lines during the System page run" ($null -ne $log -and $log -notmatch '\[ERROR\]') (($log -split '\r?\n' | Where-Object { $_ -match '\[ERROR\]' } | Select-Object -First 3) -join ' || ')
     Check "no SYSTEM_INFO_FAILED / SYSTEM_SPECS_DIALOG_FAILED warnings" ($log -notmatch 'SYSTEM_INFO_FAILED|SYSTEM_SPECS_DIALOG_FAILED')
     Check "no leftover specs placeholder or timer seed failure in the log" ($log -notmatch 'SYSTEM_SPECS_DIALOG_PENDING|SYSTEM_TIMER_SEED_FAILED')
-    $finalHist = HistorySeconds (Get-Texts $script:win)
-    Check "graph histories hold a full 60 s window at the end of the run (last 60 s)" ($finalHist -eq 60) ("historySeconds=" + $finalHist)
 
 }
 catch { Check "system page harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }

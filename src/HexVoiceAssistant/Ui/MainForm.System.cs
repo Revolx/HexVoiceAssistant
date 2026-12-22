@@ -50,6 +50,24 @@ internal sealed partial class MainForm
     private Label _systemMemoryLabel = null!;
     private Label _systemSpecsSummaryLabel = null!;
     private ModernButton _systemViewSpecsButton = null!;
+    // 0.34 add-ons: Basic/Detailed System view + Storage rows + first-paint prefill state.
+    private CardPanel _systemHeroCard = null!;
+    private CardPanel _systemCpuCard = null!;
+    private CardPanel _systemMemoryCard = null!;
+    private CardPanel _systemGpuCard = null!;
+    private CardPanel _systemDiskCard = null!;
+    private CardPanel _systemProcessesCard = null!;
+    private CardPanel _systemStorageCard = null!;
+    private CardPanel _systemGpuDetailsCard = null!;
+    private CardPanel _systemTimersCard = null!;
+    private CardPanel _systemQuickCard = null!;
+    private CardPanel _systemSpecsCard = null!;
+    private ModernButton _systemViewDetailedButton = null!;
+    private ModernButton _systemViewBasicButton = null!;
+    private Label _systemViewStateLabel = null!;
+    private Panel? _systemViewHeader;
+    private bool _systemViewBasic;
+    private bool _systemPrimed;
 
     // ----- 0.34 live dashboard: 2 Hz graphs (120 samples = 60 s), per-core CPU hero, process summary -----
     private const int SystemHistorySeconds = 60;
@@ -78,7 +96,8 @@ internal sealed partial class MainForm
     private Label _systemDiskStatsLabel = null!;
     private TableLayoutPanel _systemDriveRows = null!;
     private Label _systemStorageNote = null!;
-    private readonly List<(string Letter, Label Label)> _systemDriveLabels = new();
+    private readonly List<SystemDriveRow> _systemDriveRowViews = new();
+    private Label _systemStorageStatus = null!;
     private string _systemDriveSignature = string.Empty;
     private Label _systemGpuNamesLabel = null!;
     private Label _systemGpuDriversLabel = null!;
@@ -99,7 +118,7 @@ internal sealed partial class MainForm
     private readonly List<Label[]> _systemProcessRowLabels = new();
     private readonly List<TableLayoutPanel> _systemProcessRowPanels = new();
     private readonly List<Label> _systemProcessCpuLabels = new();
-    private readonly List<SystemUsageBar> _systemDriveBars = new();
+    // (_systemDriveBars replaced by the thick SystemDriveBar inside each SystemDriveRow view.)
     private ModernSearchBox _systemProcessSearch = null!;
     private Label _systemProcessStatus = null!;
     private string _systemProcessQuery = string.Empty;
@@ -126,6 +145,7 @@ internal sealed partial class MainForm
     private void BuildSystemPage()
     {
         var page = CreatePage("System");
+        _systemViewBasic = SystemViewSettings.IsBasic(_settings.SystemViewMode);
         _systemTickLogging = string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SYSTEM_TICKS"), "1", StringComparison.Ordinal);
         // Test-only seam (HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN=1): Quick action buttons log QUICK_ACTION_DRY_RUN and
         // perform no real screenshot/lock/process/log-folder action. Never set in normal runs.
@@ -397,7 +417,7 @@ internal sealed partial class MainForm
         var storage = new CardPanel { Height = 360, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         storage.AccessibleName = "Storage";
         var storageLayout = NewCardLayout(storage);
-        AddCardTitle(storageLayout, "Storage", "Every ready drive on this PC — free space and usage. The system drive is listed first.");
+        AddCardTitle(storageLayout, "Storage", "Every ready drive — click a drive name or its row to open it in File Explorer. The system drive is listed first.");
         _systemDriveRows = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 0, Margin = new Padding(0, 2, 0, 0), Padding = new Padding(0) };
         _systemDriveRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddAutoRow(storageLayout, _systemDriveRows);
@@ -405,6 +425,11 @@ internal sealed partial class MainForm
         _systemStorageNote.Margin = new Padding(0, 8, 0, 0);
         _systemStorageNote.AccessibleDescription = "Count and total free space of the ready drives.";
         AddAutoRow(storageLayout, _systemStorageNote);
+        _systemStorageStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _systemStorageStatus.Margin = new Padding(0, 4, 0, 0);
+        _systemStorageStatus.AccessibleDescription = "Result of the last Open drive action.";
+        _systemStorageStatus.Visible = false;
+        AddAutoRow(storageLayout, _systemStorageStatus);
 
         // ----- 6) GPU details: adapters, drivers, dedicated VRAM, live VRAM in use/utilization -----
         var gpuDetails = new CardPanel { Height = 260, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
@@ -500,6 +525,9 @@ internal sealed partial class MainForm
         // specs. Wide grid (12 cols): hero; CPU; Memory|GPU|Disk; Processes|Storage; GPU details|Timers|Quick actions; specs.
         // Medium (6 cols): hero; CPU; Memory|GPU|Disk; Processes|Storage; GPU details|Timers|Quick actions; specs.
         // Narrow: the same order, single column.
+        _systemHeroCard = hero; _systemCpuCard = cpu; _systemMemoryCard = memory; _systemGpuCard = gpu; _systemDiskCard = disk;
+        _systemProcessesCard = processes; _systemStorageCard = storage; _systemGpuDetailsCard = gpuDetails; _systemTimersCard = timers;
+        _systemQuickCard = quick; _systemSpecsCard = specs;
         dashboard.AddCard(hero, 12, 6);
         dashboard.AddCard(cpu, 12, 6);
         dashboard.AddCard(memory, 4, 2);
@@ -517,6 +545,10 @@ internal sealed partial class MainForm
         // Window state (minimized/restored) only drives the live timer: restart + immediate refresh on restore.
         Resize += (_, _) => SyncSystemTimer(refreshIfStarting: true);
         Disposed += (_, _) => DisposeSystemTimer();
+        // Apply the persisted view (Detailed default / Basic) before the first layout; priming happens at the end
+        // of the workspace build (loading view still covering) so the very first System paint has real readings.
+        ApplySystemViewLayout();
+        PrimeSystemPage();
     }
 
     /// <summary>One caption/value block in the compact live strip (small muted caption above a 9.25 pt value).</summary>
@@ -593,7 +625,8 @@ internal sealed partial class MainForm
         if (IsDisposed || _systemTimeLabel is null) return;
         var timing = _systemTickLogging ? Stopwatch.StartNew() : null;
         SystemPageSnapshot? snapshot = null;
-        try { snapshot = SystemPageProvider.Capture(forceBrightnessRefresh: manual, forceProcessRefresh: resampleProcesses); }
+        // Manual Refresh now forces every cache (facts, GPU registry, drives, brightness, process sample) to re-read.
+        try { snapshot = SystemPageProvider.Capture(forceBrightnessRefresh: manual, forceProcessRefresh: resampleProcesses, forceAll: manual); }
         catch (Exception ex) { AppLog.Warn("SYSTEM_INFO_FAILED: " + ex.GetType().Name); }
         var captureMs = timing?.ElapsedMilliseconds ?? 0;
         ApplySystemSnapshot(snapshot);
@@ -967,6 +1000,7 @@ internal sealed partial class MainForm
                 _systemRelayoutDue = true;
             }
             _systemCoreSummaryLabel.Text = "Per-core usage unavailable";
+            _systemCoreSummaryLabel.Visible = !_systemViewBasic;
             _systemCoreGrid.Visible = false;
             return;
         }
@@ -978,7 +1012,8 @@ internal sealed partial class MainForm
                 _systemRelayoutDue = true;
             }
             _systemCoreSummaryLabel.Text = "Measuring per-core usage...";
-            _systemCoreGrid.Visible = true;
+            _systemCoreSummaryLabel.Visible = !_systemViewBasic;
+            _systemCoreGrid.Visible = !_systemViewBasic;
             return;
         }
         var n = cores.Count;
@@ -1003,7 +1038,8 @@ internal sealed partial class MainForm
             _systemRelayoutDue = true;
         }
         _systemCoreSummaryLabel.Text = SystemMetrics.FormatCoreSummary(cores);
-        _systemCoreGrid.Visible = true;
+        _systemCoreSummaryLabel.Visible = !_systemViewBasic;
+        _systemCoreGrid.Visible = !_systemViewBasic;
         _systemCoreGrid.SetCores(usages);
     }
 
@@ -1024,30 +1060,21 @@ internal sealed partial class MainForm
                 _systemDriveRows.RowStyles.Clear();
                 _systemDriveRows.RowCount = 0;
                 foreach (var control in old) control.Dispose();
-                _systemDriveLabels.Clear();
-                _systemDriveBars.Clear();
+                _systemDriveRowViews.Clear();
                 _systemRelayoutDue = true;
                 foreach (var drive in drives)
                 {
-                    var label = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
-                    label.AutoSize = true;
-                    label.MaximumSize = new Size(620, 0);
-                    label.Margin = new Padding(0, 3, 0, 3);
-                    label.AccessibleDescription = "Drive " + drive.Name + " free space and usage.";
-                    var labelRow = _systemDriveRows.RowCount;
-                    _systemDriveRows.RowCount = labelRow + 1;
+                    // Windows-Storage-style row: folder glyph + natural name (link) + bold % + "X used of Y" +
+                    // thick rounded bar with the percentage inside. Whole row/name/bar opens the fixed drive root.
+                    var row = new SystemDriveRow(drive) { Dock = DockStyle.Fill };
+                    row.ApplyTheme(_palette, _palette.CardBackground);
+                    var captured = drive;
+                    row.OpenRequested += (_, _) => OpenSystemDrive(captured);
+                    var index = _systemDriveRows.RowCount;
+                    _systemDriveRows.RowCount = index + 1;
                     _systemDriveRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                    _systemDriveRows.Controls.Add(label, 0, labelRow);
-                    _systemDriveLabels.Add((drive.Name, label));
-
-                    // Thin themed usage bar under each drive row; accessible name comes from the live percent.
-                    var bar = new SystemUsageBar { Dock = DockStyle.Fill, Height = 8, Margin = new Padding(0, 0, 0, 9) };
-                    bar.ApplyTheme(_palette, _palette.CardBackground);
-                    var barRow = _systemDriveRows.RowCount;
-                    _systemDriveRows.RowCount = barRow + 1;
-                    _systemDriveRows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                    _systemDriveRows.Controls.Add(bar, 0, barRow);
-                    _systemDriveBars.Add(bar);
+                    _systemDriveRows.Controls.Add(row, 0, index);
+                    _systemDriveRowViews.Add(row);
                 }
             }
             finally
@@ -1055,20 +1082,242 @@ internal sealed partial class MainForm
                 _systemDriveRows.ResumeLayout();
             }
         }
-        for (var i = 0; i < _systemDriveLabels.Count && i < drives.Count; i++)
+        for (var i = 0; i < _systemDriveRowViews.Count && i < drives.Count; i++)
         {
-            var drive = drives[i];
-            var text = SystemMetrics.FormatDriveRow(drive);
-            if (!string.Equals(_systemDriveLabels[i].Label.Text, text, StringComparison.Ordinal)) _systemDriveLabels[i].Label.Text = text;
-            if (i < _systemDriveBars.Count)
-            {
-                var usedPercent = SystemMetrics.DriveUsedPercent(drive.FreeBytes, drive.TotalBytes) ?? 0;
-                var barDetail = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name : drive.Name + " " + drive.VolumeLabel.Trim();
-                _systemDriveBars[i].SetValue(usedPercent, drive.Name, barDetail + " — " + usedPercent.ToString(CultureInfo.InvariantCulture) + "% used, " +
-                    SystemMetrics.FormatBytes(Math.Clamp(drive.FreeBytes, 0, Math.Max(0, drive.TotalBytes))) + " free of " + SystemMetrics.FormatBytes(drive.TotalBytes) + ".");
-            }
+            if (!ReferenceEquals(_systemDriveRowViews[i].Drive, drives[i])) _systemDriveRowViews[i].UpdateDrive(drives[i]);
         }
         _systemStorageNote.Text = SystemMetrics.FormatStorageSummary(drives);
+    }
+
+    /// <summary>
+    /// Storage row / name / bar click: open the drive root in File Explorer. The only path passed to explorer.exe is
+    /// the fixed root built from the snapshot's drive letter (SystemStorageActions.TryGetRoot — never arbitrary text).
+    /// HEXVOICE_E2E_OPEN_DRIVE_DRY_RUN=1 (or the quiet UI harness) only logs OPEN_DRIVE_DRY_RUN path=... and opens
+    /// nothing, so the harness can check the click without launching Explorer.
+    /// </summary>
+    private void OpenSystemDrive(DriveSnapshot drive)
+    {
+        var dryRun = SystemStorageActions.DryRunEnabled();
+        var result = SystemStorageActions.OpenDrive(drive, dryRun: dryRun);
+        try { if (result.LogLine is not null) AppLog.Info(result.LogLine); } catch { }
+        var display = SystemStorageActions.DisplayName(drive);
+        if (_systemStorageStatus is not null)
+        {
+            _systemStorageStatus.Visible = true;
+            if (!result.Success)
+            {
+                _systemStorageStatus.Text = "Couldn't open " + display + " in File Explorer.";
+                _systemStorageStatus.ForeColor = _palette.Danger;
+            }
+            else
+            {
+                _systemStorageStatus.Text = dryRun
+                    ? "Dry run: would open " + result.Root + " in File Explorer."
+                    : "Opened " + display + " in File Explorer.";
+                _systemStorageStatus.ForeColor = _palette.TextSecondary;
+            }
+        }
+        if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
+    }
+
+    // ----- 0.34 add-ons: Detailed / Basic System view, header selector, and first-paint prefill -----
+
+    /// <summary>
+    /// Adds the Detailed / Basic segmented selector to the shared page header (only shown while the System page is
+    /// active). Fixed accessible names ("System view Detailed"/"System view Basic"); the selected state is described
+    /// in AccessibleDescription ("Selected. ...") and shown by the Primary accent segment.
+    /// </summary>
+    private void WireSystemViewSelector(Panel header)
+    {
+        _systemViewHeader = header;
+        _systemViewDetailedButton = new ModernButton
+        {
+            Text = "Detailed",
+            Kind = ButtonKind.Primary,
+            Size = new Size(82, 30),
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+            TabStop = true,
+            Visible = false,
+            AccessibleName = "System view Detailed",
+            AccessibleDescription = "Not selected. Switches to the full System dashboard.",
+        };
+        _systemViewBasicButton = new ModernButton
+        {
+            Text = "Basic",
+            Kind = ButtonKind.Secondary,
+            Size = new Size(82, 30),
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+            TabStop = true,
+            Visible = false,
+            AccessibleName = "System view Basic",
+            AccessibleDescription = "Not selected. Switches to a calmer essentials-only view.",
+        };
+        _systemViewStateLabel = new Label
+        {
+            AutoSize = true,
+            Text = "Detailed view",
+            Font = new Font("Segoe UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = _palette.TextSecondary,
+            UseMnemonic = false,
+            Visible = false,
+            Tag = "muted",
+        };
+        _systemViewStateLabel.AccessibleDescription = "The System view currently selected: Detailed or Basic.";
+        _systemViewDetailedButton.Click += (_, _) => SetSystemViewMode(basic: false, persist: true);
+        _systemViewBasicButton.Click += (_, _) => SetSystemViewMode(basic: true, persist: true);
+        header.Controls.Add(_systemViewStateLabel);
+        header.Controls.Add(_systemViewDetailedButton);
+        header.Controls.Add(_systemViewBasicButton);
+        _systemViewDetailedButton.SizeChanged += (_, _) => PositionSystemViewSelector();
+        _systemViewBasicButton.SizeChanged += (_, _) => PositionSystemViewSelector();
+        _micChip.SizeChanged += (_, _) => PositionSystemViewSelector();
+        header.Resize += (_, _) => PositionSystemViewSelector();
+        PositionSystemViewSelector();
+    }
+
+    private void PositionSystemViewSelector()
+    {
+        if (_systemViewHeader is null || _systemViewDetailedButton is null || _systemViewBasicButton is null) return;
+        var header = _systemViewHeader;
+        var right = Math.Max(0, header.ClientSize.Width - _micChip.Width - 14);
+        var basicLeft = Math.Max(0, right - _systemViewBasicButton.Width);
+        var detailedLeft = Math.Max(0, basicLeft - _systemViewDetailedButton.Width - 6);
+        _systemViewDetailedButton.Location = new Point(detailedLeft, 10);
+        _systemViewBasicButton.Location = new Point(basicLeft, 10);
+        if (_systemViewStateLabel is not null)
+        {
+            var stateW = TextRenderer.MeasureText(_systemViewStateLabel.Text ?? string.Empty, _systemViewStateLabel.Font).Width;
+            _systemViewStateLabel.Location = new Point(Math.Max(0, detailedLeft - stateW - 12), 17);
+        }
+    }
+
+    /// <summary>Shows the view selector only on the System page (the mic chip stays on every page).</summary>
+    private void UpdateSystemViewSelectorForPage(bool onSystem)
+    {
+        if (_systemViewDetailedButton is null || _systemViewBasicButton is null) return;
+        if (_systemViewDetailedButton.Visible != onSystem) _systemViewDetailedButton.Visible = onSystem;
+        if (_systemViewBasicButton.Visible != onSystem) _systemViewBasicButton.Visible = onSystem;
+        if (_systemViewStateLabel is not null && _systemViewStateLabel.Visible != onSystem) _systemViewStateLabel.Visible = onSystem;
+        if (onSystem)
+        {
+            PositionSystemViewSelector();
+            _systemViewDetailedButton.BringToFront();
+            _systemViewBasicButton.BringToFront();
+        }
+    }
+
+    /// <summary>
+    /// Switches Detailed (all cards) ↔ Basic (hero KWIs, CPU total graph, Memory, Processes, Storage, specs).
+    /// Persists to app-settings.json (SystemViewMode) unless persist:false (initial apply), then re-lays out the
+    /// dashboard immediately (per-view spans; hidden cards stay alive and keep their state).
+    /// </summary>
+    private void SetSystemViewMode(bool basic, bool persist)
+    {
+        var changed = _systemViewBasic != basic;
+        _systemViewBasic = basic;
+        if (persist)
+        {
+            _settings.SystemViewMode = basic ? SystemViewSettings.Basic : SystemViewSettings.Detailed;
+            SaveSettings();
+        }
+        ApplySystemViewLayout();
+        if (changed && _systemTickLogging)
+        {
+            try { AppLog.Info("SYSTEM_VIEW: " + (basic ? "Basic" : "Detailed")); } catch { }
+        }
+    }
+
+    private void ApplySystemViewLayout()
+    {
+        if (_systemDashboard is null || _systemHeroCard is null) return;
+        var detailed = !_systemViewBasic;
+        if (_systemViewStateLabel is not null)
+        {
+            _systemViewStateLabel.Text = detailed ? "Detailed view" : "Basic view";
+            _systemViewStateLabel.ForeColor = _palette.TextSecondary;
+            _systemViewStateLabel.AccessibleDescription = "Selected System view: " + (detailed ? "Detailed" : "Basic") + ".";
+            PositionSystemViewSelector();
+        }
+        if (_systemViewDetailedButton is not null)
+        {
+            _systemViewDetailedButton.Kind = detailed ? ButtonKind.Primary : ButtonKind.Secondary;
+            _systemViewDetailedButton.AccessibleDescription = detailed
+                ? "Selected. Shows every System card: live graphs, per-core grid, GPU, Disk, Timers and Quick actions."
+                : "Not selected. Switches to the full System dashboard.";
+            _systemViewDetailedButton.Invalidate();
+        }
+        if (_systemViewBasicButton is not null)
+        {
+            _systemViewBasicButton.Kind = detailed ? ButtonKind.Secondary : ButtonKind.Primary;
+            _systemViewBasicButton.AccessibleDescription = detailed
+                ? "Not selected. Switches to a calmer essentials-only view."
+                : "Selected. Shows the essentials: KPI overview, CPU total graph, Memory, Processes, Storage and System specs.";
+            _systemViewBasicButton.Invalidate();
+        }
+        var hero = new SystemDashboardCard(_systemHeroCard, 12, 6);
+        var cpu = new SystemDashboardCard(_systemCpuCard, 12, 6);
+        var memory = new SystemDashboardCard(_systemMemoryCard, 4, 2);
+        var processes = new SystemDashboardCard(_systemProcessesCard, 8, 4);
+        var specs = new SystemDashboardCard(_systemSpecsCard, 12, 6);
+        if (detailed)
+        {
+            _systemDashboard.SetView(new[]
+            {
+                hero, cpu, memory,
+                new SystemDashboardCard(_systemGpuCard, 4, 2),
+                new SystemDashboardCard(_systemDiskCard, 4, 2),
+                processes,
+                new SystemDashboardCard(_systemStorageCard, 4, 2),
+                new SystemDashboardCard(_systemGpuDetailsCard, 4, 2),
+                new SystemDashboardCard(_systemTimersCard, 4, 2),
+                new SystemDashboardCard(_systemQuickCard, 4, 2),
+                specs,
+            });
+        }
+        else
+        {
+            // Basic: hero → CPU (total graph only) → Memory + Processes → Storage (full width) → System specs.
+            _systemDashboard.SetView(new[]
+            {
+                hero, cpu, memory, processes,
+                new SystemDashboardCard(_systemStorageCard, 12, 6),
+                specs,
+            });
+        }
+        UpdateSystemCores(_systemSnapshot);
+        if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
+    }
+
+    /// <summary>
+    /// First-paint prefill (0.34 add-on): while the startup loading view is still covering the workspace (or before
+    /// ShowPage paints the System page if it was somehow not primed), take a baseline snapshot, wait ~260 ms and take
+    /// a second snapshot with real CPU/per-core/process deltas (forced process resample), then one more sample
+    /// ~260 ms later, and apply all of them. This seeds the 2 Hz graph histories, KPI tiles, gauges, per-core grid
+    /// and process table so the first System frame shows real readings — no 'Measuring...', 'Collecting...',
+    /// 'Waiting for per-core samples...' or 'Scanning processes...' placeholders. Honest unavailable counters stay
+    /// unavailable. Timings are logged as SYSTEM_PREFILL ms=... for the startup audit.
+    /// </summary>
+    private void PrimeSystemPage()
+    {
+        if (_systemPrimed) return;
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var first = SystemPageProvider.Capture();
+            ApplySystemSnapshot(first);
+            Thread.Sleep(260);
+            var second = SystemPageProvider.Capture(forceBrightnessRefresh: true, forceProcessRefresh: true);
+            ApplySystemSnapshot(second);
+            Thread.Sleep(260);
+            var third = SystemPageProvider.Capture();
+            ApplySystemSnapshot(third);
+        }
+        catch (Exception ex)
+        {
+            try { AppLog.Warn("SYSTEM_PREFILL_FAILED: " + ex); } catch { }
+        }
+        _systemPrimed = true;
+        try { AppLog.Info("SYSTEM_PREFILL ms=" + sw.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)); } catch { }
     }
 
     private void UpdateSystemGpu(SystemPageSnapshot? snapshot)

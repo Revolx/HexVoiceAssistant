@@ -19,6 +19,7 @@ internal sealed class SystemDashboardPanel : Panel
     internal const int WideColumns = 12;
     internal const int MediumColumns = 6;
     private readonly List<SystemDashboardCard> _cards = new();
+    private readonly List<SystemDashboardCard> _allCards = new();
 
     internal SystemDashboardPanel()
     {
@@ -36,9 +37,27 @@ internal sealed class SystemDashboardPanel : Panel
     {
         card.Margin = new Padding(0);
         var medium = mediumSpan > 0 ? mediumSpan : Math.Max(1, wideSpan / 2);
-        _cards.Add(new SystemDashboardCard(card, Math.Max(1, wideSpan), Math.Max(1, medium)));
+        var entry = new SystemDashboardCard(card, Math.Max(1, wideSpan), Math.Max(1, medium));
+        _cards.Add(entry);
+        _allCards.Add(entry);
         Controls.Add(card);
+        card.Visible = true;
     }
+
+    /// <summary>
+    /// Switches the dashboard between its views (Detailed = all cards; Basic = hero, CPU, memory, processes, storage,
+    /// specs) with per-view column spans. Cards not in <paramref name="cards"/> are hidden but kept alive so all
+    /// their state and handlers survive a toggle; the next layout packs only the chosen cards.
+    /// </summary>
+    internal void SetView(IReadOnlyList<SystemDashboardCard> cards)
+    {
+        var wanted = new HashSet<CardPanel>(cards.Select(c => c.Card));
+        foreach (var existing in _allCards) existing.Card.Visible = wanted.Contains(existing.Card);
+        _cards.Clear();
+        _cards.AddRange(cards);
+    }
+
+    internal IReadOnlyList<SystemDashboardCard> AllCards => _allCards;
 
     /// <summary>Measures every card at its span width, gives each row the tallest card and positions the cards.</summary>
     internal int FitToWidth(int width, Func<CardPanel, int, int> measureCard)

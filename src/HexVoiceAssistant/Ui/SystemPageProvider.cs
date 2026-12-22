@@ -83,8 +83,60 @@ public sealed record SystemPageSnapshot(
 /// </summary>
 public static class SystemPageProvider
 {
-    public static SystemPageSnapshot Capture(bool forceBrightnessRefresh = false, bool forceProcessRefresh = false)
+    // TTLs for the expensive, slowly-changing reads. Live CPU/memory/per-core and the PDH GPU/disk counters are
+    // read on every capture (2 Hz); static hardware/OS facts and the GPU registry list are cached for a minute (or
+    // until a forced refresh), the drive list and brightness for 5 s, and the process sample for ~1 s (800 ms TTL
+    // so the next 500 ms tick picks it up). A manual Refresh now / forceAll forces every cache to re-read.
+    internal const double AboutCacheMilliseconds = 60000;
+    internal const double GpuRegistryCacheMilliseconds = 60000;
+    internal const double SnapshotReuseMilliseconds = 1500;
+
+    private static readonly TimedCache<AboutInfo> AboutCache = new(AboutCacheMilliseconds);
+    private static readonly TimedCache<IReadOnlyList<GpuSnapshot>> GpuRegistryCache = new(GpuRegistryCacheMilliseconds);
+    private static readonly object SnapshotGate = new();
+    private static SystemPageSnapshot? _lastSnapshot;
+    private static long _lastSnapshotTicks;
+
+    /// <summary>Drops every cached System read (facts, GPU registry, drives, brightness, process sample, snapshot).</summary>
+    public static void InvalidateCaches()
     {
+        AboutCache.Invalidate();
+        GpuRegistryCache.Invalidate();
+        lock (DrivesGate) { _drivesCache = null; _drivesCacheTicks = 0; }
+        lock (BrightnessGate) { _brightnessReadTicks = 0; }
+        lock (SnapshotGate) { _lastSnapshot = null; _lastSnapshotTicks = 0; }
+    }
+
+    /// <summary>Last captured snapshot (the one the 2 Hz System timer / prefill applied), or null before any capture.</summary>
+    public static SystemPageSnapshot? LastSnapshot
+    {
+        get { lock (SnapshotGate) return _lastSnapshot; }
+    }
+
+    /// <summary>
+    /// The shared cached snapshot: returns the most recent capture while it is younger than maxAgeMilliseconds,
+    /// otherwise captures fresh. ShowPage / voice readouts reuse this instead of re-reading all hardware facts.
+    /// </summary>
+    public static SystemPageSnapshot GetOrCaptureSnapshot(double maxAgeMilliseconds = SnapshotReuseMilliseconds)
+    {
+        if (maxAgeMilliseconds > 0)
+        {
+            lock (SnapshotGate)
+            {
+                if (_lastSnapshot is not null)
+                {
+                    var ageMs = (Stopwatch.GetTimestamp() - _lastSnapshotTicks) * 1000.0 / Stopwatch.Frequency;
+                    if (ageMs <= maxAgeMilliseconds) return _lastSnapshot;
+                }
+            }
+        }
+        return Capture();
+    }
+
+    public static SystemPageSnapshot Capture(bool forceBrightnessRefresh = false, bool forceProcessRefresh = false, bool forceAll = false)
+    {
+        if (forceAll) InvalidateCaches();
+        var force = forceAll || forceBrightnessRefresh;
         var now = DateTimeOffset.Now;
         var memory = ReadMemory();
         var drive = ReadSystemDrive();
@@ -92,14 +144,14 @@ public static class SystemPageProvider
         var monitors = ReadMonitors();
         var cpu = ReadCpuUsage();
         var cores = ReadCoreCpuUsage();
-        var brightness = ReadBrightness(forceBrightnessRefresh);
-        var drives = ReadDrivesCached(forceBrightnessRefresh);
-        var gpus = ReadGpusCached();
+        var brightness = ReadBrightness(force);
+        var drives = ReadDrivesCached(force);
+        var gpus = ReadGpusCached(forceAll);
         var gpu = ReadGpuLoad();
         var disk = ReadDiskActivity();
-        var processes = ReadProcessesCached(forceBrightnessRefresh || forceProcessRefresh);
-        var about = ReadAboutCached();
-        return new SystemPageSnapshot(
+        var processes = ReadProcessesCached(force || forceProcessRefresh);
+        var about = ReadAboutCached(forceAll);
+        var snapshot = new SystemPageSnapshot(
             CapturedAtLocal: now,
             Uptime: TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64)),
             MemoryUsedBytes: memory.UsedBytes,
@@ -147,6 +199,12 @@ public static class SystemPageProvider
             ProcessThreadCount: processes.ThreadCount,
             ProcessTotalCpuPercent: processes.TotalCpuPercent,
             ProcessTotalMemoryBytes: processes.TotalMemoryBytes);
+        lock (SnapshotGate)
+        {
+            _lastSnapshot = snapshot;
+            _lastSnapshotTicks = Stopwatch.GetTimestamp();
+        }
+        return snapshot;
     }
 
     private static string SafeString(Func<string> read)
@@ -664,21 +722,12 @@ public static class SystemPageProvider
     private sealed record AboutInfo(string Motherboard, string Bios, string WindowsEdition, int Cores, int Threads, int BaseMhz);
 
     private const string DisplayClassRegistryPath = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
-    private static readonly object GpuRegistryGate = new();
-    private static IReadOnlyList<GpuSnapshot>? _gpusCache;
-
-    private static IReadOnlyList<GpuSnapshot> ReadGpusCached()
-    {
-        lock (GpuRegistryGate)
+    private static IReadOnlyList<GpuSnapshot> ReadGpusCached(bool force = false) =>
+        GpuRegistryCache.Get(() =>
         {
-            if (_gpusCache is not null) return _gpusCache;
-            IReadOnlyList<GpuSnapshot> result;
-            try { result = ReadGpus(); }
-            catch { result = Array.Empty<GpuSnapshot>(); }
-            _gpusCache = result;
-            return result;
-        }
-    }
+            try { return ReadGpus(); }
+            catch { return Array.Empty<GpuSnapshot>(); }
+        }, force);
 
     private static IReadOnlyList<GpuSnapshot> ReadGpus()
     {
@@ -1058,21 +1107,12 @@ public static class SystemPageProvider
 
     // ----- richer About this PC facts: board/BIOS, Windows edition/build, CPU cores/threads/base speed -------------
 
-    private static readonly object AboutGate = new();
-    private static AboutInfo? _aboutCache;
-
-    private static AboutInfo ReadAboutCached()
-    {
-        lock (AboutGate)
+    private static AboutInfo ReadAboutCached(bool force = false) =>
+        AboutCache.Get(() =>
         {
-            if (_aboutCache is not null) return _aboutCache;
-            AboutInfo result;
-            try { result = ReadAbout(); }
-            catch { result = new AboutInfo("Motherboard information unavailable", "BIOS information unavailable", "Windows edition unavailable", 0, 0, 0); }
-            _aboutCache = result;
-            return result;
-        }
-    }
+            try { return ReadAbout(); }
+            catch { return new AboutInfo("Motherboard information unavailable", "BIOS information unavailable", "Windows edition unavailable", 0, 0, 0); }
+        }, force);
 
     private static AboutInfo ReadAbout()
     {
