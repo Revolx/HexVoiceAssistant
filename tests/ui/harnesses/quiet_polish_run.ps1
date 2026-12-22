@@ -74,6 +74,9 @@ try {
     $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 20
     $win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
     Start-Sleep -Milliseconds 900
+    $quietLogo = Find-ByName $win "Hex logo"
+    $quietHomeTitle = Find-Text $win "Home"
+    Check "content header shows the Hex logo left of the page title at 1080x760" (($null -ne $quietLogo) -and ($null -ne $quietHomeTitle) -and ($quietLogo.Current.BoundingRectangle.Left -lt $quietHomeTitle.Current.BoundingRectangle.Left) -and ($quietLogo.Current.BoundingRectangle.Width -ge 28) -and ($quietLogo.Current.BoundingRectangle.Width -le 48)) ("logo=" + $(if ($quietLogo) { $quietLogo.Current.BoundingRectangle } else { "missing" }))
     # 0.32: the Microphone card (source, refresh, hear-yourself monitor) moved to Settings; the list still preloads.
     Click-Button $win "Settings"
     Start-Sleep -Milliseconds 600
@@ -137,6 +140,15 @@ try {
     Check "Settings puts Screenshots after Floating bubble and before Startup & behavior" ($sBubble.Top -lt $sShots.Top -and $sShots.Top -lt $sBehavior.Top) ("bubble=" + $sBubble.Top + " screenshots=" + $sShots.Top + " behavior=" + $sBehavior.Top)
     Check "Settings hosts the moved controls (source picker, hear-yourself, position buttons, compact toggle)" (($null -ne (Find-ByName $win "Microphone source")) -and ($null -ne (Find-Button $win "Hear yourself back (5s)")) -and ($null -ne (Find-ByName $win "Listening bar position")) -and ($null -ne (Find-ByName $win "Compact volume bubble (less intrusive)")))
     Check "Settings hosts the Screenshots card (tool pills + ask toggle)" (($null -ne (Find-ByName $win "Screenshot tool Built-in")) -and ($null -ne (Find-ByName $win "Screenshot tool ShareX")) -and ($null -ne (Find-ByName $win "Ask what to capture")))
+    $qShortcuts = (Find-Text $win "SHORTCUTS").Current.BoundingRectangle.Top
+    $qListening = (Find-Text $win "LISTENING").Current.BoundingRectangle.Top
+    $qScreens = (Find-Text $win "SCREENSHOTS").Current.BoundingRectangle.Top
+    $qApplication = (Find-Text $win "APPLICATION").Current.BoundingRectangle.Top
+    Check "Settings groups are headed and ordered SHORTCUTS < LISTENING < SCREENSHOTS < APPLICATION before their cards" ($qShortcuts -lt $sShortcut.Top -and $qShortcuts -lt $qListening -and $qListening -lt $sMic.Top -and $qListening -lt $qScreens -and $qScreens -lt $sShots.Top -and $qScreens -lt $qApplication -and $qApplication -lt $sBehavior.Top) ("SHORTCUTS=" + $qShortcuts + " LISTENING=" + $qListening + " SCREENSHOTS=" + $qScreens + " APPLICATION=" + $qApplication + " behavior=" + $sBehavior.Top)
+    Check "Settings keeps the Hex logo in the content header at 1920x1080" (($null -ne (Find-ByName $win "Hex logo")) -and ((Find-ByName $win "Hex logo").Current.BoundingRectangle.Width -ge 28))
+    $qSharexDetected = Find-TextContaining $win "ShareX detected:"
+    $qSharexMissing = Find-TextContaining $win "ShareX not found"
+    Check "Settings shows ShareX detected/not-found status and Get ShareX link" ((($null -ne $qSharexDetected) -or ($null -ne $qSharexMissing)) -and ($null -ne (Find-Button $win "Get ShareX"))) ("detected=" + ($null -ne $qSharexDetected) + " missing=" + ($null -ne $qSharexMissing) + " getShareX=" + ($null -ne (Find-Button $win "Get ShareX")))
     $settingsBar = Find-ByName $win "Page scroll"
     $settingsView = $settingsBar.Current.BoundingRectangle
     Check "the longer Settings page is scrollable (page scrollbar; content now extends below 1920x1080)" ($null -ne $settingsBar -and $sBubble.Bottom -gt $settingsView.Top) ("bubbleBottom=" + $sBubble.Bottom + " viewport=" + $settingsView.Top + ".." + $settingsView.Bottom)
@@ -164,6 +176,22 @@ try {
     Copy-Item (Join-Path $shotDir "page-settings.png") (Join-Path $shotDir "settings-980.png") -Force -ErrorAction SilentlyContinue
     Check "980x680 Settings still shows the Microphone card after the shortcuts card" ((Find-Text $win "Push-to-talk shortcut").Current.BoundingRectangle.Top -lt (Find-Text $win "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.").Current.BoundingRectangle.Top)
     Check "980x680 Settings keeps Screenshots before Startup & behavior" ((Find-Text $win "Choose how Hex takes screenshots. These preferences are saved for this Windows user.").Current.BoundingRectangle.Top -lt (Find-Text $win "Startup & behavior").Current.BoundingRectangle.Top)
+
+    # ----- 2560x1440: content header logo + Settings groups still fit; page renders at the widest tier -----
+    [QuietCap]::MoveWindow($hwnd, -3200, 40, 2560, 1440, $true) | Out-Null
+    Start-Sleep -Milliseconds 750
+    Click-Button $win "Home"; Start-Sleep -Milliseconds 800
+    Copy-Item (Join-Path $shotDir "page-home.png") (Join-Path $shotDir "home-2560.png") -Force -ErrorAction SilentlyContinue
+    $logo2560 = Find-ByName $win "Hex logo"
+    $title2560 = Find-Text $win "Home"
+    Check "2560x1440 keeps the Hex logo aligned left of the page title" (($null -ne $logo2560) -and ($null -ne $title2560) -and ($logo2560.Current.BoundingRectangle.Left -lt $title2560.Current.BoundingRectangle.Left) -and ($logo2560.Current.BoundingRectangle.Width -ge 28) -and ($logo2560.Current.BoundingRectangle.Width -le 48)) ("logo=" + $(if ($logo2560) { $logo2560.Current.BoundingRectangle } else { "missing" }))
+    Click-Button $win "System"; Start-Sleep -Milliseconds 800
+    Copy-Item (Join-Path $shotDir "page-system.png") (Join-Path $shotDir "system-2560.png") -Force -ErrorAction SilentlyContinue
+    Check "System page at 2560x1440 keeps the Hex logo in the shared header" ($null -ne (Find-ByName $win "Hex logo"))
+    Click-Button $win "Settings"; Start-Sleep -Milliseconds 900
+    Copy-Item (Join-Path $shotDir "page-settings.png") (Join-Path $shotDir "settings-2560.png") -Force -ErrorAction SilentlyContinue
+    $wShortcuts = Find-Text $win "SHORTCUTS"; $wListening = Find-Text $win "LISTENING"; $wScreens = Find-Text $win "SCREENSHOTS"; $wApplication = Find-Text $win "APPLICATION"
+    Check "2560x1440 Settings keeps all four group eyebrows and the Hex logo" (($null -ne $wShortcuts) -and ($null -ne $wListening) -and ($null -ne $wScreens) -and ($null -ne $wApplication) -and ($wShortcuts.Current.BoundingRectangle.Top -lt $wListening.Current.BoundingRectangle.Top) -and ($wListening.Current.BoundingRectangle.Top -lt $wScreens.Current.BoundingRectangle.Top) -and ($wScreens.Current.BoundingRectangle.Top -lt $wApplication.Current.BoundingRectangle.Top) -and ($null -ne (Find-ByName $win "Hex logo")))
 
     Click-Button $win "Commands"; Start-Sleep -Milliseconds 800
     Copy-Item (Join-Path $shotDir "page-commands.png") (Join-Path $shotDir "commands-980.png") -Force -ErrorAction SilentlyContinue

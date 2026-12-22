@@ -480,7 +480,7 @@ internal sealed partial class MainForm
         var quick = new CardPanel { Height = 220, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         quick.AccessibleName = "Quick actions";
         var quickLayout = NewCardLayout(quick);
-        AddCardTitle(quickLayout, "Quick actions", "The same built-in actions as the voice commands. Screenshot saves the active monitor; Lock is immediate.");
+        AddCardTitle(quickLayout, "Quick actions", "The same built-in actions as the voice commands. Screenshot uses your Settings → Screenshots tool and Ask what to capture choice; Lock is immediate.");
         AddAutoRow(quickLayout, MakeButtonRow(
             MakeSystemQuickActionButton("Take a screenshot", 150, "screenshot"),
             MakeSystemQuickActionButton("Lock PC", 92, "lock"),
@@ -737,7 +737,7 @@ internal sealed partial class MainForm
         button.AccessibleName = text;
         button.AccessibleDescription = action switch
         {
-            "screenshot" => "Save a screenshot of the active monitor, then show where it was saved.",
+            "screenshot" => "Take a screenshot using your chosen Screenshots setting: ShareX, the Ask what to capture prompt, or the active monitor directly.",
             "lock" => "Lock this PC immediately.",
             "settings" => "Open the Windows Settings app.",
             "taskmanager" => "Open Task Manager.",
@@ -775,19 +775,8 @@ internal sealed partial class MainForm
             switch (action)
             {
                 case "screenshot":
-                {
-                    var path = new SystemActions().SaveScreenshot();
-                    if (string.IsNullOrWhiteSpace(path))
-                    {
-                        AppLog.Warn("QUICK_ACTION_SCREENSHOT_FAILED: the screen could not be captured");
-                        SetSystemQuickStatus("Could not take a screenshot.", error: true);
-                        break;
-                    }
-                    AppLog.Info("SCREENSHOT_SAVED " + path);
-                    SetSystemQuickStatus("Screenshot saved to " + path);
-                    ShowBalloon("Screenshot saved to " + path);
+                    RunQuickScreenshot();
                     break;
-                }
                 case "lock":
                     if (!NativeMethods.LockWorkStation())
                         throw new InvalidOperationException("Windows refused the lock request.");
@@ -820,6 +809,184 @@ internal sealed partial class MainForm
             AppLog.Error("QUICK_ACTION_" + action.ToUpperInvariant() + "_FAILED: " + ex.Message);
             SetSystemQuickStatus("That action failed: " + ex.Message, error: true);
         }
+    }
+
+    /// <summary>
+    /// 0.35 Quick action "Take a screenshot": the same flow as the voice command — ShareX launches ShareX directly
+    /// (region capture), Built-in + Ask what to capture on shows the themed prompt (screen / All monitors / ShareX /
+    /// Cancel, plus the copy-to-clipboard checkbox), Built-in + Ask off captures the active monitor directly.
+    /// The QUICK_ACTIONS_DRY_RUN seam returns earlier and never prompts/captures.
+    /// </summary>
+    private void RunQuickScreenshot()
+    {
+        var preferences = ScreenshotPreferences.FromSettings(_settings);
+        var actions = new SystemActions();
+        // 0.35 test-only seam (HEXVOICE_E2E_QUICK_ACTION_SCREENSHOT_DRY_RUN=1): run the same Settings/prompt choices
+        // (including the real themed prompt when Ask is on) but skip the actual capture/clipboard/ShareX launch.
+        // Separate from QUICK_ACTIONS_DRY_RUN, which keeps its old "log and never prompt" behaviour.
+        var dryRun = string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_QUICK_ACTION_SCREENSHOT_DRY_RUN"), "1", StringComparison.Ordinal);
+        if (preferences.UseShareX)
+        {
+            if (dryRun) { RunQuickScreenshotDryShareX(); return; }
+            LaunchQuickShareX(actions);
+            return;
+        }
+        if (!preferences.AskWhatToCapture)
+        {
+            if (dryRun) { RunQuickScreenshotDryBuiltIn(); return; }
+            SaveQuickScreenshotActive(actions);
+            return;
+        }
+
+        var screens = ScreenshotEnvironment.GetScreens();
+        if (screens.Count == 0)
+        {
+            FailQuickScreenshot("no screens were reported", "Could not take a screenshot.");
+            return;
+        }
+        string? sharexPath = ShareXSupport.FindExecutable();
+        var request = new ScreenshotPromptRequest(screens, !string.IsNullOrWhiteSpace(sharexPath), sharexPath);
+        ScreenshotPromptChoice choice;
+        try
+        {
+            choice = ScreenshotPromptDialog.Prompt(request);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or ThreadStateException)
+        {
+            FailQuickScreenshot("screenshot prompt failed: " + ex.Message, "Could not show the screenshot options.");
+            return;
+        }
+
+        if (choice.Kind == ScreenshotPromptChoiceKind.Cancel)
+        {
+            AppLog.Info("SCREENSHOT_CANCELLED");
+            SetSystemQuickStatus("Screenshot cancelled.");
+            return;
+        }
+        if (choice.Kind == ScreenshotPromptChoiceKind.ShareX)
+        {
+            if (dryRun) { RunQuickScreenshotDryShareX(); return; }
+            LaunchQuickShareX(actions);
+            return;
+        }
+        if (dryRun) { RunQuickScreenshotDryBuiltIn(); return; }
+        if (choice.Kind == ScreenshotPromptChoiceKind.AllMonitors)
+        {
+            if (choice.CopyToClipboard)
+            {
+                if (!actions.CopyAllMonitorsScreenshotToClipboard())
+                {
+                    FailQuickScreenshot("the clipboard did not accept the image (it may be busy)", "I couldn't copy the screenshot to the clipboard. The clipboard may be busy.");
+                    return;
+                }
+                AppLog.Info("SCREENSHOT_CLIPBOARD monitors=all");
+                SetSystemQuickStatus("Screenshot copied to clipboard.");
+                ShowBalloon("Screenshot copied to clipboard.");
+                return;
+            }
+            var allPath = actions.SaveScreenshotAllMonitors();
+            if (string.IsNullOrWhiteSpace(allPath))
+            {
+                FailQuickScreenshot("the screen could not be captured", "Could not take a screenshot.");
+                return;
+            }
+            AppLog.Info("SCREENSHOT_SAVED monitors=all " + allPath);
+            SetSystemQuickStatus("Screenshot saved to " + allPath);
+            ShowBalloon("Screenshot saved to " + allPath);
+            return;
+        }
+
+        // A specific screen was chosen. Re-read the screen list so a display change while the prompt was open
+        // can never capture the wrong screen.
+        var currentScreens = ScreenshotEnvironment.GetScreens();
+        var index = choice.ScreenIndex;
+        if (index < 0 || index >= currentScreens.Count)
+        {
+            FailQuickScreenshot("the chosen screen is no longer available (index=" + (index + 1) + ", screens=" + currentScreens.Count + ")", "That screen is no longer available. Try again.");
+            return;
+        }
+        if (choice.CopyToClipboard)
+        {
+            if (!actions.CopyScreenshotOfScreenToClipboard(index))
+            {
+                FailQuickScreenshot("the clipboard did not accept the image (it may be busy)", "I couldn't copy the screenshot to the clipboard. The clipboard may be busy.");
+                return;
+            }
+            AppLog.Info("SCREENSHOT_CLIPBOARD screen=" + (index + 1));
+            SetSystemQuickStatus("Screenshot copied to clipboard.");
+            ShowBalloon("Screenshot copied to clipboard.");
+            return;
+        }
+        var path = actions.SaveScreenshotOfScreen(index);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            FailQuickScreenshot("the screen could not be captured", "Could not take a screenshot.");
+            return;
+        }
+        AppLog.Info("SCREENSHOT_SAVED screen=" + (index + 1) + " " + path);
+        SetSystemQuickStatus("Screenshot saved to " + path);
+        ShowBalloon("Screenshot saved to " + path);
+    }
+
+    private void RunQuickScreenshotDryBuiltIn()
+    {
+        AppLog.Info("QUICK_ACTION_DRY_RUN action=screenshot");
+        AppLog.Info("SCREENSHOT_DRY_RUN");
+        SetSystemQuickStatus("Dry run: screenshot not saved.");
+    }
+
+    private void RunQuickScreenshotDryShareX()
+    {
+        AppLog.Info("QUICK_ACTION_DRY_RUN action=screenshot");
+        var sharex = ShareXSupport.FindExecutable();
+        if (string.IsNullOrWhiteSpace(sharex))
+        {
+            AppLog.Warn("SHAREX_SCREENSHOT_FAILED: ShareX wasn't found");
+            FailQuickScreenshot("ShareX wasn't found", "ShareX wasn't found. Install it or use the built-in screenshot.");
+            return;
+        }
+        AppLog.Info("SHAREX_SCREENSHOT path=" + sharex); // planned launch only; dry-run never launches ShareX
+        SetSystemQuickStatus("Dry run: ShareX not launched.");
+    }
+
+    private void SaveQuickScreenshotActive(SystemActions actions)
+    {
+        var path = actions.SaveScreenshot();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            FailQuickScreenshot("the screen could not be captured", "Could not take a screenshot.");
+            return;
+        }
+        AppLog.Info("SCREENSHOT_SAVED " + path);
+        SetSystemQuickStatus("Screenshot saved to " + path);
+        ShowBalloon("Screenshot saved to " + path);
+    }
+
+    private void LaunchQuickShareX(SystemActions actions)
+    {
+        var sharex = ShareXSupport.FindExecutable();
+        if (string.IsNullOrWhiteSpace(sharex))
+        {
+            AppLog.Warn("SHAREX_SCREENSHOT_FAILED: ShareX wasn't found");
+            FailQuickScreenshot("ShareX wasn't found", "ShareX wasn't found. Install it or use the built-in screenshot.");
+            return;
+        }
+        if (!actions.LaunchShareXRegion(sharex!, out var error))
+        {
+            var detail = error ?? "the ShareX launch failed";
+            AppLog.Warn("SHAREX_SCREENSHOT_FAILED: " + detail);
+            FailQuickScreenshot(detail, "I couldn't open ShareX.");
+            return;
+        }
+        AppLog.Info("SHAREX_SCREENSHOT path=" + sharex);
+        SetSystemQuickStatus("Opening ShareX...");
+        ShowBalloon("Opening ShareX...");
+    }
+
+    private void FailQuickScreenshot(string detail, string status)
+    {
+        AppLog.Warn("QUICK_ACTION_SCREENSHOT_FAILED: " + detail);
+        SetSystemQuickStatus(status, error: true);
     }
 
     /// <summary>Updates the status line under the Quick action buttons and re-fits the page if the text wraps.</summary>

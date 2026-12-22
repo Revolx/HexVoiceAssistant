@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.34.0**.
+Current version: **0.35.0**.
 
 ## How speech is handled at a glance
 
@@ -141,6 +141,15 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **Process summary and threads.** The Processes card now also totals threads and shows a **Threads** column; these come from the same local `Process` metadata read as CPU/working set. Search text, thread counts and per-process values stay in memory; only the existing confirmed End-task metadata (`PROCESS_ENDED name=… pid=…` / `PROCESS_END_FAILED reason=…`) is logged. End task still requires the danger confirmation and guards.
 - **System specs dialog.** The full hardware/software details are read from the same local snapshot (registry/Windows/DriveInfo/PDH) and shown in a read-only themed dialog; nothing is sent or logged. **Copy details** (only when you click it) puts a plain-text spec sheet on the Windows clipboard — the clipboard is OS-wide, so other apps can read it. Closing the dialog stores nothing. The main page keeps only a short hardware summary line.
 - **Dashboard visuals.** KPI tiles, per-core heat grid, ring gauges, live badge and the upgraded graph painting are rendering-only; they introduce no network, files, new permissions or background timers beyond the existing System-page 0.5 s/1 s UI timers that stop off-page/minimized.
+
+## Copyable specs, driver/BIOS check and quick screenshots (0.35.0)
+
+- **System specs copy:** the dialog reads local snapshot/registry data (GPU driver version/date/provider, CPU microcode, BIOS date) only when opened. Clicking a value or a copy glyph, **Copy details** or **Copy BIOS steps** writes the selected text/guide to the Windows clipboard — an explicit user action; values are never written to the activity log. The footer states this.
+- **Check for driver updates** runs only when you click it. Hex calls the Windows Update Agent (`Microsoft.Update.Session` → `CreateUpdateSearcher`, `ServerSelection=2`, `Search("IsInstalled=0 and Type='Driver'")`); Windows/microsoft update services do the network request, and Hex displays the returned update titles/versions/dates/classes/providers (plus list/empty/error state). Hex itself sends no hardware IDs, telemetry or identifiers for this; it downloads/installs nothing. The result is cached for that dialog only; no background driver checks. The same data is available by opening Windows Update.
+- **Links:** **Open Windows Update**, GPU vendor driver pages (NVIDIA/AMD/Intel) and the motherboard/BIOS support page (MSI here) are fixed allowlisted URLs; a browser (or `ms-settings:windowsupdate`) opens only on an explicit click. No automatic linking. BIOS updates are never performed by Hex.
+- **Missing ShareX:** clicking the ShareX pill or **Get ShareX** when ShareX is not installed opens https://github.com/ShareX/ShareX/releases/latest in the browser; no tool setting changes and no data is sent. (Detected ShareX still runs `ShareX.exe -RectangleRegion` as before.)
+- **Quick action screenshot:** follows the same screenshot settings/prompt and existing save/clipboard/ShareX paths as voice; `QUICK_ACTIONS_DRY_RUN` and test-only `HEXVOICE_E2E_QUICK_ACTION_SCREENSHOT_DRY_RUN`/`HEXVOICE_E2E_OPEN_URL_DRY_RUN`/`HEXVOICE_E2E_DRIVER_CHECK_FAKE` seams never open browsers, run WUA or capture files. Test paths are off by default.
+- **Graph motion:** local visual animation only (shared 30 fps timer while the System page is visible); no extra data reads or network. It stops on hide/minimize.
 
 ## Network and telemetry
 

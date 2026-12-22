@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.35.0",
+      "title": "Smoother graphs, copyable specs, driver checks and polish",
+      "changes": [
+        "Smoother, fluid System graphs",
+        "System specs: copy rows, drivers & BIOS",
+        "Quick screenshot uses your chosen method",
+        "Full-screen repaint and built-in scaling fixes",
+        "Settings cleanup and ShareX download link"
+      ]
+    },
+    {
       "version": "0.34.0",
       "title": "Live System dashboard: per-core CPU, 2 Hz graphs, reordered, specs behind a button",
       "changes": [

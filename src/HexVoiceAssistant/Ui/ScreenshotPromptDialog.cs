@@ -33,6 +33,20 @@ internal sealed class ScreenshotPromptDialog : Form
         TopMost = true;
         ShowInTaskbar = false;
         ShowIcon = false;
+        try
+        {
+            // 0.35: show the app icon in this dialog's title bar (same associated icon as the main window).
+            var appIcon = Icon.ExtractAssociatedIcon(AppPaths.CurrentExecutablePath);
+            if (appIcon is not null)
+            {
+                Icon = appIcon;
+                ShowIcon = true;
+            }
+        }
+        catch
+        {
+            // Icon is cosmetic; the dialog still works without it.
+        }
         MinimizeBox = false;
         MaximizeBox = false;
         FormBorderStyle = FormBorderStyle.FixedDialog;

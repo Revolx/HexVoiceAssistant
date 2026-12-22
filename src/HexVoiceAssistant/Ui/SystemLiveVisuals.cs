@@ -30,7 +30,7 @@ public sealed record CoreUsage(int Index, string Label, double Percent, IReadOnl
 /// Shared plumbing for the small System dashboard visuals: double-buffered custom paint, theme application, no focus or
 /// click handling, and an accessibility object that exposes the computed live name/description as UIA Name/HelpText.
 /// </summary>
-internal abstract class SystemLiveControl : Control, IThemedControl
+internal abstract class SystemLiveControl : Control, IThemedControl, ISystemMotionClient
 {
     protected ThemePalette? Palette;
     protected Color Surface = SystemColors.Control;
@@ -64,6 +64,40 @@ internal abstract class SystemLiveControl : Control, IThemedControl
         AccessibleName = name;
         AccessibleDescription = description;
         AccessibleRole = role;
+    }
+
+    // ----- Shared System motion scheduler hooks. Motion is visual only; text, values and accessibility stay immediate --
+
+    protected virtual bool HasActiveMotion => false;
+
+    protected virtual bool StepMotionCore(double elapsedSeconds) => false;
+
+    protected virtual void SnapMotionCore() { }
+
+    bool ISystemMotionClient.IsMotionAlive => !IsDisposed;
+
+    bool ISystemMotionClient.IsMotionVisible => SystemMotion.IsVisibleOnScreen(this);
+
+    bool ISystemMotionClient.StepMotion(double elapsedSeconds) => StepMotionCore(elapsedSeconds);
+
+    void ISystemMotionClient.SnapMotion() => SnapMotionCore();
+
+    protected void RequestMotionFrame()
+    {
+        if (HasActiveMotion) SystemMotion.RequestFrame(this);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (!Visible) SnapMotionCore();
+        else if (HasActiveMotion) RequestMotionFrame();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) SystemMotion.Unregister(this);
+        base.Dispose(disposing);
     }
 
     protected override AccessibleObject CreateAccessibilityInstance() => new LiveAccessibleObject(this);
@@ -104,14 +138,25 @@ internal static class SystemLivePaint
     /// a single sample is drawn as a dot; an empty history draws nothing.</summary>
     public static void DrawSparkline(Graphics g, RectangleF rect, IReadOnlyList<double>? history, Color color, bool fill = true)
     {
-        if (history is null || history.Count == 0 || rect.Width < 4f || rect.Height < 3f) return;
-        var values = new List<double>(history.Count);
-        foreach (var raw in history)
+        DrawSparklineValues(g, rect, SystemMotionMath.Sanitize(history), null, color, fill);
+    }
+
+    /// <summary>Motion-aware overload: during an animation the frame is drawn with the fractional slide (full window) or
+    /// the smooth spread/newest-point rise (growing window); at rest it draws the exact target history.</summary>
+    public static void DrawSparkline(Graphics g, RectangleF rect, SystemSparklineMotion motion, Color color, bool fill = true)
+    {
+        if (motion is null) return;
+        if (!motion.IsAnimating)
         {
-            if (double.IsNaN(raw) || double.IsInfinity(raw)) continue;
-            values.Add(Math.Clamp(raw, 0.0, 100.0));
+            DrawSparklineValues(g, rect, motion.Target, null, color, fill);
+            return;
         }
-        if (values.Count == 0) return;
+        DrawSparklineValues(g, rect, motion.FrameValues, motion, color, fill);
+    }
+
+    private static void DrawSparklineValues(Graphics g, RectangleF rect, IReadOnlyList<double> values, SystemSparklineMotion? motion, Color color, bool fill)
+    {
+        if (values.Count == 0 || rect.Width < 4f || rect.Height < 3f) return;
         if (values.Count == 1)
         {
             using var dotBrush = new SolidBrush(color);
@@ -122,27 +167,63 @@ internal static class SystemLivePaint
         foreach (var v in values) { if (v < lo) lo = v; if (v > hi) hi = v; }
         if (hi - lo < 6.0) { var mid = (lo + hi) / 2.0; lo = Math.Max(0, mid - 3.0); hi = Math.Min(100, lo + 6.0); if (hi - lo < 6.0) hi = lo + 6.0; }
         var pts = new PointF[values.Count];
+        var sliding = motion is not null && motion.Kind == SystemHistoryMotionKind.Slide;
+        var rising = motion is not null && motion.Kind == SystemHistoryMotionKind.Rise;
         for (var i = 0; i < values.Count; i++)
         {
-            var x = rect.Left + rect.Width * (i / (float)(values.Count - 1));
+            float x;
+            if (sliding)
+                x = SystemMotionMath.SlideX(rect.Left, rect.Width, i, Math.Max(1, motion!.Target.Count - 1), motion.Phase);
+            else if (rising)
+                x = SystemMotionMath.GrowingX(rect.Left, rect.Width, i, motion!.OldCount, values.Count, motion.Phase);
+            else
+                x = rect.Left + rect.Width * (i / (float)(values.Count - 1));
             var t = (values[i] - lo) / (hi - lo);
             var y = rect.Bottom - rect.Height * (float)t;
             pts[i] = new PointF(x, Math.Clamp(y, rect.Top + 1.5f, rect.Bottom - 1.5f));
         }
+        using var curve = BuildSmoothCurve(pts, rect.Top + 1.5f, rect.Bottom - 1.5f);
         if (fill)
         {
-            using var area = new GraphicsPath();
-            area.AddLines(pts);
+            using var area = (GraphicsPath)curve.Clone();
             area.AddLine(pts[pts.Length - 1].X, rect.Bottom, pts[0].X, rect.Bottom);
             area.CloseFigure();
             using var fillBrush = new LinearGradientBrush(new PointF(0, rect.Top), new PointF(0, rect.Bottom), Color.FromArgb(color.A == 255 ? 70 : color.A / 2, color), Color.FromArgb(0, color));
             g.FillPath(fillBrush, area);
         }
         using var pen = new Pen(color, 1.6f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
-        g.DrawLines(pen, pts);
+        g.DrawPath(pen, curve);
         var last = pts[pts.Length - 1];
-        using var dot = new SolidBrush(color);
-        g.FillEllipse(dot, last.X - 2.3f, last.Y - 2.3f, 4.6f, 4.6f);
+        if (last.X <= rect.Right + 2.5f)
+        {
+            using var dot = new SolidBrush(color);
+            g.FillEllipse(dot, last.X - 2.3f, last.Y - 2.3f, 4.6f, 4.6f);
+        }
+    }
+
+    /// <summary>Smooth Catmull-Rom curve through <paramref name="points"/> as cubic Beziers, with control points clamped
+    /// to [minY, maxY] so the curve cannot overshoot its plot band. Shared by the big graphs and the mini sparklines.</summary>
+    public static GraphicsPath BuildSmoothCurve(IReadOnlyList<PointF> points, float minY, float maxY)
+    {
+        var path = new GraphicsPath();
+        if (points.Count >= 2)
+        {
+            for (var i = 0; i < points.Count - 1; i++)
+            {
+                var p0 = points[i];
+                var p1 = points[i + 1];
+                var prev = i > 0 ? points[i - 1] : p0;
+                var next = i + 2 < points.Count ? points[i + 2] : p1;
+                var c1 = new PointF(p0.X + (p1.X - prev.X) / 6f, Math.Clamp(p0.Y + (p1.Y - prev.Y) / 6f, minY, maxY));
+                var c2 = new PointF(p1.X - (next.X - p0.X) / 6f, Math.Clamp(p1.Y - (next.Y - p0.Y) / 6f, minY, maxY));
+                path.AddBezier(p0, c1, c2, p1);
+            }
+        }
+        else if (points.Count == 1)
+        {
+            path.AddLine(points[0], points[0]);
+        }
+        return path;
     }
 
     /// <summary>Shrinks a bold value font until <paramref name="text"/> fits <paramref name="maxWidth"/>.</summary>
@@ -181,6 +262,8 @@ internal sealed class SystemKpiTile : SystemLiveControl
     private IReadOnlyList<double>? _history;
     private KpiTone _tone = KpiTone.Normal;
     private string? _chipText;
+    private readonly SystemSparklineMotion _spark = new();
+    private bool _partialSpark;
 
     public SystemKpiTile(int height = 112)
     {
@@ -205,11 +288,59 @@ internal sealed class SystemKpiTile : SystemLiveControl
         _detail = detail ?? "";
         _history = history;
         _tone = tone;
+        // Sparkline eases towards the new history visually only; value/caption/accessibility above are already final.
+        _spark.SetTarget(history, animate: SystemMotion.CanAnimate(this));
         var toneLabel = ToneLabel(_tone);
         var name = BuildAccessibleName(_caption, _value, _detail, _tone);
         var desc = _caption + ": " + _value + (string.IsNullOrEmpty(_detail) ? "" : ", " + _detail) + (string.IsNullOrEmpty(toneLabel) ? "" : " (" + toneLabel + ").");
         SetAccessible(name, desc, AccessibleRole.StaticText);
+        _partialSpark = false;
         Invalidate();
+        RequestMotionFrame();
+    }
+
+    // ----- Sparkline motion (shared scheduler; only the sparkline rectangle is repainted per frame) ------------------
+
+    protected override bool HasActiveMotion => _spark.IsAnimating;
+
+    protected override bool StepMotionCore(double elapsedSeconds)
+    {
+        if (!_spark.Advance(elapsedSeconds)) { InvalidateSpark(); return false; }
+        InvalidateSpark();
+        return true;
+    }
+
+    protected override void SnapMotionCore()
+    {
+        _spark.Snap();
+        _partialSpark = false;
+    }
+
+    public override void ApplyTheme(ThemePalette palette, Color surface)
+    {
+        _partialSpark = false;
+        base.ApplyTheme(palette, surface);
+    }
+
+    private RectangleF SparkRect()
+    {
+        const int pad = 14;
+        var innerWidth = Math.Max(20, Width - pad * 2);
+        var hasSpark = _history is not null && _history.Count > 0;
+        var sparkW = hasSpark ? Math.Min(96, Math.Max(40, (int)(innerWidth * 0.34))) : 0;
+        return new RectangleF(Width - pad - sparkW, 34f, sparkW, Math.Min(30f, Math.Max(14f, Height - 66f)));
+    }
+
+    private void InvalidateSpark()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        var r = SparkRect();
+        if (r.Width >= 4f && r.Height >= 3f)
+        {
+            _partialSpark = true;
+            Invalidate(Rectangle.Ceiling(RectangleF.Inflate(r, 2f, 2f)));
+        }
+        else Invalidate();
     }
 
     public static string ToneLabel(KpiTone tone) => tone switch
@@ -243,6 +374,19 @@ internal sealed class SystemKpiTile : SystemLiveControl
         if (palette is null) { g.Clear(BackColor); return; }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        // Per-frame sparkline motion only invalidates the small spark rectangle: repaint just that clip, not the card.
+        var partial = _partialSpark;
+        _partialSpark = false;
+        if (partial)
+        {
+            var sparkOnly = SparkRect();
+            if (sparkOnly.Width >= 4f && RectangleF.Inflate(sparkOnly, 2f, 2f).Contains(e.ClipRectangle))
+            {
+                g.Clear(Surface);
+                SystemLivePaint.DrawSparkline(g, sparkOnly, _spark, SystemLivePaint.ToneColor(palette, _tone));
+                return;
+            }
+        }
         g.Clear(Surface);
         if (Width < 24 || Height < 24) return;
 
@@ -277,14 +421,11 @@ internal sealed class SystemKpiTile : SystemLiveControl
             TextRenderer.DrawText(g, chip, chipFont, Rectangle.Round(chipRect), chipInk, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
 
-        // Optional sparkline on the right of the value area.
-        var hasSpark = _history is not null && _history.Count > 0;
-        var sparkW = hasSpark ? Math.Min(96, Math.Max(40, (int)(innerWidth * 0.34))) : 0;
-        if (hasSpark)
-        {
-            var r = new RectangleF(Width - pad - sparkW, 34f, sparkW, Math.Min(30f, Math.Max(14f, Height - 66f)));
-            SystemLivePaint.DrawSparkline(g, r, _history, tone);
-        }
+        // Optional sparkline on the right of the value area (eased towards the latest history; target is already final).
+        var sparkRect = SparkRect();
+        var sparkW = (int)Math.Round(sparkRect.Width);
+        var hasSpark = sparkW > 0;
+        if (hasSpark) SystemLivePaint.DrawSparkline(g, sparkRect, _spark, tone);
         // Big value, auto-shrinking so long values (e.g. "4.2 GB/s") still fit.
         var valueWidth = innerWidth - (hasSpark ? sparkW + 10 : 0);
         using (var valueFont = SystemLivePaint.FitFont(_value, 23f, 12f, FontStyle.Bold, valueWidth))
@@ -322,6 +463,8 @@ internal sealed class SystemCoreGrid : SystemLiveControl
 
     private CoreUsage[] _cores = Array.Empty<CoreUsage>();
     private bool _applyingHeight;
+    private SystemSparklineMotion[] _sparks = Array.Empty<SystemSparklineMotion>();
+    private bool _partialSpark;
 
     public SystemCoreGrid()
     {
@@ -348,9 +491,84 @@ internal sealed class SystemCoreGrid : SystemLiveControl
             }
         }
         _cores = list.ToArray();
+        // Each tile keeps the previous mini-history only for its visual ease; percentages, summary text and Cores are final.
+        // 16 mini sparklines stay static (a partial repaint of all 16 strips still measured ~6.8 ms/frame; they are 12 px
+        // tall and read fine at the 2 Hz cadence). Only the four big graphs + four KPI sparklines animate.
+        const bool animate = false;
+        if (_sparks.Length != _cores.Length)
+        {
+            var resized = new SystemSparklineMotion[_cores.Length];
+            for (var i = 0; i < resized.Length; i++) resized[i] = i < _sparks.Length ? _sparks[i] : new SystemSparklineMotion();
+            _sparks = resized;
+        }
+        for (var i = 0; i < _cores.Length; i++) _sparks[i].SetTarget(_cores[i].History, animate);
+        _partialSpark = false;
         SetAccessible(SummaryText(_cores), SummaryDescription(_cores), AccessibleRole.Grouping);
         ApplyAutoHeight();
         Invalidate();
+        RequestMotionFrame();
+    }
+
+    // ----- Core mini-history motion (shared scheduler). Only the 12 px spark strips are repainted per frame ------------
+
+    protected override bool HasActiveMotion
+    {
+        get
+        {
+            for (var i = 0; i < _sparks.Length; i++) if (_sparks[i].IsAnimating) return true;
+            return false;
+        }
+    }
+
+    protected override bool StepMotionCore(double elapsedSeconds)
+    {
+        if (_cores.Length == 0) return false;
+        var any = false;
+        for (var i = 0; i < _sparks.Length && i < _cores.Length; i++)
+        {
+            var motion = _sparks[i];
+            if (!motion.IsAnimating) continue;
+            var more = motion.Advance(elapsedSeconds);
+            var r = SparkRectFor(i);
+            if (r.Width >= 4f)
+            {
+                _partialSpark = true;
+                Invalidate(Rectangle.Ceiling(RectangleF.Inflate(r, 2f, 2f)));
+            }
+            else
+            {
+                _partialSpark = false;
+                Invalidate();
+            }
+            if (more) any = true;
+        }
+        return any;
+    }
+
+    protected override void SnapMotionCore()
+    {
+        for (var i = 0; i < _sparks.Length; i++) _sparks[i].Snap();
+        _partialSpark = false;
+    }
+
+    public override void ApplyTheme(ThemePalette palette, Color surface)
+    {
+        _partialSpark = false;
+        base.ApplyTheme(palette, surface);
+    }
+
+    private RectangleF SparkRectFor(int index)
+    {
+        if (_cores.Length == 0 || index < 0 || index >= _cores.Length) return RectangleF.Empty;
+        var cols = ColumnsForWidth(Width, _cores.Length);
+        if (cols <= 0) return RectangleF.Empty;
+        var tileW = (Width - TileGap * (cols - 1)) / (float)cols;
+        if (tileW < 24f) return RectangleF.Empty;
+        var col = index % cols;
+        var row = index / cols;
+        var rect = new RectangleF(col * (tileW + TileGap), row * (TileHeight + TileGap), tileW, TileHeight);
+        var innerW = Math.Max(12f, rect.Width - 18f);
+        return new RectangleF(rect.X + 9f, rect.Bottom - 20f, innerW, 12f);
     }
 
     /// <summary>8 columns at >= 900 px, 4 at >= 400 px, 2 below (never more columns than cores).</summary>
@@ -422,6 +640,7 @@ internal sealed class SystemCoreGrid : SystemLiveControl
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
+        _partialSpark = false;
         ApplyAutoHeight();
         Invalidate();
     }
@@ -439,6 +658,24 @@ internal sealed class SystemCoreGrid : SystemLiveControl
         if (palette is null) { g.Clear(BackColor); return; }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        // Per-frame motion repaints only the invalidated 12 px spark strips (a partial clip), not every tile.
+        var partial = _partialSpark;
+        _partialSpark = false;
+        if (partial && _cores.Length > 0 && _cores.Length == _sparks.Length &&
+            e.ClipRectangle.Width < Width && e.ClipRectangle.Height < Height)
+        {
+            g.Clear(Surface);
+            for (var i = 0; i < _cores.Length; i++)
+            {
+                var core = _cores[i];
+                if (core.History is null || core.History.Count < 2) continue;
+                var sparkRect = SparkRectFor(i);
+                if (sparkRect.Width < 4f || !g.Clip.IsVisible(sparkRect)) continue;
+                var percent = double.IsNaN(core.Percent) ? 0 : Math.Clamp(core.Percent, 0, 100);
+                SystemLivePaint.DrawSparkline(g, sparkRect, _sparks[i], SystemLivePaint.HeatColor(palette, HeatFor(percent)), fill: false);
+            }
+            return;
+        }
         g.Clear(Surface);
         if (Width < 8 || Height < 8) return;
         if (_cores.Length == 0)
@@ -458,11 +695,11 @@ internal sealed class SystemCoreGrid : SystemLiveControl
             var col = i % cols;
             var row = i / cols;
             var rect = new RectangleF(col * (tileW + gap), row * (TileHeight + gap), tileW, TileHeight);
-            DrawTile(g, palette, rect, c);
+            DrawTile(g, palette, rect, c, i < _sparks.Length ? _sparks[i] : null);
         }
     }
 
-    private static void DrawTile(Graphics g, ThemePalette palette, RectangleF rect, CoreUsage core)
+    private static void DrawTile(Graphics g, ThemePalette palette, RectangleF rect, CoreUsage core, SystemSparklineMotion? motion)
     {
         var percent = double.IsNaN(core.Percent) ? 0 : Math.Clamp(core.Percent, 0, 100);
         var level = HeatFor(percent);
@@ -494,9 +731,9 @@ internal sealed class SystemCoreGrid : SystemLiveControl
         // Bottom strip: tiny sparkline when history is supplied, otherwise a rounded heat bar.
         var barRect = new RectangleF(x, rect.Bottom - 15f, innerW, 5f);
         var historyValid = core.History is not null && core.History.Count >= 2;
-        if (historyValid)
+        if (historyValid && motion is not null)
         {
-            SystemLivePaint.DrawSparkline(g, new RectangleF(x, rect.Bottom - 20f, innerW, 12f), core.History, tone, fill: false);
+            SystemLivePaint.DrawSparkline(g, new RectangleF(x, rect.Bottom - 20f, innerW, 12f), motion, tone, fill: false);
         }
         else
         {
@@ -522,6 +759,11 @@ internal sealed class SystemRingGauge : SystemLiveControl
     private string _centerText = "--";
     private string _caption = "";
     private int _thickness = 11;
+    private double _displayPercent;
+    private double _arcFrom;
+    private double _arcTo;
+    private double _arcProgress = 1.0;
+    private bool _arcAnimating;
 
     public SystemRingGauge()
     {
@@ -552,7 +794,42 @@ internal sealed class SystemRingGauge : SystemLiveControl
             var name = (string.IsNullOrEmpty(_caption) ? "Gauge" : _caption) + " " + _centerText;
             SetAccessible(name, (string.IsNullOrEmpty(_caption) ? "Gauge" : _caption) + " is unavailable.", AccessibleRole.ProgressBar);
         }
+        // The ring is a tiny full-control repaint, so it stays static: Percent/CenterText/accessibility and the arc all
+        // show the new value immediately (no whole-ring repaint per frame while the graphs and KPI sparklines animate).
+        var target = _percent ?? 0;
+        _arcFrom = target;
+        _arcTo = target;
+        _displayPercent = target;
+        _arcAnimating = false;
+        _arcProgress = 1.0;
         Invalidate();
+    }
+
+    // ----- Arc motion (visual only; Percent/CenterText/accessibility are always the immediate target) ---------------
+
+    protected override bool HasActiveMotion => _arcAnimating;
+
+    protected override bool StepMotionCore(double elapsedSeconds)
+    {
+        if (!_arcAnimating) return false;
+        _arcProgress = Math.Min(1.0, _arcProgress + Math.Max(0.0, elapsedSeconds) / SystemMotionMath.DurationSeconds);
+        _displayPercent = SystemMotionMath.Lerp(_arcFrom, _arcTo, SystemMotionMath.EaseOutCubic(_arcProgress));
+        if (_arcProgress >= 1.0)
+        {
+            _displayPercent = _arcTo;
+            _arcAnimating = false;
+            Invalidate();
+            return false;
+        }
+        Invalidate();
+        return true;
+    }
+
+    protected override void SnapMotionCore()
+    {
+        _arcAnimating = false;
+        _arcProgress = 1.0;
+        _displayPercent = _percent ?? 0;
     }
 
     public static int? ClampPercent(int? percent) => percent.HasValue ? Math.Clamp(percent.Value, 0, 100) : null;
@@ -589,8 +866,8 @@ internal sealed class SystemRingGauge : SystemLiveControl
         var trackColor = SystemLivePaint.TrackColor(palette);
         using (var trackPen = new Pen(trackColor, thickness) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             g.DrawArc(trackPen, rect, -90f, 359.9f);
-        var sweep = SweepDegrees(_percent);
-        var level = _percent.HasValue ? (CoreHeatLevel)(_percent.Value >= 85 ? 2 : (_percent.Value >= 65 ? 1 : 0)) : CoreHeatLevel.Calm;
+        var sweep = _displayPercent <= 0 ? 0f : Math.Min(359.9f, (float)(_displayPercent * 3.6));
+        var level = (CoreHeatLevel)(_displayPercent >= 85 ? 2 : (_displayPercent >= 65 ? 1 : 0));
         var tone = SystemLivePaint.HeatColor(palette, level);
         if (sweep > 0f)
         {
@@ -647,12 +924,12 @@ internal sealed class SystemRingGauge : SystemLiveControl
 
 /// <summary>
 /// Compact LIVE pill: accent dot with a soft static halo + bold label. SetText updates the label, accessible name and
-/// auto-sizes the badge (default 24 px high, e.g. "LIVE · 0.5 s"). No timers or blinking.
+/// auto-sizes the badge (default 24 px high, e.g. "LIVE Â· 0.5 s"). No timers or blinking.
 /// </summary>
 internal sealed class SystemLiveBadge : SystemLiveControl
 {
     private const int BadgeHeight = 24;
-    private string _text = "LIVE · 0.5 s";
+    private string _text = "LIVE Â· 0.5 s";
 
     public SystemLiveBadge()
     {

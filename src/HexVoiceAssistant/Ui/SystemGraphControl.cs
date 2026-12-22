@@ -84,11 +84,14 @@ public sealed class SystemHistory
 /// window is full the line slides. The latest value is marked with a dot. Exposes an accessible name/description with
 /// current/average/min/max and redraws on ApplyTheme (Dark, Light and Custom palettes all recolour it).
 /// </summary>
-internal sealed class SystemGraphControl : Control, IThemedControl
+internal sealed class SystemGraphControl : Control, IThemedControl, ISystemMotionClient
 {
-    private readonly double[] _samples;
-    private int _count;
+    private readonly SystemGraphMotion _motion;
     private ThemePalette? _palette;
+    // Instanced bitmap cache for the static dotted grid (GDI+ dashed pens on 930 px are ~3.7 ms per paint; a cached
+    // strip is a fraction of that). Rebuilt on resize/theme only, so animation frames pay almost nothing for guides.
+    private Bitmap? _gridCache;
+    private Font? _hintFont;
     private Color _surface = Color.Empty;
     private string _name = "Usage history";
     private string _unit = "%";
@@ -96,7 +99,7 @@ internal sealed class SystemGraphControl : Control, IThemedControl
 
     public SystemGraphControl(int capacity = 60)
     {
-        _samples = new double[Math.Max(2, capacity)];
+        _motion = new SystemGraphMotion(capacity);
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         TabStop = true;
@@ -118,24 +121,66 @@ internal sealed class SystemGraphControl : Control, IThemedControl
 
     public void SetHistory(IReadOnlyList<double> values)
     {
-        _count = Math.Min(_samples.Length, values.Count);
-        for (var i = 0; i < _count; i++) _samples[i] = Math.Clamp(values[i], 0.0, 100.0);
+        // The target (accessibility + history count) updates immediately; only the painted frame eases towards it.
+        _motion.SetTarget(values, animate: SystemMotion.CanAnimate(this));
         UpdateAccessibility();
         Invalidate();
+        if (_motion.IsAnimating) SystemMotion.RequestFrame(this);
     }
 
     private void UpdateAccessibility()
     {
-        if (_count == 0)
+        var values = _motion.Target;
+        var count = values.Count;
+        if (count == 0)
         {
             AccessibleDescription = "No samples yet; collecting.";
             return;
         }
-        double min = _samples[0], max = _samples[0], sum = 0;
-        for (var i = 0; i < _count; i++) { min = Math.Min(min, _samples[i]); max = Math.Max(max, _samples[i]); sum += _samples[i]; }
+        double min = values[0], max = values[0], sum = 0;
+        for (var i = 0; i < count; i++) { min = Math.Min(min, values[i]); max = Math.Max(max, values[i]); sum += values[i]; }
         var inv = CultureInfo.InvariantCulture;
         AccessibleDescription = string.Format(inv, "Current {0:0.#}{4}, average {1:0.#}{4}, min {2:0.#}{4}, max {3:0.#}{4} over the last {5} seconds.",
-            _samples[_count - 1], sum / _count, min, max, _unit, _count);
+            values[count - 1], sum / count, min, max, _unit, count);
+    }
+
+    // ----- Shared System motion scheduler hooks (visual only; no data/accessibility changes here) -------------------
+
+    bool ISystemMotionClient.IsMotionAlive => !IsDisposed;
+
+    bool ISystemMotionClient.IsMotionVisible => SystemMotion.IsVisibleOnScreen(this);
+
+    bool ISystemMotionClient.StepMotion(double elapsedSeconds)
+    {
+        var more = _motion.Advance(elapsedSeconds);
+        Invalidate();
+        return more;
+    }
+
+    void ISystemMotionClient.SnapMotion()
+    {
+        _motion.Snap();
+        if (!Visible) Invalidate();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (!Visible) _motion.Snap();
+        else if (_motion.IsAnimating) SystemMotion.RequestFrame(this);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            SystemMotion.Unregister(this);
+            _gridCache?.Dispose();
+            _gridCache = null;
+            _hintFont?.Dispose();
+            _hintFont = null;
+        }
+        base.Dispose(disposing);
     }
 
     public void ApplyTheme(ThemePalette palette, Color surface)
@@ -143,6 +188,8 @@ internal sealed class SystemGraphControl : Control, IThemedControl
         _palette = palette;
         _surface = surface;
         BackColor = surface;
+        _gridCache?.Dispose();
+        _gridCache = null;
         Invalidate();
     }
 
@@ -181,6 +228,32 @@ internal sealed class SystemGraphControl : Control, IThemedControl
         return new Size(width, Height);
     }
 
+    private void EnsureGridCache(ThemePalette palette, int left, int right, int top, int bottom)
+    {
+        if (_gridCache is not null && _gridCache.Width == Width && _gridCache.Height == Height) return;
+        _gridCache?.Dispose();
+        _gridCache = null;
+        if (Width <= 0 || Height <= 0) return;
+        var bmp = new Bitmap(Width, Height);
+        try
+        {
+            using var gg = Graphics.FromImage(bmp);
+            gg.SmoothingMode = SmoothingMode.AntiAlias;
+            gg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using var gridPen = new Pen(Color.FromArgb(palette.IsDark ? 24 : 32, palette.TextSecondary), 1f) { DashStyle = DashStyle.Dot };
+            for (var q = 1; q <= 4; q++)
+            {
+                var y = bottom - (int)Math.Round((bottom - top) * (q / 4.0));
+                gg.DrawLine(gridPen, left, y, right, y);
+            }
+            _gridCache = bmp;
+        }
+        catch
+        {
+            bmp.Dispose();
+        }
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
@@ -192,24 +265,23 @@ internal sealed class SystemGraphControl : Control, IThemedControl
         }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.CompositingQuality = CompositingQuality.HighQuality;
+        // Default compositing: HighQuality made the cached-grid blit ~4.3 ms per graph (vs 0.26 ms) and slowed the alpha
+        // area/glow passes; source-over looks identical here and keeps animation frames cheap.
+        g.CompositingQuality = CompositingQuality.Default;
         g.Clear(_surface);
         var left = 2; var right = Math.Max(left + 1, Width - 4);
         var top = 6; var bottom = Math.Max(top + 5, Height - 4);
         var plotHeight = bottom - top;
 
-        // Faint 25/50/75% guides + floor, low contrast so the accent stroke and its soft glow stay dominant.
-        using (var gridPen = new Pen(Color.FromArgb(palette.IsDark ? 24 : 32, palette.TextSecondary), 1f))
-        {
-            gridPen.DashStyle = DashStyle.Dot;
-            for (var q = 1; q <= 4; q++)
-            {
-                var y = bottom - (int)Math.Round(plotHeight * (q / 4.0));
-                g.DrawLine(gridPen, left, y, right, y);
-            }
-        }
+        // Faint 25/50/75% guides + floor, low contrast so the accent stroke and its soft glow stay dominant. The dotted
+        // grid is static, so it is drawn once into a cached strip and blitted per frame (dotted pens cost ~3.7 ms each).
+        EnsureGridCache(palette, left, right, top, bottom);
+        if (_gridCache is not null) g.DrawImageUnscaled(_gridCache, 0, 0);
 
-        if (_count == 0)
+        var target = _motion.Target;
+        var values = _motion.FrameValues;
+        var count = values.Count;
+        if (count == 0)
         {
             using var font = new Font("Segoe UI", 8.75F, FontStyle.Regular, GraphicsUnit.Point);
             using var brush = new SolidBrush(palette.TextSecondary);
@@ -218,24 +290,38 @@ internal sealed class SystemGraphControl : Control, IThemedControl
             return;
         }
 
-        var slots = Math.Max(1, _samples.Length - 1);
-        var points = new PointF[_count];
-        double sum = 0, peak = _samples[0];
-        for (var i = 0; i < _count; i++)
+        // The frame may hold one extra (old) sample while sliding: the whole window then shifts by the eased fractional
+        // offset, so the previous frame maps exactly at phase 0 and the new window exactly at phase 1 (no hard jump).
+        var slots = Math.Max(1, _motion.Capacity - 1);
+        var sliding = _motion.Kind == SystemHistoryMotionKind.Slide;
+        var phase = _motion.Phase;
+        var points = new PointF[count];
+        for (var i = 0; i < count; i++)
         {
-            var x = left + (right - left) * (i / (float)slots);
-            var y = bottom - (float)(plotHeight * (_samples[i] / 100.0));
+            var x = sliding
+                ? SystemMotionMath.SlideX(left, right - left, i, slots, phase)
+                : SystemMotionMath.SlotX(left, right - left, i, slots);
+            var y = bottom - (float)(plotHeight * (values[i] / 100.0));
             points[i] = new PointF(x, y);
-            sum += _samples[i];
-            if (_samples[i] > peak) peak = _samples[i];
         }
-        var average = sum / _count;
 
-        // Richer area wash: a stronger accent at the line fading toward the floor, plus a faint second sheen near the top.
-        using (var area = new GraphicsPath())
+        // Average guide, hint and peak tick describe the real (immediate) history, not the in-between visual frame.
+        double average = 0, peak = 0;
+        if (target.Count > 0)
         {
-            area.AddLines(points);
-            area.AddLine(points[_count - 1].X, bottom, points[0].X, bottom);
+            double sum = 0; peak = target[0];
+            for (var i = 0; i < target.Count; i++) { sum += target[i]; if (target[i] > peak) peak = target[i]; }
+            average = sum / target.Count;
+        }
+
+        // Smooth Catmull-Rom -> cubic Bezier curve through the frame, clamped to the plot band so it cannot overshoot.
+        using var curve = SystemLivePaint.BuildSmoothCurve(points, top, bottom);
+
+        // Richer area wash: a stronger accent at the line fading toward the floor.
+        if (count > 1)
+        {
+            using var area = (GraphicsPath)curve.Clone();
+            area.AddLine(points[count - 1].X, bottom, points[0].X, bottom);
             area.CloseFigure();
             using var fill = new LinearGradientBrush(
                 new Point(0, top), new Point(0, bottom),
@@ -246,30 +332,29 @@ internal sealed class SystemGraphControl : Control, IThemedControl
 
         // Average guide (dashed) with a tiny right-aligned "avg N%" hint; a small peak tick marks the high point.
         var avgY = bottom - (float)(plotHeight * (average / 100.0));
-        using (var avgPen = new Pen(Color.FromArgb(palette.IsDark ? 92 : 96, palette.Accent), 1f) { DashStyle = DashStyle.Dash })
+        // Solid hairline instead of a dashed pen: visually equivalent at 1 px and ~0.3 ms cheaper per graph per frame.
+        using (var avgPen = new Pen(Color.FromArgb(palette.IsDark ? 78 : 84, palette.Accent), 1f))
             g.DrawLine(avgPen, left, avgY, right, avgY);
         if (Width >= 110)
         {
-            using var hintFont = new Font("Segoe UI", 7f, FontStyle.Bold, GraphicsUnit.Point);
+            _hintFont ??= new Font("Segoe UI", 7f, FontStyle.Bold, GraphicsUnit.Point);
             using var hintBrush = new SolidBrush(Color.FromArgb(palette.IsDark ? 185 : 195, ThemeColor.Blend(palette.TextSecondary, palette.Accent, 0.35)));
             var hint = "avg " + average.ToString("0.#", CultureInfo.InvariantCulture) + _unit;
-            var hintSize = g.MeasureString(hint, hintFont);
+            var hintSize = g.MeasureString(hint, _hintFont);
             var hintY = avgY - hintSize.Height - 1f;
             if (hintY < 0f) hintY = Math.Min(Height - hintSize.Height, avgY + 1f);
-            g.DrawString(hint, hintFont, hintBrush, right - hintSize.Width, hintY);
+            g.DrawString(hint, _hintFont, hintBrush, right - hintSize.Width, hintY);
         }
         var peakY = bottom - (float)(plotHeight * (peak / 100.0));
         using (var peakPen = new Pen(Color.FromArgb(palette.IsDark ? 120 : 130, ThemeColor.Blend(palette.TextSecondary, palette.Accent, 0.5)), 1f))
             g.DrawLine(peakPen, right - 7, peakY, right, peakY);
 
-        // Soft glow under the stroke (two broad low-alpha passes), then a crisp 2.2 px accent line.
-        using (var glowPen = new Pen(Color.FromArgb(palette.IsDark ? 46 : 34, palette.Accent), 6.5f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+        // Soft glow under the stroke (two broad low-alpha passes), then a crisp 2.2 px accent line - both smooth paths.
+        if (count > 1)
         {
-            if (_count > 1) g.DrawLines(glowPen, points);
-        }
-        using (var innerGlowPen = new Pen(Color.FromArgb(palette.IsDark ? 72 : 54, palette.Accent), 3.6f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-        {
-            if (_count > 1) g.DrawLines(innerGlowPen, points);
+            // One soft glow pass (was two): keeps the accent bloom while trimming ~0.25 ms per graph per animation frame.
+            using var glowPen = new Pen(Color.FromArgb(palette.IsDark ? 58 : 42, palette.Accent), 5.2f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawPath(glowPen, curve);
         }
         Brush? strokeBrush = null;
         Pen? linePen = null;
@@ -287,7 +372,7 @@ internal sealed class SystemGraphControl : Control, IThemedControl
             linePen.LineJoin = LineJoin.Round;
             linePen.StartCap = LineCap.Round;
             linePen.EndCap = LineCap.Round;
-            if (_count > 1) g.DrawLines(linePen, points);
+            if (count > 1) g.DrawPath(linePen, curve);
         }
         finally
         {
@@ -295,13 +380,18 @@ internal sealed class SystemGraphControl : Control, IThemedControl
             strokeBrush?.Dispose();
         }
 
-        // Latest-point marker: static pulse halo + bright dot with a white core; clamped so it never clips at the right edge.
-        var last = points[_count - 1];
+        // Latest-point marker: a soft halo that expands while a new sample settles, then bright dot with a white core.
+        // While the window slides the newest point enters from the right edge, so the marker appears with it.
+        var last = points[count - 1];
+        if (last.X > right + 6f) return;
+        var pulse = _motion.IsAnimating ? 1.0 - _motion.Phase : 0.0;
         var markerX = Math.Clamp(last.X, left + 5f, Width - 6f);
         var markerY = Math.Clamp(last.Y, top, bottom);
         var markerColor = palette.HasAccentGradient ? palette.AccentGradient : palette.Accent;
-        using (var halo = new SolidBrush(Color.FromArgb(palette.IsDark ? 62 : 48, markerColor)))
-            g.FillEllipse(halo, markerX - 7.5f, markerY - 7.5f, 15f, 15f);
+        var haloRadius = 7.5f + 3.2f * (float)pulse;
+        var haloAlpha = Math.Min(255, (int)Math.Round((palette.IsDark ? 62 : 46) + 28 * pulse));
+        using (var halo = new SolidBrush(Color.FromArgb(haloAlpha, markerColor)))
+            g.FillEllipse(halo, markerX - haloRadius, markerY - haloRadius, haloRadius * 2f, haloRadius * 2f);
         using (var ring = new SolidBrush(Color.FromArgb(palette.IsDark ? 120 : 100, markerColor)))
             g.FillEllipse(ring, markerX - 4.8f, markerY - 4.8f, 9.6f, 9.6f);
         using (var dot = new SolidBrush(markerColor))
