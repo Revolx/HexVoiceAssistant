@@ -151,6 +151,14 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **Quick action screenshot:** follows the same screenshot settings/prompt and existing save/clipboard/ShareX paths as voice; `QUICK_ACTIONS_DRY_RUN` and test-only `HEXVOICE_E2E_QUICK_ACTION_SCREENSHOT_DRY_RUN`/`HEXVOICE_E2E_OPEN_URL_DRY_RUN`/`HEXVOICE_E2E_DRIVER_CHECK_FAKE` seams never open browsers, run WUA or capture files. Test paths are off by default.
 - **Graph motion:** local visual animation only (shared 30 fps timer while the System page is visible); no extra data reads or network. It stops on hide/minimize.
 
+## Pro edition, licensing and backups (0.39.0)
+
+- **Pro purchase is handled by Microsoft Store.** The app calls StoreContext.GetAppLicenseAsync to read the HexVoiceAssistantPro add-on licence and RequestPurchaseAsync to open the Store purchase dialog. Hex Voice Assistant never sees card details, billing addresses or Microsoft account credentials; Microsoft processes payment, taxes and refunds. The add-on licence state is managed by the Store/Microsoft account, not by a developer server.
+- **Local Pro data.** Routine triggers/steps (routines.json), alert thresholds (alerts.json) and named command profiles (command-profiles.json) are stored locally alongside the existing settings and command mappings. They can describe apps and spoken phrases you configure; they are not transmitted by Hex Voice Assistant. The app still has no telemetry, ads, accounts or analytics.
+- **Backup export/import.** A backup you export contains commands, profiles, routines and alert settings only — never app-settings.json, licence acceptance/fingerprint, logs, voice history, binaries or credentials. You choose the file location. An import first makes a local safety copy under %LOCALAPPDATA%\HexVoiceAssistant\backups\; nothing is uploaded.
+- **System alerts** are local readings (CPU/RAM/low disk) shown as tray notifications while the app runs and Pro is unlocked; no alert data leaves the PC.
+- **Store purchase tests / trial:** there is no free Pro trial in 0.39 and no subscription auto-renewal.
+
 ## Microsoft Store (MSIX) build (0.38.0)
 
 - The Store edition is packaged as MSIX. Installation, updates, licensing of the Store listing and uninstall are handled by the **Microsoft Store**; the app does not run its GitHub update check in this build (Check Store updates opens Microsoft Store → Library → Get updates).

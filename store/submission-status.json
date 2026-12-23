@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 1,
   "submissionId": "1152921505702815381",
-  "status": "In certification",
+  "status": "In certification (Certification stage)",
   "submittedAtLocal": "2026-12-24T08:33:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.38.0-x64.msix",
@@ -24,5 +24,62 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Partner Center > Apps and games > Hex Voice Assistant > Application overview; monitor certification email / status. When certified, Store re-signs the package and auto-publishes (no hold)."
+  "nextCheck": "Partner Center > Apps and games > Hex Voice Assistant > Application overview; monitor certification email / status. When certified, Store re-signs the package and auto-publishes (no hold).",
+  "stage": "Certification",
+  "stageNote": "Pre-processing complete; Partner Center shows Certification as active and Publishing pending",
+  "lastCheckedAtLocal": "2026-12-24T12:51:00+13:00",
+  "proAddOn": {
+    "productId": "HexVoiceAssistantPro",
+    "storeId": "9MTRVT81M9J5",
+    "submissionId": "1152921505702817002",
+    "type": "Durable",
+    "priceUsd": 9.99,
+    "listingLanguage": "English (United States)",
+    "status": "Draft — not submitted; blocked until parent app published and payout/tax profile completed",
+    "productLifetime": "Forever",
+    "contentType": "Electronic software download",
+    "listingStatus": "Complete — English (United States), product name and description saved; all sections Complete in Submission 1",
+    "submissionStatus": "Not submitted — blocked in Submission options",
+    "blockers": [
+      "You can't submit this add-on until its parent app has been published.",
+      "You need to update your tax and payout information before you can charge money."
+    ],
+    "lastCheckedAtLocal": "2026-12-24T12:51:00+13:00"
+  },
+  "release039": {
+    "version": "0.39.0",
+    "state": "In development on feature/0390-pro",
+    "features": [
+      "Voice Routines",
+      "System alerts",
+      "command profiles + backup export/import",
+      "Pro page + Store IAP entitlement"
+    ],
+    "storePackage": "packaging/out/HexVoiceAssistant-0.39.0-x64.msix (to build after merge)"
+  },
+  "addOn": {
+    "productId": "HexVoiceAssistantPro",
+    "storeId": "9MTRVT81M9J5",
+    "submissionId": "1152921505702817002",
+    "type": "Durable",
+    "priceUsd": 9.99,
+    "listingLanguage": "English (United States)",
+    "status": "Draft — not submitted; blocked until parent app published and payout/tax profile completed",
+    "productLifetime": "Forever",
+    "contentType": "Electronic software download",
+    "listingStatus": "Complete — English (United States), product name and description saved; all sections Complete in Submission 1",
+    "submissionStatus": "Not submitted — blocked in Submission options",
+    "blockers": [
+      "You can't submit this add-on until its parent app has been published.",
+      "You need to update your tax and payout information before you can charge money."
+    ],
+    "lastCheckedAtLocal": "2026-12-24T12:51:00+13:00"
+  },
+  "payoutTax": {
+    "state": "Incomplete",
+    "detail": "Account settings → Payout and tax → Payout and tax profiles shows: You currently have 1 enrollment(s) that require payment and/or tax profile assignments ... You currently don't have any payment profiles.",
+    "userActionRequired": true,
+    "url": "https://partner.microsoft.com/en-us/dashboard/payee/profiles/partner/manage",
+    "assignmentUrl": "https://partner.microsoft.com/en-us/dashboard/payee/profiles/partner/assign"
+  }
 }

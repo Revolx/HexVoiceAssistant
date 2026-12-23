@@ -1,0 +1,417 @@
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace HexVoiceAssistant;
+
+internal sealed partial class MainForm
+{
+    private readonly ModernButton _proUnlockButton = new() { Text = "Unlock Pro", Kind = ButtonKind.Primary, Size = new Size(176, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _proRefreshButton = new() { Text = "Refresh licence", Kind = ButtonKind.Link, Size = new Size(140, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _proRoutinesButton = new() { Text = "Manage routines...", Kind = ButtonKind.Secondary, Size = new Size(176, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _proAlertsButton = new() { Text = "Configure alerts...", Kind = ButtonKind.Secondary, Size = new Size(176, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _proProfilesButton = new() { Text = "Manage profiles && backups...", Kind = ButtonKind.Secondary, Size = new Size(226, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private Label _proStatusLabel = null!;
+    private Label _proDetailLabel = null!;
+    private Label _proRoutinesSummary = null!;
+    private Label _proAlertsSummary = null!;
+    private Label _proProfilesSummary = null!;
+    private Label _proPurchaseNote = null!;
+    private SystemAlertMonitor? _alertsMonitor;
+    private bool _proIntegrationStarted;
+    private bool _proPurchaseBusy;
+    private bool _proMonitorStarted;
+
+    private void BuildProPage()
+    {
+        var page = CreatePage("Pro");
+
+        // 1. Edition / purchase card.
+        var edition = new CardPanel { Height = 260, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        edition.AccessibleName = "Hex Voice Assistant Pro";
+        var editionLayout = NewCardLayout(edition);
+        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro adds three power features for people who use Hex every day.");
+        _proStatusLabel = MakeLabel("Checking your licence...", 14F, FontStyle.Bold, "accent");
+        _proStatusLabel.AutoSize = true;
+        _proStatusLabel.MaximumSize = new Size(620, 0);
+        _proStatusLabel.Margin = new Padding(0, 2, 0, 4);
+        AddAutoRow(editionLayout, _proStatusLabel);
+        _proDetailLabel = MakeLabel("", 9F, FontStyle.Regular, "muted");
+        _proDetailLabel.AutoSize = true;
+        _proDetailLabel.MaximumSize = new Size(620, 0);
+        _proDetailLabel.Margin = new Padding(0, 0, 0, 2);
+        AddAutoRow(editionLayout, _proDetailLabel);
+        AddAutoRow(editionLayout, MakeButtonRow(_proUnlockButton, _proRefreshButton));
+        _proPurchaseNote = MakeLabel("Unlock Pro is a one-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro stays unlocked for this Microsoft account.", 8.75F, FontStyle.Regular, "muted");
+        _proPurchaseNote.AutoSize = true;
+        _proPurchaseNote.MaximumSize = new Size(620, 0);
+        _proPurchaseNote.Margin = new Padding(0, 2, 0, 0);
+        AddAutoRow(editionLayout, _proPurchaseNote);
+        _proUnlockButton.Click += async (_, _) => await UnlockProAsync();
+        _proRefreshButton.Click += async (_, _) => await RefreshProLicenceAsync();
+        page.Controls.Add(edition);
+
+        // 2. Voice Routines.
+        var routines = new CardPanel { Height = 190, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        routines.AccessibleName = "Voice Routines";
+        var routinesLayout = NewCardLayout(routines);
+        AddCardTitle(routinesLayout, "Voice Routines", "Chain existing voice commands into one phrase: for example say \"start work\" to open your apps, set the volume and arrange the desktop in order. Say the routine phrase from push-to-talk or Hands-free.");
+        _proRoutinesSummary = MakeLabel("", 9F, FontStyle.Regular, "muted");
+        _proRoutinesSummary.AutoSize = true;
+        _proRoutinesSummary.MaximumSize = new Size(620, 0);
+        _proRoutinesSummary.Margin = new Padding(0, 2, 0, 3);
+        AddAutoRow(routinesLayout, _proRoutinesSummary);
+        AddAutoRow(routinesLayout, MakeButtonRow(_proRoutinesButton));
+        _proRoutinesButton.Click += (_, _) => OpenProRoutines();
+        page.Controls.Add(routines);
+
+        // 3. System alerts.
+        var alerts = new CardPanel { Height = 190, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        alerts.AccessibleName = "System alerts";
+        var alertsLayout = NewCardLayout(alerts);
+        AddCardTitle(alertsLayout, "System alerts", "Get a tray notification when CPU or memory usage stays high, or when a fixed drive is running low on free space. Alerts run only while Hex Voice Assistant is open.");
+        _proAlertsSummary = MakeLabel("", 9F, FontStyle.Regular, "muted");
+        _proAlertsSummary.AutoSize = true;
+        _proAlertsSummary.MaximumSize = new Size(620, 0);
+        _proAlertsSummary.Margin = new Padding(0, 2, 0, 3);
+        AddAutoRow(alertsLayout, _proAlertsSummary);
+        AddAutoRow(alertsLayout, MakeButtonRow(_proAlertsButton));
+        _proAlertsButton.Click += (_, _) => OpenProAlerts();
+        page.Controls.Add(alerts);
+
+        // 4. Command profiles + backup.
+        var profiles = new CardPanel { Height = 190, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        profiles.AccessibleName = "Command profiles and backup";
+        var profilesLayout = NewCardLayout(profiles);
+        AddCardTitle(profilesLayout, "Command profiles & backup", "Save the current Commands list as a named profile, switch between profiles, and export a portable backup of your commands, routines, alert settings and profiles. Import restores them on another PC.");
+        _proProfilesSummary = MakeLabel("Save, switch, export and import your command setup.", 9F, FontStyle.Regular, "muted");
+        _proProfilesSummary.AutoSize = true;
+        _proProfilesSummary.MaximumSize = new Size(620, 0);
+        _proProfilesSummary.Margin = new Padding(0, 2, 0, 3);
+        AddAutoRow(profilesLayout, _proProfilesSummary);
+        AddAutoRow(profilesLayout, MakeButtonRow(_proProfilesButton));
+        _proProfilesButton.Click += (_, _) => OpenProProfiles();
+        page.Controls.Add(profiles);
+    }
+
+    /// <summary>Starts the Pro licence refresh and the system-alert monitor once the tray exists.</summary>
+    private void InitializeProIntegration()
+    {
+        if (_proIntegrationStarted) return;
+        _proIntegrationStarted = true;
+        ProEntitlement.Changed += OnProEntitlementChanged;
+        try
+        {
+            _alertsMonitor = new SystemAlertMonitor(OnProAlert);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("ALERTS_INIT_FAILED: " + ex.Message);
+            _alertsMonitor = null;
+        }
+        _ = RefreshProLicenceOnStartupAsync();
+    }
+
+    private async Task RefreshProLicenceOnStartupAsync()
+    {
+        try { await ProEntitlement.RefreshAsync(); }
+        catch (Exception ex) { AppLog.Warn("PRO_REFRESH_FAILED: " + ex.Message); }
+        SyncProAlertMonitor();
+        RefreshProUi();
+    }
+
+    /// <summary>System alerts are Pro: the monitor runs only while Pro is unlocked, and stops if entitlement goes away.</summary>
+    private void SyncProAlertMonitor()
+    {
+        if (_alertsMonitor is null) return;
+        try
+        {
+            if (ProEntitlement.IsPro)
+            {
+                if (!_proMonitorStarted)
+                {
+                    _alertsMonitor.Start();
+                    _proMonitorStarted = true;
+                }
+                else
+                {
+                    _alertsMonitor.ReloadSettings();
+                }
+            }
+            else if (_proMonitorStarted)
+            {
+                _alertsMonitor.Stop();
+                _proMonitorStarted = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("ALERTS_SYNC_FAILED: " + ex.Message);
+        }
+    }
+
+    private void DisposeProIntegration()
+    {
+        ProEntitlement.Changed -= OnProEntitlementChanged;
+        try { _alertsMonitor?.Dispose(); } catch { }
+        _alertsMonitor = null;
+        _proMonitorStarted = false;
+    }
+
+    private void OnProEntitlementChanged()
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(OnProEntitlementChanged)); } catch { }
+            return;
+        }
+        SyncProAlertMonitor();
+        RefreshProUi();
+        RelayoutProPage();
+    }
+
+    private async Task RefreshProLicenceAsync()
+    {
+        AppLog.Info("PRO_REFRESH_REQUESTED");
+        try { await ProEntitlement.RefreshAsync(); }
+        catch (Exception ex) { AppLog.Warn("PRO_REFRESH_FAILED: " + ex.Message); }
+        SyncProAlertMonitor();
+        RefreshProUi();
+        RelayoutProPage();
+    }
+
+    private async Task UnlockProAsync()
+    {
+        if (_proPurchaseBusy) return;
+        if (ProEntitlement.IsPro) { RefreshProUi(); return; }
+        if (!ProEntitlement.IsStoreBuild)
+        {
+            AppLog.Info("PRO_PURCHASE_UNAVAILABLE reason=not_store_build");
+            RefreshProUi();
+            return;
+        }
+        _proPurchaseBusy = true;
+        AppLog.Info("PRO_PURCHASE_STARTED storeId=" + ProEntitlement.AddOnStoreId);
+        RefreshProUi();
+        try
+        {
+            var outcome = await ProEntitlement.PurchaseAsync();
+            AppLog.Info("PRO_PURCHASE_RESULT outcome=" + outcome.ToString().ToLowerInvariant());
+            if (outcome == ProPurchaseOutcome.Succeeded || outcome == ProPurchaseOutcome.AlreadyOwned)
+            {
+                RefreshProUi();
+                RelayoutProPage();
+                ShowBalloon("Pro is unlocked. Voice Routines, System alerts and command profiles are now available.");
+                return;
+            }
+            RefreshProUi();
+            if (outcome == ProPurchaseOutcome.Failed)
+            {
+                _proDetailLabel.Text = "The Microsoft Store could not finish the purchase. Check your connection and try again.";
+                _proDetailLabel.ForeColor = _palette.Warning;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PRO_PURCHASE_FAILED: " + ex.Message);
+            _proDetailLabel.Text = "The Microsoft Store could not start the purchase. Try again in a moment.";
+            _proDetailLabel.ForeColor = _palette.Warning;
+        }
+        finally
+        {
+            _proPurchaseBusy = false;
+            SyncProAlertMonitor();
+            RefreshProUi();
+            RelayoutProPage();
+        }
+    }
+
+    private void RefreshProUi()
+    {
+        if (_proStatusLabel is null || IsDisposed) return;
+        var pro = ProEntitlement.IsPro;
+        var store = ProEntitlement.IsStoreBuild;
+        var checkedNow = ProEntitlement.HasChecked;
+        if (pro)
+        {
+            _proStatusLabel.Text = "Pro is unlocked";
+            _proStatusLabel.ForeColor = _palette.Success;
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Voice Routines, System alerts and command profiles are available.";
+            _proDetailLabel.ForeColor = _palette.TextSecondary;
+        }
+        else if (!checkedNow)
+        {
+            _proStatusLabel.Text = "Free edition";
+            _proStatusLabel.ForeColor = _palette.Accent;
+            _proDetailLabel.Text = "Checking whether Pro is unlocked on this Microsoft account...";
+            _proDetailLabel.ForeColor = _palette.TextSecondary;
+        }
+        else
+        {
+            _proStatusLabel.Text = "Free edition";
+            _proStatusLabel.ForeColor = _palette.Accent;
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Voice Routines, System alerts and command profiles are Pro features.";
+            _proDetailLabel.ForeColor = ProEntitlement.CheckFailed ? _palette.Warning : _palette.TextSecondary;
+        }
+
+        _proUnlockButton.Visible = !pro;
+        _proUnlockButton.Enabled = store && !_proPurchaseBusy && !pro;
+        _proUnlockButton.Text = _proPurchaseBusy ? "Opening Microsoft Store..." : "Unlock Pro - " + ProEntitlement.DisplayPrice;
+        _proRefreshButton.Visible = store && !pro;
+        _proRefreshButton.Enabled = !_proPurchaseBusy;
+        _proPurchaseNote.Visible = !pro;
+        _proPurchaseNote.Text = store
+            ? "One-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro stays unlocked for this Microsoft account."
+            : "Pro is available in the Microsoft Store version of Hex Voice Assistant. The direct download edition stays free.";
+
+        _proRoutinesButton.Enabled = pro;
+        _proAlertsButton.Enabled = pro;
+        _proProfilesButton.Enabled = pro;
+        _proRoutinesSummary.Text = pro ? DescribeProRoutines() : "Pro feature - unlock to create and run multi-step voice routines.";
+        _proAlertsSummary.Text = pro ? DescribeProAlerts() : "Pro feature - unlock to configure CPU, memory and low-disk alerts.";
+        _proProfilesSummary.Text = pro ? "Save, load and delete command profiles, and export or import a portable backup." : "Pro feature - unlock to save command profiles and export or import backups.";
+        if (pro)
+        {
+            _proRoutinesSummary.ForeColor = _palette.TextSecondary;
+            _proAlertsSummary.ForeColor = _palette.TextSecondary;
+            _proProfilesSummary.ForeColor = _palette.TextSecondary;
+        }
+        else
+        {
+            _proRoutinesSummary.ForeColor = _palette.TextSecondary;
+            _proAlertsSummary.ForeColor = _palette.TextSecondary;
+            _proProfilesSummary.ForeColor = _palette.TextSecondary;
+        }
+    }
+
+    private static string DescribeProRoutines()
+    {
+        try
+        {
+            var count = RoutineStore.Load().Count;
+            return count == 0 ? "No routines yet - choose Manage routines to create your first one." : count + (count == 1 ? " routine saved and ready to run by voice." : " routines saved and ready to run by voice.");
+        }
+        catch (InvalidDataException)
+        {
+            return "The routines file needs attention. Open Manage routines to repair it.";
+        }
+        catch (Exception)
+        {
+            return "Could not read routines right now.";
+        }
+    }
+
+    private static string DescribeProAlerts()
+    {
+        try
+        {
+            var settings = new AlertSettingsStore().Load();
+            if (!settings.Enabled) return "Alerts are off - choose Configure alerts to set thresholds.";
+            return "Alerts are on - CPU " + settings.CpuPercent + "%, memory " + settings.MemoryPercent + "%, disk free " + settings.DiskFreePercent + "%, cooldown " + settings.CooldownMinutes + " min.";
+        }
+        catch (InvalidDataException)
+        {
+            return "The alerts file needs attention. Open Configure alerts to repair it.";
+        }
+        catch (Exception)
+        {
+            return "Could not read alert settings right now.";
+        }
+    }
+
+    private void RelayoutProPage()
+    {
+        if (IsDisposed || !IsHandleCreated || _pageSwitchInProgress) return;
+        if (!_pages.TryGetValue("Pro", out var page) || page is null || page.IsDisposed || !page.Visible) return;
+        _pageLayoutCache.Remove(page);
+        LayoutPageCore(page, force: true);
+    }
+
+    private void OpenProRoutines()
+    {
+        if (!RequirePro("Voice Routines")) return;
+        try
+        {
+            using var dialog = new RoutinesDialog(this, _palette);
+            dialog.ShowDialog(this);
+            AppLog.Info("PRO_ROUTINES_CLOSED changed=" + (dialog.Changed ? "true" : "false"));
+        }
+        catch (InvalidDataException ex)
+        {
+            AppLog.Warn("PRO_ROUTINES_DATA_INVALID: " + ex.Message);
+            ShowErrorMessage("Voice Routines", ex.Message);
+        }
+        RefreshProUi();
+        RelayoutProPage();
+    }
+
+    private void OpenProAlerts()
+    {
+        if (!RequirePro("System alerts")) return;
+        try
+        {
+            using var dialog = new ProAlertsDialog(this, _palette);
+            dialog.ShowDialog(this);
+            if (dialog.Saved)
+            {
+                if (_proMonitorStarted) _alertsMonitor?.ReloadSettings();
+                else SyncProAlertMonitor();
+                AppLog.Info("PRO_ALERTS_SAVED");
+            }
+        }
+        catch (InvalidDataException ex)
+        {
+            AppLog.Warn("PRO_ALERTS_DATA_INVALID: " + ex.Message);
+            ShowErrorMessage("System alerts", ex.Message);
+        }
+        RefreshProUi();
+        RelayoutProPage();
+    }
+
+    private void OpenProProfiles()
+    {
+        if (!RequirePro("Command profiles and backup")) return;
+        try
+        {
+            using var dialog = new ProProfilesDialog(this, _palette);
+            dialog.ShowDialog(this);
+            AppLog.Info("PRO_PROFILES_CLOSED commandsChanged=" + (dialog.CommandsChanged ? "true" : "false"));
+            // A backup import may also have replaced alerts.json; reload the monitor without restarting it.
+            SyncProAlertMonitor();
+            if (dialog.CommandsChanged)
+            {
+                RefreshCommandsList();
+                _commandsSourceStamp = ReadCommandsSourceStamp();
+                if (_pages.TryGetValue("Commands", out var commandsPage)) _pageLayoutCache.Remove(commandsPage);
+            }
+        }
+        catch (InvalidDataException ex)
+        {
+            AppLog.Warn("PRO_PROFILES_DATA_INVALID: " + ex.Message);
+            ShowErrorMessage("Command profiles", ex.Message);
+        }
+        RefreshProUi();
+        RelayoutProPage();
+    }
+
+    private bool RequirePro(string feature)
+    {
+        if (ProEntitlement.IsPro) return true;
+        AppLog.Info("PRO_FEATURE_LOCKED feature=" + feature);
+        RefreshProUi();
+        return false;
+    }
+
+    private void OnProAlert(ProAlertEvent alert)
+    {
+        if (IsDisposed || _exitRequested || _shutdownStarted) return;
+        try
+        {
+            if (_tray is not null && _tray.Visible)
+                _tray.ShowBalloonTip(6000, alert.Title, alert.Message, ToolTipIcon.Warning);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+        }
+    }
+}

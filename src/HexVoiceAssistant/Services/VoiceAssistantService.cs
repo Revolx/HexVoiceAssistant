@@ -694,7 +694,37 @@ public sealed class VoiceAssistantService : IDisposable
             SetState(AssistantState.Listening, "Listening - hold " + _pushToTalkChord.Display + " to speak.");
     }
 
-    private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token, bool handsFree = false)
+    /// <summary>Runs the steps of a Pro Voice Routine in order through the normal command pipeline.</summary>
+    private async Task ExecuteRoutineAsync(VoiceRoutine routine, CancellationToken token, bool handsFree, Action<string, bool, string?> record)
+    {
+        var total = routine.Steps.Count;
+        var completed = 0;
+        AppLog.Info("ROUTINE_STARTED name=" + routine.Name + " steps=" + total);
+        for (var index = 0; index < total; index++)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                await ExecuteTranscriptAsync(routine.Steps[index], token, handsFree, allowRoutines: false).ConfigureAwait(false);
+                completed++;
+                AppLog.Info("ROUTINE_STEP index=" + (index + 1) + " ok=true");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("ROUTINE_STEP_FAILED index=" + (index + 1) + ": " + ex.Message);
+            }
+            if (index < total - 1) await Task.Delay(350, token).ConfigureAwait(false);
+        }
+        AppLog.Info("ROUTINE_FINISHED name=" + routine.Name + " completed=" + completed + "/" + total);
+        Notify("Routine complete: " + routine.Name);
+        record("Routine: " + routine.Name + " (" + completed + "/" + total + " steps)", completed == total, null);
+    }
+
+    private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token, bool handsFree = false, bool allowRoutines = true)
     {
         ReloadConfigIfChanged();
         if (_catalog is null) return;
@@ -710,6 +740,32 @@ public sealed class VoiceAssistantService : IDisposable
             {
                 try { handler(entry); }
                 catch (Exception ex) { AppLog.Warn("HISTORY_HANDLER_FAILED: " + ex.Message); }
+            }
+        }
+
+        // 0.39 Pro Voice Routines: a top-level phrase that exactly matches a saved routine runs each stored
+        // command phrase through the normal voice-command pipeline. Steps cannot start another routine.
+        if (allowRoutines)
+        {
+            VoiceRoutine? matchedRoutine = null;
+            try
+            {
+                if (RoutineMatcher.TryMatch(RoutineStore.Load(), transcript, out matchedRoutine) && matchedRoutine is not null)
+                {
+                    if (!ProEntitlement.IsPro)
+                    {
+                        AppLog.Info("ROUTINE_BLOCKED pro=false");
+                        Notify("Voice Routines is a Pro feature. Open the Pro page to unlock it.");
+                        Record("Routine blocked (Pro required)", false);
+                        return;
+                    }
+                    await ExecuteRoutineAsync(matchedRoutine, token, handsFree, Record).ConfigureAwait(false);
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn("ROUTINE_LOAD_FAILED: " + ex.Message);
             }
         }
 
