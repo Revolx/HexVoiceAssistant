@@ -4,6 +4,8 @@ This folder and guide prepare **Hex Voice Assistant** for the Microsoft Store. T
 
 > **What is done vs. what only you can do:** the app has a Store-aware packaged mode, a manifest/assets, a reproducible MSIX build script, a local dev package, Store listing copy and a certification brief. Creating the free Microsoft Store developer account (ID + selfie verification), reserving the app name, accepting the Store agreements and pressing **Submit** must be done by you in Partner Center. The account is free for Individual developers; no business is required.
 
+> **Status — 24 December 2026 (08:34 NZDT): submitted for certification.** The account was verified, the name **Hex Voice Assistant** reserved, the Store identity saved in `packaging/store-identity.json`, the signed Store MSIX built (`packaging/out/HexVoiceAssistant-0.38.0-x64.msix`, SHA-256 `c2a22adbd84389a58d4b2f4539767f2d2ad476a51e72cf27e5cc8bc6bafab6b8`), pricing/properties/age ratings/Store listing/packages completed, `runFullTrust` justification supplied and testing notes saved. **Submission 1 is In certification** (Product ID `9P78DSH18B13`, Package Family Name `Revolx.HexVoiceAssistant_qxc3jn0q7r664`); publishing is automatic when certification passes. See `store/submission-status.json` for the record. The setup/update instructions below remain the reference for changes and future submissions.
+>
 ## 1. Why Store instead of buying a certificate
 
 - Microsoft Store-distributed MSIX packages are **re-signed by Microsoft** and never get SmartScreen download warnings ([Microsoft: SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)).

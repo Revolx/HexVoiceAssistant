@@ -102,11 +102,11 @@ Store logo 300×300: `store/listing-assets/StoreLogo-300.png`. (Package tile ass
 
 ## Listing checklist
 
-- [ ] Product name reserved = Hex Voice Assistant
+- [x] Product name reserved = Hex Voice Assistant (`Revolx.HexVoiceAssistant`, Product ID `9P78DSH18B13`)
 - [ ] `store/screenshots/` (5 × 1920×1080) uploaded
-- [ ] `store/listing-assets/StoreLogo-300.png` uploaded
-- [ ] Short description + long description + feature bullets pasted
-- [ ] Website/support/privacy/licence URLs set
-- [ ] Age rating questionnaire completed
-- [ ] Windows 10 2004+ / Windows 11 x64; free; all markets
-- [ ] Certification notes reviewed and submission sent
+- [x] `store/listing-assets/StoreLogo-300.png` uploaded (1:1 App tile icon)
+- [x] Short description + long description + 18 feature bullets pasted
+- [x] Website/support/privacy/licence URLs set (Properties)
+- [x] Age rating questionnaire completed (ESRB Everyone / IARC 3+ / PEGI 3)
+- [x] Windows 10 2004+ / Windows 11 x64; free; all worldwide markets
+- [x] Certification notes + runFullTrust justification saved; **Submission 1 sent — In certification** (24 Dec 2026)
