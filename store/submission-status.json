@@ -57,12 +57,13 @@
     ],
     "storePackage": {
       "path": "packaging/out/HexVoiceAssistant-0.39.0-x64.msix",
-      "bytes": 67565110,
-      "sha256": "c9a68f4977d9816043579022f0bf307f184e87be3c8faa66c1202709742e1125",
+      "bytes": 67381349,
+      "sha256": "0316e2f77f98b5964bcd03ebbc93b27a5d276b299d846a58e9b8eec6394b2e03",
       "version": "0.39.0.0",
       "identity": "Revolx.HexVoiceAssistant",
       "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
-      "builtAtLocal": "2026-12-24T12:57:00+13:00"
+      "builtAtLocal": "2026-12-24T13:01:00+13:00",
+      "note": "Rebuilt from merged main after the temporary worktree was removed; MSIX builds are not byte-deterministic. This is the artifact in C:\\HexVoiceAssistant\\packaging\\out."
     }
   },
   "addOn": {
