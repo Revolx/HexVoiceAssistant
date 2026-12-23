@@ -33,6 +33,7 @@ internal sealed partial class MainForm : Form
     private readonly Label _pageSubtitle = new() { AutoSize = true, Text = "Your assistant at a glance.", Tag = "muted", Font = new Font("Segoe UI", 9.5F), UseMnemonic = false };
 
     private readonly NavButton _navHome = new() { Text = "Home", Glyph = "\uE80F" };
+    private readonly NavButton _navPro = new() { Text = "Pro", Glyph = "\uE735" };
     private readonly NavButton _navAppearance = new() { Text = "Appearance", Glyph = "\uE790" };
     private readonly NavButton _navCommands = new() { Text = "Commands", Glyph = "\uE765" };
     private readonly NavButton _navUpdates = new() { Text = "Updates", Glyph = "\uE895" };
@@ -318,6 +319,7 @@ internal sealed partial class MainForm : Form
         if (!StoreMode.IsPackaged && InstallationService.IsRunningInstalled())
             InstallationService.SyncStartWithWindows(_settings.StartWithWindows);
         _interfaceReady = true;
+        InitializeProIntegration();
 
         // Startup warm-up is deliberately delayed and idle-aware (see DeferPrelayoutAfterResize): the first Commands
         // warm is ~1.2 s, so it must not start while the freshly revealed window is still being used.
@@ -591,14 +593,14 @@ internal sealed partial class MainForm : Form
         var navFlow = new FlowLayoutPanel
         {
             Location = new Point(12, 94),
-            Size = new Size(196, 350),
+            Size = new Size(196, 400),
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             Margin = new Padding(0),
             Padding = new Padding(0),
             Tag = "sidebar",
         };
-        var navButtons = new[] { _navHome, _navSystem, _navHandsFree, _navAppearance, _navCommands, _navUpdates, _navSettings };
+        var navButtons = new[] { _navHome, _navSystem, _navHandsFree, _navAppearance, _navCommands, _navPro, _navUpdates, _navSettings };
         foreach (var nav in navButtons)
         {
             nav.Size = new Size(196, 44);
@@ -610,6 +612,7 @@ internal sealed partial class MainForm : Form
         _navHandsFree.Click += (_, _) => ShowPage("Hands-free");
         _navAppearance.Click += (_, _) => ShowPage("Appearance");
         _navCommands.Click += (_, _) => ShowPage("Commands");
+        _navPro.Click += (_, _) => ShowPage("Pro");
         _navUpdates.Click += (_, _) => ShowPage("Updates");
         _navSettings.Click += (_, _) => ShowPage("Settings");
         _sidebar.Controls.Add(navFlow);
@@ -622,6 +625,7 @@ internal sealed partial class MainForm : Form
         BuildHandsFreePage();
         BuildAppearancePage();
         BuildCommandsPage();
+        BuildProPage();
         BuildUpdatesPage();
         BuildSettingsPage();
     }
@@ -2551,7 +2555,12 @@ internal sealed partial class MainForm : Form
                         _pageTitle.Text = "Commands";
                         _pageSubtitle.Text = "Manage phrases and what they open, right inside the app.";
                         break;
-                    case "Updates":
+                    case "Pro":
+                        _pageTitle.Text = "Pro";
+                        _pageSubtitle.Text = "Unlock Voice Routines, System alerts and command profiles.";
+                        RefreshProUi();
+                        break;
+case "Updates":
                         _pageTitle.Text = "Updates";
                         _pageSubtitle.Text = "Keep Hex Voice Assistant current.";
                         break;
@@ -2570,6 +2579,7 @@ internal sealed partial class MainForm : Form
                 _navHandsFree.Selected = pageName == "Hands-free";
                 _navAppearance.Selected = pageName == "Appearance";
                 _navCommands.Selected = pageName == "Commands";
+                _navPro.Selected = pageName == "Pro";
                 _navUpdates.Selected = pageName == "Updates";
                 _navSettings.Selected = pageName == "Settings";
 

@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.39.0",
+      "title": "Hex Voice Assistant Pro: Voice Routines, alerts and backups",
+      "changes": [
+        "Pro upgrade: Voice Routines, System alerts, command profiles and backup",
+        "New Pro page with Microsoft Store purchase",
+        "Core voice commands and System dashboard stay free",
+        "Store build: one-time Pro add-on through Microsoft Store",
+        "Bug fixes and polish"
+      ]
+    },
+    {
       "version": "0.38.0",
       "title": "Microsoft Store-ready MSIX package and Store-aware build",
       "changes": [

@@ -15,6 +15,25 @@ Use the values below in Partner Center. Screenshots and the 300×300 logo are ge
 - **Age rating:** IARC questionnaire — no violence, sex, gambling, drug, language, online interaction or user-generated content; likely 3+ / Everyone. The app controls local apps by voice and stores local logs; no accounts, ads or purchases.
 - **System requirements:** Windows 10 version 2004 (build 19041) or later, or Windows 11; x64. Hex installed and signed in for voice features. Optional Hands-free: Hex 3.9+ with the local API and a GGUF streaming model (not bundled). A working microphone for voice input.
 
+## 0.39 update — Hex Voice Assistant Pro
+
+The 0.39 Store update adds a free-tier-compatible **Pro** upgrade: **Voice Routines**, **System alerts**, and **command profiles & backup**, bought as a one-time **Hex Voice Assistant Pro** durable add-on (base price **US$9.99**, local prices set by the Store). The core app stays free; existing features are not removed.
+
+**Main app listing additions (0.39):**
+- New screenshots to upload: the Pro page (free and unlocked) and a Pro feature dialog if available. Existing screenshots remain valid.
+- Add to the long description after the System dashboard paragraph:
+
+  > **Go Pro (optional, one-time).** Unlock **Voice Routines** — chain existing voice commands into one phrase, like “start work” to open your apps and set the volume. Add **System alerts** for high CPU, high memory or low disk space with a tray notification. Save, switch and back up command profiles and routines in one portable file. Pro is available through the Microsoft Store in-app purchase; the core app stays free.
+
+- **What's new in this version (0.39):** First Microsoft Store update: optional one-time Pro upgrade with Voice Routines, System alerts and command profiles/backup. The core voice commands and System dashboard stay free.
+
+**Pro add-on Store listing (English — United States), submission 1152921505702817002:**
+- **Product name:** Hex Voice Assistant Pro (product ID HexVoiceAssistantPro, Store ID 9MTRVT81M9J5)
+- **Description (max 200 characters):** Unlock Voice Routines, system alerts, and command profiles with a one-time Pro upgrade. Core voice commands and the System dashboard stay free.
+- **Icon:** store/listing-assets/StoreLogo-300.png (300×300); same icon as the app.
+- **Price:** US$9.99 base tier, worldwide, public, can be displayed in the parent product listing; durable, forever.
+- **Certification note:** Pro is unlocked through the Microsoft Store add-on licence in the packaged app; the purchase dialog is Microsoft Store UI. No test account is needed. Cover the three features: Voice Routines (exact trigger match, up to 15 command steps), System alerts (thresholds + cooldown, only while the app is open and Pro is unlocked), and command profiles & backup (JSON export/import with confirmation, no app settings/licence/logs). The add-on cannot be submitted until the parent app is published and payout/tax information is complete.
+
 ## Short description (max 256 characters)
 
 Voice commands for Windows apps, media, power, screenshots and more — plus a live System dashboard, per-core CPU, storage, specs and driver checks.

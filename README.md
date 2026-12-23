@@ -6,7 +6,7 @@
 
 A Windows voice-command app with a live System dashboard, hardware specs and driver checks. Hold **Ctrl + Alt** and speak, or use opt-in **Hands-free** with a wake phrase — then control apps, windows, media, volume, power, brightness, screenshots, web search, a calculator and Windows tools. Ships as one self-contained WinForms EXE; no separate .NET runtime, installer package or admin rights.
 
-**Current version:** **0.38.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.39.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![System page in Detailed view: live KPI tiles, CPU graph, per-core heat grid, memory/GPU/disk cards and processes](docs/images/system-page.png)
 
@@ -14,6 +14,7 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 
 - **Talk or type a command.** Push-to-talk default (**Ctrl + Alt**); opt-in **Hands-free** with a wake phrase, live caption, automatic ending and stop phrase. Change the shortcut, microphone, silence grace and floating bubble in **Settings**.
 - **Commands, no JSON.** Search, add, edit, remove or restore commands on **Commands** with real app icons and an app picker. The built-in **Voice controls** card fills the window, using 2 / 3 / 4 balanced columns as it widens (980 → 2560).
+- **Pro upgrade (Microsoft Store build).** Unlock **Voice Routines** (multi-step voice commands), **System alerts** (CPU, memory and low-disk tray warnings) and **command profiles & backup** with a one-time **Hex Voice Assistant Pro** add-on ($9.99 US). The core voice commands and System dashboard stay free. The direct/GitHub edition stays free; Pro purchase is available in the Store package (see [Store guide](docs/STORE.md)).
 - **Lots built in.** Media & volume, power & lock, window snapping/centering/pinning, brightness (DDC/CI), an offline calculator, Google/YouTube search, timers, Windows tools/settings, PC info, and new **GPU / process / drive / RAM / motherboard voice readouts**.
 - **Live System dashboard.** KPI tiles (CPU, memory, GPU, disk), **smooth animated 2 Hz graphs**, a **16-core CPU heat grid** — all logical processors in two rows, with the CPU model, cores, base clock, **live CPU speed** (`~4.55 GHz now`) and a heat legend; every core is above the fold at 1080 and 1920. Ring gauges, faster Processes (summary, threads, search, sort, confirmed **End task**), **Storage** rows, GPU details, Timers and Quick actions follow. **Detailed** shows everything; **Basic** is even simpler — just the Live overview and CPU total graph, with **View system specs** in the hint row. Maximizing/full-screen repaints atomically, with no blank cells waiting for text.
 - **Storage that looks right.** Windows-style drive rows with folder glyph, natural name, big percentage, used-of text and a thick usage bar. Click a drive (or its **Open** button) to open it in **File Explorer**.
@@ -33,12 +34,12 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.38.0.exe** (or **HexVoiceAssistant.exe**) from [Releases](https://github.com/Revolx/HexVoiceAssistant/releases); verify SHA-256 against `SHA256SUMS.txt`.
+1. Download **HexVoiceAssistant-0.39.0.exe** (or **HexVoiceAssistant.exe**) from [Releases](https://github.com/Revolx/HexVoiceAssistant/releases); verify SHA-256 against `SHA256SUMS.txt`.
 2. Run it and accept the licence. Keep the default `%LOCALAPPDATA%\Programs\HexVoiceAssistant` folder or choose another; it installs per-user with Desktop, Start Menu and Installed apps entries.
 3. Open **Home → Start assistant**. Hold **Ctrl + Alt** and speak, or enable **Hands-free** on its page (with consent) and say your wake phrase at the start of an utterance.
 4. Keep it current from **Updates → Check for updates**, or enable **Check for updates when this app opens**. **Restart to update** applies a staged update; exiting also installs it.
 
-> **SmartScreen:** v0.38.0 is unsigned, so a manual download may show **Windows protected your PC / Unknown publisher**. Verify the SHA-256, then **More info → Run anyway**. In-app updates avoid the browser prompt. See [Code signing](docs/CODE_SIGNING.md).
+> **SmartScreen:** v0.39.0 is unsigned, so a manual download may show **Windows protected your PC / Unknown publisher**. Verify the SHA-256, then **More info → Run anyway**. In-app updates avoid the browser prompt. See [Code signing](docs/CODE_SIGNING.md).
 
 ## Docs
 
