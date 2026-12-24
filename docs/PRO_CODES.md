@@ -14,7 +14,7 @@ Hex Voice Assistant Pro can be unlocked in two ways: **buy the Microsoft Store a
 A real owner keypair was generated on this PC and the **public key is embedded in the app**:
 
 - **Public key SHA-256 fingerprint:** `5fcd84ae1d8c5236e749af182da4be1afe8ca71316ea3735eb8f0e3d43b16051` (short: `5fcd84ae`)
-- **Private key (never commit or share):** `%USERPROFILE%\.hexvoice-owner\pro-signing-key.pem` (default for the generator; override with `--key <pem>` or `HEXVOICE_OWNER_KEY`). On this PC that is `C:\Users\Matt\.hexvoice-owner\pro-signing-key.pem`.
+- **Private key (never commit or share):** `%USERPROFILE%\.hexvoice-owner\pro-signing-key.pem` (default for the generator; override with `--key <pem>` or `HEXVOICE_OWNER_KEY`).
 - The repo `.gitignore` excludes `*.pem` and `.hexvoice-owner/`. The generator refuses to write a key inside the repository. Keep the private key outside the repo; do **not** paste it in chat, logs, issues or screenshots.
 
 **Back it up now.** Copy `pro-signing-key.pem` to a password manager/encrypted offline backup. If you lose it, **existing codes still verify**, but you cannot issue new ones without rotating the embedded public key in a new app release. If it leaks, an attacker can mint codes — rotate the key (generate a new one, embed the new public key, release, and treat old codes as usable only on the old build). The key is the only secret in this scheme.

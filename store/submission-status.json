@@ -213,5 +213,47 @@
       "status": "built locally, not uploaded"
     },
     "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description update pending"
+  },
+  "release043": {
+    "version": "0.43.0",
+    "state": "Implementation merged in root 0.43 worktree; unit 4526 + merged-root harnesses green; MSIX built locally, not uploaded/submitted",
+    "features": [
+      "Pro redeem codes: offline ECDSA P-256/SHA-256 codes (HVA1- + 135 Crockford Base32 chars), device-bound to Device ID shown on Pro page; Redeem a code dialog; local pro-license.json re-verified on refresh; Store purchase union; env override top test-only",
+      "Owner generator tools/ProCodeGen (init/device/issue/verify/fingerprint); private key outside repo at %USERPROFILE%\\.hexvoice-owner\\pro-signing-key.pem (ACL user-only; gitignored); embedded public key fingerprint 5fcd84ae1d8c5236e749af182da4be1afe8ca71316ea3735eb8f0e3d43b16051",
+      "Owner key generated & real-key UI roundtrip passed (pro_redeem_run 53/53): valid owner code redeemed on this PC, persisted across restart, tampered licence → Free; owner code generated for this PC and licence placed in root user data (not in repo)",
+      "Free Commands limit 50 -> 20; profiles above 20 grandfathered; own 2-history/2-Detailed limits unchanged",
+      "Pro-gated built-in voice features: screenshots (6 kinds), window control (10 kinds), brightness/display (4 kinds); Smart local actions now Pro (toggle default OFF, disabled for free)",
+      "Hands-free: PTT chord works while local hands-free is on (pause runner, PTT, resume; idle-only); wake robustness: fuzzy variants/lead-ins, ResetGrace 1200→2500ms, local base.en final fallback + wake-only priming; metadata-only diagnostics; no Whisper prompt bias",
+      "Legacy Hex hands-free unchanged; PTT-while-hands-free and base-final fallback local-only"
+    ],
+    "tests": {
+      "unit": 4526,
+      "new_tests": 235,
+      "pro_redeem_run": 53,
+      "pro_redeem_run_no_key": 36,
+      "pro_gates_run": 38,
+      "smart_actions_run": 118,
+      "pro_run": 45,
+      "pro_limits_run": 95,
+      "local_speech_run": 97,
+      "whats_new_run": 12,
+      "branch_system_actions_run": 42,
+      "branch_speech_bubble_run": 41,
+      "branch_e2e_run": 28
+    },
+    "securityNotes": [
+      "Offline codes not DRM: cannot prevent binary patching; no expiry/revocation/single-use; lifetime; device-bound prevents sharing; owner private key compromise = forge; backup critical; key rotation requires new release",
+      "Device ID is SHA-256-derived; no network/account/telemetry for redeem; full code never logged; local licence plain JSON, only signed code trusted"
+    ],
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.43.0-x64.msix",
+      "bytes": 156228911,
+      "sha256": "985121f476619a6ec9fb8e0632dcd6fb86e35511043c1f7b06bcaa38c05ceda8",
+      "version": "0.43.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "status": "built locally, not uploaded"
+    },
+    "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
   }
 }
