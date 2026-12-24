@@ -6,12 +6,19 @@ namespace HexVoiceAssistant;
 
 internal sealed partial class MainForm
 {
+    /// <summary>
+    /// 0.46: visible label for the Profiles &amp; backup button. ModernButton paints with TextFormatFlags.NoPrefix, so
+    /// a single &amp; is shown literally (the old &quot;&amp;&amp;&quot; rendered as two). The explicit AccessibleName keeps
+    /// the same single-&amp; text in UI Automation instead of letting Button treat &amp;b as a mnemonic prefix.
+    /// </summary>
+    internal const string ProProfilesButtonText = "Manage profiles & backups...";
+
     private readonly ModernButton _proUnlockButton = new() { Text = "Unlock Pro", Kind = ButtonKind.Primary, Size = new Size(176, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proRefreshButton = new() { Text = "Refresh licence", Kind = ButtonKind.Link, Size = new Size(140, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proRedeemButton = new() { Text = "Redeem a code", AccessibleName = "Redeem a code", Kind = ButtonKind.Secondary, Size = new Size(142, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proRoutinesButton = new() { Text = "Manage routines...", Kind = ButtonKind.Secondary, Size = new Size(176, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proAlertsButton = new() { Text = "Configure alerts...", Kind = ButtonKind.Secondary, Size = new Size(176, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
-    private readonly ModernButton _proProfilesButton = new() { Text = "Manage profiles && backups...", Kind = ButtonKind.Secondary, Size = new Size(226, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _proProfilesButton = new() { Text = ProProfilesButtonText, AccessibleName = ProProfilesButtonText, Kind = ButtonKind.Secondary, Size = new Size(226, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private Label _proStatusLabel = null!;
     private Label _proDetailLabel = null!;
     private Label _proRoutinesSummary = null!;
