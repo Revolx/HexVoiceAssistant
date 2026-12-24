@@ -75,6 +75,12 @@ public sealed class VoiceAssistantService : IDisposable
     /// <summary>Themed confirmation for sleep / sign out / restart / shut down. Null means "do not perform".</summary>
     public Func<SystemConfirmation, CancellationToken, Task<bool>>? ConfirmSystemActionRequested { get; set; }
 
+    /// <summary>
+    /// 0.42 Smart local actions (beta): confirms (with exact app/setting/current/new values), applies and
+    /// read-back-verifies one allowlisted app-setting instruction on the UI thread. Null means "do not perform".
+    /// </summary>
+    public Func<SmartActionRequest, CancellationToken, Task<SmartActionOutcome>>? SmartActionRequested { get; set; }
+
     public VoiceAssistantService()
     {
         _timers = new SystemTimerService();
@@ -1033,6 +1039,86 @@ public sealed class VoiceAssistantService : IDisposable
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {
                 AppLog.Warn("ROUTINE_LOAD_FAILED: " + ex.Message);
+            }
+        }
+
+        // 0.42 Smart local actions (beta): opt-in, default off, FREE for now (beta — not Pro-gated). A deterministic
+        // on-device intent parser recognises only explicit allowlisted app-setting instructions ("in OP Auto Clicker
+        // change the millisecond from 200 to 300"). Anything else stays NotSmart and continues down the normal path,
+        // so "open notepad" and every other existing command behave exactly as before while the toggle is off.
+        // Runs after routines (routine steps reach it too) and before the timer/system/catalog fallbacks. Logs carry
+        // metadata only (app/setting ids + canonical values); the raw transcript is never written by this block.
+        var smartSettings = SettingsStore.Load();
+        if (SmartActionPolicy.IsEnabled(smartSettings))
+        {
+            var smart = SmartActionParser.Parse(transcript);
+            if (SmartActionPolicy.ShouldHandle(smartSettings, smart))
+            {
+                if (smart.Status is SmartParseStatus.UnknownSetting or SmartParseStatus.UnsupportedValue)
+                {
+                    var refusalReason = smart.Status == SmartParseStatus.UnknownSetting ? "unknown-setting" : "unsupported-value";
+                    AppLog.Info("SMART_ACTION_FAILED app=" + (smart.AppId ?? "unknown") + " reason=" + refusalReason);
+                    var refusal = smart.Message ?? "Smart local actions can't do that.";
+                    Notify(refusal);
+                    Record(refusal, false, refusalReason);
+                    return;
+                }
+
+                AppLog.Info("SMART_ACTION_PARSED app=" + smart.AppId + " setting=" + smart.SettingId);
+                var smartHandler = SmartActionRequested;
+                if (smartHandler is null)
+                {
+                    const string unavailable = "Smart local actions aren't available right now.";
+                    AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=unavailable");
+                    Notify(unavailable);
+                    Record(unavailable, false, "Smart action handler unavailable.");
+                    return;
+                }
+
+                SmartActionOutcome? outcome;
+                try
+                {
+                    outcome = await smartHandler(new SmartActionRequest(smart), token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=handler-error " + ex.GetType().Name);
+                    const string failed = "Smart local actions couldn't finish that change.";
+                    Notify(failed);
+                    Record(failed, false, ex.Message);
+                    return;
+                }
+
+                if (outcome is null)
+                {
+                    AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=no-outcome");
+                    const string failed = "Smart local actions couldn't finish that change.";
+                    Notify(failed);
+                    Record(failed, false, "No outcome was returned.");
+                    return;
+                }
+
+                if (outcome.Cancelled)
+                {
+                    Notify(outcome.Message.Length > 0 ? outcome.Message : "Okay, cancelled.");
+                    Record("Smart action cancelled", true);
+                    return;
+                }
+
+                if (outcome.Success)
+                {
+                    Notify(outcome.Message);
+                    Record(outcome.Message, true);
+                    return;
+                }
+
+                Notify(outcome.Message);
+                Record(outcome.Message, false, outcome.FailureReason);
+                return;
             }
         }
 
