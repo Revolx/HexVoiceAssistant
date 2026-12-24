@@ -48,7 +48,7 @@ public class AppSettingsTests
         Assert.Equal("PushToTalk", settings.ActivationMode);
         Assert.Equal("hey computer", settings.WakePhrase);
         Assert.Equal("stop listening", settings.StopPhrase);
-        Assert.Equal(500, settings.SilenceGraceMilliseconds);
+        Assert.Equal(1250, settings.SilenceGraceMilliseconds);
         Assert.Null(settings.HandsFreeConsentVersion);
         Assert.Null(settings.HandsFreeConsentAcceptedAtUtc);
         // 0.46: the speech engine setting defaults to the bundled local engine.
@@ -165,19 +165,19 @@ public class AppSettingsTests
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
         Assert.NotNull(settings);
-        Assert.Equal(500, settings!.SilenceGraceMilliseconds);
+        Assert.Equal(1250, settings!.SilenceGraceMilliseconds);
         Assert.Equal("Dark", settings.Theme);
         // The old key is never written back; only the millisecond field exists in the new format.
         var json = JsonSerializer.Serialize(settings);
         Assert.DoesNotContain("SilenceGraceSeconds", json);
-        Assert.Contains("\"SilenceGraceMilliseconds\":500", json);
+        Assert.Contains("\"SilenceGraceMilliseconds\":1250", json);
     }
 
     [Theory]
     [InlineData("0.24.0")]
     [InlineData("0.24.1")]
     [InlineData("0.23.1")]
-    public void Load_MigratesTheOld750MsDefaultTo500_WhenLastRunVersionPredates025(string previousVersion)
+    public void Load_MigratesTheOld750MsDefaultTo1250_WhenLastRunVersionPredates025(string previousVersion)
     {
         WithTempDataRoot(root =>
         {
@@ -185,14 +185,77 @@ public class AppSettingsTests
 
             var loaded = SettingsStore.Load();
 
-            Assert.Equal(500, loaded.SilenceGraceMilliseconds);
+            // 0.47.0: the old 0.24 default chains 750 -> 500 -> 1250 in one load.
+            Assert.Equal(1250, loaded.SilenceGraceMilliseconds);
             Assert.Equal(previousVersion, loaded.LastRunVersion);
+        });
+    }
+
+    [Fact]
+    public void Load_MigratesThe500MsDefaultTo1250_ForA046Profile()
+    {
+        WithTempDataRoot(root =>
+        {
+            // The reported user profile before 0.47: old default 500 ms, LastRunVersion 0.46.0.
+            File.WriteAllText(Path.Combine(root, SettingsFileName), "{\"LastRunVersion\":\"0.46.0\",\"SilenceGraceMilliseconds\":500}");
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal(1250, loaded.SilenceGraceMilliseconds);
+            Assert.Equal("0.46.0", loaded.LastRunVersion);
+            var log = File.ReadAllText(Path.Combine(root, "logs", "activity.log"));
+            Assert.Contains("SETTINGS_MIGRATED: silenceGrace=1250 from=0.46.0", log);
         });
     }
 
     [Theory]
     [InlineData(250)]
-    [InlineData(500)]
+    [InlineData(750)]
+    [InlineData(1000)]
+    [InlineData(1250)]
+    [InlineData(7000)]
+    [InlineData(10000)]
+    public void Load_PreservesNonDefaultSilenceGrace_WhenUpgradingFrom046(int configuredMs)
+    {
+        WithTempDataRoot(root =>
+        {
+            File.WriteAllText(Path.Combine(root, SettingsFileName), "{\"LastRunVersion\":\"0.46.0\",\"SilenceGraceMilliseconds\":" + configuredMs + "}");
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal(configuredMs, loaded.SilenceGraceMilliseconds);
+        });
+    }
+
+    [Fact]
+    public void Load_DoesNotMigrate500_WhenLastRunVersionIs047OrLater()
+    {
+        WithTempDataRoot(root =>
+        {
+            File.WriteAllText(Path.Combine(root, SettingsFileName), "{\"LastRunVersion\":\"0.47.0\",\"SilenceGraceMilliseconds\":500}");
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal(500, loaded.SilenceGraceMilliseconds);
+        });
+    }
+
+    [Fact]
+    public void Load_DoesNotMigrate500_WhenNoPreviousVersionIsRecorded()
+    {
+        WithTempDataRoot(root =>
+        {
+            // Harness fixtures and fresh installs without LastRunVersion are untouched.
+            File.WriteAllText(Path.Combine(root, SettingsFileName), "{\"SilenceGraceMilliseconds\":500}");
+
+            var loaded = SettingsStore.Load();
+
+            Assert.Equal(500, loaded.SilenceGraceMilliseconds);
+        });
+    }
+
+    [Theory]
+    [InlineData(250)]
     [InlineData(1000)]
     [InlineData(7000)]
     [InlineData(10000)]
@@ -235,46 +298,58 @@ public class AppSettingsTests
     }
 
     [Fact]
-    public void Save_AfterMigration_Persists500AndTheNewLastRunVersion()
+    public void Save_AfterMigration_Persists1250AndTheNewLastRunVersion()
     {
         WithTempDataRoot(root =>
         {
             var path = Path.Combine(root, SettingsFileName);
             File.WriteAllText(path, "{\"LastRunVersion\":\"0.24.1\",\"SilenceGraceMilliseconds\":750}");
             var loaded = SettingsStore.Load();
-            loaded.LastRunVersion = "0.25.0";
+            Assert.Equal(1250, loaded.SilenceGraceMilliseconds);
+            loaded.LastRunVersion = "0.47.0";
             SettingsStore.Save(loaded);
 
             var reloaded = SettingsStore.Load();
-            Assert.Equal(500, reloaded.SilenceGraceMilliseconds);
-            Assert.Equal("0.25.0", reloaded.LastRunVersion);
-            Assert.Equal(500, JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetProperty("SilenceGraceMilliseconds").GetInt32());
+            Assert.Equal(1250, reloaded.SilenceGraceMilliseconds);
+            Assert.Equal("0.47.0", reloaded.LastRunVersion);
+            Assert.Equal(1250, JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetProperty("SilenceGraceMilliseconds").GetInt32());
         });
     }
 
-    [Fact]
-    public void MigrateSilenceGraceDefault_OnlyRewritesTheOldDefaultBefore025()
+    [Theory]
+    // 0.24.x: the old 750 ms default chains through 500 ms to the current 1250 ms default. An explicit 500 ms
+    // on 0.24 is indistinguishable from the 0.25-0.46 default and also migrates; other values are preserved.
+    [InlineData("0.24.0", 750, true, 1250)]
+    [InlineData("0.24.1", 500, true, 1250)]
+    [InlineData("0.24.1", 250, false, 250)]
+    [InlineData("0.24.1", 7000, false, 7000)]
+    // 0.25.0-0.46.x: only the old built-in 500 ms default moves to 1250 ms; a deliberate 750 ms or any other
+    // configured value stays.
+    [InlineData("0.25.0", 500, true, 1250)]
+    [InlineData("0.46.0", 500, true, 1250)]
+    [InlineData("0.46.9", 500, true, 1250)]
+    [InlineData("0.46.0", 750, false, 750)]
+    [InlineData("0.46.0", 1000, false, 1000)]
+    [InlineData("0.46.0", 1250, false, 1250)]
+    [InlineData("0.46.0", 7000, false, 7000)]
+    // 0.47.0+: no migration, even for 500 (the user picked it on the new version).
+    [InlineData("0.47.0", 500, false, 500)]
+    [InlineData("0.47.0", 1250, false, 1250)]
+    // No or unparseable recorded version: fixtures and fresh installs are untouched.
+    [InlineData(null, 500, false, 500)]
+    [InlineData("", 500, false, 500)]
+    [InlineData("bogus", 500, false, 500)]
+    [InlineData(null, 750, false, 750)]
+    public void MigrateSilenceGraceDefault_ChainsOldDefaultsTo1250_AndPreservesOtherValues(
+        string? lastRunVersion, int configuredMs, bool expectedChanged, int expectedMs)
     {
-        var oldDefault = new AppSettings { LastRunVersion = "0.24.1", SilenceGraceMilliseconds = 750 };
-        Assert.True(SettingsStore.MigrateSilenceGraceDefault(oldDefault));
-        Assert.Equal(500, oldDefault.SilenceGraceMilliseconds);
-        Assert.False(SettingsStore.MigrateSilenceGraceDefault(oldDefault)); // already 500
+        var settings = new AppSettings { LastRunVersion = lastRunVersion, SilenceGraceMilliseconds = configuredMs };
 
-        var custom = new AppSettings { LastRunVersion = "0.24.1", SilenceGraceMilliseconds = 7000 };
-        Assert.False(SettingsStore.MigrateSilenceGraceDefault(custom));
-        Assert.Equal(7000, custom.SilenceGraceMilliseconds);
-
-        var explicit500 = new AppSettings { LastRunVersion = "0.24.1", SilenceGraceMilliseconds = 500 };
-        Assert.False(SettingsStore.MigrateSilenceGraceDefault(explicit500));
-        Assert.Equal(500, explicit500.SilenceGraceMilliseconds);
-
-        var current = new AppSettings { LastRunVersion = "0.25.0", SilenceGraceMilliseconds = 750 };
-        Assert.False(SettingsStore.MigrateSilenceGraceDefault(current));
-        Assert.Equal(750, current.SilenceGraceMilliseconds);
-
-        var unknown = new AppSettings { SilenceGraceMilliseconds = 750 };
-        Assert.False(SettingsStore.MigrateSilenceGraceDefault(unknown));
-        Assert.Equal(750, unknown.SilenceGraceMilliseconds);
+        Assert.Equal(expectedChanged, SettingsStore.MigrateSilenceGraceDefault(settings));
+        Assert.Equal(expectedMs, settings.SilenceGraceMilliseconds);
+        // One-time: a second pass is always a no-op.
+        Assert.False(SettingsStore.MigrateSilenceGraceDefault(settings));
+        Assert.Equal(expectedMs, settings.SilenceGraceMilliseconds);
     }
 
     [Fact]
@@ -298,7 +373,7 @@ public class AppSettingsTests
             Assert.Equal("PushToTalk", loaded.ActivationMode);
             Assert.Equal("hey computer", loaded.WakePhrase);
             Assert.Equal("stop listening", loaded.StopPhrase);
-            Assert.Equal(500, loaded.SilenceGraceMilliseconds);
+            Assert.Equal(1250, loaded.SilenceGraceMilliseconds);
             Assert.Null(loaded.HandsFreeConsentVersion);
             Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
             Assert.False(HandsFreeSettings.IsConsentCurrent(loaded));
@@ -319,7 +394,7 @@ public class AppSettingsTests
             Assert.Equal("PushToTalk", loaded.ActivationMode);
             Assert.Equal("hey computer", loaded.WakePhrase);
             Assert.Equal("stop listening", loaded.StopPhrase);
-            Assert.Equal(500, loaded.SilenceGraceMilliseconds);
+            Assert.Equal(1250, loaded.SilenceGraceMilliseconds);
             Assert.Null(loaded.HandsFreeConsentVersion);
             Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
         });
@@ -532,7 +607,7 @@ public class AppSettingsTests
             Assert.Equal("PushToTalk", loaded.ActivationMode);
             Assert.Equal("hey computer", loaded.WakePhrase);
             Assert.Equal("stop listening", loaded.StopPhrase);
-            Assert.Equal(500, loaded.SilenceGraceMilliseconds);
+            Assert.Equal(1250, loaded.SilenceGraceMilliseconds);
             Assert.Null(loaded.HandsFreeConsentVersion);
             Assert.Null(loaded.HandsFreeConsentAcceptedAtUtc);
 

@@ -27,11 +27,12 @@ public class HandsFreeRunnerTests
     // ------------------------------------------------------------------ OptionsFromSettings (auto-endpoint in ms)
 
     [Fact]
-    public void OptionsFromSettings_Default_UsesTheAutomatic500MillisecondEndpoint()
+    public void OptionsFromSettings_Default_UsesTheAutomatic1250MillisecondEndpoint()
     {
         var options = HandsFreeRunner.OptionsFromSettings(new AppSettings());
 
-        Assert.Equal(TimeSpan.FromMilliseconds(500), options.SilenceGrace);
+        // 0.47.0: default silence grace 500 -> 1250 ms.
+        Assert.Equal(TimeSpan.FromMilliseconds(1250), options.SilenceGrace);
         Assert.Equal("hey computer", options.WakePhrase);
         Assert.Equal("stop listening", options.StopPhrase);
         // 0.45: faster partials (200 ms interval / 3 s window / 250 ms voiced minimum / 600 ms tail), tiny
@@ -69,19 +70,20 @@ public class HandsFreeRunnerTests
 
         var options = HandsFreeRunner.OptionsFromSettings(settings);
 
-        Assert.Equal(TimeSpan.FromMilliseconds(500), options.SilenceGrace);
-        Assert.Equal(500, settings.SilenceGraceMilliseconds);
+        Assert.Equal(TimeSpan.FromMilliseconds(1250), options.SilenceGrace);
+        Assert.Equal(1250, settings.SilenceGraceMilliseconds);
     }
 
     [Fact]
-    public void OptionsFromSettings_Uses500Ms_AfterTheLegacy750DefaultIsMigrated()
+    public void OptionsFromSettings_Uses1250Ms_AfterTheLegacy750DefaultIsMigrated()
     {
         var settings = new AppSettings { LastRunVersion = "0.24.1", SilenceGraceMilliseconds = 750 };
         Assert.True(SettingsStore.MigrateSilenceGraceDefault(settings));
 
         var options = HandsFreeRunner.OptionsFromSettings(settings);
 
-        Assert.Equal(TimeSpan.FromMilliseconds(500), options.SilenceGrace);
+        // 0.47.0: a 0.24 profile chains 750 -> 500 -> 1250.
+        Assert.Equal(TimeSpan.FromMilliseconds(1250), options.SilenceGrace);
     }
 
     // ------------------------------------------------------------------ fakes and helpers
