@@ -39,6 +39,10 @@ The 0.40 Store update (the first package to submit after 0.38 is published) adds
 
 **Pro add-on certification notes (0.40):** Pro is a durable one-time Microsoft Store add-on (HexVoiceAssistantPro, Store ID 9MTRVT81M9J5, US$9.99 base) that follows the buyer’s Microsoft Store account. No separate account or sign-in exists. Free tier: Basic System view, 2 Detailed System previews, 2 recent history entries, 20 applications. Pro: unlimited applications/history/Detailed System view plus Voice Routines, System alerts, command profiles & backup, App actions, screenshots/window/brightness by voice; Pro via Store purchase or a device-bound redeem code. Payment/tax/refunds are handled by Microsoft Store. The app never sees card details. Do not claim a free trial or subscription. The 0.40 package embeds Hex Voice Assistant License 2.0.0 and ships THIRD_PARTY_NOTICES.md (Hex is a separate MIT-licensed app, not bundled; not affiliated).
 
+## 0.45 update — faster live captions and wake pickup, Pro badge and history choice
+
+__LISTING045__
+
 ## 0.44 update — App actions, sounds & notifications, easier Settings and stronger Pro checks
 
 The 0.44 Store update renames Smart local actions to **App actions (beta)** and accepts more natural phrasing such as “Open OP Auto Clicker and change the milliseconds to 300”. It adds **Sounds & notifications** settings (Play sounds on/off; Default / Soft / Chime / Custom WAV; Test sound; Show tray notification popups on/off), a **Jump to** navigation bar + Back to top on Settings, and lets you change the **microphone while the assistant is running** (applies to the next push-to-talk capture or hands-free session). The 20-application free cap is now enforced when loading/using Commands (hand-editing files no longer unlocks more than 20), free Detailed-preview counts cannot be reset by editing settings JSON, release builds ignore test-only env overrides, and pro-license metadata is ignored — only the signed device-bound code unlocks Pro.

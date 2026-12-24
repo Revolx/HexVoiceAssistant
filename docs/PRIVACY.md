@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.44.0**.
+Current version: **0.45.0**.
 
 ## How speech is handled at a glance
 
@@ -60,7 +60,7 @@ To support **Open / Switch to / Focus / Go to**, **Minimize / Hide**, **Maximize
 
 ## Recent voice commands on Home
 
-The **Recent voice commands** card keeps up to **20 entries** for the current app session and shows the latest **5**. Each entry shows the time, mode, what was heard, and the result (for example **Opened Brave (Start Menu)** or **No matching command** with a hint). It is in memory only:
+The **Recent voice commands** card is session-only and in memory. Free keeps up to **20** entries and shows the latest **2** (with a Pro preview note). Pro shows the **20 most recent** commands by default, or — with **Settings → APPLICATION → Activity history → Pro history limit** set to **Unlimited** — every command until the app exits (safety-capped at **5,000**). Switching back to 20 trims retained history to the newest 20. Pro shows up to 20 by default; the choice and the retained list stay local and in memory. Each entry shows the time, mode, what was heard, and the result (for example **Opened Brave (Start Menu)** or **No matching command** with a hint). It is in memory only:
 
 - It is not written to app-settings.json, a history file, or the activity log.
 - It is cleared with **Clear** and disappears when the app exits.

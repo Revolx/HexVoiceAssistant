@@ -32,6 +32,10 @@ This folder and guide prepare **Hex Voice Assistant** for the Microsoft Store. T
 - **Hex is not a dependency and there is no affiliation:** from 0.41 the app uses its own bundled local speech engine, not Hex. The Store listing and its "What's new" copy must not say Hex is required, bundled or affiliated with this app; see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 - The first launch of the updated Store package shows the new **License 2.0.0** agreement once (new fingerprint). The 0.39.0 listing text in `store/listing.md` is updated separately for 0.40.0.
 
+### 0.45.0 — faster live captions and wake pickup, Pro badge, Pro history choice
+
+__STORE045__
+
 ### 0.44.0 — App actions, sounds & notifications, easier Settings, stronger Pro checks
 
 The 0.44 Store update renames **Smart local actions** to **App actions (beta)** and accepts more natural phrasing: “Open OP Auto Clicker and change the milliseconds to 300” (plus the existing “in APP …” / “set … in APP” forms). It adds **Sounds & notifications** settings (Play sounds on/off; Default/Soft/Chime/Custom WAV style with Test; Show tray notification popups on/off), a **Jump to** settings navigation bar + Back to top, and makes the **microphone picker usable while the assistant is running** in local mode (new mic applies to the next PTT capture or hands-free session; previously the combo was disabled while running and could look stuck on System default). Free/Pro hardening: the 20-application cap is enforced at load/use (edited command files cannot exceed 20 usable apps on free); free Detailed-preview counts live in a protected store (editing app-settings JSON cannot reset them); release builds ignore the test-only HEXVOICE_E2E_PRO override; pro-license metadata is ignored (only the signed code counts); commands-related UI/docs stop naming local JSON files. Tray popups still use Windows' notification sound (not app-customisable); “Show tray notification popups” turns them off.
