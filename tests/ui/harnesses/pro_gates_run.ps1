@@ -68,7 +68,7 @@ $allTestVars = @(
     "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOW_TRAY_MENU",
     "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_E2E_STORE_MODE", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN",
     "HEXVOICE_E2E_DRIVER_CHECK_FAKE", "HEXVOICE_E2E_SYSTEM_TICKS", "HEXVOICE_E2E_OPEN_URL_DRY_RUN", "HEXVOICE_E2E_ALERTS_DRY_RUN",
-    "HEXVOICE_E2E_SMART_OP_VALUES"
+    "HEXVOICE_E2E_SMART_OP_VALUES", "HEXVOICE_E2E_SMART_OP_CLOSED", "HEXVOICE_E2E_SMART_OP_LAUNCH"
 )
 function Clear-TestEnvironment {
     foreach ($name in $allTestVars) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
@@ -195,8 +195,8 @@ try {
         Check "free: exactly one PRO_GATE per blocked command (two total, no duplicates)" ((Count-Log $f1.Log "PRO_GATE ") -eq 2) ("count=" + (Count-Log $f1.Log "PRO_GATE "))
         Check "free: no screenshot or window action executed (no dry-run/action log at all)" (-not ($log1 -match "SYSTEM_ACTION_DRY_RUN|SCREENSHOT_DRY_RUN|SCREENSHOT_SAVED|SCREENSHOT_CLIPBOARD|WINDOW_MAXIMIZE|WINDOW_RESTORE|WINDOW_SNAP|WINDOW_CENTER|WINDOW_TOPMOST")) ([regex]::Match($log1, "(SYSTEM_ACTION_DRY_RUN|SCREENSHOT_|WINDOW_)[^\r\n]*").Value)
         Check "free: no system action failure or ERROR was logged" ((-not ($log1 -match "SYSTEM_ACTION_FAILED")) -and (-not ($log1 -match "\[ERROR\]"))) ([regex]::Match($log1, "\[ERROR\][^\r\n]*|SYSTEM_ACTION_FAILED[^\r\n]*").Value)
-        Check "free: no smart action was parsed (Smart local actions is off by default)" ((Count-Log $f1.Log "SMART_ACTION_") -eq 0) ([regex]::Match($log1, "SMART_ACTION_[^\r\n]*").Value)
-        Check "free: no Apply smart action? dialog opened" ([ProGatesWin]::FindWindow([int]$p.Id, "Apply smart action? - Hex Voice Assistant") -eq [IntPtr]::Zero)
+        Check "free: no app action was parsed (App actions is off by default)" ((Count-Log $f1.Log "SMART_ACTION_") -eq 0) ([regex]::Match($log1, "SMART_ACTION_[^\r\n]*").Value)
+        Check "free: no Apply app action? dialog opened" ([ProGatesWin]::FindWindow([int]$p.Id, "Apply app action? - Hex Voice Assistant") -eq [IntPtr]::Zero)
         # Home history (free preview shows the 2 most recent): both blocked commands carry the Pro upsell result.
         [void](Go-Page $ui "Home")
         $upsells = Wait-NamesAll $ui @("*Heard: take a screenshot. Pro feature: screenshots by voice*", "*Heard: maximize the window. Pro feature: window control by voice*") 18

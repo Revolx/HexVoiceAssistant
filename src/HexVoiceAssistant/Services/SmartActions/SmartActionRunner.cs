@@ -84,7 +84,7 @@ public sealed class SmartActionRunner
         ArgumentNullException.ThrowIfNull(parsed);
         var definition = parsed.Setting;
         if (parsed.Status != SmartParseStatus.Parsed || definition is null || string.IsNullOrEmpty(parsed.Value))
-            return SmartActionOutcome.Failed(parsed.Message ?? "Smart local actions can't do that.", "not-parsed");
+            return SmartActionOutcome.Failed(parsed.Message ?? "App actions can't do that.", "not-parsed");
 
         var target = parsed.Value;
         SmartSettingReadResult currentRead;
@@ -106,7 +106,7 @@ public sealed class SmartActionRunner
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            return Fail(definition, "confirm-failed", "Smart local actions couldn't ask for confirmation. " + ex.Message);
+            return Fail(definition, "confirm-failed", "App actions couldn't ask for confirmation. " + ex.Message);
         }
         if (!confirmed)
         {

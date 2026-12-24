@@ -4,15 +4,15 @@ using System.Text.RegularExpressions;
 namespace HexVoiceAssistant;
 
 /// <summary>
-/// Pure text helpers for Smart local actions: transcript normalisation (case, punctuation, politeness),
+/// Pure text helpers for App actions (beta): transcript normalisation (case, punctuation, politeness),
 /// value display and the exact user-facing wording used by confirmations, results and the harness.
 /// </summary>
 public static class SmartActionText
 {
-    public const string ConfirmationTitle = "Apply smart action?";
+    public const string ConfirmationTitle = "Apply app action?";
     public const string ConfirmLabel = "Apply change";
     public const string CancelLabel = "Cancel";
-    public const string OtherAppWarning = "This changes a setting in another app. Nothing is clicked or started.";
+    public const string OtherAppWarning = "This changes a setting in another app. Nothing is clicked, and clicking is never started.";
 
     /// <summary>
     /// Lowercases the transcript, turns most punctuation into spaces (keeping digit-group commas and a

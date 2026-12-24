@@ -5,8 +5,9 @@ namespace HexVoiceAssistant;
 
 internal sealed partial class MainForm
 {
-    // Smart local actions (beta), 0.42: default-off, on-device intent parser; Pro since 0.43. The toggle and card
-    // live on the Settings page; the confirmation + apply flow runs on the UI thread from the service callback.
+    // App actions (beta) — named "Smart local actions" in 0.42/0.43; internal SmartAction* names are kept for
+    // compatibility. Default-off, on-device intent parser; Pro since 0.43. The toggle and card live on the Settings
+    // page; the confirmation + apply flow runs on the UI thread from the service callback.
     // The service gates execution on ProEntitlement.IsPro; this card only reflects that state (disabled + unchecked
     // toggle with an upsell note for a free user, and it follows ProEntitlement.Changed while the page is open).
     private readonly ToggleSwitch _smartActionsToggle = new();
@@ -14,20 +15,21 @@ internal sealed partial class MainForm
     private ISmartAppAdapter? _smartOpAutoClicker;
     private bool _smartActionsSyncing;
 
-    /// <summary>Settings card: "Smart local actions (beta)" with the default-off toggle and plain-language scope.</summary>
+    /// <summary>Settings card: "App actions (beta)" with the default-off toggle and plain-language scope.</summary>
     private CardPanel BuildSmartActionsCard()
     {
-        var card = new CardPanel { Height = 220, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
-        card.AccessibleName = "Smart local actions (beta)";
+        var card = new CardPanel { Height = 250, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        card.AccessibleName = "App actions (beta)";
         var layout = NewCardLayout(card);
 
-        var heading = MakeLabel("Smart local actions (beta)", 11.5F, FontStyle.Bold);
+        var heading = MakeLabel("App actions (beta)", 11.5F, FontStyle.Bold);
         heading.Margin = new Padding(0, 0, 0, 2);
         AddAutoRow(layout, heading);
 
         var blurb = MakeLabel(
-            "Change supported app settings by voice, for example \"in OP Auto Clicker change the millisecond to 300\". " +
-            SmartActionPolicy.ProCopy + " Off by default; every change is confirmed with the exact app, setting and value first.",
+            "Change supported settings in an app by voice — for example, \"Open OP Auto Clicker and change the milliseconds to 300\" " +
+            "or \"Change the theme to Dark in Hex Voice Assistant\". Works with supported apps only. " +
+            SmartActionPolicy.ProCopy + " Off by default; every change is confirmed.",
             9F, FontStyle.Regular, "muted");
         blurb.AutoSize = true;
         blurb.MaximumSize = new Size(620, 0);
@@ -37,12 +39,12 @@ internal sealed partial class MainForm
         _smartActionsToggle.Checked = _settings.SmartActionsEnabled;
         _smartActionsToggle.CheckedChanged += OnSmartActionsToggleChanged;
         AddAutoRow(layout, MakeCompactToggleRow(
-            "Allow smart local actions",
-            "Say an instruction like \"in Hex Voice Assistant change theme to Light\" or \"in OP Auto Clicker change the millisecond from 200 to 300\". Only allowlisted settings change — smart actions never click, type, start apps or run commands.",
+            "Allow app actions",
+            "Say \"Open OP Auto Clicker and change the milliseconds to 300\" or \"in Hex Voice Assistant change theme to Light\". Only allowlisted settings change — app actions never click, type, run commands or start clicking.",
             _smartActionsToggle));
         // MakeSettingRow/MakeCompactToggleRow set the accessible name from the row title; the switch itself is the
         // named control the harness and screen readers look for.
-        _smartActionsToggle.AccessibleName = "Smart local actions (beta)";
+        _smartActionsToggle.AccessibleName = "App actions (beta)";
         _smartActionsToggle.AccessibleDescription = "Default off. Pro feature. On-device intent parser; no cloud. Every change is confirmed.";
 
         // 0.43: Pro feature note (visible only while free). It sits AFTER the toggle row on purpose: WinForms uses the
@@ -126,7 +128,7 @@ internal sealed partial class MainForm
     }
 
     /// <summary>
-    /// Service callback for Smart local actions: marshals to the UI thread (BeginInvoke + TaskCompletionSource,
+    /// Service callback for App actions: marshals to the UI thread (BeginInvoke + TaskCompletionSource,
     /// like ConfirmSystemActionAsync), shows the ConfirmActionDialog, applies the allowlisted setting through the
     /// real Settings controls, verifies the read-back and returns the outcome for the service to record.
     /// </summary>
@@ -135,7 +137,7 @@ internal sealed partial class MainForm
         var completion = new TaskCompletionSource<SmartActionOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (IsDisposed)
         {
-            completion.TrySetResult(SmartActionOutcome.Failed("Smart local actions aren't available right now.", "unavailable"));
+            completion.TrySetResult(SmartActionOutcome.Failed("App actions aren't available right now.", "unavailable"));
             return await completion.Task.ConfigureAwait(false);
         }
 
@@ -147,7 +149,7 @@ internal sealed partial class MainForm
                 {
                     if (IsDisposed)
                     {
-                        completion.TrySetResult(SmartActionOutcome.Failed("Smart local actions aren't available right now.", "unavailable"));
+                        completion.TrySetResult(SmartActionOutcome.Failed("App actions aren't available right now.", "unavailable"));
                         return;
                     }
                     var outcome = await RunSmartActionAsync(request, cancellationToken).ConfigureAwait(true);
@@ -160,27 +162,90 @@ internal sealed partial class MainForm
                 catch (Exception ex)
                 {
                     AppLog.Warn("SMART_ACTION_FAILED reason=handler-error " + ex.GetType().Name);
-                    completion.TrySetResult(SmartActionOutcome.Failed("Smart local actions couldn't finish that change.", "handler-error"));
+                    completion.TrySetResult(SmartActionOutcome.Failed("App actions couldn't finish that change.", "handler-error"));
                 }
             }));
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
-            completion.TrySetResult(SmartActionOutcome.Failed("Smart local actions aren't available right now.", "unavailable"));
+            completion.TrySetResult(SmartActionOutcome.Failed("App actions aren't available right now.", "unavailable"));
         }
 
         return await completion.Task.ConfigureAwait(false);
     }
 
-    /// <summary>Runs on the UI thread: builds the runner around the real read/apply/confirm callbacks.</summary>
-    private Task<SmartActionOutcome> RunSmartActionAsync(SmartActionRequest request, CancellationToken cancellationToken)
+    /// <summary>Runs on the UI thread: for an explicit "open APP and ..." request, opens a closed OP Auto Clicker first
+    /// (through the normal app launcher), then builds the runner around the real read/apply/confirm callbacks.</summary>
+    private async Task<SmartActionOutcome> RunSmartActionAsync(SmartActionRequest request, CancellationToken cancellationToken)
     {
+        var openOutcome = await EnsureSmartTargetAppOpenAsync(request.Parsed, cancellationToken).ConfigureAwait(true);
+        if (openOutcome is not null) return openOutcome;
+
         var runner = new SmartActionRunner(
             ReadSmartSettingValue,
             ApplySmartSettingValue,
             ConfirmSmartActionAsync,
             AppLog.Info);
-        return runner.RunAsync(request.Parsed, cancellationToken);
+        return await runner.RunAsync(request.Parsed, cancellationToken).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// 0.44 launch-first: only the "open OP Auto Clicker and ..." form may start a closed supported app, through the
+    /// same AppLauncher start-menu path the normal "open OP Auto Clicker" command uses. It waits briefly for the window
+    /// to become readable and then lets the normal confirmation flow run. It never clicks, types or starts clicking.
+    /// Returns null when no launch was needed (or the app opened); otherwise the clear "couldn't open" outcome.
+    /// </summary>
+    private async Task<SmartActionOutcome?> EnsureSmartTargetAppOpenAsync(SmartParseResult parsed, CancellationToken cancellationToken)
+    {
+        if (!SmartActionLaunch.ShouldOpen(parsed, IsSmartTargetAppRunning())) return null;
+
+        if (!TryLaunchSmartTargetApp(parsed))
+        {
+            AppLog.Info("SMART_ACTION_OPEN_FAILED app=" + parsed.AppId);
+            return SmartActionOutcome.Failed(SmartActionLaunch.CouldNotOpenMessage, "open-failed");
+        }
+        AppLog.Info("SMART_ACTION_OPENING app=" + parsed.AppId);
+
+        var ready = await SmartActionLaunch.WaitForAsync(
+            () => IsSmartTargetAppReady(parsed),
+            SmartActionLaunch.DefaultWaitMilliseconds,
+            SmartActionLaunch.DefaultPollMilliseconds,
+            cancellationToken).ConfigureAwait(true);
+        if (!ready)
+        {
+            AppLog.Info("SMART_ACTION_OPEN_FAILED app=" + parsed.AppId + " reason=window-not-found");
+            return SmartActionOutcome.Failed(SmartActionLaunch.CouldNotOpenMessage, "open-failed");
+        }
+        AppLog.Info("SMART_ACTION_OPENED app=" + parsed.AppId);
+        return null;
+    }
+
+    /// <summary>True when OP Auto Clicker's window is already open (the in-memory fake is "open" unless seeded closed).</summary>
+    private bool IsSmartTargetAppRunning() => GetSmartOpAutoClickerAdapter().IsRunning;
+
+    /// <summary>True when the requested allowlisted setting can actually be read from the (opened) app.</summary>
+    private bool IsSmartTargetAppReady(SmartParseResult parsed)
+    {
+        var definition = parsed.Setting;
+        return definition is not null && ReadSmartSettingValue(definition).Ok;
+    }
+
+    /// <summary>
+    /// Opens OP Auto Clicker for the "open ... and ..." form using the existing start-menu launch path (never a shell
+    /// string, never a click). Harness-only: with HEXVOICE_E2E_SMART_OP_LAUNCH=1 the in-memory fake is marked open
+    /// instead, so the launch-first flow is tested without starting the real OP Auto Clicker.
+    /// </summary>
+    private bool TryLaunchSmartTargetApp(SmartParseResult parsed)
+    {
+        if (!string.Equals(parsed.AppId, SmartActionCatalog.OpAutoClickerAppId, StringComparison.Ordinal)) return false;
+        var adapter = GetSmartOpAutoClickerAdapter();
+        if (adapter is FakeOpAutoClickerAdapter fake)
+        {
+            if (!string.Equals(Environment.GetEnvironmentVariable(SmartActionLaunch.FakeLaunchVariable), "1", StringComparison.Ordinal)) return false;
+            fake.MarkOpen();
+            return true;
+        }
+        return AppLauncher.TryOpenStartMenuApp(SmartActionLaunch.OpAutoClickerStartMenuName, out _, out _);
     }
 
     /// <summary>Themed confirmation dialog (existing ConfirmActionDialog) while staying on the UI thread.</summary>
@@ -211,7 +276,7 @@ internal sealed partial class MainForm
             _ => null,
         };
         return value is null
-            ? SmartSettingReadResult.Failure("That Hex Voice Assistant setting isn't supported by smart local actions.")
+            ? SmartSettingReadResult.Failure("That Hex Voice Assistant setting isn't supported by app actions.")
             : SmartSettingReadResult.Success(value);
     }
 
@@ -232,7 +297,7 @@ internal sealed partial class MainForm
         try
         {
             if (!SmartActionValues.IsValidCanonical(definition, value))
-                return SmartSettingApplyResult.Failure("Smart local actions won't write an invalid value for " + definition.DisplayName + ".");
+                return SmartSettingApplyResult.Failure("App actions won't write an invalid value for " + definition.DisplayName + ".");
 
             switch (definition.Id)
             {
@@ -254,16 +319,16 @@ internal sealed partial class MainForm
                     break;
                 case "check_for_updates_on_launch":
                     // In the packaged Store build the control is not built at all, and in portable/uninstalled runs it is
-                    // disabled. Respect that: smart actions must never flip a setting the user cannot change in the UI.
+                    // disabled. Respect that: app actions must never flip a setting the user cannot change in the UI.
                     if (StoreMode.IsPackaged || !_updateOnLaunchToggle.Enabled)
-                        return SmartSettingApplyResult.Failure("Check for updates on launch is unavailable in this build, so smart actions can't change it.");
+                        return SmartSettingApplyResult.Failure("Check for updates on launch is unavailable in this build, so app actions can't change it.");
                     SetToggleViaHandler(_updateOnLaunchToggle, value == "true", () => OnCheckForUpdatesOnLaunchChanged(_updateOnLaunchToggle, EventArgs.Empty));
                     break;
                 case "compact_volume_bubble":
                     SetToggleViaHandler(_volumeBubbleToggle, value == "true", () => OnVolumeBubbleToggleChanged(_volumeBubbleToggle, EventArgs.Empty));
                     break;
                 default:
-                    return SmartSettingApplyResult.Failure("That Hex Voice Assistant setting isn't supported by smart local actions.");
+                    return SmartSettingApplyResult.Failure("That Hex Voice Assistant setting isn't supported by app actions.");
             }
         }
         catch (Exception ex)

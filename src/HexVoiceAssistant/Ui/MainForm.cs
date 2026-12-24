@@ -2358,8 +2358,8 @@ internal sealed partial class MainForm : Form
         page.Controls.Add(MakeSettingsSectionLabel("APPLICATION"));
         page.Controls.Add(behavior);
 
-        // 0.42 Smart local actions (beta): default-off, on-device intent parser, allowlisted settings only.
-        page.Controls.Add(MakeSettingsSectionLabel("SMART ACTIONS"));
+        // 0.44 App actions (beta), formerly "Smart local actions": default-off, on-device intent parser, allowlisted settings only.
+        page.Controls.Add(MakeSettingsSectionLabel("APP ACTIONS"));
         page.Controls.Add(BuildSmartActionsCard());
 
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };

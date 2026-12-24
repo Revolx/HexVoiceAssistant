@@ -1,19 +1,19 @@
 namespace HexVoiceAssistant;
 
 /// <summary>
-/// Pure gating policy for Smart local actions (0.42 beta; Pro since 0.43). The persisted
-/// <see cref="AppSettings.SmartActionsEnabled"/> flag (default off) decides whether a smart-looking phrase is
-/// intercepted at all; the Pro entitlement is checked separately by the service (and the Settings card) so the
-/// flag set during an earlier Pro period can stay saved while a free user gets the Pro upsell instead of a change.
-/// Keeping the decision here lets unit tests pin the default-off and "only smart-looking phrases are intercepted"
-/// behaviour without the UI.
+/// Pure gating policy for App actions (0.44 user-facing name; internal SmartAction* names kept for compatibility).
+/// The persisted <see cref="AppSettings.SmartActionsEnabled"/> flag (default off) decides whether a smart-looking
+/// phrase is intercepted at all; the Pro entitlement is checked separately by the service (and the Settings card)
+/// so the flag set during an earlier Pro period can stay saved while a free user gets the Pro upsell instead of a
+/// change. Keeping the decision here lets unit tests pin the default-off and "only smart-looking phrases are
+/// intercepted" behaviour without the UI.
 /// </summary>
 public static class SmartActionPolicy
 {
-    public const string FeatureName = "Smart local actions (beta)";
+    public const string FeatureName = "App actions (beta)";
     public const string ProCopy = "Pro feature — on-device intent parser; no cloud.";
 
-    /// <summary>True only when the user has turned Smart local actions on. Default is false.</summary>
+    /// <summary>True only when the user has turned App actions on. Default is false.</summary>
     public static bool IsEnabled(AppSettings? settings) => settings is { SmartActionsEnabled: true };
 
     /// <summary>

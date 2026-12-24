@@ -9,6 +9,8 @@ namespace HexVoiceAssistant;
 public interface ISmartAppAdapter
 {
     string AppId { get; }
+    /// <summary>True when the app is open and its settings window can be attempted (the fake is always "open").</summary>
+    bool IsRunning { get; }
     SmartSettingReadResult Read(string settingId);
     SmartSettingApplyResult Apply(string settingId, string value);
 }
@@ -17,8 +19,9 @@ public interface ISmartAppAdapter
 /// Reads and writes the allowlisted OP Auto Clicker 4.0 settings through the real desktop window: find the
 /// running AutoClicker process window whose title contains "OP Auto Clicker", locate the allowlisted child
 /// control by dialog id, then SendMessage WM_GETTEXT/WM_SETTEXT for edits and CB_* for combos (GetWindowText
-/// cannot read another process's edit controls). It never starts OP Auto Clicker, never clicks its buttons and
-/// never sends keystrokes. HEXVOICE_E2E_SMART_OP_VALUES switches to an in-memory fake (inert unless set).
+/// cannot read another process's edit controls). It never clicks its buttons and never sends keystrokes. The only
+/// way a closed OP Auto Clicker is started is the explicit "open OP Auto Clicker and ..." form, handled by the UI
+/// through the normal app launcher. HEXVOICE_E2E_SMART_OP_VALUES switches to an in-memory fake (inert unless set).
 /// </summary>
 public sealed class OpAutoClickerAdapter : ISmartAppAdapter
 {
@@ -36,11 +39,21 @@ public sealed class OpAutoClickerAdapter : ISmartAppAdapter
 
     public string AppId => SmartActionCatalog.OpAutoClickerAppId;
 
+    /// <summary>True when OP Auto Clicker's main window is open (findable through the allowlisted controls).</summary>
+    public bool IsRunning => FindAutoClickerWindow(out _) != IntPtr.Zero;
+
     /// <summary>Creates the OP adapter from the environment: the in-memory fake when the test seam is set, else the real Win32 path.</summary>
     public static ISmartAppAdapter CreateFromEnvironment()
     {
         var fake = Environment.GetEnvironmentVariable(FakeValuesVariable);
-        if (!string.IsNullOrWhiteSpace(fake)) return FakeOpAutoClickerAdapter.Parse(fake);
+        if (!string.IsNullOrWhiteSpace(fake))
+        {
+            var fakeAdapter = FakeOpAutoClickerAdapter.Parse(fake);
+            // Test seam: start the in-memory fake "closed" so the "open APP and ..." launch flow can be exercised.
+            if (string.Equals(Environment.GetEnvironmentVariable(SmartActionLaunch.FakeClosedVariable), "1", StringComparison.Ordinal))
+                fakeAdapter.MarkClosed();
+            return fakeAdapter;
+        }
         return new OpAutoClickerAdapter();
     }
 
@@ -64,7 +77,7 @@ public sealed class OpAutoClickerAdapter : ISmartAppAdapter
     {
         var definition = SmartActionCatalog.GetSetting(AppId, settingId);
         if (definition is null || !TryGetControl(settingId, out var controlId, out var isCombo))
-            return SmartSettingReadResult.Failure("That OP Auto Clicker setting isn't supported by smart local actions.");
+            return SmartSettingReadResult.Failure("That OP Auto Clicker setting isn't supported by app actions.");
 
         var window = FindAutoClickerWindow(out var windowError);
         if (window == IntPtr.Zero) return SmartSettingReadResult.Failure(windowError!);
@@ -86,7 +99,7 @@ public sealed class OpAutoClickerAdapter : ISmartAppAdapter
 
         var raw = ReadEditText(control).Trim();
         if (!int.TryParse(raw, NumberStyles.Integer | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var number))
-            return SmartSettingReadResult.Failure("OP Auto Clicker's " + definition.ShortName + " shows an unexpected value (" + raw + "), so smart actions can't change it safely.");
+            return SmartSettingReadResult.Failure("OP Auto Clicker's " + definition.ShortName + " shows an unexpected value (" + raw + "), so app actions can't change it safely.");
         return SmartSettingReadResult.Success(number.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -94,9 +107,9 @@ public sealed class OpAutoClickerAdapter : ISmartAppAdapter
     {
         var definition = SmartActionCatalog.GetSetting(AppId, settingId);
         if (definition is null || !TryGetControl(settingId, out var controlId, out var isCombo))
-            return SmartSettingApplyResult.Failure("That OP Auto Clicker setting isn't supported by smart local actions.");
+            return SmartSettingApplyResult.Failure("That OP Auto Clicker setting isn't supported by app actions.");
         if (!SmartActionValues.IsValidCanonical(definition, value))
-            return SmartSettingApplyResult.Failure("Smart local actions won't write an invalid value for " + definition.DisplayName + ".");
+            return SmartSettingApplyResult.Failure("App actions won't write an invalid value for " + definition.DisplayName + ".");
 
         var window = FindAutoClickerWindow(out var windowError);
         if (window == IntPtr.Zero) return SmartSettingApplyResult.Failure(windowError!);
@@ -151,7 +164,7 @@ public sealed class OpAutoClickerAdapter : ISmartAppAdapter
 
         if (candidates.Count == 0)
         {
-            error = "OP Auto Clicker isn't open. Open OP Auto Clicker and try again — smart local actions never start apps or click anything.";
+            error = SmartActionLaunch.OpNotOpenMessage;
             return IntPtr.Zero;
         }
 
