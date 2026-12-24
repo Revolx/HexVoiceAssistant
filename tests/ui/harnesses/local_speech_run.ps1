@@ -303,6 +303,60 @@ try {
     }
     finally { Stop-App $p }
 
+    # ------------------------------------------------------------------ 1d) 0.45 wake recovery + prefix family + retry boundaries (scripted)
+    $r45ScriptPath = Join-Path $base "wake-recovery-045-script.json"
+    $r45ScriptJson = '{"sessions":[{"final":"Rev what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Right."},{"atMs":750,"rmsDb":-28,"peakDb":-14,"partial":"Rev what is 12 times 8"},{"atMs":1300,"rmsDb":-28,"peakDb":-14,"partial":"Rev what is 12 times 8"},{"atMs":1600,"rmsDb":-95,"peakDb":-95}]},{"final":"Reverend what is 9 times 9","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Reverend"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Reverend what is 9 times 9"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]},{"final":"Rev what is 6 times 7 rev what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"what is 6 times 7 rev what is 12 times 8"},{"atMs":900,"rmsDb":-28,"peakDb":-14,"partial":"what is 6 times 7 rev what is 12 times 8"},{"atMs":1200,"rmsDb":-95,"peakDb":-95}]},{"final":"Rev. Rev. what is 8 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Rev. Rev. what is 8 times 8"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Rev. Rev. what is 8 times 8"},{"atMs":1500,"rmsDb":-95,"peakDb":-95}]},{"final":"hello there open notepad","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"hello there open notepad"},{"atMs":900,"rmsDb":-28,"peakDb":-14,"partial":"hello there open notepad"},{"atMs":1200,"rmsDb":-95,"peakDb":-95}]}]}'
+    [System.IO.File]::WriteAllText($r45ScriptPath, $r45ScriptJson, $utf8)
+    $r45 = New-Case "local-wake-recovery-045" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $r45ScriptPath
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $env:HEX_E2E_CLI_LOG = Join-Path $r45.Root "cli.jsonl"
+    $env:HEX_E2E_SETTINGS_STATE = Join-Path $r45.Root "hex-state.json"
+    $env:HEXVOICE_HEX_API_CONFIG = Join-Path $r45.Root "discovery-should-not-be-used.json"
+    $p = $null
+    try {
+        $p = Start-App
+        $log = Wait-Log $r45.Log "*HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake*" 90
+        $p.Refresh()
+        $log = Read-Text $r45.Log
+        $calcCount = ([regex]::Matches($log, 'CALCULATOR ok=true')).Count
+        $calcFailCount = ([regex]::Matches($log, 'CALCULATOR ok=false')).Count
+        $silenceFinishCount = ([regex]::Matches($log, 'HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok')).Count
+        $baseFinishCount = ([regex]::Matches($log, 'HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok')).Count
+        $firstPartialCount = ([regex]::Matches($log, 'HANDSFREE_FIRST_PARTIAL:')).Count
+        $recoveredCount = ([regex]::Matches($log, 'WAKE_MATCH: source=partial; fuzzy=no; leadin=no; family=no; recovered=yes')).Count
+        $familyCount = ([regex]::Matches($log, 'WAKE_MATCH: source=partial; fuzzy=yes; leadin=no; family=yes; recovered=no')).Count
+        $discardCount = ([regex]::Matches($log, 'HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake')).Count
+        Check "wake recovery 0.45: app stayed running" (-not $p.HasExited) $(if ($p.HasExited) { "exit=" + $p.ExitCode } else { "" })
+        Check "wake recovery 0.45: engine resolved to the bundled local engine" ($log -like "*SPEECH_ENGINE_STARTING:*engine=local*") $log
+        Check "wake recovery 0.45: hands-free started with the 'rev' wake phrase" ($log -like "*HANDSFREE_STARTED*") $log
+        Check "wake recovery 0.45: first-partial timing metadata is logged (HANDSFREE_FIRST_PARTIAL)" ($firstPartialCount -eq 5 -and $log -like "*HANDSFREE_FIRST_PARTIAL: afterMs=*; chars=*") ("count=" + $firstPartialCount) $log
+        Check "wake recovery 0.45: junk first partial ('Right.') then a clean 'Rev ...' snapshot recovers and wakes" ($recoveredCount -eq 1 -and $log -like "*WAKE_MATCH: source=partial; fuzzy=no; leadin=no; family=no; recovered=yes; wakeAfterFirstPartialMs=*") ("recovered=" + $recoveredCount) $log
+        Check "wake recovery 0.45: prefix-family 'Reverend ...' wakes the 'rev' phrase (family=yes)" ($familyCount -eq 1) ("family=" + $familyCount) $log
+        Check "wake recovery 0.45: base final with a retry boundary executes only the text after the last wake" ($baseFinishCount -eq 1 -and $calcCount -eq 4 -and $calcFailCount -eq 0) ("baseFinish=" + $baseFinishCount + "; calc=" + $calcCount + "; calcFail=" + $calcFailCount) $log
+        Check "wake recovery 0.45: three live-partial wakes finished by silence (recovery + family + repeated leading wake)" ($silenceFinishCount -eq 3) ("count=" + $silenceFinishCount) $log
+        Check "wake recovery 0.45: unrelated speech still discarded via the base final (detail=base-no-wake)" ($discardCount -eq 1) ("count=" + $discardCount) $log
+        Check "wake recovery 0.45: pre-wake/command transcript text never reaches the activity log" ($log -notmatch "hello there|open notepad|what is 12 times 8|what is 9 times 9|what is 6 times 7|what is 8 times 8|Reverend|Right\.|Hey rev") $log
+        Check "wake recovery 0.45: no HEARD log and no PTT start in hands-free-only mode" ($log -notlike "*HEARD:*" -and $log -notlike "*DICTATION_START*") $log
+        Check "wake recovery 0.45: no Hex CLI/API path, needs-Hex copy or Hex HUD/shortcut logs" (-not ($log -match "Hex CLI|Hex status|HEX_|Check Hex|needs Hex|Hex could not|Hex did not|Hex ended|HUD_|Hex is busy|Hex transcription|Hex returned")) $log
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 15
+        Check "wake recovery 0.45: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            # Free history preview shows the two most recent entries: the repeated-wake "what is 8 times 8" and
+            # the base-final retry-boundary "what is 12 times 8".
+            $latestSeen = Wait-NamesText $ui ("*Heard: what is 8 times 8. 8 " + $times + " 8 = 64.*") 12
+            Check "wake recovery 0.45: Home history shows the repeated-leading-wake command" ($null -ne $latestSeen) ((Get-Names $ui) -join " | ")
+            $retrySeen = Wait-NamesText $ui ("*Heard: what is 12 times 8. 12 " + $times + " 8 = 96.*") 12
+            Check "wake recovery 0.45: Home history shows the retry-boundary command (not the repeated wake text)" ($null -ne $retrySeen) ((Get-Names $ui) -join " | ")
+            $namesText = Get-NamesText $ui
+            Check "wake recovery 0.45: UI returns to hands-free listening after the discards" ($namesText -like "*Assistant listening*" -and $namesText -like "*Microphone on - say*") $namesText
+        }
+        Check "wake recovery 0.45: no Hex CLI log was written" (-not (Test-Path -LiteralPath (Join-Path $r45.Root "cli.jsonl")))
+    }
+    finally { Stop-App $p }
+
     # ------------------------------------------------------------------ 2) local push-to-talk (scripted transcript + auto chord)
     $ptt = New-Case "local-ptt" (Base-Settings @{ StartAssistantOnLaunch=$true }) @{
         HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT = "what is 12 times 8"

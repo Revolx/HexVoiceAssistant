@@ -109,29 +109,49 @@ public sealed record HandsFreeCommandResult(bool HasWake, string Command, string
 /// letters collapsed, so <c>rev</c> accepts <c>red</c>, <c>ref</c>, <c>rav</c>, <c>revs</c> and
 /// <c>reff</c> (but not <c>re</c>, <c>revelation</c> or <c>rest</c>; a dropped letter never matches),
 /// and <c>hey computer</c> accepts <c>hey computor</c>, <c>they computer</c> and <c>hey computerx</c>.
-/// Wake phrases under three letters match exactly only. A shorter prefix of the (space-free) wake
-/// phrase (for example <c>hey</c> for <c>hey computer</c>, or <c>hey p</c> for <c>hey pc</c>), a
-/// leading lead-in word, or a prefix of one (<c>h</c>, <c>he</c>, <c>hel</c>) waits; any other text
-/// marks a mismatch. Once a mismatch is seen, further text does not wake until <see cref="Reset"/> is
-/// called; <see cref="CancelAndRestart"/> is returned after <see cref="HandsFreeOptions.ResetGrace"/>
-/// of silence from the last voice frame or partial change. Ambient speech before the wake phrase
-/// therefore never wakes and never appears in <see cref="Caption"/>, actions, or results. With no
-/// voice or text at all, passive listening stays <see cref="HandsFreeActionKind.None"/> indefinitely.
+/// Wake phrases under three letters match exactly only. A single-word wake of three or four letters also
+/// accepts a prefix-family spelling that starts with the whole wake and adds at most five letters (for
+/// <c>rev</c>: <c>reverend</c>, <c>revrent</c>, <c>review</c>, <c>reverse</c>), because tiny.en often
+/// completes a short wake word; longer words such as <c>revelation</c>/<c>revolution</c> do not match. A
+/// shorter prefix of the (space-free) wake phrase (for example <c>hey</c> for <c>hey computer</c>, or
+/// <c>hey p</c> for <c>hey pc</c>), a leading lead-in word, or a prefix of one (<c>h</c>, <c>he</c>,
+/// <c>hel</c>) waits; any other text marks a mismatch. A mismatch only blocks snapshots that do not start
+/// with the wake: a LATER snapshot that starts with the wake (fuzzy, lead-in or prefix family included)
+/// recovers and wakes, because tiny.en's first fragment is often junk and the rolling partial window
+/// slides an earlier non-wake start out. Ambient speech before the wake phrase never wakes and never
+/// appears in <see cref="Caption"/>, actions, or results. <see cref="CancelAndRestart"/> is returned
+/// after <see cref="HandsFreeOptions.ResetGrace"/> of silence from the last voice frame or partial
+/// change. With no voice or text at all, passive listening stays <see cref="HandsFreeActionKind.None"/>
+/// indefinitely.
 /// </para>
 /// <para>
 /// <b>Partial snapshots.</b> <see cref="OnPartial"/> takes the current recognition snapshot: the
 /// stable finalized prefix and the tentative hypothesis. They are combined as
 /// <c>normalize(stable + " " + tentative)</c>. While awake, the wake prefix is stripped when it is
 /// still present; otherwise the snapshot is treated as post-wake text, so callers may pass either
-/// the full utterance or only the continuation after the wake was committed.
+/// the full utterance or only the continuation after the wake was committed. A prefix-family spelling
+/// is only stripped from an awake snapshot when the session woke through a prefix-family variant or
+/// the same variant, so command text such as "reverse camera" survives an exact "rev" wake.
+/// </para>
+/// <para>
+/// <b>Repeated wakes and retry boundaries.</b> Repeated wake words after a match ("rev rev open",
+/// "Reverend Reverend open") are stripped. Inside command text a later standalone wake token is a retry
+/// boundary: only the text after the LAST one is the command ("rev play spotify rev play spotify" ->
+/// "play spotify", "rev spotify rev play spotify" -> "play spotify"), and a trailing wake word with no
+/// text after it is trimmed. Retry boundaries are exact wake spellings or the session's matched variant,
+/// not fuzzy near-homophones, so "rev open red dead redemption" keeps "red"; a leading fuzzy repeat
+/// directly after the wake ("rev reff open") is still stripped. The same rules apply to live captions,
+/// strict final extraction and awake-session final salvage.
 /// </para>
 /// <para>
 /// <b>Final transcript salvage.</b> <see cref="ExtractFinal(string?)"/> requires the final
-/// transcript to start with the wake phrase. <see cref="ExtractFinal(string?, string?)"/> is for a
-/// session that already woke from live partials: when the final transcript does not repeat the
-/// wake (or is empty), the command is taken from the post-wake final transcript, or from the last
-/// awake caption when the transcript yields nothing. A session that never woke is cancelled, never
-/// finished, so ambient pre-wake speech cannot become a command.
+/// transcript to start with the wake phrase (fuzzy, lead-in and prefix-family rules included, with
+/// repeated wake words and retry boundaries stripped). <see cref="ExtractFinal(string?, string?)"/> is for
+/// a session that already woke from live partials: when the final transcript does not repeat the wake (or
+/// is empty), the command is taken from the post-wake final transcript, dropping anything through the LAST
+/// embedded wake phrase so ambient pre-wake speech never becomes command text, or from the last awake
+/// caption when the transcript yields nothing. A session that never woke is cancelled, never finished, so
+/// ambient pre-wake speech cannot become a command.
 /// </para>
 /// <para>
 /// <b>Voice activity.</b> A level frame is voice when <c>rmsDb &gt;= VoiceRmsDb</c> or
@@ -186,6 +206,7 @@ public sealed class HandsFreePolicy
     private readonly string _wakeSqueezed;
     private readonly int _wakeFuzzyTolerance;
     private readonly int _wakeFirstWordLength;
+    private readonly int _wakePrefixFamilyMaxLength;
     private readonly HashSet<string> _leadIns;
     private readonly string? _stop;
     private readonly TimeSpan _silenceGrace;
@@ -202,6 +223,10 @@ public sealed class HandsFreePolicy
     private string _caption = string.Empty;
     private string _lastCombined = string.Empty;
     private DateTimeOffset? _pendingCommandUntil;
+    // 0.45: the compact spelling that matched when this session woke ("rev", "reverend", "reff", ...), used to
+    // recognise the same variant at the start of later rolling partials and at retry boundaries. Never logged.
+    private string _wakeVariant = string.Empty;
+    private bool _wakeIsPrefixFamily;
 
     /// <summary>
     /// Creates a policy from <paramref name="options"/> and validates them.
@@ -239,6 +264,7 @@ public sealed class HandsFreePolicy
         _wakeCompact = wake.Replace(" ", string.Empty);
         _wakeSqueezed = HandsFreeWakeText.Squeeze(_wakeCompact);
         _wakeFuzzyTolerance = HandsFreeWakeText.FuzzyTolerance(_wakeCompact);
+        _wakePrefixFamilyMaxLength = HandsFreeWakeText.PrefixFamilyMaxLength(_wakeCompact);
         var firstSpace = wake.IndexOf(' ');
         _wakeFirstWordLength = firstSpace < 0 ? wake.Length : firstSpace;
         _leadIns = new HashSet<string>(StringComparer.Ordinal);
@@ -273,6 +299,19 @@ public sealed class HandsFreePolicy
     public bool LastWakeMatchedLeadIn { get; private set; }
 
     /// <summary>
+    /// True when the most recent live wake match was a short-wake prefix-family variant ("Reverend" for "rev").
+    /// Metadata only; cleared by <see cref="Reset"/>.
+    /// </summary>
+    public bool LastWakeMatchedPrefixFamily { get; private set; }
+
+    /// <summary>
+    /// True while a passive attempt has seen a snapshot that did not start with the wake phrase. The latch
+    /// only blocks non-wake snapshots: a later snapshot that starts with the wake (fuzzy, lead-in or prefix
+    /// family) still recovers and wakes. Cleared by <see cref="Reset"/> and on wake. Metadata only.
+    /// </summary>
+    public bool HasMismatch => _mismatch;
+
+    /// <summary>
     /// Normalized post-wake command text currently being heard (everything from the stop phrase
     /// onward removed). Empty when passive, after finish/cancel, or before any command text.
     /// </summary>
@@ -302,12 +341,20 @@ public sealed class HandsFreePolicy
 
         if (_state == PolicyState.Passive)
         {
-            if (combined.Length == 0 || _mismatch)
+            if (combined.Length == 0)
                 return EvaluatePassiveTimeout(nowUtc);
 
-            var wake = MatchWake(SplitWords(combined), 0);
+            var words = SplitWords(combined);
+            var wake = MatchWake(words, 0);
             if (wake.Match == WakeMatch.Full)
             {
+                // 0.45 recovery: a snapshot that STARTS with the wake may wake even when an earlier partial of
+                // this attempt latched a mismatch. tiny.en often emits a useless first fragment, and with the
+                // 3 s rolling partial window an earlier non-wake start slides out; this is what lets a repeated
+                // "rev" (or a late clean snapshot) recover instead of waiting for the base final. Ambient text
+                // before the wake never wakes: only the start of the CURRENT snapshot is matched, and ambient
+                // prefixes stay out of the caption/command.
+                _mismatch = false;
                 _state = PolicyState.Awake;
                 _awakeStartedAt = nowUtc;
                 _lastActivity = nowUtc;
@@ -315,13 +362,21 @@ public sealed class HandsFreePolicy
                 _pendingCommandUntil = null;
                 LastWakeMatchedFuzzy = wake.Fuzzy;
                 LastWakeMatchedLeadIn = wake.LeadIn;
+                LastWakeMatchedPrefixFamily = wake.PrefixFamily;
+                _wakeIsPrefixFamily = wake.PrefixFamily;
+                _wakeVariant = MatchedWakeCompact(words, wake.AfterWord);
                 return UpdateAwakeText(combined, nowUtc);
             }
+
+            if (_mismatch)
+                return EvaluatePassiveTimeout(nowUtc);
 
             if (wake.Match == WakeMatch.Prefix)
                 return EvaluatePassiveTimeout(nowUtc);
 
-            // Speech that is neither the wake phrase nor a prefix of it: this attempt cannot wake.
+            // Speech that is neither the wake phrase nor a prefix of it: this attempt cannot wake yet; it is
+            // latched (so text that starts with ambient speech never wakes) but a later snapshot that starts
+            // with the wake can still recover, and the reset timer keeps running.
             _mismatch = true;
             return EvaluatePassiveTimeout(nowUtc);
         }
@@ -389,10 +444,18 @@ public sealed class HandsFreePolicy
     /// Same as <see cref="ExtractFinal(string?)"/>, also reporting privacy-safe match metadata: whether
     /// the start-of-transcript wake match needed fuzzy tolerance and/or skipped an attention lead-in.
     /// </summary>
-    public HandsFreeCommandResult ExtractFinal(string? transcript, out bool fuzzy, out bool leadIn)
+    public HandsFreeCommandResult ExtractFinal(string? transcript, out bool fuzzy, out bool leadIn) =>
+        ExtractFinal(transcript, out fuzzy, out leadIn, out _);
+
+    /// <summary>
+    /// Same as <see cref="ExtractFinal(string?, out bool, out bool)"/>, also reporting whether the wake matched
+    /// through the short-wake prefix family (for example "Reverend" for "rev"). Metadata only.
+    /// </summary>
+    public HandsFreeCommandResult ExtractFinal(string? transcript, out bool fuzzy, out bool leadIn, out bool prefixFamily)
     {
         fuzzy = false;
         leadIn = false;
+        prefixFamily = false;
         var text = VoiceCommandText.Normalize(transcript);
         var words = SplitWords(text);
         if (words.Length == 0) return new HandsFreeCommandResult(false, string.Empty, NoWakeReason);
@@ -403,7 +466,13 @@ public sealed class HandsFreePolicy
 
         fuzzy = match.Fuzzy;
         leadIn = match.LeadIn;
-        return BuildFinalResult(CutToCommand(JoinWords(words, match.AfterWord)));
+        prefixFamily = match.PrefixFamily;
+        // Repeated leading wake words and retry boundaries ("rev play spotify rev play spotify") are stripped
+        // here too; the reset base-final check goes through this same method.
+        var familyWake = match.PrefixFamily || _wakeIsPrefixFamily;
+        var variant = match.PrefixFamily ? MatchedWakeCompact(words, match.AfterWord) : _wakeVariant;
+        var command = NormalizePostWakeCommand(words, match.AfterWord, familyWake, variant, out _);
+        return BuildFinalResult(command);
     }
 
     /// <summary>
@@ -437,15 +506,19 @@ public sealed class HandsFreePolicy
         string command;
         if (match.Match == WakeMatch.Full)
         {
-            command = CutToCommand(JoinWords(words, match.AfterWord));
+            var familyWake = match.PrefixFamily || _wakeIsPrefixFamily;
+            var variant = match.PrefixFamily ? MatchedWakeCompact(words, match.AfterWord) : _wakeVariant;
+            command = NormalizePostWakeCommand(words, match.AfterWord, familyWake, variant, out _);
         }
         else
         {
-            // The live partials woke this session, but Hex's final transcript did not repeat the
-            // wake phrase. If the full-clip transcript contains a later wake phrase, drop everything
-            // through it so ambient pre-wake speech never becomes command text.
-            var embeddedAfterWord = FindEmbeddedWakeAfterWord(words);
-            command = CutToCommand(embeddedAfterWord >= 0 ? JoinWords(words, embeddedAfterWord) : text);
+            // The live partials woke this session, but the final transcript did not repeat the wake phrase.
+            // If the full-clip transcript contains a later wake phrase, drop everything through the LAST one
+            // (a repeated wake / retry boundary) so ambient pre-wake speech never becomes command text.
+            var embeddedAfterWord = FindEmbeddedWakeAfterWord(words, _wakeIsPrefixFamily, _wakeVariant);
+            command = embeddedAfterWord >= 0
+                ? NormalizePostWakeCommand(words, embeddedAfterWord, _wakeIsPrefixFamily, _wakeVariant, out _)
+                : NormalizePostWakeCommand(words, 0, false, _wakeVariant, out _);
         }
 
         if (command.Length == 0)
@@ -474,8 +547,11 @@ public sealed class HandsFreePolicy
         _caption = string.Empty;
         _lastCombined = string.Empty;
         _pendingCommandUntil = firstCommandGrace > TimeSpan.Zero ? nowUtc + firstCommandGrace : null;
+        _wakeVariant = string.Empty;
+        _wakeIsPrefixFamily = false;
         LastWakeMatchedFuzzy = false;
         LastWakeMatchedLeadIn = false;
+        LastWakeMatchedPrefixFamily = false;
     }
 
     private static HandsFreeCommandResult BuildFinalResult(string command) =>
@@ -498,8 +574,11 @@ public sealed class HandsFreePolicy
         _caption = string.Empty;
         _lastCombined = string.Empty;
         _pendingCommandUntil = null;
+        _wakeVariant = string.Empty;
+        _wakeIsPrefixFamily = false;
         LastWakeMatchedFuzzy = false;
         LastWakeMatchedLeadIn = false;
+        LastWakeMatchedPrefixFamily = false;
     }
 
     private static HandsFreeAction NoAction() => new(HandsFreeActionKind.None);
@@ -515,7 +594,7 @@ public sealed class HandsFreePolicy
     }
 
     /// <summary>Result of matching the wake phrase at a word boundary: where it ends and how it matched.</summary>
-    private readonly record struct WakeCandidate(WakeMatch Match, int AfterWord, bool Fuzzy, bool LeadIn);
+    private readonly record struct WakeCandidate(WakeMatch Match, int AfterWord, bool Fuzzy, bool LeadIn, bool PrefixFamily = false);
 
     private static string[] SplitWords(string normalized) =>
         normalized.Length == 0 ? Array.Empty<string>() : normalized.Split(' ');
@@ -622,23 +701,50 @@ public sealed class HandsFreePolicy
             }
         }
 
+        // 4) 0.45 short-wake prefix family: tiny.en frequently completes a short wake to a longer word that
+        //    starts with the full wake ("Reverend", "Revrent", "review" for "rev"). Only a single-word wake of
+        //    three or four letters gets this, only a single candidate word, and only up to five extra letters
+        //    ("reverend"/"revrent" match; "revelation"/"revolution" do not). The word boundary is still
+        //    required: "reverend open notepad" wakes, "revopen" stays unmatched.
+        if (_wakePrefixFamilyMaxLength > 0)
+        {
+            var firstWord = HandsFreeWakeText.Squeeze(words[startWord]);
+            if (firstWord.Length > _wakeSqueezed.Length
+                && firstWord.Length <= _wakePrefixFamilyMaxLength
+                && firstWord.StartsWith(_wakeSqueezed, StringComparison.Ordinal))
+            {
+                return new WakeCandidate(WakeMatch.Full, startWord + 1, true, false, true);
+            }
+        }
+
         return new WakeCandidate(WakeMatch.None, 0, false, false);
     }
 
     /// <summary>
     /// Finds a wake phrase after the start of the utterance (at any later word boundary) and returns the
-    /// word index just past it, or -1. Used to drop ambient pre-wake text from an awake session's final
-    /// transcript. Applies the same fuzzy and lead-in rules as a start-of-utterance match.
+    /// word index just past the LAST one, or -1. Used to drop ambient pre-wake text from an awake session's
+    /// final transcript (and to skip over a repeated wake attempt). Applies the same fuzzy and lead-in rules
+    /// as a start-of-utterance match; a prefix-family variant only counts when this session woke through
+    /// that variant, so "reverse camera" is not mistaken for the wake "rev".
     /// </summary>
-    private int FindEmbeddedWakeAfterWord(string[] words)
+    private int FindEmbeddedWakeAfterWord(string[] words, bool familyWake, string variant)
     {
+        var found = -1;
         for (var start = 1; start < words.Length; start++)
         {
             var match = MatchWake(words, start);
-            if (match.Match == WakeMatch.Full) return match.AfterWord;
+            if (match.Match != WakeMatch.Full) continue;
+            if (match.PrefixFamily)
+            {
+                var matched = MatchedWakeCompact(words, match.AfterWord);
+                var allowed = familyWake
+                    || (variant.Length > 0 && string.Equals(matched, variant, StringComparison.Ordinal));
+                if (!allowed) continue;
+            }
+            found = match.AfterWord; // keep the LAST occurrence: a later wake marks a retry boundary
         }
 
-        return -1;
+        return found;
     }
 
     private string CutToCommand(string normalizedPostWake)
@@ -715,15 +821,19 @@ public sealed class HandsFreePolicy
     {
         var words = SplitWords(combined);
         var wake = words.Length == 0 ? default : MatchWake(words, 0);
-        var postWake = wake.Match == WakeMatch.Full ? JoinWords(words, wake.AfterWord) : combined;
-        var stopIndex = FindStopIndex(postWake);
-        if (stopIndex >= 0)
+        var usableStartWake = wake.Match == WakeMatch.Full && IsUsableAwakeStartWake(words, wake);
+        // While awake the wake prefix is stripped only when the snapshot still starts with it; repeated
+        // leading wake words and later retry boundaries are stripped from the command text, and the stop
+        // phrase is cut. A rolling snapshot like "rev play spotify rev play spotify" therefore yields
+        // "play spotify" as the live caption/command too.
+        var command = NormalizePostWakeCommand(words, usableStartWake ? wake.AfterWord : 0, _wakeIsPrefixFamily, _wakeVariant, out var stopped);
+        if (stopped)
         {
-            _caption = postWake.Substring(0, stopIndex).Trim();
+            _caption = command;
             return Finish(StopPhraseReason);
         }
 
-        _caption = postWake;
+        _caption = command;
         if (_caption.Length > 0) _pendingCommandUntil = null;
 
         var timeout = EvaluateAwakeTimeout(nowUtc);
@@ -731,6 +841,120 @@ public sealed class HandsFreePolicy
 
         return new HandsFreeAction(HandsFreeActionKind.None, string.Empty, null, _caption);
     }
+
+    private bool IsUsableAwakeStartWake(string[] words, WakeCandidate match)
+    {
+        if (match.Match != WakeMatch.Full) return false;
+        if (!match.PrefixFamily) return true;
+        if (_wakeIsPrefixFamily) return true;
+        return _wakeVariant.Length > 0
+            && string.Equals(MatchedWakeCompact(words, match.AfterWord), _wakeVariant, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The compact spelling of the wake span ending at <paramref name="afterWord"/>: words are taken backwards
+    /// until they cover the configured wake length. Used only for equality checks against the configured wake
+    /// and the session's wake variant; it is never written to a log.
+    /// </summary>
+    private string MatchedWakeCompact(string[] words, int afterWord)
+    {
+        var builder = new StringBuilder();
+        for (var i = afterWord - 1; i >= 0 && builder.Length < _wakeCompact.Length; i--)
+            builder.Insert(0, words[i]);
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// Skips repeated wake words immediately after a matched wake ("rev rev open", "Reverend Reverend open").
+    /// Exact, fuzzy and lead-in-shaped repeats strip; a prefix-family repeat ("reverse" for "rev") only strips
+    /// when the session's own wake was a prefix-family variant, so an exact "rev" wake followed by a command
+    /// that starts with "reverse" keeps that word.
+    /// </summary>
+    private int SkipLeadingRepeatWakes(string[] words, int afterWord, bool familyWake, string variant)
+    {
+        while (afterWord < words.Length)
+        {
+            var match = MatchWake(words, afterWord);
+            if (match.Match != WakeMatch.Full) break;
+            if (match.PrefixFamily)
+            {
+                var matched = MatchedWakeCompact(words, match.AfterWord);
+                var allowed = familyWake
+                    || (variant.Length > 0 && string.Equals(matched, variant, StringComparison.Ordinal));
+                if (!allowed) break;
+            }
+            afterWord = match.AfterWord;
+        }
+
+        return afterWord;
+    }
+
+    /// <summary>
+    /// Finds the word index just past the LAST later standalone wake token inside command text: the user
+    /// repeated the wake after an attempt ("rev play spotify rev play spotify"), so only text after the last
+    /// retry boundary is the command. Only an exact wake spelling (or the session's own matched variant) cuts
+    /// here - a fuzzy near-homophone inside a command ("rev open red dead redemption") is left alone, and a
+    /// trailing wake token with no text after it is not treated as a boundary.
+    /// </summary>
+    private int FindLastRetryBoundary(string[] words, string variant)
+    {
+        var found = -1;
+        for (var start = 1; start < words.Length; start++)
+        {
+            var match = MatchWake(words, start);
+            if (match.Match != WakeMatch.Full || match.AfterWord >= words.Length) continue;
+            var matched = MatchedWakeCompact(words, match.AfterWord);
+            var allowed = string.Equals(matched, _wakeCompact, StringComparison.Ordinal)
+                || (variant.Length > 0 && string.Equals(matched, variant, StringComparison.Ordinal));
+            if (!allowed) continue;
+            if (match.AfterWord > found) found = match.AfterWord;
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Builds the normalized post-wake command from <paramref name="words"/> starting at
+    /// <paramref name="afterWord"/>: strips repeated leading wake words, cuts at the first stop phrase, and
+    /// drops everything through the last later wake occurrence (retry boundary). Returns empty when there is
+    /// no command; <paramref name="stoppedAtStopPhrase"/> reports whether a stop phrase cut the text.
+    /// </summary>
+    private string NormalizePostWakeCommand(string[] words, int afterWord, bool familyWake, string variant, out bool stoppedAtStopPhrase)
+    {
+        stoppedAtStopPhrase = false;
+        afterWord = SkipLeadingRepeatWakes(words, afterWord, familyWake, variant);
+        var text = JoinWords(words, afterWord);
+        var stopIndex = FindStopIndex(text);
+        if (stopIndex >= 0)
+        {
+            stoppedAtStopPhrase = true;
+            text = text.Substring(0, stopIndex).Trim();
+        }
+        if (text.Length == 0) return string.Empty;
+
+        var commandWords = SplitWords(text);
+        var retryAfter = FindLastRetryBoundary(commandWords, variant);
+        if (retryAfter > 0)
+        {
+            commandWords = SplitWords(JoinWords(commandWords, retryAfter));
+            var againAfter = SkipLeadingRepeatWakes(commandWords, 0, familyWake, variant);
+            text = CutToCommand(JoinWords(commandWords, againAfter));
+        }
+
+        // A trailing wake word with no text after it ("rev play spotify rev") is a retry cue, not command text.
+        // Only an exact wake spelling or the session's own matched variant is trimmed.
+        var trailingWords = SplitWords(text);
+        var kept = trailingWords.Length;
+        while (kept > 0 && IsWakeWordSpelling(trailingWords[kept - 1], variant)) kept--;
+        if (kept != trailingWords.Length)
+            text = kept == 0 ? string.Empty : string.Join(" ", trailingWords, 0, kept);
+
+        return text.Trim();
+    }
+
+    private bool IsWakeWordSpelling(string word, string variant) =>
+        string.Equals(word, _wakeCompact, StringComparison.Ordinal)
+        || (variant.Length > 0 && string.Equals(word, variant, StringComparison.Ordinal));
 }
 
 /// <summary>
@@ -746,6 +970,13 @@ internal static class HandsFreeWakeText
     /// <summary>True when <paramref name="wake"/> starts with <paramref name="leadIn"/> as a whole word.</summary>
     public static bool WakeStartsWithLeadIn(string wake, string leadIn) =>
         wake == leadIn || wake.StartsWith(leadIn + " ", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Maximum squeezed length of a prefix-family spelling for a short single-word wake (3-4 letters): the
+    /// whole wake plus up to five extra letters ("rev" -> reverend/revrent/review). Zero disables it.
+    /// </summary>
+    public static int PrefixFamilyMaxLength(string wakeCompact) =>
+        wakeCompact.Length is 3 or 4 ? wakeCompact.Length + 5 : 0;
 
     /// <summary>True when <paramref name="word"/> is a proper prefix of an attention lead-in ("h", "he", "hel", "o", "u").</summary>
     public static bool IsLeadInPrefix(string word)

@@ -91,6 +91,27 @@ public class LocalSpeechWhisperTests : IDisposable
     }
 
     [Fact]
+    public async Task WarmAsync_LoadsTinyWithoutTranscribing_AndDoesNotLoadBase()
+    {
+        using var runtime = new LocalSpeechRuntime();
+        Assert.False(runtime.IsModelLoaded(SpeechModelKind.TinyEnglish));
+        Assert.False(runtime.IsModelLoaded(SpeechModelKind.BaseEnglish));
+
+        await runtime.WarmAsync(SpeechModelKind.TinyEnglish);
+
+        Assert.True(runtime.IsModelLoaded(SpeechModelKind.TinyEnglish));
+        Assert.False(runtime.IsModelLoaded(SpeechModelKind.BaseEnglish));
+        var log = File.ReadAllText(AppPaths.ActivityLogPath);
+        Assert.Contains("SPEECH_MODEL_LOADED model=tiny.en", log);
+        Assert.DoesNotContain("SPEECH_MODEL_LOADED model=base.en", log);
+
+        // A pre-warmed model still transcribes exactly as before.
+        var prepared = SpeechAudioMath.PrepareForWhisper(LoadWavMono16k(OpenNotepadFixture));
+        var warm = await runtime.TranscribeAsync(SpeechModelKind.TinyEnglish, prepared);
+        Assert.Contains("notepad", warm, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task TranscribeAsync_EmptySamples_ReturnsEmpty_WithoutLoadingAModel()
     {
         using var runtime = new LocalSpeechRuntime();

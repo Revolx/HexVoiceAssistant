@@ -17,20 +17,32 @@ public sealed record LocalSpeechOptions
     /// <summary>Whisper CPU threads; 0 chooses half the logical processors, clamped to 2..8.</summary>
     public int Threads { get; init; }
 
-    /// <summary>Minimum time between starts of tiny-model partial transcriptions.</summary>
-    public int PartialIntervalMilliseconds { get; init; } = 650;
+    /// <summary>
+    /// Minimum time between starts of tiny-model partial transcriptions. 0.45: 650 -> 200 ms so a new
+    /// partial snapshot is always ready as soon as the previous tiny inference finishes (inference is
+    /// serialized; a slow inference simply becomes the cadence).
+    /// </summary>
+    public int PartialIntervalMilliseconds { get; init; } = 200;
 
-    /// <summary>Maximum tail of the utterance sent to the tiny model for one partial (keeps partials timely).</summary>
-    public int PartialWindowSeconds { get; init; } = 12;
+    /// <summary>
+    /// Maximum tail of the utterance sent to the tiny model for one partial. 0.45: 12 s -> 3 s: keeps the
+    /// window near the live speech edge, lets old words (including an earlier non-wake start) slide out
+    /// quickly, and avoids re-decoding a long clip for every partial.
+    /// </summary>
+    public int PartialWindowSeconds { get; init; } = 3;
 
-    /// <summary>Wait for at least this much utterance audio (including pre-roll) before the first partial.</summary>
-    public int PartialMinimumMilliseconds { get; init; } = 450;
+    /// <summary>Wait for at least this much utterance audio (including pre-roll) before the first partial. 0.45: 450 -> 250 ms.</summary>
+    public int PartialMinimumMilliseconds { get; init; } = 250;
 
     /// <summary>Zero padding appended to a partial so Whisper finishes the last word.</summary>
     public int PartialTrailingPadMilliseconds { get; init; } = 200;
 
-    /// <summary>Keep refreshing partials for this long after the last voice frame (covers short pauses).</summary>
-    public int PartialTailMilliseconds { get; init; } = 1500;
+    /// <summary>
+    /// Keep refreshing partials for this long after the last voice frame (covers short pauses). 0.45:
+    /// 1500 -> 600 ms so a finished utterance reaches its base-final check sooner and late partials do not
+    /// compete with the final transcription.
+    /// </summary>
+    public int PartialTailMilliseconds { get; init; } = 600;
 
     /// <summary>Maximum hands-free utterance audio kept for coding and the final base.en transcript.</summary>
     public int MaxUtteranceSeconds { get; init; } = 30;

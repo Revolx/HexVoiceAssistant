@@ -68,6 +68,27 @@ public sealed class LocalSpeechRuntime : IDisposable
         }
     }
 
+    /// <summary>
+    /// Loads <paramref name="model"/> without transcribing, so the first real partial/final does not pay the
+    /// extraction + WhisperFactory load cost. Safe to call repeatedly (already-loaded models return at once);
+    /// serialized with transcription through the same inference gate. Metadata only in the activity log.
+    /// </summary>
+    public async Task WarmAsync(SpeechModelKind model, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _inferenceGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            await GetOrLoadModelAsync(model, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _inferenceGate.Release();
+        }
+    }
+
     /// <summary>Collapses whitespace/newlines from Whisper segments to single spaces and trims the result.</summary>
     public static string NormalizeTranscript(string? text)
     {

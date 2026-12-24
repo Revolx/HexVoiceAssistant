@@ -12,10 +12,12 @@ internal sealed class HandsFreeRunner
     private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan CaptionThrottle = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan PartialWatchdog = TimeSpan.FromSeconds(6);
-    // Cold start: the first tiny-model partial can be delayed by model load (~0.9-1.4 s) while a short wake
-    // word is already over. 2.5 s of silence after the last voice/partial keeps the first wake attempt alive
-    // long enough for that partial to arrive; ordinary resets still feel prompt.
-    private static readonly TimeSpan ResetGrace = TimeSpan.FromMilliseconds(2500);
+    // 0.45: faster partials (200 ms interval / 3 s window / 250 ms voiced minimum / 600 ms tail), tiny
+    // pre-warm and mismatch recovery replace the old need to wait out a long cold-start grace. The passive
+    // reset grace is back down to 1.5 s so a failed attempt reaches its base-final check (and the next clean
+    // attempt) quickly; a first partial still arrives well inside this window, and the base final is the
+    // backstop if it does not.
+    private static readonly TimeSpan ResetGrace = TimeSpan.FromMilliseconds(1500);
     private static readonly TimeSpan MaxUtterance = TimeSpan.FromSeconds(30);
     // After a wake-only base final we start the next session already awake; give the user this long to begin
     // the command before the ordinary silence grace can close the session again.
@@ -188,6 +190,8 @@ internal sealed class HandsFreeRunner
 
     private async Task RunSessionAsync(IHexDictationSession session, HandsFreePolicy policy, CancellationToken token)
     {
+        var sessionStartedAt = DateTimeOffset.UtcNow;
+        var firstPartialAt = DateTimeOffset.MinValue;
         var wasAwake = false;
         var voiceSeen = false;
         var lastVoiceAt = DateTimeOffset.MinValue;
@@ -247,10 +251,11 @@ internal sealed class HandsFreeRunner
 
             if (token.IsCancellationRequested) return true;
 
-            var final = policy.ExtractFinal(transcript, out var fuzzy, out var leadIn);
+            var final = policy.ExtractFinal(transcript, out var fuzzy, out var leadIn, out var family);
             if (final.HasWake)
             {
-                AppLog.Info("WAKE_MATCH: source=base-final; fuzzy=" + (fuzzy ? "yes" : "no") + "; leadin=" + (leadIn ? "yes" : "no"));
+                AppLog.Info("WAKE_MATCH: source=base-final; fuzzy=" + (fuzzy ? "yes" : "no") + "; leadin=" + (leadIn ? "yes" : "no")
+                    + "; family=" + (family ? "yes" : "no"));
                 ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.WakeHeard);
                 if (final.Command.Length == 0)
                 {
@@ -397,20 +402,35 @@ internal sealed class HandsFreeRunner
                         if (!string.Equals(snapshot, lastPartialSnapshot, StringComparison.Ordinal))
                         {
                             lastPartialSnapshot = snapshot;
-                            if (VoiceCommandText.Normalize(snapshot).Length > 0)
+                            var normalizedLength = VoiceCommandText.Normalize(snapshot).Length;
+                            if (normalizedLength > 0)
                             {
                                 lastPartialProgressAt = now;
                                 lastHeardSnapshot = snapshot;
+                                if (firstPartialAt == DateTimeOffset.MinValue)
+                                {
+                                    firstPartialAt = now;
+                                    // 0.45 timing metadata: how long after this listening session started the
+                                    // first non-empty partial arrived. Length only - never transcript text.
+                                    AppLog.Info("HANDSFREE_FIRST_PARTIAL: afterMs=" + (long)(now - sessionStartedAt).TotalMilliseconds
+                                        + "; chars=" + normalizedLength);
+                                }
                             }
                         }
                         var awakeBeforePartial = policy.IsAwake;
+                        var mismatchBeforePartial = policy.HasMismatch;
                         var partialAction = policy.OnPartial(stable, tentative, now);
                         // A wake just matched on this snapshot. Finish counts too: "wake phrase + stop phrase" in
                         // one snapshot never reports IsAwake because the policy has already moved to Finished.
                         if (!awakeBeforePartial && (policy.IsAwake || partialAction.Kind == HandsFreeActionKind.Finish))
                         {
                             AppLog.Info("WAKE_MATCH: source=partial; fuzzy=" + (policy.LastWakeMatchedFuzzy ? "yes" : "no")
-                                + "; leadin=" + (policy.LastWakeMatchedLeadIn ? "yes" : "no"));
+                                + "; leadin=" + (policy.LastWakeMatchedLeadIn ? "yes" : "no")
+                                + "; family=" + (policy.LastWakeMatchedPrefixFamily ? "yes" : "no")
+                                + "; recovered=" + (mismatchBeforePartial ? "yes" : "no")
+                                + "; wakeAfterFirstPartialMs=" + (firstPartialAt == DateTimeOffset.MinValue
+                                    ? -1
+                                    : (long)(now - firstPartialAt).TotalMilliseconds));
                             ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.WakeHeard);
                         }
                         if (await HandleActionAsync(partialAction, fromPartial: true).ConfigureAwait(false)) return;
