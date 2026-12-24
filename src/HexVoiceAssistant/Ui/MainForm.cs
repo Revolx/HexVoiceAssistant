@@ -654,6 +654,8 @@ internal sealed partial class MainForm : Form
         brandSub.Location = new Point(73, 41);
         _sidebar.Controls.Add(brand);
         _sidebar.Controls.Add(brandSub);
+        // 0.45: the Pro pill sits right of the "Hex" wordmark; it stays hidden until Pro is unlocked (see MainForm.Pro.cs).
+        AddSidebarProBadge(brand);
 
         var navFlow = new FlowLayoutPanel
         {
