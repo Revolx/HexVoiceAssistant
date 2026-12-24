@@ -2430,6 +2430,8 @@ internal sealed partial class MainForm : Form
         // ----- listening & overlays (moved from Hands-free in 0.32): microphone incl. hear-yourself, silence grace,
         // floating bubble. They live here regardless of whether hands-free mode is on. -----
         page.Controls.Add(AddSettingsSection(page, "listening", "LISTENING"));
+        // 0.46 Speech engine choice (Bundled local default vs Hex installed) before the Microphone card.
+        page.Controls.Add(BuildSpeechEngineCard());
         page.Controls.Add(BuildMicrophoneCard());
         page.Controls.Add(BuildSilenceGraceCard());
         page.Controls.Add(BuildFloatingBubbleCard());

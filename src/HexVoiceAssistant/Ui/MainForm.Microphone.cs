@@ -37,6 +37,112 @@ internal sealed partial class MainForm
     private List<string> _micDevices = new();
     private CancellationTokenSource? _micTestCts;
 
+    // ---- 0.46 Speech engine choice (Settings -> LISTENING) --------------------------------------------------
+    private const string SpeechEngineLocalLabel = "Bundled local (default)";
+    private const string SpeechEngineHexLabel = "Hex (installed)";
+    private readonly ModernComboBox _speechEngineCombo = new() { Name = "SpeechEngineCombo", AccessibleName = "Speech engine" };
+    private Label? _speechEngineStatus;
+    private bool _speechEngineUiBuilt;
+    private bool _speechEngineUiSyncing;
+
+    /// <summary>
+    /// 0.46 Settings -> LISTENING: choose the bundled local speech stack (default) or the installed Hex app's
+    /// local dictation / local API. Saved immediately to AppSettings.SpeechEngine ("local"/"hex"); SpeechEnginePolicy
+    /// reads the saved preference once per app run, so the choice applies after restarting Hex Voice Assistant.
+    /// Environment/test overrides (HEXVOICE_E2E_SPEECH_ENGINE, HEXVOICE_HEX_PATH) still win at startup.
+    /// </summary>
+    private CardPanel BuildSpeechEngineCard()
+    {
+        var card = new CardPanel { Height = 246, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16), AccessibleName = "Speech engine" };
+        var layout = NewCardLayout(card);
+        AddCardTitle(layout, "Speech engine", "Choose which engine turns your voice into text. The choice is saved for this Windows user and applies after you restart Hex Voice Assistant.");
+
+        _speechEngineCombo.Items.Clear();
+        _speechEngineCombo.Items.Add(SpeechEngineLocalLabel);
+        _speechEngineCombo.Items.Add(SpeechEngineHexLabel);
+        _speechEngineCombo.SelectedIndexChanged += OnSpeechEngineChanged;
+        AddAutoRow(layout, MakeSoundComboRow(
+            "Speech engine",
+            "Bundled local (default) records and transcribes on this PC with the bundled Whisper models. Hex (installed) uses the installed Hex app's local dictation and local API for capture and transcription.",
+            _speechEngineCombo));
+
+        _speechEngineStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _speechEngineStatus.AutoSize = false;
+        _speechEngineStatus.Dock = DockStyle.Fill;
+        _speechEngineStatus.Height = 46;
+        _speechEngineStatus.Margin = new Padding(0, 0, 0, 0);
+        _speechEngineStatus.UseMnemonic = false;
+        AddAutoRow(layout, _speechEngineStatus);
+
+        _speechEngineUiBuilt = true;
+        RefreshSpeechEngineSettingsUi();
+        return card;
+    }
+
+    /// <summary>Syncs the Speech engine combo/status with the saved preference and whether Hex is installed.</summary>
+    private void RefreshSpeechEngineSettingsUi()
+    {
+        if (!_speechEngineUiBuilt || IsDisposed || _speechEngineCombo is null || _speechEngineStatus is null) return;
+        var previous = _speechEngineUiSyncing;
+        _speechEngineUiSyncing = true;
+        try
+        {
+            var preference = SpeechEnginePolicy.NormalizePreference(_settings.SpeechEngine);
+            var label = preference == SpeechEnginePolicy.HexValue ? SpeechEngineHexLabel : SpeechEngineLocalLabel;
+            var index = _speechEngineCombo.IndexOfLabel(label);
+            if (index >= 0 && _speechEngineCombo.SelectedIndex != index) _speechEngineCombo.SelectedIndex = index;
+            var hexInstalled = SpeechEnginePolicy.HexInstalled();
+            _speechEngineCombo.Enabled = !_shutdownStarted && !_maintenanceBusy;
+            _speechEngineCombo.AccessibleDescription = "Choose the speech engine. Bundled local uses the bundled Whisper models on this PC; Hex (installed) uses the installed Hex app's local dictation and local API. Changes apply after restarting Hex Voice Assistant.";
+            string status;
+            string tag;
+            if (preference == SpeechEnginePolicy.HexValue && !hexInstalled)
+            {
+                status = "Hex was not found on this PC, so the bundled local engine is used instead. Install Hex (hex.com in %APPDATA%\\hex\\bin or on PATH) and restart the app to use it.";
+                tag = "warning";
+            }
+            else if (preference == SpeechEnginePolicy.HexValue)
+            {
+                status = "Hex was found on this PC. Hex will capture and transcribe through the installed app's local dictation and local API the next time Hex Voice Assistant starts.";
+                tag = "muted";
+            }
+            else
+            {
+                status = "Bundled local is selected: capture and transcription run on this PC with the bundled Whisper models, with no Hex needed.";
+                tag = "muted";
+            }
+            if (!string.Equals(preference, SpeechEnginePolicy.StartupPreference, StringComparison.Ordinal))
+                status += " Restart Hex Voice Assistant to apply the new engine.";
+            if (SpeechEnginePolicy.HasEnvironmentOverride())
+                status += " (A test environment override is selecting the engine for this run.)";
+            _speechEngineStatus.Text = status;
+            _speechEngineStatus.Tag = tag;
+            _speechEngineStatus.ForeColor = tag == "warning" ? _palette.Warning : _palette.TextSecondary;
+        }
+        finally
+        {
+            _speechEngineUiSyncing = previous;
+        }
+    }
+
+    private void OnSpeechEngineChanged(object? sender, EventArgs e)
+    {
+        if (_speechEngineUiSyncing || !_speechEngineUiBuilt || _speechEngineCombo is null) return;
+        var label = _speechEngineCombo.SelectedItem as string;
+        var preference = string.Equals(label, SpeechEngineHexLabel, StringComparison.Ordinal)
+            ? SpeechEnginePolicy.HexValue
+            : SpeechEnginePolicy.LocalValue;
+        if (string.Equals(preference, SpeechEnginePolicy.NormalizePreference(_settings.SpeechEngine), StringComparison.Ordinal))
+        {
+            RefreshSpeechEngineSettingsUi();
+            return;
+        }
+        _settings.SpeechEngine = preference;
+        SaveSettings();
+        RefreshSpeechEngineSettingsUi();
+        AppLog.Info("SPEECH_ENGINE_SETTING: value=" + preference + "; hexInstalled=" + (SpeechEnginePolicy.HexInstalled() ? "true" : "false") + "; applies=restart");
+    }
+
     private CardPanel BuildMicrophoneCard()
     {
         var card = new CardPanel { Height = 330, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };

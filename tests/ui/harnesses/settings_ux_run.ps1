@@ -51,7 +51,7 @@ function Read-Json([string]$p) { if (-not (Test-Path -LiteralPath $p)) { return 
 
 # Clear every override that could leak between cases, then opt into quiet isolated UI mode.
 $allTestVars = @(
-    "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_SPEECH_ENGINE",
+    "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_SPEECH_ENGINE", "HEXVOICE_E2E_HEX_INSTALLED",
     "HEX_E2E_CLI_LOG", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE", "HEX_E2E_DEVICES",
     "HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT", "HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT", "HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO",
     "HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_TEST_DEVICE", "HEXVOICE_MIC_TEST_FAKE_SECONDS",
@@ -628,6 +628,101 @@ try {
         Check "tray gate: with Show tray notification popups OFF the same notice suppresses its balloon" ($null -ne $skipOff -and $null -ne $supp) (Read-Text $gate.Log)
         $p.Refresh()
         Check "tray gate: app stays running after suppressing the tray popup" (-not $p.HasExited)
+    }
+    finally { Stop-App $p }
+
+    # ================================================================= G) 0.46 speech engine choice: Bundled local (default) vs Hex (installed)
+    $eng = New-Case "speech-engine-local" (Base-Settings @{ MinimizeToTray=$false; SpeechMicrophoneDevice="mic-usb" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $p = $null
+    try {
+        $p = Start-App
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "speech engine: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            Start-Sleep -Milliseconds 600
+            Open-Settings $ui
+            $engCombo = Find-ComboBox $ui "Speech engine"
+            Check "speech engine: Settings has a 'Speech engine' combo" ($null -ne $engCombo)
+            $sel = Selected-Combo $ui "Speech engine"
+            Check "speech engine: default selection is Bundled local (default)" ($sel -eq "Bundled local (default)") ("selected=" + $sel)
+            $names = Get-NamesText $ui
+            Check "speech engine: helper explains Bundled local records/transcribes on this PC with the bundled Whisper models" ($names -like "*Bundled local (default) records and transcribes on this PC with the bundled Whisper models*") $names
+            Check "speech engine: helper explains Hex (installed) uses the installed Hex app's local dictation and local API" ($names -like "*Hex (installed) uses the installed Hex app's local dictation and local API for capture and transcription*") $names
+            Check "speech engine: copy says the choice applies after restarting Hex Voice Assistant" ($names -like "*applies after you restart Hex Voice Assistant*") $names
+            Check "speech engine: local status explains bundled local is selected with no Hex needed" ($names -like "*Bundled local is selected*with no Hex needed*") $names
+            $localMicNames = Wait-NamesText $ui "*The built-in local speech engine uses Studio USB Mic*" 15
+            Check "speech engine: local microphone card stays local" ($null -ne $localMicNames) ($localMicNames -replace "\|\|", " | ")
+            Check "speech engine: no restart-to-apply note before a change" ($names -notlike "*Restart Hex Voice Assistant to apply the new engine*") $names
+
+            Select-Combo $ui "Speech engine" "Hex (installed)"
+            $saved = Wait-Settings { param($s) $s.SpeechEngine -eq "hex" } 10
+            Check "speech engine: selecting Hex (installed) persists SpeechEngine=hex (the SpeechEngine settings key)" $saved ((Read-Json (Join-Path $eng.Data "app-settings.json")) | ConvertTo-Json -Compress)
+            $selHex = Selected-Combo $ui "Speech engine"
+            Check "speech engine: combo shows Hex (installed) after selection" ($selHex -eq "Hex (installed)") ("selected=" + $selHex)
+            $namesAfter = Wait-NamesText $ui "*Restart Hex Voice Assistant to apply the new engine.*" 8
+            $null = Wait-NamesText $ui "*The built-in local speech engine uses Studio USB Mic*" 10
+            $namesAfter = Get-NamesText $ui
+            Check "speech engine: changing the engine shows the restart-to-apply note" ($namesAfter -like "*Restart Hex Voice Assistant to apply the new engine.*") ($namesAfter -replace "\|\|", " | ")
+            Check "speech engine: Hex availability note appears after selecting Hex" ($namesAfter -like "*Hex was found on this PC*" -or $namesAfter -like "*Hex was not found on this PC*") $namesAfter
+            Check "speech engine: local-only microphone card still works after selecting Hex (change applies on restart)" ($namesAfter -like "*The built-in local speech engine uses Studio USB Mic*") $namesAfter
+            Check "speech engine: selection logged as metadata only (value=hex, applies=restart)" ((Read-Text $eng.Log) -like "*SPEECH_ENGINE_SETTING: value=hex*applies=restart*") (Read-Text $eng.Log)
+        }
+    }
+    finally { Stop-App $p }
+
+    # ================================================================= H) 0.46 Hex not installed -> clear note + graceful bundled-local fallback
+    $fallback = New-Case "speech-engine-hex-fallback" (Base-Settings @{ StartAssistantOnLaunch=$true; SpeechEngine="hex"; ActivationMode="PushToTalk" }) @{
+        HEXVOICE_E2E_HEX_INSTALLED = "0"
+        HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT = "what is 12 times 8"
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $p = $null
+    try {
+        $p = Start-App
+        $fbLog = Wait-Log $fallback.Log "*SPEECH_ENGINE_FALLBACK: preferred=hex; reason=hex-not-found; engine=local*" 30
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "speech engine fallback: saved Hex preference without Hex falls back to the bundled local engine" ($null -ne $fbLog -and $fbLog -like "*SPEECH_ENGINE_STARTING: engine=local*") (Read-Text $fallback.Log)
+        Check "speech engine fallback: app stayed running" (-not $p.HasExited)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            Start-Sleep -Milliseconds 600
+            Open-Settings $ui
+            $sel = Selected-Combo $ui "Speech engine"
+            Check "speech engine fallback: combo still shows the saved Hex (installed) choice" ($sel -eq "Hex (installed)") ("selected=" + $sel)
+            $fbNames = Wait-NamesText $ui "*Hex was not found on this PC*" 10
+            Check "speech engine fallback: clear note says Hex was not found and bundled local is used instead" ($fbNames -like "*Hex was not found on this PC, so the bundled local engine is used instead*") ($fbNames -replace "\|\|", " | ")
+            Check "speech engine fallback: local microphone card is shown (the fallback engine is local)" ($fbNames -like "*The built-in local speech engine uses*") $fbNames
+        }
+    }
+    finally { Stop-App $p }
+
+    # ================================================================= I) 0.46 saved Hex choice + Hex mode UI after restart (fake Hex override; e2e_run covers the flows)
+    $hexUi = New-Case "speech-engine-hex-ui" (Base-Settings @{ MinimizeToTray=$false; SpeechEngine="hex" }) @{
+        HEXVOICE_HEX_PATH = $FakeHex
+        HEX_E2E_DEVICES = "Fake USB Microphone;Fake Headset Microphone"
+    }
+    [System.IO.File]::WriteAllText((Join-Path $hexUi.Root "hex-state.json"), '{"microphone":"Fake USB Microphone"}', $utf8)
+    $env:HEX_E2E_CLI_LOG = Join-Path $hexUi.Root "cli.jsonl"
+    $env:HEX_E2E_SETTINGS_STATE = Join-Path $hexUi.Root "hex-state.json"
+    $p = $null
+    try {
+        $p = Start-App
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "speech engine Hex UI: main window appears with the saved Hex engine" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            Start-Sleep -Milliseconds 600
+            Open-Settings $ui
+            $sel = Selected-Combo $ui "Speech engine"
+            Check "speech engine Hex UI: combo shows the saved Hex (installed) choice" ($sel -eq "Hex (installed)") ("selected=" + $sel)
+            $hexNames = Wait-NamesText $ui "*Choose the microphone Hex uses for push-to-talk and hands-free*" 15
+            Check "speech engine Hex UI: Hex-mode microphone card is shown (local-only copy not used)" ($null -ne $hexNames -and $hexNames -notlike "*The built-in local speech engine uses*") ($hexNames -replace "\|\|", " | ")
+            Check "speech engine Hex UI: Speech engine helper and Hex-found status present; no restart note once applied" ($hexNames -like "*Hex (installed) uses the installed Hex app's local dictation and local API*" -and $hexNames -like "*Hex was found on this PC*" -and $hexNames -notlike "*Restart Hex Voice Assistant to apply the new engine*") ($hexNames -replace "\|\|", " | ")
+            Check "speech engine Hex UI: legacy Hex shortcut card is present" ($hexNames -like "*Hex dictation shortcut*") ($hexNames -replace "\|\|", " | ")
+        }
     }
     finally { Stop-App $p }
 }

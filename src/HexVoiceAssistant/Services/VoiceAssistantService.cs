@@ -110,6 +110,14 @@ public sealed class VoiceAssistantService : IDisposable
             var mode = SpeechEnginePolicy.Resolve();
             _engineMode = mode;
             var legacyHex = mode == SpeechEngineMode.Hex;
+            if (!legacyHex
+                && string.Equals(SpeechEnginePolicy.StartupPreference, SpeechEnginePolicy.HexValue, StringComparison.Ordinal)
+                && !SpeechEnginePolicy.HasEnvironmentOverride())
+            {
+                // The saved preference is Hex but Hex was not found at startup; SpeechEnginePolicy already fell back
+                // to the bundled local engine. Metadata only; the Settings page shows the same note.
+                AppLog.Warn("SPEECH_ENGINE_FALLBACK: preferred=hex; reason=hex-not-found; engine=local");
+            }
 
             await CleanStaleRunAsync().ConfigureAwait(false);
             if (legacyHex) await HexIndicatorGuard.RestoreLeftoverAsync().ConfigureAwait(false);
