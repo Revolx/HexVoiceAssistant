@@ -351,7 +351,11 @@ public class ScriptedSpeechTests : IDisposable
             var options = LocalSpeechOptions.FromEnvironment();
             Assert.Null(options.ScriptedPushToTalkText);
             Assert.Null(options.ScriptedHandsFreeScript);
-            Assert.Equal(650, options.PartialIntervalMilliseconds);
+            // 0.45 near-instant partial defaults: 200 ms interval / 3 s window / 250 ms voiced minimum / 600 ms tail.
+            Assert.Equal(200, options.PartialIntervalMilliseconds);
+            Assert.Equal(3, options.PartialWindowSeconds);
+            Assert.Equal(250, options.PartialMinimumMilliseconds);
+            Assert.Equal(600, options.PartialTailMilliseconds);
             Assert.Equal(-50, options.VoiceRmsDb);
             Assert.Equal(-40, options.VoicePeakDb);
             Assert.Equal(30, options.MaxUtteranceSeconds);

@@ -56,9 +56,9 @@ $sessions = @(
     # Unrelated ambient speech ("hello there"): discarded as no-wake and logged, but NOT a wake near miss -> no UI
     # diagnostic may appear anywhere (Home status stays the normal listening text).
     @{ name="ambient-no-wake"; levels=@(@{at=0.5;rmsDb=-20;peakDb=-6},@{at=0.8;rmsDb=-22;peakDb=-8}); partials=@(@{at=0.3;stable="";tentative="hello"},@{at=0.6;stable="hello there";tentative=""}); finishTranscript="hello there"; durationMs=900 },
-    # Near miss of the one-word wake phrase "test": "testing hello there" starts with a one-edit variant of the wake
+    # Near miss of the one-word wake phrase "test": "testimonial hello there" starts with a one-edit variant of the wake
     # word, so it plausibly was a wake attempt -> the Hands-free page shows the transient, privacy-safe diagnostic.
-    @{ name="near-miss-no-wake"; levels=@(@{at=4.0;rmsDb=-20;peakDb=-6},@{at=4.3;rmsDb=-22;peakDb=-8}); partials=@(@{at=4.0;stable="";tentative="testing"},@{at=4.3;stable="testing hello there";tentative=""}); finishTranscript="testing hello there"; durationMs=4700 },
+    @{ name="near-miss-no-wake"; levels=@(@{at=4.0;rmsDb=-20;peakDb=-6},@{at=4.3;rmsDb=-22;peakDb=-8}); partials=@(@{at=4.0;stable="";tentative="testimonial"},@{at=4.3;stable="testimonial hello there";tentative=""}); finishTranscript="testimonial hello there"; durationMs=4700 },
     # Delayed wake session: the one-word wake phrase "test" followed by "open example app".
     @{ name="wake-bubble"; levels=$wakeLevels; partials=@(@{at=7.1;stable="";tentative="test"},@{at=7.3;stable="test";tentative="open"},@{at=7.7;stable="test open";tentative="example"},@{at=8.1;stable="test open example";tentative="app"},@{at=8.5;stable="test open example app";tentative=""}); finishTranscript="test open example app"; durationMs=3800 }
 )
@@ -171,7 +171,7 @@ try {
     # The fixture wake phrase is the risky one-word "test": the advisory tip must be visible.
     $tip = Wait-UiText $ui 'Tip: a short one-word wake phrase like "test"' 6
     Check "risky one-word wake phrase shows the advisory tip" ($null -ne $tip)
-    # Session 2 is a near miss ("testing hello there" for wake phrase "test"): a plausible wake attempt -> the
+    # Session 2 is a near miss ("testimonial hello there" for wake phrase "test"): a plausible wake attempt -> the
     # Hands-free status line shows the privacy-safe diagnostic (outcome + local time only).
     Check "near-miss speech is discarded as no-wake" (Wait-DiscardCount 2 15)
     $diag = Wait-UiText $ui 'did not start with the wake phrase "test"' 10
@@ -180,7 +180,7 @@ try {
         $diagText = $diag.Current.Name
         Check "wake diagnostic includes the local time (HH:mm:ss)" ($diagText -match '\((\d{2}):(\d{2}):(\d{2})\)$') $diagText
         Check "wake diagnostic names the configured wake phrase and asks for it first" ($diagText -like 'Heard speech, but it did not start with the wake phrase "test". Say it first, then your command.*') $diagText
-        Check "wake diagnostic never includes the pre-wake transcript" ($diagText -notlike "*testing hello there*" -and $diagText -notlike "*hello there*") $diagText
+        Check "wake diagnostic never includes the pre-wake transcript" ($diagText -notlike "*testimonial hello there*" -and $diagText -notlike "*hello there*") $diagText
     }
     # The near-miss diagnostic stays on the Hands-free page only: Home status is still the normal listening text.
     Check "Home opens while the near-miss diagnostic is active" (Click-Button $ui "Home")
@@ -193,9 +193,9 @@ try {
     Start-Sleep -Milliseconds 550
     Check "near-miss diagnostic is still on the Hands-free page after switching pages" ($null -ne (Find-TextContaining $ui 'did not start with the wake phrase "test"'))
     $namesDuringDiag = (All-Names $ui) -join " || "
-    Check "pre-wake speech never appears anywhere in the UI" ($namesDuringDiag -notlike "*hello there*" -and $namesDuringDiag -notlike "*testing hello*") ($namesDuringDiag.Substring(0, [Math]::Min(500, $namesDuringDiag.Length)))
+    Check "pre-wake speech never appears anywhere in the UI" ($namesDuringDiag -notlike "*hello there*" -and $namesDuringDiag -notlike "*testimonial hello*") ($namesDuringDiag.Substring(0, [Math]::Min(500, $namesDuringDiag.Length)))
     $logDuring = Get-Content -Raw (Join-Path $data "logs\activity.log") -ErrorAction SilentlyContinue
-    Check "both no-wake discards are logged without the pre-wake transcript" ((Get-DiscardCount) -ge 2 -and $logDuring -notlike "*hello there*" -and $logDuring -notlike "*testing hello*") $logDuring
+    Check "both no-wake discards are logged without the pre-wake transcript" ((Get-DiscardCount) -ge 2 -and $logDuring -notlike "*hello there*" -and $logDuring -notlike "*testimonial hello*") $logDuring
     $speechH = Wait-Window $proc.Id "Hands-free status" 25
     Check "speech bubble appears after the wake phrase triggers a command" ($speechH -ne [IntPtr]::Zero)
     # A successful wake replaces the no-wake notice with the short positive confirmation.
@@ -287,7 +287,7 @@ try {
     $log = Get-Content -Raw (Join-Path $data "logs\activity.log") -ErrorAction SilentlyContinue
     Check "the triggered hands-free command ran" ($log -like "*OPEN Example App*") $log
     Check "no compact wave was shown (default speech-bubble option)" ([BubbleCap]::FindWindow($proc.Id, "Voice activity") -eq [IntPtr]::Zero)
-    Check "activity log never contains the pre-wake transcript or the wake phrase text" ($log -notlike "*hello there*" -and $log -notlike "*testing hello*" -and $log -notlike "*test open example app*") $log
+    Check "activity log never contains the pre-wake transcript or the wake phrase text" ($log -notlike "*hello there*" -and $log -notlike "*testimonial hello*" -and $log -notlike "*test open example app*") $log
     Check "both no-wake discards remain log-only metadata" ((Get-DiscardCount) -ge 2 -and $log -like "*HANDSFREE_DISCARDED: reason=no-wake*") $log
     Check "the no-wake notice is cleared after the command finishes" ($null -eq (Find-TextContaining $ui 'did not start with the wake phrase'))
     Check "the transient wake confirmation clears after the command" ($null -eq (Find-TextContaining $ui 'Wake phrase heard at'))

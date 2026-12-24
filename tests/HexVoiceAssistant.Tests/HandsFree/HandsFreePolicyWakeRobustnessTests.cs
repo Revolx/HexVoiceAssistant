@@ -300,7 +300,9 @@ public class HandsFreePolicyWakeRobustnessTests
         var policy = Create("rev");
         Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("hel", "", T0));
         Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("hel x rev open notepad", "", Ms(100)));
-        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("rev open notepad", "", Ms(200)));
+        // 0.45: a later snapshot that starts with the wake recovers (see the recovery tests below). A snapshot
+        // that still does not start with the wake keeps the attempt latched until the reset grace.
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("x rev open notepad", "", Ms(200)));
         Assert.False(policy.IsAwake);
         Assert.Equal("", policy.Caption);
         Assert.Equal(new HandsFreeAction(HandsFreeActionKind.CancelAndRestart, "no-wake"), policy.Tick(Ms(10300)));
@@ -462,5 +464,239 @@ public class HandsFreePolicyWakeRobustnessTests
         Assert.False(policy.IsAwake);
         Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.Tick(Ms(1000)));
         Assert.False(policy.IsAwake);
+    }
+
+    // ------------------------------------------------------------------ 0.45: mismatch recovery
+
+    [Fact]
+    public void OnPartial_MismatchThenWakeStartSnapshot_Recovers()
+    {
+        var policy = Create();
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("right", "", T0));
+        Assert.True(policy.HasMismatch);
+        Assert.False(policy.IsAwake);
+
+        var action = policy.OnPartial("Rev, open notepad.", "", Ms(300));
+
+        Assert.True(policy.IsAwake);
+        Assert.False(policy.HasMismatch);
+        Assert.Equal("open notepad", policy.Caption);
+        Assert.Equal("open notepad", action.Caption);
+        Assert.Equal(HandsFreeActionKind.None, action.Kind);
+    }
+
+    [Fact]
+    public void OnPartial_GarbageFirstPartialThenCleanWakeStart_Recovers()
+    {
+        // The user's 0.44 log: tiny.en's first partial is a junk fragment and used to latch the mismatch until
+        // the base final. A later snapshot that starts with the wake now recovers immediately.
+        var policy = Create();
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("Right.", "", T0));
+        Assert.True(policy.HasMismatch);
+        Assert.False(policy.IsAwake);
+
+        var action = policy.OnPartial("Rev open notepad", "", Ms(500));
+
+        Assert.True(policy.IsAwake);
+        Assert.False(policy.HasMismatch);
+        Assert.Equal("open notepad", action.Caption);
+    }
+
+    [Fact]
+    public void OnPartial_MismatchAfterAmbientPrefix_RecoversOnlyWhenSnapshotItselfStartsWithWake()
+    {
+        var policy = Create();
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("hello there", "", T0));
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("hello there rev open notepad", "", Ms(200)));
+        Assert.False(policy.IsAwake);
+        Assert.True(policy.HasMismatch);
+
+        var action = policy.OnPartial("Rev open notepad", "", Ms(600));
+
+        Assert.True(policy.IsAwake);
+        Assert.False(policy.HasMismatch);
+        Assert.Equal("open notepad", action.Caption);
+        Assert.Equal("open notepad", policy.Caption);
+    }
+
+    [Fact]
+    public void OnPartial_RecoveredWake_IgnoresEarlierAmbientText()
+    {
+        var policy = Create();
+        policy.OnPartial("hello there", "", T0);
+        var action = policy.OnPartial("rev open notepad", "", Ms(300));
+        Assert.Equal("open notepad", action.Caption);
+        Assert.Equal("open notepad", policy.Caption);
+
+        var finish = policy.Tick(Ms(3300));
+        Assert.Equal(HandsFreeActionKind.Finish, finish.Kind);
+        Assert.Equal("open notepad", finish.Command);
+        // Final salvage drops the ambient prefix through the embedded wake.
+        Assert.Equal(new HandsFreeCommandResult(true, "open notepad", "ok"), policy.ExtractFinal("hello there rev open notepad", finish.Caption));
+    }
+
+    // ------------------------------------------------------------------ 0.45: short-wake prefix family
+
+    [Theory]
+    [InlineData("Reverend open notepad")]
+    [InlineData("Reverend, open notepad.")]
+    [InlineData("Revrent open notepad")]
+    [InlineData("Review open notepad")]
+    [InlineData("Reverse open notepad")]
+    public void OnPartial_ShortWakePrefixFamily_Wakes(string transcript)
+    {
+        var policy = Create();
+
+        var action = policy.OnPartial(transcript, "", T0);
+
+        Assert.True(policy.IsAwake);
+        Assert.Equal("open notepad", policy.Caption);
+        Assert.Equal("open notepad", action.Caption);
+        Assert.True(policy.LastWakeMatchedFuzzy);
+        Assert.True(policy.LastWakeMatchedPrefixFamily);
+    }
+
+    [Theory]
+    [InlineData("revelation open notepad")]
+    [InlineData("revolution open notepad")]
+    [InlineData("reverently open notepad")]
+    [InlineData("reviewing open notepad")]
+    [InlineData("reverendx open notepad")]
+    public void OnPartial_ShortWakePrefixFamily_DoesNotOverreach(string transcript)
+    {
+        var policy = Create();
+
+        var action = policy.OnPartial(transcript, "", T0);
+
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), action);
+        Assert.False(policy.IsAwake);
+        Assert.Equal("", policy.Caption);
+    }
+
+    [Fact]
+    public void ExtractFinal_PrefixFamilyWithRepeats_StripsToCommand()
+    {
+        var policy = Create();
+
+        var result = policy.ExtractFinal("Reverend Reverend play spotify Reverend play spotify", out var fuzzy, out var leadIn, out var family);
+
+        Assert.Equal(new HandsFreeCommandResult(true, "play spotify", "ok"), result);
+        Assert.True(fuzzy);
+        Assert.False(leadIn);
+        Assert.True(family);
+    }
+
+    // ------------------------------------------------------------------ 0.45: repeated wake words and retry boundaries
+
+    [Theory]
+    [InlineData("rev rev open notepad", "open notepad")]
+    [InlineData("Rev. Rev. Rev. Open notepad.", "open notepad")]
+    [InlineData("rev reff open notepad", "open notepad")]
+    [InlineData("Reverend Reverend Open Notepad.", "open notepad")]
+    [InlineData("Reverend Red. Open Notepad.", "open notepad")]
+    public void OnPartial_RepeatedLeadingWakeWords_AreStripped(string transcript, string expectedCaption)
+    {
+        var policy = Create();
+
+        var action = policy.OnPartial(transcript, "", T0);
+
+        Assert.True(policy.IsAwake);
+        Assert.Equal(expectedCaption, policy.Caption);
+        Assert.Equal(expectedCaption, action.Caption);
+        Assert.Equal(new HandsFreeCommandResult(true, expectedCaption, "ok"), policy.ExtractFinal(transcript));
+    }
+
+    [Theory]
+    [InlineData("Rev play spotify rev play spotify", "play spotify")]
+    [InlineData("Rev, play Spotify. Rev, play Spotify.", "play spotify")]
+    [InlineData("Rev spotify rev play spotify", "play spotify")]
+    [InlineData("Hey rev play spotify hey rev play spotify", "play spotify")]
+    [InlineData("Rev play spotify rev play spotify rev", "play spotify")]
+    [InlineData("Rev play spotify rev", "play spotify")]
+    [InlineData("Reverend play spotify Reverend play spotify", "play spotify")]
+    [InlineData("Rev play spotify rev open calculator rev play spotify", "play spotify")]
+    public void OnPartial_RetryBoundaries_KeepTextAfterLastWake(string transcript, string expectedCaption)
+    {
+        var policy = Create();
+
+        var action = policy.OnPartial(transcript, "", T0);
+
+        Assert.True(policy.IsAwake);
+        Assert.Equal(expectedCaption, policy.Caption);
+        Assert.Equal(expectedCaption, action.Caption);
+        Assert.Equal(new HandsFreeCommandResult(true, expectedCaption, "ok"), policy.ExtractFinal(transcript));
+    }
+
+    [Fact]
+    public void OnPartial_RetryThenStopPhrase_StillFinishesWithPreStopCommand()
+    {
+        var policy = Create();
+
+        var action = policy.OnPartial("rev play spotify rev play spotify stop listening", "", T0);
+
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.Finish, "stop-phrase", "play spotify", "play spotify"), action);
+        Assert.False(policy.IsAwake);
+    }
+
+    [Fact]
+    public void OnPartial_RetryAfterStopPhrase_IsIgnored()
+    {
+        var policy = Create();
+
+        var action = policy.OnPartial("rev open notepad stop listening rev play spotify", "", T0);
+
+        Assert.Equal(HandsFreeActionKind.Finish, action.Kind);
+        Assert.Equal("open notepad", action.Command);
+    }
+
+    [Fact]
+    public void OnPartial_FuzzyNearHomophoneInsideCommand_IsNotARetryBoundary()
+    {
+        var policy = Create();
+
+        policy.OnPartial("rev open red dead redemption", "", T0);
+
+        Assert.Equal("open red dead redemption", policy.Caption);
+    }
+
+    [Fact]
+    public void OnPartial_Awake_RollingSnapshotWithRetry_CaptionUsesLastWakeBoundary()
+    {
+        var policy = Create();
+        policy.OnPartial("rev play spotify", "", T0);
+        Assert.Equal("play spotify", policy.Caption);
+
+        // The wake slid out of the 3 s rolling partial window; the later wake token is still a retry boundary.
+        var action = policy.OnPartial("play spotify rev play spotify", "", Ms(300));
+
+        Assert.Equal("play spotify", action.Caption);
+        Assert.Equal("play spotify", policy.Caption);
+    }
+
+    [Fact]
+    public void OnPartial_Awake_ExactWakeThenReverseCommand_KeepsReverse()
+    {
+        var policy = Create();
+        var first = policy.OnPartial("rev reverse camera", "", T0);
+        Assert.Equal("reverse camera", first.Caption);
+
+        // Wake slid out of the rolling window: "reverse" is command text, not a prefix-family wake.
+        var next = policy.OnPartial("reverse camera", "", Ms(300));
+
+        Assert.Equal("reverse camera", next.Caption);
+        Assert.Equal("reverse camera", policy.Caption);
+    }
+
+    [Fact]
+    public void ExtractFinal_AwakeSession_EmbeddedLatestRetryBoundary_Wins()
+    {
+        var policy = Create(silenceSeconds: 10);
+        policy.OnPartial("rev play spotify", "", T0);
+        var finish = policy.Tick(Ms(10000));
+        Assert.Equal(HandsFreeActionKind.Finish, finish.Kind);
+
+        var result = policy.ExtractFinal("ambient chatter rev play spotify rev play spotify", finish.Caption);
+
+        Assert.Equal(new HandsFreeCommandResult(true, "play spotify", "ok"), result);
     }
 }
