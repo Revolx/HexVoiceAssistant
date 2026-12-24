@@ -73,6 +73,8 @@ internal sealed partial class MainForm
     private Label _systemViewStateLabel = null!;
     private Panel? _systemViewHeader;
     private bool _systemViewBasic;
+    // 0.40: true while the System page is the current page; only a fresh entry consumes a free Detailed preview.
+    private bool _systemSelectorActive;
     private bool _systemPrimed;
 
     // ----- 0.34 live dashboard: 2 Hz graphs (120 samples = 60 s), per-core CPU hero, process summary -----
@@ -1468,10 +1470,14 @@ internal sealed partial class MainForm
         if (_systemViewStateLabel is not null && _systemViewStateLabel.Visible != onSystem) _systemViewStateLabel.Visible = onSystem;
         if (onSystem)
         {
+            // 0.40 free tier: count a Detailed visit only on a real page entry. Clicking the already-active System
+            // nav item (same ShowPage call) and the hidden startup prewarm/prime never reach this branch.
+            if (!_systemSelectorActive) HandleSystemPageEntered();
             PositionSystemViewSelector();
             _systemViewDetailedButton.BringToFront();
             _systemViewBasicButton.BringToFront();
         }
+        _systemSelectorActive = onSystem;
     }
 
     /// <summary>
@@ -1481,29 +1487,176 @@ internal sealed partial class MainForm
     /// </summary>
     private void SetSystemViewMode(bool basic, bool persist)
     {
+        if (!basic)
+        {
+            // Selecting Detailed while it is already on screen is a no-op: it must not spend another free preview
+            // or overwrite the persisted Basic fallback written when the last preview was used.
+            if (!_systemViewBasic) return;
+            if (!ProEntitlement.IsPro)
+            {
+                var used = FreeTierPolicy.NormalizeDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
+                if (!FreeTierPolicy.CanViewDetailed(used, false))
+                {
+                    AppLog.Info("FREE_SYSTEM_PREVIEW_EXHAUSTED uses=" + used + " limit=" + FreeTierPolicy.FreeDetailedSystemPreviewLimit);
+                    ShowSystemDetailedPreviewGate();
+                    return;
+                }
+                if (!ConsumeDetailedPreview())
+                {
+                    ShowSystemDetailedPreviewGate();
+                    return;
+                }
+                _systemViewBasic = false;
+                ApplySystemViewLayout();
+                AppLog.Info("SYSTEM_VIEW: Detailed (free preview " + _settings.SystemDetailedPreviewUses + " of " + FreeTierPolicy.FreeDetailedSystemPreviewLimit + ")");
+                return;
+            }
+            _systemViewBasic = false;
+            if (persist)
+            {
+                _settings.SystemViewMode = SystemViewSettings.Detailed;
+                SaveSettings();
+            }
+            ApplySystemViewLayout();
+            if (_systemTickLogging)
+            {
+                try { AppLog.Info("SYSTEM_VIEW: Detailed"); } catch { }
+            }
+            return;
+        }
+
         var changed = _systemViewBasic != basic;
         _systemViewBasic = basic;
         if (persist)
         {
-            _settings.SystemViewMode = basic ? SystemViewSettings.Basic : SystemViewSettings.Detailed;
+            _settings.SystemViewMode = SystemViewSettings.Basic;
             SaveSettings();
         }
         ApplySystemViewLayout();
         if (changed && _systemTickLogging)
         {
-            try { AppLog.Info("SYSTEM_VIEW: " + (basic ? "Basic" : "Detailed")); } catch { }
+            try { AppLog.Info("SYSTEM_VIEW: Basic"); } catch { }
         }
+    }
+
+    /// <summary>
+    /// 0.40: called on every real entry to the System page (ShowPage, before its layout pass). Free users spend one
+    /// of the 2 total Detailed previews when the persisted view is Detailed; once both are used, System opens Basic
+    /// and the Basic choice is persisted so a restart cannot bypass the gate. Pro and Basic visits consume nothing.
+    /// </summary>
+    private void HandleSystemPageEntered()
+    {
+        if (_systemViewBasic)
+        {
+            ApplySystemViewLayout();
+            return;
+        }
+        if (ProEntitlement.IsPro)
+        {
+            ApplySystemViewLayout();
+            return;
+        }
+        var used = FreeTierPolicy.NormalizeDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
+        if (!FreeTierPolicy.CanViewDetailed(used, false))
+        {
+            _systemViewBasic = true;
+            _settings.SystemViewMode = SystemViewSettings.Basic;
+            SaveSettings();
+            InvalidateSystemLayoutCache();
+            ApplySystemViewLayout();
+            AppLog.Info("FREE_SYSTEM_PREVIEW_FALLBACK_BASIC uses=" + used + " limit=" + FreeTierPolicy.FreeDetailedSystemPreviewLimit);
+            return;
+        }
+        if (!ConsumeDetailedPreview()) return;
+        InvalidateSystemLayoutCache();
+        ApplySystemViewLayout();
+    }
+
+    /// <summary>
+    /// Counts and persists one free Detailed view. When the second (last) preview is spent, SystemViewMode is
+    /// saved as Basic so the next launch opens Basic even though this preview stays on screen now. Returns false
+    /// when no preview remains (Pro uses no previews and never calls this).
+    /// </summary>
+    private bool ConsumeDetailedPreview()
+    {
+        var used = FreeTierPolicy.NormalizeDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
+        if (!FreeTierPolicy.CanViewDetailed(used, false))
+        {
+            AppLog.Info("FREE_SYSTEM_PREVIEW_EXHAUSTED uses=" + used + " limit=" + FreeTierPolicy.FreeDetailedSystemPreviewLimit);
+            return false;
+        }
+        var next = FreeTierPolicy.NextDetailedPreviewUses(used);
+        _settings.SystemDetailedPreviewUses = next;
+        _settings.SystemViewMode = FreeTierPolicy.IsDetailedPreviewExhausted(next, false) ? SystemViewSettings.Basic : SystemViewSettings.Detailed;
+        SaveSettings();
+        AppLog.Info("FREE_SYSTEM_PREVIEW_USED uses=" + next + " of " + FreeTierPolicy.FreeDetailedSystemPreviewLimit);
+        return true;
+    }
+
+    /// <summary>The themed Pro gate shown when a free user clicks Detailed after both previews are spent. Staying
+    /// on Basic on cancel; choosing See Pro opens the Pro page (no dead end).</summary>
+    private void ShowSystemDetailedPreviewGate()
+    {
+        AppLog.Info("FREE_SYSTEM_PREVIEW_GATE");
+        using var gate = new ConfirmActionDialog(
+            _palette,
+            FreeTierPolicy.DetailedGateTitle,
+            FreeTierPolicy.DetailedGateMessage(),
+            FreeTierPolicy.SeeProText,
+            danger: false,
+            cancelText: FreeTierPolicy.NotNowText);
+        if (gate.ShowDialog(this) == DialogResult.OK)
+        {
+            AppLog.Info("FREE_SYSTEM_PREVIEW_GATE_SEE_PRO");
+            ShowPage("Pro");
+            return;
+        }
+        ApplySystemViewLayout();
+    }
+
+    /// <summary>0.40: refreshes the System free-tier state after an entitlement change (called from OnProEntitlementChanged).
+    /// A free user still on Detailed when the previews are gone falls back to Basic and saves it; a user whose Pro
+    /// goes away while on Detailed spends a preview for the visit now on screen (or falls back when none remain).</summary>
+    private void RefreshSystemLimitUi()
+    {
+        if (IsDisposed || _systemDashboard is null || _systemViewStateLabel is null) return;
+        if (!ProEntitlement.IsPro && _currentPageName == "System" && !_systemViewBasic)
+        {
+            var used = FreeTierPolicy.NormalizeDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
+            if (!FreeTierPolicy.CanViewDetailed(used, false))
+            {
+                _systemViewBasic = true;
+                _settings.SystemViewMode = SystemViewSettings.Basic;
+                SaveSettings();
+                InvalidateSystemLayoutCache();
+                AppLog.Info("FREE_SYSTEM_PREVIEW_FALLBACK_BASIC uses=" + used + " from=entitlement-change");
+            }
+            else if (ConsumeDetailedPreview())
+            {
+                InvalidateSystemLayoutCache();
+            }
+        }
+        ApplySystemViewLayout();
+    }
+
+    private void InvalidateSystemLayoutCache()
+    {
+        if (_pages.TryGetValue("System", out var systemPage)) _pageLayoutCache.Remove(systemPage);
     }
 
     private void ApplySystemViewLayout()
     {
         if (_systemDashboard is null || _systemHeroCard is null) return;
         var detailed = !_systemViewBasic;
+        var isPro = ProEntitlement.IsPro;
+        var previewUses = _settings.SystemDetailedPreviewUses;
         if (_systemViewStateLabel is not null)
         {
-            _systemViewStateLabel.Text = detailed ? "Detailed view" : "Basic view";
+            _systemViewStateLabel.Text = detailed ? FreeTierPolicy.DetailedViewStateText(previewUses, isPro) : FreeTierPolicy.BasicViewStateText(previewUses, isPro);
             _systemViewStateLabel.ForeColor = _palette.TextSecondary;
-            _systemViewStateLabel.AccessibleDescription = "Selected System view: " + (detailed ? "Detailed" : "Basic") + ".";
+            _systemViewStateLabel.AccessibleDescription = detailed
+                ? "Selected System view: Detailed" + (!isPro && previewUses > 0 ? ". Free preview " + previewUses + " of " + FreeTierPolicy.FreeDetailedSystemPreviewLimit + "." : ".")
+                : "Selected System view: Basic" + (FreeTierPolicy.IsDetailedPreviewExhausted(previewUses, isPro) ? ". Both free Detailed previews are used." : ".");
             PositionSystemViewSelector();
         }
         if (_systemViewDetailedButton is not null)
@@ -1511,7 +1664,11 @@ internal sealed partial class MainForm
             _systemViewDetailedButton.Kind = detailed ? ButtonKind.Primary : ButtonKind.Secondary;
             _systemViewDetailedButton.AccessibleDescription = detailed
                 ? "Selected. Shows every System card: live graphs, per-core grid, GPU, Disk, Timers and Quick actions."
-                : "Not selected. Switches to the full System dashboard.";
+                : isPro
+                    ? "Not selected. Switches to the full System dashboard."
+                    : FreeTierPolicy.CanViewDetailed(previewUses, false)
+                        ? "Not selected. Switches to the full System dashboard. Free preview " + (FreeTierPolicy.NormalizeDetailedPreviewUses(previewUses) + 1) + " of " + FreeTierPolicy.FreeDetailedSystemPreviewLimit + "."
+                        : "Not selected. Detailed view is a Pro feature; both free previews are used.";
             _systemViewDetailedButton.Invalidate();
         }
         if (_systemViewBasicButton is not null)

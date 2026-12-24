@@ -109,6 +109,7 @@ try {
     $env:HEX_E2E_CLI_LOG = (Join-Path $root "cli.jsonl")
     $env:HEXVOICE_E2E_QUIET = "1"
     $env:HEXVOICE_E2E_SKIP_LOADING = "1"
+    $env:HEXVOICE_E2E_PRO = "1"  # Quick actions live in the Detailed System view
     $env:HEXVOICE_E2E_SCREENSHOT_DIR = $shotDir
     $env:HEXVOICE_E2E_SHAREX_PATH = $fakeShareX
     $env:HEXVOICE_E2E_OPEN_URL_DRY_RUN = "1"

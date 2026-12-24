@@ -69,7 +69,7 @@ try {
     Start-Sleep -Milliseconds 400
 
     # ===== B: preload + responsive cards =====
-    $env:HEXVOICE_E2E_SKIP_LOADING="1"; Remove-Item Env:HEXVOICE_E2E_LOADING_MS -ErrorAction SilentlyContinue
+    $env:HEXVOICE_E2E_SKIP_LOADING="1"; $env:HEXVOICE_E2E_PRO="1"; Remove-Item Env:HEXVOICE_E2E_LOADING_MS -ErrorAction SilentlyContinue  # keep the Detailed System layout this harness checks
     $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
     $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 20
     $win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
