@@ -12,7 +12,7 @@ internal sealed partial class MainForm
     private readonly List<CommandRowPanel> _commandRowPanels = new();
     private Label _commandEmpty = null!;
     private Label _commandsStatus = null!;
-    // 0.40 free-tier cap note: "N of 50 applications used..." plus a See Pro link, shown only on the free tier.
+    // 0.40 free-tier cap note: "N of 20 applications used..." (FreeTierPolicy.FreeApplicationLimit) plus a See Pro link, shown only on the free tier.
     private TableLayoutPanel _commandsLimitRow = null!;
     private Label _commandsLimitNote = null!;
     private ModernSearchBox _commandFilterBox = null!;
@@ -355,8 +355,9 @@ internal sealed partial class MainForm
         if (IsDisposed || _maintenanceBusy || _shutdownStarted) return;
         if (existing is null)
         {
-            // 0.40 free cap: adding a new application/command beyond 50 needs Pro. Editing, removing and restoring
-            // defaults stay available, and an existing profile above 50 is grandfathered (kept as-is, no additions).
+            // 0.40 free cap: adding a new application/command beyond FreeTierPolicy.FreeApplicationLimit (20 since 0.43)
+            // needs Pro. Editing, removing and restoring defaults stay available, and an existing profile above the
+            // cap is grandfathered (kept as-is, no additions).
             int count;
             try
             {

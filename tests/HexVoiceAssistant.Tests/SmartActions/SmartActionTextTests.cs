@@ -129,9 +129,11 @@ public class SmartActionTextTests
     }
 
     [Fact]
-    public void BetaCopy_AndFeatureName_AreExact()
+    public void ProCopy_AndFeatureName_AreExact()
     {
+        // 0.43: Smart local actions is a Pro feature; the old "free for now" beta copy must be gone.
         Assert.Equal("Smart local actions (beta)", SmartActionPolicy.FeatureName);
-        Assert.Equal("Beta — free for now. On-device intent parser; no cloud.", SmartActionPolicy.BetaCopy);
+        Assert.Equal("Pro feature — on-device intent parser; no cloud.", SmartActionPolicy.ProCopy);
+        Assert.DoesNotContain("free", SmartActionPolicy.ProCopy, StringComparison.OrdinalIgnoreCase);
     }
 }
