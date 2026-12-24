@@ -72,6 +72,34 @@ function Find-AllByName($window, [string]$name) { $cond = New-Object System.Wind
 function Find-ByName($window, [string]$name) { $all = Find-AllByName $window $name; for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.ControlType.ProgrammaticName -ne "ControlType.Pane") { return $all[$i] } }; if ($all.Count -gt 0) { return $all[0] }; return $null }
 function Find-Button($window, [string]$name) { $all = Find-AllByName $window $name; for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.Button") { return $all[$i] } }; return $null }
 function Get-Texts($window) { $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text); $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond); $out = @(); for ($i = 0; $i -lt $all.Count; $i++) { $out += $all[$i].Current.Name }; return $out }
+function Get-ProcessRowData($texts) {
+    $rows = @()
+    for ($i = 0; $i -lt $texts.Count - 5; $i++) {
+        if ($texts[$i] -eq 'Process' -and $texts[$i+1] -eq 'CPU' -and $texts[$i+2] -eq 'GPU' -and $texts[$i+3] -eq 'Threads' -and $texts[$i+4] -eq 'Memory') {
+            $j = $i + 6  # header row has 6 labels: Process, CPU, GPU, Threads, Memory, End task
+            while ($j + 4 -lt $texts.Count) {
+                $n = $texts[$j]; $cpu = $texts[$j+1]; $gpu = $texts[$j+2]; $th = $texts[$j+3]; $mem = $texts[$j+4]
+                if ($cpu -notmatch '^\d+\.\d%$') { break }
+                if ($gpu -ne '—' -and $gpu -notmatch ' GPU$') { break }
+                if ($th -notmatch '^\d{1,4}$') { break }
+                if ($mem -notmatch '^\d+(\.\d+)? (B|KB|MB|GB|TB)$') { break }
+                $rows += [pscustomobject]@{ Name = $n; Cpu = $cpu; Gpu = $gpu; Threads = $th; Memory = $mem }
+                $j += 5
+            }
+            break
+        }
+    }
+    return $rows
+}
+function Latest-ProcessGpuFlags {
+    $t = Read-Log
+    if (-not $t) { return @{ usage = $false; memory = $false } }
+    $lines = @($t -split "`r?`n" | Where-Object { $_ -match 'SYSTEM_PROCESS_SAMPLE ' })
+    if ($lines.Count -eq 0) { return @{ usage = $false; memory = $false } }
+    $last = $lines[$lines.Count - 1]
+    return @{ usage = ($last -match 'gpuUsage=1'); memory = ($last -match 'gpuMemory=1') }
+}
+
 function Find-TextPattern($window, [string]$pattern) { $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text); $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond); for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.Name -match $pattern) { return $all[$i] } }; return $null }
 function Wait-TextPattern($window, [string]$pattern, [int]$seconds = 8) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { $t = Find-TextPattern $window $pattern; if ($t) { return $t }; Start-Sleep -Milliseconds 120 }; return $null }
 function Wait-TextExact($window, [string]$text, [int]$seconds = 8) { $d = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $d) { $t = Find-ByName $window $text; if ($t) { return $t }; Start-Sleep -Milliseconds 120 }; return $null }
@@ -399,6 +427,27 @@ try {
     $storageSummary = @($texts | Where-Object { $_ -match '^\d+ drives? · .+ free of .+ total$' })
     Check "Storage summary states drive count and free/total capacity" ($storageSummary.Count -eq 1 -and $storageSummary[0] -match ('^' + $readyDrives.Count + ' drives? · ')) ($storageSummary -join ' | ')
     Check "Storage description explains that clicking a drive name/row opens File Explorer" ($texts -contains 'Every ready drive — click a drive name or its row to open it in File Explorer. The system drive is listed first.') (($texts | Where-Object { $_ -like 'Every ready drive*' }) -join ' | ')
+    # ----- 0.46 Storage media type: SSD / HDD / Unknown per row (DeviceIoControl seek penalty, no admin) -----
+    $mediaLabels = @($texts | Where-Object { $_ -eq 'SSD' -or $_ -eq 'HDD' -or $_ -eq 'Unknown' })
+    Check "0.46 Storage: every drive row shows an SSD/HDD/Unknown media-type label (one per ready drive, in row order)" ($mediaLabels.Count -eq $readyDrives.Count) ("media=" + ($mediaLabels -join ',') + " drives=" + $readyDrives.Count)
+    $mediaExpected = @{}; $mediaMapOk = $false
+    try {
+        foreach ($pt in @(Get-Partition -ErrorAction Stop | Where-Object { $_.DriveLetter })) {
+            try {
+                $pd = $pt | Get-Disk -ErrorAction Stop | Get-PhysicalDisk -ErrorAction Stop
+                $m = switch ([string]$pd.MediaType) { 'SSD' { 'SSD' } 'HDD' { 'HDD' } default { 'Unknown' } }
+                $mediaExpected[([string]$pt.DriveLetter + ':')] = $m; $mediaMapOk = $true
+            } catch { }
+        }
+    } catch { }
+    if ($mediaMapOk) {
+        $expectedMedia = @($driveOrder | ForEach-Object { $k = $_.Name.Substring(0, 2); if ($mediaExpected.ContainsKey($k)) { $mediaExpected[$k] } else { 'Unknown' } })
+        Check "0.46 Storage: SSD/HDD/Unknown labels match the physical-disk media type per drive in row order" (($mediaLabels -join ',') -eq ($expectedMedia -join ',')) ("got=" + ($mediaLabels -join ',') + " expected=" + ($expectedMedia -join ','))
+    } else {
+        Check "0.46 Storage: media labels are each SSD, HDD or Unknown (physical-disk cross-check unavailable on this host)" (@($mediaLabels | Where-Object { $_ -notin @('SSD','HDD','Unknown') }).Count -eq 0) ("got=" + ($mediaLabels -join ','))
+    }
+    Check "0.46 Storage: at least one local drive is detected as SSD or HDD without admin (seek-penalty query works)" (@($mediaLabels | Where-Object { $_ -eq 'SSD' -or $_ -eq 'HDD' }).Count -ge 1) ("media=" + ($mediaLabels -join ','))
+    Check "0.46 Storage: the C: drive row has an SSD/HDD/Unknown label (never blank)" ($mediaLabels.Count -ge 1 -and $mediaLabels[0] -in @('SSD','HDD','Unknown')) ("first=" + $(if ($mediaLabels.Count -ge 1) { $mediaLabels[0] } else { 'missing' }))
     $cRoot = [string]$driveOrder[0].Name
     $openCLog0 = ([regex]::Matches((Read-Log), 'OPEN_DRIVE_DRY_RUN path=')).Count
     $openC = Find-Button $script:win 'Open C: in File Explorer'
@@ -509,11 +558,15 @@ try {
     Click-Nav "System"
     Start-Sleep -Milliseconds 700
 
-    # ----- 0.34 Processes: summary strip, 1 s refresh, threads column, search/sort/end still working -----
+    # ----- 0.34/0.46 Processes: summary strip, 1 s refresh, no PID column, GPU column, By CPU/By Memory/By Graphics/Fixed by name -----
     $processTexts = $null; $procDeadline = (Get-Date).AddSeconds(12)
     while ((Get-Date) -lt $procDeadline) { $pt = Get-Texts $script:win; if (@($pt | Where-Object { $_ -match '^\d+\.\d%$' }).Count -ge 8) { $processTexts = $pt; break }; Start-Sleep -Milliseconds 250 }
-    $cpuCells = @($processTexts | Where-Object { $_ -match '^\d+\.\d%$' })
-    Check "Processes card is populated with top process rows (Process/PID/CPU/Threads/Memory columns)" ($null -ne $processTexts -and $cpuCells.Count -ge 8 -and $cpuCells.Count -le 12 -and $processTexts -contains 'Process' -and $processTexts -contains 'PID' -and $processTexts -contains 'CPU' -and $processTexts -contains 'Threads' -and $processTexts -contains 'Memory') ("rows=" + $cpuCells.Count)
+    $procRows0 = @(Get-ProcessRowData $processTexts)
+    $cpuCells = @($procRows0 | ForEach-Object { $_.Cpu })
+    Check "0.46 Processes card is populated with Process/CPU/GPU/Threads/Memory columns and no PID column" ($null -ne $processTexts -and $procRows0.Count -ge 8 -and $procRows0.Count -le 12 -and $processTexts -contains 'Process' -and $processTexts -contains 'CPU' -and $processTexts -contains 'GPU' -and $processTexts -contains 'Threads' -and $processTexts -contains 'Memory' -and -not ($processTexts -contains 'PID')) ("rows=" + $procRows0.Count + " hasPID=" + ($processTexts -contains 'PID'))
+    $allEls3 = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $endNames = @(); for ($i = 0; $i -lt $allEls3.Count; $i++) { $e3 = $allEls3[$i]; if ($e3.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $e3.Current.Name -like 'End task *') { $endNames += $e3.Current.Name } }
+    Check "0.46 no PID appears in process row text or End task accessible names" (-not ($processTexts -contains 'PID') -and $endNames.Count -ge 8 -and @($endNames | Where-Object { $_ -match '\(PID ' }).Count -eq 0) (($endNames | Select-Object -First 3) -join ' | ')
     # Read the meta line and the summary strip from the same UIA snapshot (2 Hz process counts change); retry if they differ.
     $procLine = $null; $sumLine = $null; $procTop = 0; $procTotal = 0; $sumCount = 0; $sumThreads = 0; $sumCpu = 0.0
     $sumDeadline = (Get-Date).AddSeconds(5)
@@ -532,13 +585,13 @@ try {
         }
         Start-Sleep -Milliseconds 120
     }
-    Check "Processes meta states top-N of total and the 1 s cadence" ($null -ne $procLine -and $procTop -eq $cpuCells.Count) ("text=" + $(if ($procLine) { $procLine } else { "missing" }))
+    Check "Processes meta states top-N of total and the 1 s cadence" ($null -ne $procLine -and $procTop -eq $procRows0.Count) ("text=" + $(if ($procLine) { $procLine } else { "missing" }))
     Check "Processes summary strip shows process count, threads, CPU% and memory" ($null -ne $sumLine -and $sumCount -eq $procTotal -and $sumThreads -gt 0 -and $sumCpu -ge 0 -and $sumCpu -le 100) ("summary=" + $(if ($sumLine) { $sumLine } else { "missing" }) + " metaTotal=" + $procTotal)
     # UIA enumeration over ~160 elements can straddle a 1 s process refresh, mixing two row orders; re-read a
     # consistent snapshot a few times before judging the sort (the data itself is sorted by the app).
     $cpuSorted = ($cpuCells.Count -ge 8 -and (Sequence-Descending $cpuCells))
-    for ($sortTry = 0; -not $cpuSorted -and $sortTry -lt 8; $sortTry++) { Start-Sleep -Milliseconds 250; $tmpCells = @((Get-Texts $script:win) | Where-Object { $_ -match '^\d+\.\d%$' }); if ($tmpCells.Count -ge 8 -and (Sequence-Descending $tmpCells)) { $cpuCells = $tmpCells; $cpuSorted = $true } }
-    Check "CPU column is numeric and sorted descending under By CPU" $cpuSorted ($cpuCells -join ', ')
+    for ($sortTry = 0; -not $cpuSorted -and $sortTry -lt 8; $sortTry++) { Start-Sleep -Milliseconds 250; $tmpRows = @(Get-ProcessRowData (Get-Texts $script:win)); $tmpCells = @($tmpRows | ForEach-Object { $_.Cpu }); if ($tmpCells.Count -ge 8 -and (Sequence-Descending $tmpCells)) { $cpuCells = $tmpCells; $cpuSorted = $true } }
+    Check "By CPU (default): CPU column is numeric and sorted descending" $cpuSorted ($cpuCells -join ', ')
     $memCells = @($processTexts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB)$' })
     Check "Memory column shows working-set values for the same rows" ($memCells.Count -eq $cpuCells.Count) ("cpu=" + $cpuCells.Count + " mem=" + $memCells.Count)
     $threadCells = @($processTexts | Where-Object { $_ -match '^\d{1,3}$' })
@@ -546,16 +599,88 @@ try {
     Check "process CPU sampling is active (cpuSampled=1 logged)" ((ProcessCpuSampledCount) -ge 1) ("sampled=" + (ProcessCpuSampledCount))
     $ps0 = ProcessSampleCount; Start-Sleep -Milliseconds 2300; $ps1 = ProcessSampleCount
     Check "process sampler now refreshes about once per second (>= 2 samples in 2.3 s)" ($ps1 -ge ($ps0 + 2)) ("before=" + $ps0 + " after=" + $ps1)
+
+    # By Memory (0.46 exact visible label; same accessible name as before).
     $byMemBtn = Find-Button $script:win 'Sort processes by memory'
-    if ($byMemBtn) { Invoke-UiControl $byMemBtn; Start-Sleep -Milliseconds 600 }
+    if ($byMemBtn) { Invoke-UiControl $byMemBtn; Start-Sleep -Milliseconds 700 }
     $memTexts = Get-Texts $script:win
-    $memCells2 = @($memTexts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB)$' })
-    Check "By memory re-sorts rows descending by working set" ($null -ne $byMemBtn -and $memCells2.Count -ge 8 -and (Sequence-Descending $memCells2)) ($memCells2 -join ', ')
+    $memRows = @(Get-ProcessRowData $memTexts)
+    $memRowVals = @($memRows | ForEach-Object { To-Number $_.Memory })
+    $memSorted = ($memRowVals.Count -ge 8); for ($i = 1; $i -lt $memRowVals.Count -and $memSorted; $i++) { if ($memRowVals[$i] -gt ($memRowVals[$i-1] + 0.0001)) { $memSorted = $false } }
+    Check "0.46 By Memory re-sorts rows descending by working set" ($null -ne $byMemBtn -and $memSorted) (($memRows | ForEach-Object { $_.Name + '=' + $_.Memory }) -join ', ')
+    $memMeta = $null; for ($t = 0; $t -lt 8 -and -not $memMeta; $t++) { $memMeta = Find-TextPattern $script:win '^Top \d+ of \d+ processes · sorted by memory \(working set\) · refreshed every 1 s$'; if (-not $memMeta) { Start-Sleep -Milliseconds 200 } }
+    Check "0.46 By Memory mode says 'sorted by memory (working set)' in the meta line" ($null -ne $memMeta) (($memTexts | Where-Object { $_ -like 'Top *' }) -join ' | ')
+
+    # By CPU again.
     $byCpuBtn = Find-Button $script:win 'Sort processes by CPU'
-    if ($byCpuBtn) { Invoke-UiControl $byCpuBtn; Start-Sleep -Milliseconds 600 }
+    if ($byCpuBtn) { Invoke-UiControl $byCpuBtn; Start-Sleep -Milliseconds 700 }
     $cpuTextsAfter = Get-Texts $script:win
-    $cpuCells3 = @($cpuTextsAfter | Where-Object { $_ -match '^\d+\.\d%$' })
+    $cpuRowsAfter = @(Get-ProcessRowData $cpuTextsAfter)
+    $cpuCells3 = @($cpuRowsAfter | ForEach-Object { $_.Cpu })
     Check "By CPU re-sorts rows descending by CPU again" ($null -ne $byCpuBtn -and $cpuCells3.Count -ge 8 -and (Sequence-Descending $cpuCells3)) ($cpuCells3 -join ', ')
+
+    # By Graphics (0.46): per-process GPU usage from the PDH GPU Engine counters, GPU memory fallback, CPU fallback.
+    $byGfxBtn = Find-Button $script:win 'Sort processes by graphics'
+    if ($byGfxBtn) { Invoke-UiControl $byGfxBtn; Start-Sleep -Milliseconds 900 }
+    $gfxTexts = Get-Texts $script:win
+    $gfxRows = @(Get-ProcessRowData $gfxTexts)
+    $gfxFlags = Latest-ProcessGpuFlags
+    Check "0.46 By Graphics: every row has a GPU cell (visible '12.3% GPU' / '512 MB GPU' / '—')" ($null -ne $byGfxBtn -and $gfxRows.Count -ge 8 -and @($gfxRows | Where-Object { $_.Gpu -ne '—' -and $_.Gpu -notmatch ' GPU$' }).Count -eq 0) (($gfxRows | Select-Object -First 3 | ForEach-Object { $_.Name + '=' + $_.Gpu }) -join ', ')
+    if ($gfxFlags.usage) {
+        $gpuVals = @($gfxRows | ForEach-Object { if ($_.Gpu -match '^([\d.]+)% GPU$') { [double]$Matches[1] } else { -1.0 } })
+        $gpuSorted = $true; for ($i = 1; $i -lt $gpuVals.Count; $i++) { if ($gpuVals[$i] -gt ($gpuVals[$i-1] + 0.0001)) { $gpuSorted = $false } }
+        Check "0.46 By Graphics sorts descending by per-process GPU usage (GPU Engine PDH counters)" ($gpuSorted -and @($gpuVals | Where-Object { $_ -gt 0 }).Count -ge 1) (($gfxRows | ForEach-Object { $_.Name + '=' + $_.Gpu }) -join ', ')
+        $gfxMeta = $null; for ($t = 0; $t -lt 8 -and -not $gfxMeta; $t++) { $gfxMeta = Find-TextPattern $script:win '^Top \d+ of \d+ processes · sorted by graphics \(GPU usage(, then GPU memory)?\) · refreshed every 1 s$'; if (-not $gfxMeta) { Start-Sleep -Milliseconds 200 } }
+        Check "0.46 By Graphics meta explains it is sorted by graphics / GPU usage" ($null -ne $gfxMeta) (($gfxTexts | Where-Object { $_ -like 'Top *' }) -join ' | ')
+    } elseif ($gfxFlags.memory) {
+        $gpuVals = @($gfxRows | ForEach-Object { if ($_.Gpu -match '^(.+) GPU$') { To-Number $Matches[1] } else { -1.0 } })
+        $gpuSorted = $true; for ($i = 1; $i -lt $gpuVals.Count; $i++) { if ($gpuVals[$i] -gt ($gpuVals[$i-1] + 0.0001)) { $gpuSorted = $false } }
+        Check "0.46 By Graphics falls back to GPU memory when GPU Engine usage is unavailable and rows descend by GPU memory" ($gpuSorted -and @($gpuVals | Where-Object { $_ -gt 0 }).Count -ge 1) (($gfxRows | ForEach-Object { $_.Name + '=' + $_.Gpu }) -join ', ')
+        $gfxMeta = $null; for ($t = 0; $t -lt 8 -and -not $gfxMeta; $t++) { $gfxMeta = Find-TextPattern $script:win '^Top \d+ of \d+ processes · sorted by graphics \(GPU memory; per-process GPU usage isn''t available\) · refreshed every 1 s$'; if (-not $gfxMeta) { Start-Sleep -Milliseconds 200 } }
+        Check "0.46 By Graphics meta says GPU usage isn't available and GPU memory is used" ($null -ne $gfxMeta) (($gfxTexts | Where-Object { $_ -like 'Top *' }) -join ' | ')
+    } else {
+        $gfxMeta = $null; for ($t = 0; $t -lt 8 -and -not $gfxMeta; $t++) { $gfxMeta = Find-TextPattern $script:win '^Top \d+ of \d+ processes · per-process GPU data isn''t available — showing the top processes by CPU instead · refreshed every 1 s$'; if (-not $gfxMeta) { Start-Sleep -Milliseconds 200 } }
+        Check "0.46 By Graphics with no per-process GPU counters falls back to CPU order and the meta says so" (@($gfxRows | Where-Object { $_.Gpu -ne '—' }).Count -eq 0 -and $null -ne $gfxMeta) (($gfxTexts | Where-Object { $_ -like 'Top *' }) -join ' | ')
+    }
+
+    # Fixed by name (0.46): stable alphabetical order; values update in place without reordering.
+    $byNameBtn = Find-Button $script:win 'Sort processes by name (fixed position)'
+    if ($byNameBtn) { Invoke-UiControl $byNameBtn; Start-Sleep -Milliseconds 800 }
+    $nameRows = @(); $nameSorted = $false
+    for ($try = 0; $try -lt 10; $try++) {
+        $nt = Get-Texts $script:win; $nr = @(Get-ProcessRowData $nt)
+        if ($nr.Count -ge 8) {
+            $sorted = $true; for ($i = 1; $i -lt $nr.Count; $i++) { if ([string]::Compare($nr[$i-1].Name, $nr[$i].Name, [System.StringComparison]::OrdinalIgnoreCase) -gt 0) { $sorted = $false; break } }
+            if ($sorted) { $nameRows = $nr; $nameSorted = $true; break }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    Check "0.46 Fixed by name: rows are in ascending alphabetical order by name (case-insensitive)" ($nameSorted -and $nameRows.Count -ge 8) (($nameRows | ForEach-Object { $_.Name }) -join ', ')
+    $nameMeta = $null; for ($t = 0; $t -lt 8 -and -not $nameMeta; $t++) { $nameMeta = Find-TextPattern $script:win '^Top \d+ of \d+ processes · fixed alphabetical order by name · values update in place · refreshed every 1 s$'; if (-not $nameMeta) { Start-Sleep -Milliseconds 200 } }
+    Check "0.46 Fixed by name meta says fixed alphabetical order by name / values update in place" ($null -ne $nameMeta) ((Get-Texts $script:win | Where-Object { $_ -like 'Top *' }) -join ' | ')
+    $fixedOk = $false; $fixedDetail = ''; $fixedSamples = 0; $prevFixedRows = $null
+    for ($try = 0; $try -lt 18; $try++) {
+        $nr2 = @(Get-ProcessRowData (Get-Texts $script:win))
+        if ($nr2.Count -ge 8) {
+            if ($null -ne $prevFixedRows) {
+                $sameNames = (($nr2 | ForEach-Object { $_.Name }) -join '|') -eq (($prevFixedRows | ForEach-Object { $_.Name }) -join '|')
+                if ($sameNames) {
+                    $prevCpu = @($prevFixedRows | ForEach-Object { $_.Cpu }) -join '|'; $nowCpu = @($nr2 | ForEach-Object { $_.Cpu }) -join '|'
+                    $prevGpu = @($prevFixedRows | ForEach-Object { $_.Gpu }) -join '|'; $nowGpu = @($nr2 | ForEach-Object { $_.Gpu }) -join '|'
+                    if ($nowCpu -ne $prevCpu -or $nowGpu -ne $prevGpu) { $fixedOk = $true; $fixedDetail = (($nr2 | Select-Object -First 4 | ForEach-Object { $_.Name + '=' + $_.Cpu + '/' + $_.Gpu }) -join ', '); break }
+                }
+            }
+            $prevFixedRows = $nr2; $fixedSamples++
+        }
+        Start-Sleep -Milliseconds 480
+    }
+    Check "0.46 Fixed by name: the same names stay in the same positions across a 1 s refresh while values update in place" ($fixedOk -and $fixedSamples -ge 1) ("samples=" + $fixedSamples + " " + $fixedDetail)
+
+    # Back to By CPU for the search tests (their meta regexes are the CPU-mode wording).
+    $byCpuBtn = Find-Button $script:win 'Sort processes by CPU'
+    if ($byCpuBtn) { Invoke-UiControl $byCpuBtn; Start-Sleep -Milliseconds 800 }
+    $cpuMetaBack = $null; for ($t = 0; $t -lt 8 -and -not $cpuMetaBack; $t++) { $cpuMetaBack = Find-TextPattern $script:win '^Top \d+ of \d+ processes · CPU % is the share of all cores · refreshed every 1 s$'; if (-not $cpuMetaBack) { Start-Sleep -Milliseconds 200 } }
+    Check "0.46 By CPU after the other modes restores the CPU sort and its meta wording" ($null -ne $cpuMetaBack) ((Get-Texts $script:win | Where-Object { $_ -like 'Top *' }) -join ' | ')
 
     # ----- 0.34 Processes: search by name/PID (all processes, before top-12), clear, no-match -----
     $searchEdit = Find-ByName $script:win 'Search processes'
@@ -600,7 +725,7 @@ try {
     $pidMeta = $null; $md = (Get-Date).AddSeconds(5)
     while ((Get-Date) -lt $md) { $tt = Get-Texts $script:win; $cand = @($tt | Where-Object { $_ -match '^Top 1 of 1 matching processes' }); if ($cand.Count -gt 0) { $pidMeta = $cand[0]; break }; Start-Sleep -Milliseconds 200 }
     $pidTexts = Get-Texts $script:win
-    Check "search by PID (pid:<n>) finds exactly that process" ($null -ne $pidMeta -and $pidTexts -contains 'explorer' -and $pidTexts -contains [string]$expPid) ("meta=" + $pidMeta + " expectedPid=" + $expPid)
+    Check "0.46 search by PID (pid:<n>) still finds exactly that process although the PID is no longer displayed in the row" ($null -ne $pidMeta -and $pidTexts -contains 'explorer' -and -not ($pidTexts -contains [string]$expPid)) ("meta=" + $pidMeta + " expectedPid=" + $expPid)
     $clearBtn = $null; $cd = (Get-Date).AddSeconds(4)
     while ((Get-Date) -lt $cd) { $cb = Find-Button $script:win 'Clear process search'; if ($cb) { $clearBtn = $cb; break }; Start-Sleep -Milliseconds 150 }
     if ($clearBtn) { Invoke-UiControl $clearBtn }
@@ -612,8 +737,10 @@ try {
     $helper = Start-Process -FilePath $helperExe -ArgumentList '-n', '300', '127.0.0.1' -PassThru -WindowStyle Hidden
     Set-SearchText 'HexVoiceProcTest'
     $endBtn = $null; $ed = (Get-Date).AddSeconds(14)
-    while ((Get-Date) -lt $ed) { if ($helper.HasExited) { break }; $eb = Find-Button $script:win ('End task HexVoiceProcTest (PID ' + $helper.Id + ')'); if ($eb) { $endBtn = $eb; break }; Start-Sleep -Milliseconds 300 }
+    while ((Get-Date) -lt $ed) { if ($helper.HasExited) { break }; $eb = Find-Button $script:win 'End task HexVoiceProcTest'; if ($eb) { $endBtn = $eb; break }; Start-Sleep -Milliseconds 300 }
     Check "search finds the spawned disposable helper (HexVoiceProcTest) and exposes its End task button" ($null -ne $endBtn -and -not $helper.HasExited) ("helperPid=" + $helper.Id)
+    $helperTexts0 = Get-Texts $script:win
+    Check "0.46 the helper row shows its name without a PID text cell (PID stays only in the End confirmation)" ($helperTexts0 -contains 'HexVoiceProcTest' -and -not ($helperTexts0 -contains [string]$helper.Id)) ("pid=" + $helper.Id + " pidShown=" + ($helperTexts0 -contains [string]$helper.Id))
     if ($endBtn) { Invoke-UiControl $endBtn }
     $dlgHwnd = Wait-Window $proc.Id 'End task? - Hex Voice Assistant' 8
     Check "End on a row opens the themed confirmation dialog" ($dlgHwnd -ne [IntPtr]::Zero)
@@ -638,7 +765,7 @@ try {
 
     $helper2 = Start-Process -FilePath $helperExe -ArgumentList '-n', '300', '127.0.0.1' -PassThru -WindowStyle Hidden
     $endBtn2 = $null; $ed = (Get-Date).AddSeconds(12)
-    while ((Get-Date) -lt $ed) { if ($helper2.HasExited) { break }; $eb = Find-Button $script:win ('End task HexVoiceProcTest (PID ' + $helper2.Id + ')'); if ($eb) { $endBtn2 = $eb; break }; Start-Sleep -Milliseconds 300 }
+    while ((Get-Date) -lt $ed) { if ($helper2.HasExited) { break }; $eb = Find-Button $script:win 'End task HexVoiceProcTest'; if ($eb) { $endBtn2 = $eb; break }; Start-Sleep -Milliseconds 300 }
     Check "second helper appears in the refreshed search results" ($null -ne $endBtn2 -and -not $helper2.HasExited) ("helper2Pid=" + $helper2.Id)
     if ($endBtn2) { Invoke-UiControl $endBtn2 }
     $dlgHwnd2 = Wait-Window $proc.Id 'End task? - Hex Voice Assistant' 8
@@ -661,9 +788,9 @@ try {
     # Guard: the app refuses to end itself (own PID row is findable by PID search; no dialog, no kill, clear message).
     Set-SearchText ('pid:' + $proc.Id)
     $guardBtn = $null; $gd2 = (Get-Date).AddSeconds(8)
-    while ((Get-Date) -lt $gd2) { $gb = Find-Button $script:win ('End task HexVoiceAssistant (PID ' + $proc.Id + ')'); if ($gb) { $guardBtn = $gb; break }; Start-Sleep -Milliseconds 300 }
+    while ((Get-Date) -lt $gd2) { $gb = Find-Button $script:win 'End task HexVoiceAssistant'; if ($gb) { $guardBtn = $gb; break }; Start-Sleep -Milliseconds 300 }
     if (-not $guardBtn) { $gtt = Get-Texts $script:win; Write-Host ("GUARD DEBUG pid=" + $proc.Id + " search=[" + $(Get-SearchText) + "] meta=[" + (@($gtt | Where-Object { $_ -match '^Top |^No processes match' }) -join '|') + "] rowHits=[" + (@($gtt | Where-Object { $_ -match 'HexVoiceAssistant' }) -join '|') + "]") }
-    Check "PID search finds Hex's own process row and its End task button" ($null -ne $guardBtn) ("ownPid=" + $proc.Id)
+    Check "0.46 PID search finds Hex's own process row (PID not displayed) and its End task button" ($null -ne $guardBtn) ("ownPid=" + $proc.Id)
     if ($guardBtn) { Invoke-UiControl $guardBtn }
     Start-Sleep -Milliseconds 800
     $guardDialog = [SysCap]::FindWindow($proc.Id, 'End task? - Hex Voice Assistant') -ne [IntPtr]::Zero
@@ -974,12 +1101,15 @@ try {
     [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 6)
     Check "pre-restart: Basic selected and persisted to app-settings.json" ((Get-Texts $script:win) -contains 'Basic view' -and (Read-Settings).SystemViewMode -eq 'Basic')
     [SysCap]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-    [void](Wait-Condition { try { return $proc.HasExited } catch { return $true } } 12)
-    Start-Sleep -Milliseconds 700
+    # Under load the old process can take longer than 12 s to exit; if it is still alive, a second launch would just
+    # hand off to it and never open a window. Wait longer, then force it before relaunching.
+    if (-not (Wait-Condition { try { return $proc.HasExited } catch { return $true } } 25)) { try { $proc.Kill(); $proc.WaitForExit(6000) | Out-Null } catch { } }
+    Start-Sleep -Milliseconds 1200
     $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
-    $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
-    $script:win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 45
     Check "restart: window reopens on the same data root" ($hwnd -ne [IntPtr]::Zero)
+    if ($hwnd -eq [IntPtr]::Zero) { throw "restarted app window did not appear (pid=" + $proc.Id + ")" }
+    $script:win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
     [SysCap]::MoveWindow($hwnd, -3200, 40, 1080, 760, $true) | Out-Null
     Start-Sleep -Milliseconds 1200
     Click-Nav "System"; [void](Wait-TextPattern $script:win '^A live look at this PC\.$' 10); Start-Sleep -Milliseconds 1500

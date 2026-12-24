@@ -197,6 +197,21 @@ try {
     $missingLetters = @(); if ($drivesText) { foreach ($l in $readyLetters) { if ($drivesText -notmatch ([regex]::Escape($l) + '\s')) { $missingLetters += $l } } }
     $driveCount = -1; if ($drivesText -and $drivesText -match '(\d+) drives?:') { $driveCount = [int]$Matches[1] }
     Check "drives readout includes every ready drive letter and C:" ($null -ne $drivesText -and $missingLetters.Count -eq 0 -and $driveCount -eq $readyLetters.Count -and (($readyLetters -contains 'C:') -or ($drivesText -match 'C:\s'))) ("count=" + $driveCount + "/" + $readyLetters.Count + " missing=" + ($missingLetters -join ',') + " text=" + ("" + $drivesText).Substring(0, [Math]::Min(200, ("" + $drivesText).Length)))
+
+    # 0.46: the drives readout names SSD/HDD for detectable local drives and omits Unknown (network/cloud etc.).
+    $driveMediaHits = 0
+    if ($drivesText) { foreach ($l in $readyLetters) { if ($drivesText -match ([regex]::Escape($l) + ' (SSD|HDD) ')) { $driveMediaHits++ } } }
+    $expectedKnown = 0
+    try {
+        foreach ($l in $readyLetters) {
+            try {
+                $pt = Get-Partition -DriveLetter ([char]$l.Substring(0, 1)) -ErrorAction Stop
+                $mt = [string]($pt | Get-Disk -ErrorAction Stop | Get-PhysicalDisk -ErrorAction Stop).MediaType
+                if ($mt -eq 'SSD' -or $mt -eq 'HDD') { $expectedKnown++ }
+            } catch { }
+        }
+    } catch { }
+    Check "0.46 drives readout names SSD/HDD for detectable local drives (matching physical disks) and omits Unknown" ($null -ne $drivesText -and $driveMediaHits -ge 1 -and ($expectedKnown -eq 0 -or $driveMediaHits -eq $expectedKnown) -and $drivesText -notmatch 'Unknown') ("hits=" + $driveMediaHits + " expectedKnown=" + $expectedKnown + " text=" + $drivesText)
     Check "RAM readout reports installed, in-use and percent" (Seen-Match '.+ of RAM installed \(.+, \d+%\)\.') (Seen-Find 'RAM installed[^|]{0,100}')
     $boardOk = [bool]$okMap['motherboard']
     Check "motherboard readout: board string or clear unavailable" (($boardOk -and (Seen-Match 'Motherboard: .+\.') -and (-not (Seen-Match 'Motherboard information unavailable\.'))) -or ((-not $boardOk) -and (Seen-Match 'Motherboard information unavailable\.'))) ("ok=" + $boardOk + " seen=" + (Seen-Find 'Motherboard[^|]{0,120}'))

@@ -9,13 +9,16 @@ using System.Windows.Forms;
 namespace HexVoiceAssistant;
 
 /// <summary>One ready drive row for the Storage card (letter, label, kind, free/total bytes).</summary>
-public sealed record DriveSnapshot(string Name, string VolumeLabel, string Kind, bool IsSystem, bool Ready, long FreeBytes, long TotalBytes);
+public sealed record DriveSnapshot(string Name, string VolumeLabel, string Kind, bool IsSystem, bool Ready, long FreeBytes, long TotalBytes, string MediaType = "Unknown");
 
 /// <summary>One graphics adapter from the display-class registry key (name, driver version, dedicated VRAM).</summary>
 public sealed record GpuSnapshot(string Name, string DriverVersion, long DedicatedMemoryBytes);
 
-/// <summary>One process row for the Processes card (name, PID, CPU share of all cores, working set).</summary>
-public sealed record ProcessSnapshot(string Name, int Pid, double CpuPercent, long WorkingSetBytes, int ThreadCount = 0);
+/// <summary>
+/// One process row for the Processes card (name, PID for safety/confirmation only, CPU share of all cores, working
+/// set, threads, plus 0.46 per-process GPU usage and GPU memory when the local GPU counters expose them).
+/// </summary>
+public sealed record ProcessSnapshot(string Name, int Pid, double CpuPercent, long WorkingSetBytes, int ThreadCount = 0, double? GpuPercent = null, long? GpuMemoryBytes = null);
 
 /// <summary>
 /// One read-only, point-in-time reading of this PC for the System page. All values are local; nothing is logged.
@@ -79,7 +82,10 @@ public sealed record SystemPageSnapshot(
     // 0.35: System specs dialog driver/BIOS details read from registry (Display class drivers + CPU microcode).
     // Null means not captured; defaults keep older construction sites (tests) compiling.
     IReadOnlyList<GpuDriverSnapshot>? GpuDrivers = null,
-    CpuMicrocodeSnapshot? CpuMicrocode = null);
+    CpuMicrocodeSnapshot? CpuMicrocode = null,
+    // 0.46: whether the local per-process GPU counters (usage and/or GPU memory) produced any readings this sample.
+    bool ProcessGpuUsageAvailable = false,
+    bool ProcessGpuMemoryAvailable = false);
 
 /// <summary>
 /// The System page's read-only data provider (unique to the System page; voice/PC info readouts elsewhere use their own provider).
@@ -210,7 +216,9 @@ public static class SystemPageProvider
             ProcessTotalCpuPercent: processes.TotalCpuPercent,
             ProcessTotalMemoryBytes: processes.TotalMemoryBytes,
             GpuDrivers: hardware.GpuDrivers,
-            CpuMicrocode: hardware.CpuMicrocode);
+            CpuMicrocode: hardware.CpuMicrocode,
+            ProcessGpuUsageAvailable: processes.GpuUsageAvailable,
+            ProcessGpuMemoryAvailable: processes.GpuMemoryAvailable);
         lock (SnapshotGate)
         {
             _lastSnapshot = snapshot;
@@ -723,7 +731,9 @@ public static class SystemPageProvider
                     var total = Math.Max(0L, drive.TotalSize);
                     var free = Math.Clamp(drive.AvailableFreeSpace, 0L, total);
                     var isSystem = !string.IsNullOrEmpty(systemName) && string.Equals(name, systemName, StringComparison.OrdinalIgnoreCase);
-                    list.Add(new DriveSnapshot(name, label, kind, isSystem, true, free, total));
+                    // 0.46: SSD/HDD via the local seek-penalty property (no admin; Unknown when undetectable).
+                    var mediaType = DriveMediaType.Detect(name, drive.DriveType);
+                    list.Add(new DriveSnapshot(name, label, kind, isSystem, true, free, total, mediaType));
                 }
                 catch { }
             }
@@ -1064,9 +1074,169 @@ public static class SystemPageProvider
     private static bool _processSampling;
     private static Dictionary<int, TimeSpan>? _processPrevious;
     private static DateTime _processSampleStartedAt;
+    // 0.46: per-process GPU availability from the last completed sample (exposed on the snapshot for the UI).
+    private static bool _processGpuUsageAvailable;
+    private static bool _processGpuMemoryAvailable;
+
+    // ----- 0.46 per-process GPU counters via PDH: \GPU Engine(*)\Utilization Percentage and \GPU Process Memory(*) ---
+
+    private static readonly object ProcessGpuPdhGate = new();
+    private static bool _processGpuPdhAttempted;
+    private static IntPtr _processGpuPdhQuery;
+    private static IntPtr _processGpuEngineCounter;
+    private static IntPtr _processGpuDedicatedCounter;
+    private static IntPtr _processGpuSharedCounter;
+    private static bool _processGpuEngineCounterOk;
+    private static bool _processGpuDedicatedCounterOk;
+    private static bool _processGpuSharedCounterOk;
+    private static bool _processGpuPdhCollectedOnce;
+
+    /// <summary>
+    /// Reads the per-process GPU counters for the current sample. GPU Engine instances are named "pid_&lt;n&gt;_luid_...";
+    /// their Utilization Percentage values are summed per PID (all engines) and clamped to 0..100 for By Graphics.
+    /// GPU Process Memory Dedicated + Shared Usage are summed per PID as the fallback (bytes). The first collect is only
+    /// a baseline for the rate counter, so usage reports unavailable on that first tick; any failure just means no GPU
+    /// data (never throws). No administrator rights are needed to read these counters.
+    /// </summary>
+    private static (Dictionary<int, double> UsageByPid, Dictionary<int, long> MemoryByPid, bool UsageAvailable, bool MemoryAvailable) ReadPerProcessGpu()
+    {
+        lock (ProcessGpuPdhGate)
+        {
+            try
+            {
+                if (!_processGpuPdhAttempted)
+                {
+                    _processGpuPdhAttempted = true;
+                    try
+                    {
+                        if (PdhOpenQueryW(null, IntPtr.Zero, out var query) == 0 && query != IntPtr.Zero)
+                        {
+                            _processGpuPdhQuery = query;
+                            _processGpuEngineCounterOk = PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out var engine) == 0;
+                            if (_processGpuEngineCounterOk) _processGpuEngineCounter = engine;
+                            _processGpuDedicatedCounterOk = PdhAddEnglishCounterW(query, @"\GPU Process Memory(*)\Dedicated Usage", IntPtr.Zero, out var dedicated) == 0;
+                            if (_processGpuDedicatedCounterOk) _processGpuDedicatedCounter = dedicated;
+                            _processGpuSharedCounterOk = PdhAddEnglishCounterW(query, @"\GPU Process Memory(*)\Shared Usage", IntPtr.Zero, out var shared) == 0;
+                            if (_processGpuSharedCounterOk) _processGpuSharedCounter = shared;
+                            if (!_processGpuEngineCounterOk && !_processGpuDedicatedCounterOk && !_processGpuSharedCounterOk)
+                            {
+                                PdhCloseQuery(query);
+                                _processGpuPdhQuery = IntPtr.Zero;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        _processGpuPdhQuery = IntPtr.Zero;
+                    }
+                }
+                var usage = new Dictionary<int, double>();
+                var memory = new Dictionary<int, long>();
+                if (_processGpuPdhQuery == IntPtr.Zero) return (usage, memory, false, false);
+                if (PdhCollectQueryData(_processGpuPdhQuery) != 0) return (usage, memory, false, false);
+                var firstCollect = !_processGpuPdhCollectedOnce;
+                _processGpuPdhCollectedOnce = true;
+
+                var usageAvailable = false;
+                if (_processGpuEngineCounterOk && !firstCollect && TryReadNamedPdhItems(_processGpuEngineCounter, out var engineItems))
+                {
+                    foreach (var (name, value) in engineItems)
+                    {
+                        if (!TryParsePidFromGpuInstance(name, out var pid)) continue;
+                        if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0)
+                        {
+                            if (!usage.ContainsKey(pid)) usage[pid] = 0;
+                            continue;
+                        }
+                        usage[pid] = usage.TryGetValue(pid, out var sum) ? sum + value : value;
+                    }
+                    usageAvailable = engineItems.Count > 0;
+                    foreach (var key in usage.Keys.ToList()) usage[key] = Math.Clamp(usage[key], 0.0, 100.0);
+                }
+
+                var memoryAvailable = false;
+                if (_processGpuDedicatedCounterOk || _processGpuSharedCounterOk)
+                {
+                    var anyItems = false;
+                    if (_processGpuDedicatedCounterOk && TryReadNamedPdhItems(_processGpuDedicatedCounter, out var dedicatedItems))
+                    {
+                        anyItems |= dedicatedItems.Count > 0;
+                        AddGpuMemoryItems(dedicatedItems, memory);
+                    }
+                    if (_processGpuSharedCounterOk && TryReadNamedPdhItems(_processGpuSharedCounter, out var sharedItems))
+                    {
+                        anyItems |= sharedItems.Count > 0;
+                        AddGpuMemoryItems(sharedItems, memory);
+                    }
+                    memoryAvailable = anyItems;
+                }
+                return (usage, memory, usageAvailable, memoryAvailable);
+            }
+            catch
+            {
+                return (new Dictionary<int, double>(), new Dictionary<int, long>(), false, false);
+            }
+        }
+    }
+
+    private static void AddGpuMemoryItems(List<(string Name, double Value)> items, Dictionary<int, long> memory)
+    {
+        foreach (var (name, value) in items)
+        {
+            if (!TryParsePidFromGpuInstance(name, out var pid)) continue;
+            if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0)
+            {
+                if (!memory.ContainsKey(pid)) memory[pid] = 0;
+                continue;
+            }
+            var bytes = (long)Math.Round(value, MidpointRounding.AwayFromZero);
+            memory[pid] = memory.TryGetValue(pid, out var sum) ? sum + bytes : bytes;
+        }
+    }
+
+    /// <summary>GPU counter instance names start with "pid_&lt;number&gt;_..." (engine and process-memory counter sets).</summary>
+    internal static bool TryParsePidFromGpuInstance(string? instanceName, out int pid)
+    {
+        pid = 0;
+        if (string.IsNullOrEmpty(instanceName) || !instanceName.StartsWith("pid_", StringComparison.Ordinal)) return false;
+        var i = 4;
+        while (i < instanceName.Length && char.IsDigit(instanceName[i])) i++;
+        if (i == 4) return false;
+        return int.TryParse(instanceName.AsSpan(4, i - 4), NumberStyles.None, CultureInfo.InvariantCulture, out pid) && pid > 0;
+    }
+
+    /// <summary>Reads every valid instance of a wildcard PDH counter as (instance name, value).</summary>
+    private static bool TryReadNamedPdhItems(IntPtr counter, out List<(string Name, double Value)> items)
+    {
+        items = new List<(string Name, double Value)>();
+        uint size = 0;
+        uint count = 0;
+        var status = PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref size, ref count, IntPtr.Zero);
+        if (status != PdhMoreData || size == 0 || count == 0) return status == 0;
+        var buffer = Marshal.AllocHGlobal((int)size);
+        try
+        {
+            status = PdhGetFormattedCounterArrayW(counter, PdhFmtDouble, ref size, ref count, buffer);
+            if (status != 0) return false;
+            var stride = Marshal.SizeOf<PdhFormattedCounterValueItem>();
+            for (var i = 0; i < (int)count; i++)
+            {
+                var item = Marshal.PtrToStructure<PdhFormattedCounterValueItem>(buffer + i * stride);
+                // 0 = PDH_CSTATUS_VALID_DATA, 1 = PDH_CSTATUS_NEW_DATA; other codes are stale/error instances.
+                if (item.Value.CStatus is not (0u or 1u)) continue;
+                var name = item.Name == IntPtr.Zero ? null : Marshal.PtrToStringUni(item.Name);
+                if (!string.IsNullOrEmpty(name)) items.Add((name!, item.Value.DoubleValue));
+            }
+            return true;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
 
     private static (IReadOnlyList<ProcessSnapshot> Processes, IReadOnlyList<ProcessSnapshot> All, int Count, bool CpuSampled,
-        int ThreadCount, double TotalCpuPercent, long TotalMemoryBytes) ReadProcessesCached(bool force)
+        int ThreadCount, double TotalCpuPercent, long TotalMemoryBytes, bool GpuUsageAvailable, bool GpuMemoryAvailable) ReadProcessesCached(bool force)
     {
         bool start = false;
         IReadOnlyList<ProcessSnapshot> rows;
@@ -1076,6 +1246,8 @@ public static class SystemPageProvider
         int threads;
         double totalCpu;
         long totalMemory;
+        bool gpuUsageAvailable;
+        bool gpuMemoryAvailable;
         lock (ProcessGate)
         {
             rows = _processRows;
@@ -1085,6 +1257,8 @@ public static class SystemPageProvider
             threads = _processThreadCount;
             totalCpu = _processTotalCpuPercent;
             totalMemory = _processTotalMemoryBytes;
+            gpuUsageAvailable = _processGpuUsageAvailable;
+            gpuMemoryAvailable = _processGpuMemoryAvailable;
             var elapsed = (Stopwatch.GetTimestamp() - _processSampleTicks) * 1000.0 / Stopwatch.Frequency;
             if ((force || elapsed >= ProcessSampleMilliseconds) && !_processSampling)
             {
@@ -1093,7 +1267,7 @@ public static class SystemPageProvider
             }
         }
         if (start) _ = Task.Run(SampleProcesses);
-        return (rows, all, count, sampled, threads, totalCpu, totalMemory);
+        return (rows, all, count, sampled, threads, totalCpu, totalMemory, gpuUsageAvailable, gpuMemoryAvailable);
     }
 
     private static void SampleProcesses()
@@ -1118,6 +1292,9 @@ public static class SystemPageProvider
             }
             catch { }
 
+            // 0.46: per-process GPU usage + GPU memory for this sample (empty when the PC exposes no GPU counters).
+            var gpu = ReadPerProcessGpu();
+
             lock (ProcessGate)
             {
                 var previous = _processPrevious;
@@ -1130,7 +1307,11 @@ public static class SystemPageProvider
                     var cpu = 0.0;
                     if (previous is not null && previous.TryGetValue(p.Pid, out var before) && elapsed > TimeSpan.Zero)
                         cpu = SystemMetrics.ProcessCpuPercent(p.Cpu - before, elapsed, Environment.ProcessorCount);
-                    all.Add(new ProcessSnapshot(p.Name, p.Pid, cpu, Math.Max(0, p.WorkingSet), Math.Max(0, p.Threads)));
+                    double? gpuPercent = null;
+                    if (gpu.UsageAvailable) gpuPercent = gpu.UsageByPid.TryGetValue(p.Pid, out var gpuValue) ? gpuValue : 0.0;
+                    long? gpuMemory = null;
+                    if (gpu.MemoryAvailable) gpuMemory = gpu.MemoryByPid.TryGetValue(p.Pid, out var gpuBytes) ? gpuBytes : 0L;
+                    all.Add(new ProcessSnapshot(p.Name, p.Pid, cpu, Math.Max(0, p.WorkingSet), Math.Max(0, p.Threads), gpuPercent, gpuMemory));
                 }
                 var totalThreads = 0;
                 double totalCpu = 0;
@@ -1160,10 +1341,13 @@ public static class SystemPageProvider
                 _processCpuSampled = previous is not null && previous.Count > 0;
                 _processSampleTicks = Stopwatch.GetTimestamp();
                 _processSampling = false;
+                _processGpuUsageAvailable = gpu.UsageAvailable;
+                _processGpuMemoryAvailable = gpu.MemoryAvailable;
 
                 if (ProcessLogging)
                 {
-                    try { AppLog.Info("SYSTEM_PROCESS_SAMPLE count=" + all.Count + " rows=" + chosen.Count + " cpuSampled=" + (_processCpuSampled ? "1" : "0")); }
+                    try { AppLog.Info("SYSTEM_PROCESS_SAMPLE count=" + all.Count + " rows=" + chosen.Count + " cpuSampled=" + (_processCpuSampled ? "1" : "0")
+                        + " gpuUsage=" + (gpu.UsageAvailable ? "1" : "0") + " gpuMemory=" + (gpu.MemoryAvailable ? "1" : "0")); }
                     catch { }
                 }
             }
