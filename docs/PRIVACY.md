@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.41.0**.
+Current version: **0.42.0**.
 
 ## How speech is handled at a glance
 
@@ -105,6 +105,15 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **CPU-only inference.** Speech transcription runs on the local CPU with the bundled CPU runtime (Windows 11 and AVX/AVX2/FMA/F16C on x64 are documented by the runtime; the Microsoft Visual C++ 2015–2022 x64 Redistributable is also required). It does not use the GPU, CUDA, Vulkan or an online service. Microphone permission is still required and Windows still shows its microphone-in-use indicator; push-to-talk uses the microphone only while held, Hands-free while listening.
 - **What stays in memory.** Captured audio is held in memory for transcription and dropped; wake-phrase checks, live partial captions and post-wake/final text are in memory only. Hands-free text (pre-wake, wake-only, unmatched, caption and final command) is not written to the activity log; the log keeps hands-free metadata and action names as before. Push-to-talk can still log the transcript (HEARD:), unchanged from earlier versions. No audio is written to disk, logged or uploaded.
 - **Legacy Hex path is test-only.** The old Hex integration remains only behind the test-only `HEXVOICE_HEX_PATH` seam for legacy harnesses. It is off in normal use and is not a user requirement; a normal 0.41 run never invokes Hex or connects to Hex's local API.
+
+## Smart local actions (0.42.0)
+
+Smart local actions is a beta, **off-by-default** Settings toggle. When it is on, a spoken instruction can change a small allowlisted set of settings. It does **not** add cloud processing, an account, a model download or telemetry: parsing happens in-process on this PC with fixed app/setting aliases and phrase rules.
+
+- **What it reads:** the current value of the target setting — from this app’s own settings for Hex Voice Assistant, or from the controls of the running OP Auto Clicker window for OP Auto Clicker. It also reads the words you spoke through the existing local speech path (tiny.en/base.en).
+- **What it writes:** only the one allowlisted setting after you click **Apply change** in the confirmation dialog. Cancel changes nothing. The app’s own settings are saved to the existing app-settings.json; OP Auto Clicker’s edit/combo controls are changed through Win32 messages to that app’s own window (no keystrokes, no clicks, no Start/Stop). No other files are changed.
+- **What is logged:** metadata only — SMART_ACTION_PARSED app/setting, SMART_ACTION_APPLIED app/setting/from/to, SMART_ACTION_CANCELLED, SMART_ACTION_FAILED with a reason. Smart actions does not add the raw transcript to these new logs; the existing voice history/HEARD logging for all commands is unchanged. Confirmation dialogs show app, setting and values on screen.
+- **Not used:** no cloud, no network request, no AI account, no telemetry. The local intent parser is not a generative LLM and sends nothing anywhere. OP Auto Clicker is only read/written while it is already running and only after confirmation; the app never starts or automates it. Turning the toggle off restores the exact previous voice flow.
 
 ## System tools, info, timers and the System page (0.29.0)
 

@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.37.0** on Windows. It covers installing and first-run setup, the seven pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.42.0** on Windows. It covers installing and first-run setup, the eight pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -10,6 +10,7 @@ For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and micr
 - [Local speech](#local-speech-0410)
 - [Install and first run](#install-and-first-run)
 - [The eight pages](#the-eight-pages)
+- [Smart local actions (beta)](#smart-local-actions-beta-0420)
 - [Home and push-to-talk](#home-and-push-to-talk)
 - [Hands-free mode](#hands-free-mode)
 - [Microphone source and hear-yourself test](#microphone-source-and-hear-yourself-test)
@@ -161,6 +162,39 @@ The core app is free. **Hex Voice Assistant Pro** is an optional one-time Micros
 - **Purchasing:** the Store build calls the Microsoft Store in-app purchase API for the durable `HexVoiceAssistantPro` add-on (Store ID `9MTRVT81M9J5`). It is not a subscription and does not auto-renew. The app never sees card details.
 - **Licence change:** 0.40.0 ships **Hex Voice Assistant License 2.0.0** (commercial use allowed, competing use prohibited; Pro/Store terms included), replacing the Noncommercial 1.0.0 licence. Existing installs read and accept the new agreement once on next launch. See [LICENSING.md](LICENSING.md) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
+
+
+## Smart local actions (beta, 0.42.0)
+
+**Settings → Smart local actions → Smart local actions (beta)** is **off by default**. When on, you can change supported settings by voice with an ordinary sentence. It uses a small **on-device intent parser** — no cloud, no AI account and no model download. This is not a general-purpose LLM: it only understands explicit instructions about the allowlisted settings below. The toggle is **free during the beta**; it may move behind Pro later.
+
+**Supported apps and settings**
+
+- **Hex Voice Assistant:** theme (System, Light, Dark, Midnight, Ocean, Forest, Blossom), silence grace (milliseconds, 250–10000 in 250 ms steps), minimize to tray, start listening when this app opens, check for updates when this app opens, compact volume bubble.
+- **OP Auto Clicker 4.0** (must already be open; the app never starts it): click interval in milliseconds (0–999), random offset in milliseconds (0–999), repeat count (1–999999), cursor X and cursor Y (0–99999), mouse button (Left/Right/Middle), click type (Single/Double).
+
+Nothing else is exposed: smart actions never click, type, press keys, start/stop OP Auto Clicker, run shell commands, change files outside the app’s own settings, or change any setting not listed above. Wake phrase, microphone, shortcuts and screenshot settings are not smart-action targets in this beta.
+
+**Example instructions**
+
+- “In OP Auto Clicker change the millisecond from 200 to 300”
+- “Set the click interval to 300 milliseconds in OP Auto Clicker”
+- “In OP Auto Clicker change the mouse button to right”
+- “In Hex Voice Assistant change theme to Dark”
+- “Change the silence grace to 750 milliseconds in Hex Voice Assistant”
+- “In Hex Voice Assistant turn off compact volume bubble”
+
+Wording can be “in APP change SETTING from OLD to NEW”, “change/set SETTING to NEW in APP”, “turn on/off SETTING in APP”, “enable/disable SETTING in APP”, and close variations; “please/thanks” and punctuation are tolerated. Integers may include commas or a ms/milliseconds suffix where relevant.
+
+**What happens when you say one**
+
+1. If the smart toggle is off, nothing special happens — the phrase goes through the normal command flow exactly as before. Turn **Smart local actions (beta)** on first.
+2. For a recognised instruction, the app reads the current value and shows a themed **Apply smart action?** confirmation naming the app, setting, current value and new value. For OP Auto Clicker it notes that this changes another app’s setting and that nothing is clicked or started.
+3. **Apply change** writes the value; **Cancel** leaves everything untouched. If the value is already set, no confirmation appears and the app tells you it is already that value. If “from OLD” differs from the current value, the confirmation tells you the current value and the instruction’s mentioned value.
+4. After applying, the app reads the setting back and reports the result. A mismatch/failure is reported (and OP Auto Clicker is restored where possible).
+5. Metadata only is logged (`SMART_ACTION_PARSED/APPLIED/CANCELLED/FAILED` with app, setting and values); raw transcripts are not added to the new smart-action logs.
+
+**Limits:** only the two apps above are supported; an unknown app falls through to normal commands, while a recognised app with an unsupported setting/value gets a clear refusal. OP Auto Clicker must be **open and idle enough** for its controls to exist; if it is not running, the app will not start it. This first release has no generative local LLM and no custom adapter editor — those are future increments. Values are limited to the ranges above. The parser is English-only. Changing silence grace/update-check settings while limitations apply follows the existing Settings behaviour (some take effect next time the assistant starts).
 
 
 ## Home and push-to-talk

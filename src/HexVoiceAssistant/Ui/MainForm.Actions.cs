@@ -130,6 +130,7 @@ internal sealed partial class MainForm
         _service.WakeDiagnostic += OnServiceWakeDiagnostic;
         _service.ConfirmCloseRequested = ConfirmCloseAsync;
         _service.ConfirmSystemActionRequested = ConfirmSystemActionAsync;
+        _service.SmartActionRequested = HandleSmartActionRequestedAsync;
     }
 
     private void OnMinimizeToTrayChanged(object? sender, EventArgs e)
@@ -832,6 +833,7 @@ internal sealed partial class MainForm
                 _service.WakeDiagnostic -= OnServiceWakeDiagnostic;
                 _service.ConfirmCloseRequested = null;
                 _service.ConfirmSystemActionRequested = null;
+                _service.SmartActionRequested = null;
             }
             catch
             {

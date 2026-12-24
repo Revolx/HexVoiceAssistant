@@ -1,6 +1,6 @@
 # Development
 
-This guide is for contributors building Hex Voice Assistant from source. The current release is **0.41.0**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
+This guide is for contributors building Hex Voice Assistant from source. The current release is **0.42.0**. For user behavior see [Using Hex Voice Assistant](USAGE.md); for test strategy see [Testing](TESTING.md); for release operations see [Releases](RELEASES.md); for signing see [Code signing and SmartScreen](CODE_SIGNING.md).
 
 ## Prerequisites
 
@@ -324,6 +324,8 @@ Both tracked config files are compiled into the EXE as embedded resources declar
 - **Requirements.** The bundled Whisper.net 1.9.6 CPU runtime documents Windows 11 / Windows Server 2022+, the Microsoft Visual C++ 2015–2022 x64 Redistributable and AVX/AVX2/FMA/F16C on x86/x64. The project bundles the default (AVX) runtime, not `Whisper.net.Runtime.NoAvx`; Windows 10 and non-AVX CPUs are not supported for voice in 0.41. See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for component notices and model hashes.
 - **Docs and notices.** `THIRD_PARTY_NOTICES.md` and `docs/LICENSING.md` now list Whisper.net, whisper.cpp/ggml, the OpenAI Whisper models, NAudio and the transitive MIT packages; Hex is described only as a historical ≤0.40 integration and is no longer a component. The 0.41 Store/listing copy is in `store/listing.md` and `docs/STORE.md`.
 
+- **Smart local actions (beta, 0.42.0).** `Services/SmartActions/` adds the allowlist catalog (`SmartActionDefinitions.cs`), a pure deterministic intent parser (`SmartActionParser.cs`, normalises text/values; handles in-APP / in-APP-suffix phrase forms, aliases, integers/booleans/choices, ranges/steps, optional from), a runner and the OP Auto Clicker Win32 adapter (`OpAutoClickerAdapter.cs`: finds the running window fresh by title/process, EnumChildWindows + GetDlgCtrlID, WM_GETTEXT/WM_SETTEXT edits, CB_SETCURSEL/CB_GETCURSEL combos for control ids 10/14/25/35/37 and 19/21; read-back verification, restore-on-failure, no keystrokes/Start/Stop). `FakeOpAutoClickerAdapter.cs` is the test-only in-memory seam for `HEXVOICE_E2E_SMART_OP_VALUES`. `Ui/MainForm.SmartActions.cs` builds the Settings card/toggle, handles Apply smart action? confirmation via ConfirmActionDialog on the UI thread, applies the six allowlisted own settings through the real UI handlers/state, and returns a SmartActionOutcome. `VoiceAssistantService.ExecuteTranscriptAsync` consumes the parser after routine handling and before built-in/system/app fallback, only when `AppSettings.SmartActionsEnabled` is true; it records metadata-only SMART_ACTION_* logs. The toggle is default OFF and free during beta (not Pro-gated in 0.42). `tests/HexVoiceAssistant.Tests/SmartActions/` and the extended `smart_actions_run` harness cover parser/values/adapter/own-settings/default-off/confirmation paths. This is an intent parser, not a generative LLM; do not describe it as an LLM, cloud AI or a general app agent.
+
 ## Developer testing overrides
 
 These environment variables and switches exist for isolated tests and local development. **On a normal launch they are unset and have no effect.** Test-only variables are marked; they should not be relied on for normal operation. See [Testing](TESTING.md) for the quiet UI workflow and harness runner.
@@ -382,6 +384,7 @@ These environment variables and switches exist for isolated tests and local deve
 | HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT | Test-only: path to (or inline) JSON script for local hands-free sessions; replaces microphone + Whisper when set. |
 | HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES | Test-only fake microphone catalog `id|Name;id|Name`, used to drive the settings picker without audio hardware. |
 | HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO | Test-only: with `HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT` set, simulate one push-to-talk chord press/release automatically so the recording → transcription → command pipeline is exercised without global key injection. Inert unless `1`. |
+| HEXVOICE_E2E_SMART_OP_VALUES | Test-only in-memory fake for OP Auto Clicker settings, `setting=value;...` (e.g. `click_interval_ms=200;random_offset_ms=40;repeat_count=1;cursor_x=0;cursor_y=0;mouse_button=Left;click_type=Single`). Inert unless set; used by smart_actions_run so it does not need OP Auto Clicker installed. Real runs use the Win32 window adapter. |
 | HEXVOICE_UPDATE_FEED_URL | Point the update checker at a local mock release feed. Only absolute loopback URLs are accepted; any other value is ignored. |
 | `--install-dir <folder>` | Internal helper argument for --apply-update and --uninstall-worker; passed automatically so custom install folders are updated/uninstalled correctly. Not needed for normal use. |
 

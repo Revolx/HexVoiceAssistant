@@ -171,5 +171,47 @@
       "builtAtLocal": "2026-12-24T15:14:00+13:00",
       "status": "built locally, not uploaded"
     }
+  },
+  "release042": {
+    "version": "0.42.0",
+    "state": "Implementation merged in root 0.42 worktree; unit + smart_actions_run green; MSIX built locally, not uploaded/submitted",
+    "features": [
+      "Smart local actions (beta), Settings toggle default OFF, free during beta (not Pro-gated in 0.42)",
+      "On-device deterministic intent parser (not an LLM; no cloud, no model download, English templates only)",
+      "Allowlisted Hex Voice Assistant settings: theme, silence grace (250–10000 ms in 250 ms steps), minimize to tray, start listening on launch, check for updates on launch, compact volume bubble",
+      "Allowlisted OP Auto Clicker 4.0 settings: click interval milliseconds 0–999, random offset ms 0–999, repeat count 1–999999, cursor X/Y 0–99999, mouse button Left/Right/Middle, click type Single/Double via its own Win32 window controls",
+      "Confirmation dialog (Apply smart action?) with current→new and instruction-from mismatch note; read-back verification and restore-on-failure; no clicks/typing/Start-Stop/shell",
+      "Metadata-only SMART_ACTION_* logs; default-off path leaves normal voice flow untouched; routines can contain smart actions"
+    ],
+    "tests": {
+      "unit": 4291,
+      "new_tests": 498,
+      "smart_actions_run": 96,
+      "local_speech_run": 60,
+      "custom_theme_run": 72,
+      "ui_run": 91,
+      "whats_new_run": 12,
+      "state_run": 22,
+      "pro_run": 45,
+      "real_op_probe": "18/18 on this PC; values restored to 300/40/1/0/0/Left/Single"
+    },
+    "limits": [
+      "Deterministic parser, not an LLM/generative model",
+      "English-only templates; no arbitrary paraphrases, word numbers or decimals",
+      "Only 2 apps / 13 settings; OP Auto Clicker 4.0 control ids are version-specific",
+      "OP Auto Clicker must already be open; app never starts/stops it",
+      "Silence grace must be a 250 ms step; check_for_updates_on_launch unavailable when its UI control is disabled (Store/portable)",
+      "Theme Custom not a target choice"
+    ],
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.42.0-x64.msix",
+      "bytes": 156205196,
+      "sha256": "1e6762958317f69fe6b47adce2993d4d7beeb5c5c9e437f7743f114d9d0497e9",
+      "version": "0.42.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "status": "built locally, not uploaded"
+    },
+    "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description update pending"
   }
 }
