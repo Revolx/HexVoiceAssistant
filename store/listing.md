@@ -41,7 +41,14 @@ The 0.40 Store update (the first package to submit after 0.38 is published) adds
 
 ## 0.46 update — scheduled routines and actions, Pro custom colours, steadier Processes and a microphone fix
 
-__LISTING046__
+The 0.46 Store update adds **scheduled Voice Routines** — **Once** (date + time) or **Daily** (time) in the routine editor; run while Hex Voice Assistant is open (in-app timer; no Task Scheduler/service), catch up once and never double-fire (Pro). **Add action** builds routines from **Open application** (choose a configured app), **Common tasks** (56 presets: lock, sleep, media, volume, folders, settings, screenshots and more) or **Custom command**. **Custom colour themes are now Pro**; the seven built-in themes stay free and a saved Custom theme falls back to its Dark/Light base while Free (colours kept, restored with Pro). **Processes** adds **Fixed by name** (stable alphabetical rows), **By Memory**, **By Graphics** (per-process GPU) and removes PID; **Storage** shows **SSD/HDD/Unknown**. Fixes: microphone dropdown selection now works on a real mouse click; “Manage profiles & backups...” single ampersand; ShareX/quick-action statuses are terminal (“ShareX is open — choose a region to capture.”, “Opened ShareX”, “Opened Windows Settings.”, “Opened Task Manager.”) and screenshot Cancel shows “Screenshot cancelled.” — no stale “Opening ShareX...”.
+
+**Main listing changes (0.46):**
+- Add a **Voice Routines** / automation paragraph: “Put routines on a schedule — once at a date and time, or daily — and build them from actions: open configured applications, common tasks like lock, sleep, media and volume, or your own commands. Schedules run while Hex Voice Assistant is open (Pro).” Do not say schedules run when the app is closed or through Windows Task Scheduler; confirmations still appear.
+- Add to **Good to know / Settings**: “Custom colours and gradients are a Pro feature. Built-in themes stay free; a saved Custom theme is kept and restored when Pro is unlocked. Processes can be kept in a fixed order by name, sorted by memory or graphics, with no PID clutter. Storage shows SSD or HDD.”
+- **Feature bullets (20 max):** updated Processes/Storage/theme bullets; replaced “Global push-to-talk shortcut and tray support” with “Scheduled routines and an action picker (Pro)”, and “Local-only processing; no telemetry, ads or account” with “PRO badge and Pro history: 20 recent or Unlimited” (kept from 0.45). Count stays 20; local-only remains in the long description.
+- **What's new in this version (0.46):** “Put routines on a schedule (once at a date and time, or daily) and build them from actions — open a configured app, common tasks, or custom commands. Custom colours are now a Pro feature. Processes can stay in a fixed order by name, sort by memory or graphics, and no longer show PID; storage shows SSD or HDD. The microphone dropdown now updates and saves on a real click, and cancelled screenshots no longer leave an ‘Opening ShareX...’ status.”
+- **Certification notes:** Voice Routines are Pro; schedules run only while the app is open (in-app timer, no Task Scheduler/service/startup); power/sleep confirmations still appear; Open application only lists configured Commands apps; common tasks are existing built-in commands; Custom colour gating is a product limit (built-ins free; fallback/restore); Process GPU uses local PDH; SSD/HDD via local seek-penalty IOCTL without admin/WMI; PID hidden but still used for End task guards; ShareX cancel inside ShareX is not detectable — terminal wording only; no new network, permissions, data collection or third-party components. 0.44/0.45 hardening unchanged.
 
 ## 0.45 update — faster live captions and wake pickup, Pro badge and history choice
 
@@ -178,16 +185,16 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 - Live System dashboard with CPU, memory, GPU and disk graphs
 - Per-core CPU heat grid for all 16 logical processors
 - Live CPU speed, model, cores, base clock and heat legend
-- Processes with search, CPU/memory sort and confirmed End task
-- Windows-style Storage rows that open in File Explorer
+- Processes with search, CPU/Memory/Graphics sorts or a fixed order, confirmed End task
+- Storage rows with SSD/HDD labels that open in File Explorer
 - Read-only System specs with click-to-copy values
 - Driver versions/dates, CPU microcode and Windows Update driver check
 - BIOS age warning with manual update steps and vendor links
 - Screenshot prompt, all-monitors, clipboard and ShareX (Pro)
-- Seven themes plus a custom two-colour gradient
+- Seven free themes; custom colours and gradients are Pro
 - Detailed and simplified Basic System views
-- Global push-to-talk shortcut and tray support
-- Local-only processing; no telemetry, ads or account
+- Scheduled routines and an action picker (Pro)
+- PRO badge and Pro history: 20 recent or Unlimited
 - App actions (beta) — open an app and say what to change (Pro)
 
 ## Keywords (up to 7 suggested)
