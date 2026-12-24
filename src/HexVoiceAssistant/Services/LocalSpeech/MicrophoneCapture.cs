@@ -17,6 +17,8 @@ internal sealed class MicrophoneCapture : IDisposable
     private static readonly Guid SubtypeIeeeFloat = new("00000003-0000-0010-8000-00AA00389B71");
 
     private readonly WasapiCapture _capture;
+    // WasapiCapture 2.2.1 only keeps the AudioClient and does not dispose the MMDevice, so the capture owns it.
+    private readonly MMDevice _device;
     private readonly Action<float[]> _onSamples;
     private readonly Action<Exception> _onStopped;
     private readonly int _sourceRate;
@@ -28,9 +30,10 @@ internal sealed class MicrophoneCapture : IDisposable
     private bool _disposed;
     private bool _faulted;
 
-    private MicrophoneCapture(WasapiCapture capture, Action<float[]> onSamples, Action<Exception> onStopped)
+    private MicrophoneCapture(WasapiCapture capture, MMDevice device, Action<float[]> onSamples, Action<Exception> onStopped)
     {
         _capture = capture;
+        _device = device;
         _onSamples = onSamples;
         _onStopped = onStopped;
         var format = capture.WaveFormat;
@@ -75,7 +78,7 @@ internal sealed class MicrophoneCapture : IDisposable
         try
         {
             capture = new WasapiCapture(device);
-            var result = new MicrophoneCapture(capture, onSamples, onStopped);
+            var result = new MicrophoneCapture(capture, device, onSamples, onStopped);
             result.Begin();
             return result;
         }
@@ -150,5 +153,6 @@ internal sealed class MicrophoneCapture : IDisposable
         try { capture.RecordingStopped -= OnRecordingStopped; } catch { }
         try { capture.StopRecording(); } catch { }
         try { capture.Dispose(); } catch { }
+        try { _device.Dispose(); } catch { }
     }
 }

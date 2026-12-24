@@ -148,12 +148,12 @@ public static class SpeechMicrophones
         var pendingSpace = false;
         foreach (var ch in rawName)
         {
-            if (char.IsControl(ch)) continue;
             if (char.IsWhiteSpace(ch))
             {
                 pendingSpace = builder.Length > 0;
                 continue;
             }
+            if (char.IsControl(ch)) continue;
             if (pendingSpace)
             {
                 builder.Append(" ");
