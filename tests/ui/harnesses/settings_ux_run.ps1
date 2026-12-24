@@ -725,6 +725,36 @@ try {
         }
     }
     finally { Stop-App $p }
+
+    # ================================================================= J) 0.47 silence grace migration: 0.46 profile with the old 500 ms default -> 1250 ms
+    $grace47 = New-Case "silence-grace-migration-047" (Base-Settings @{ StartAssistantOnLaunch=$false; LastRunVersion="0.46.0"; SilenceGraceMilliseconds=500 }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $p = $null
+    try {
+        $p = Start-App
+        $migLog = Wait-Log $grace47.Log "*SETTINGS_MIGRATED: silenceGrace=1250 from=0.46.0*" 25
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "grace migration: a 0.46 profile with the old 500 ms default logs SETTINGS_MIGRATED to 1250" ($null -ne $migLog) (Read-Text $grace47.Log)
+        Check "grace migration: app stayed running" (-not $p.HasExited)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            Start-Sleep -Milliseconds 600
+            Open-Settings $ui
+            $slider = Find-ControlByTypeAndName $ui "Slider" "Silence grace"
+            $val = $null
+            if ($slider) { try { $val = [int]$slider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value } catch { } }
+            Check "grace migration: the Silence grace slider shows the migrated 1250 ms value" ($val -eq 1250) ("value=" + $val)
+            $graceNames = Get-NamesText $ui
+            Check "grace migration: the slider value copy shows 1.25 s" ($graceNames -like "*1.25 s*") ($graceNames -replace "\|\|", " | ")
+            # Any settings save writes the migrated value back (the load itself leaves the old file untouched).
+            $playSounds = Find-CheckBox $ui "Play sounds"
+            if ($playSounds) { Toggle-UiCheckbox $playSounds }
+            $saved = Wait-Settings { param($s) $s.SilenceGraceMilliseconds -eq 1250 } 8
+            Check "grace migration: the migrated 1250 ms value is written on the next settings save" $saved ((Read-Json (Join-Path $grace47.Data "app-settings.json")) | ConvertTo-Json -Compress)
+        }
+    }
+    finally { Stop-App $p }
 }
 catch { Check "settings UX harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
 finally {

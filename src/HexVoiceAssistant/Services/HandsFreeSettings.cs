@@ -12,14 +12,19 @@ public static class HandsFreeSettings
     public const string DefaultWakePhrase = "hey computer";
     public const string DefaultStopPhrase = "stop listening";
 
-    // Auto-endpoint: how long Hex waits after speech stops before finishing the current command. The default
-    // (500 ms since 0.25.0; 750 ms in 0.24.x) ends commands automatically; the slider lets people who get cut off
-    // raise it up to 10 s. SettingsStore migrates the old 750 ms default to 500 ms for installs that predate it.
+    // Auto-endpoint: how long hands-free waits after speech stops before finishing the current command. The
+    // default is 1250 ms since 0.47.0 (500 ms in 0.25.0-0.46.x; 750 ms in 0.24.x); the slider lets people who
+    // get cut off raise it up to 10 s. SettingsStore migrates the old defaults for profiles that predate each
+    // change: 750 ms -> 500 ms for profiles older than 0.25.0, then the 500 ms default -> 1250 ms for profiles
+    // older than 0.47.0 (a 0.24 profile with 750 ms chains through 500 ms to 1250 ms in one load).
     public const int MinSilenceGraceMilliseconds = 250;
     public const int MaxSilenceGraceMilliseconds = 10000;
-    public const int DefaultSilenceGraceMilliseconds = 500;
+    public const int DefaultSilenceGraceMilliseconds = 1250;
     public const int SilenceGraceStepMilliseconds = 250;
-    public const int PreviousDefaultSilenceGraceMilliseconds = 750;
+    /// <summary>The 0.25.0-0.46.x default (500 ms); migrated to 1250 ms for profiles older than 0.47.0.</summary>
+    public const int PreviousDefaultSilenceGraceMilliseconds = 500;
+    /// <summary>The 0.24.x default (750 ms); migrated to 500 ms for profiles older than 0.25.0.</summary>
+    public const int LegacyDefaultSilenceGraceMilliseconds = 750;
 
     public static string NormalizeMode(string? mode) =>
         string.Equals(mode?.Trim(), OpenMic, StringComparison.OrdinalIgnoreCase) ? OpenMic : PushToTalk;

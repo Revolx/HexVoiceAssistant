@@ -616,29 +616,45 @@ public class HandsFreePolicyTests
     }
 
     [Fact]
-    public void DefaultOptionsFromSettings_ProduceA500MillisecondSilenceGraceThatEndsCommandsAutomatically()
+    public void DefaultOptionsFromSettings_ProduceA1250MillisecondSilenceGraceThatEndsCommandsAutomatically()
     {
         var options = HandsFreeRunner.OptionsFromSettings(new AppSettings());
-        Assert.Equal(500, options.SilenceGrace.TotalMilliseconds);
+        // 0.47.0: default silence grace 500 -> 1250 ms.
+        Assert.Equal(1250, options.SilenceGrace.TotalMilliseconds);
 
         var policy = CreateAwake(options);
-        Assert.Equal(NoAction(), policy.Tick(Ms(499)));
-        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(500)));
+        Assert.Equal(NoAction(), policy.Tick(Ms(1249)));
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(1250)));
         Assert.False(policy.IsAwake);
     }
 
     [Fact]
-    public void SettingsMigratedFromTheOld750MsDefault_ProduceA500MillisecondEndpoint()
+    public void SettingsMigratedFromTheOld750MsDefault_ProduceA1250MillisecondEndpoint()
     {
         var settings = new AppSettings { LastRunVersion = "0.24.1", SilenceGraceMilliseconds = 750 };
         Assert.True(SettingsStore.MigrateSilenceGraceDefault(settings));
 
         var options = HandsFreeRunner.OptionsFromSettings(settings);
-        Assert.Equal(500, options.SilenceGrace.TotalMilliseconds);
+        // 0.47.0: a 0.24 profile chains 750 -> 500 -> 1250.
+        Assert.Equal(1250, options.SilenceGrace.TotalMilliseconds);
 
         var policy = CreateAwake(options);
-        Assert.Equal(NoAction(), policy.Tick(Ms(499)));
-        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(500)));
+        Assert.Equal(NoAction(), policy.Tick(Ms(1249)));
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(1250)));
+    }
+
+    [Fact]
+    public void SettingsMigratedFromTheOld500MsDefault_ProduceA1250MillisecondEndpoint()
+    {
+        var settings = new AppSettings { LastRunVersion = "0.46.0", SilenceGraceMilliseconds = 500 };
+        Assert.True(SettingsStore.MigrateSilenceGraceDefault(settings));
+
+        var options = HandsFreeRunner.OptionsFromSettings(settings);
+        Assert.Equal(1250, options.SilenceGrace.TotalMilliseconds);
+
+        var policy = CreateAwake(options);
+        Assert.Equal(NoAction(), policy.Tick(Ms(1249)));
+        Assert.Equal(FinishAction("silence", "open chrome", "open chrome"), policy.Tick(Ms(1250)));
     }
 
     [Fact]
