@@ -467,11 +467,13 @@ internal sealed class ThemeCard : Button, IThemedControl
     private static readonly Font NameFont = new("Segoe UI", 10.25F, FontStyle.Bold, GraphicsUnit.Point);
     private static readonly Font DescriptionFont = new("Segoe UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
     private static readonly Font GlyphFont = new("Segoe MDL2 Assets", 8.5F, FontStyle.Regular, GraphicsUnit.Point);
+    private static readonly Font ProFont = new("Segoe UI", 6.75F, FontStyle.Bold, GraphicsUnit.Point);
     private readonly ThemeInfo _info;
     private ThemePalette? _palette;
     private Color _surface = SystemColors.Control;
     private bool _hovered;
     private bool _selected;
+    private bool _locked;
     private ThemePalette? _customPreview;
 
     public ThemeCard(ThemeInfo info)
@@ -489,6 +491,21 @@ internal sealed class ThemeCard : Button, IThemedControl
     }
 
     public string ThemeName => _info.Name;
+
+    /// <summary>
+    /// 0.46: marks the Custom tile as Pro-locked (painted PRO pill, accessible description). The card stays enabled so
+    /// clicking it can take a free user to the Pro page; selecting it is refused in MainForm.SelectTheme.
+    /// </summary>
+    public void SetLocked(bool locked)
+    {
+        if (_locked == locked) return;
+        _locked = locked;
+        // WinForms does not project Control.AccessibleDescription to UIA for this custom Button, so the lock is also in
+        // the accessible name ("Custom theme (Pro)") and painted as a PRO pill; the description still serves MSAA readers.
+        AccessibleName = _info.Name + " theme" + (locked ? " (Pro)" : string.Empty);
+        AccessibleDescription = _info.Description + (locked ? " Pro feature. Unlock Pro to use custom colours." : string.Empty);
+        Invalidate();
+    }
 
     /// <summary>Live preview palette for the Custom tile, kept in sync with the custom accent settings.</summary>
     public void SetCustomPreview(ThemePalette palette)
@@ -582,6 +599,18 @@ internal sealed class ThemeCard : Button, IThemedControl
         TextRenderer.DrawText(
             graphics, _info.Description, DescriptionFont, descriptionBounds, palette.TextSecondary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+
+        if (_locked)
+        {
+            // 0.46: a PRO pill marks the locked Custom tile; it sits where the selected pip would be, so the two never clash.
+            var pill = new RectangleF(Width - 48f, 14f, 38f, 18f);
+            var pillFill = UiDrawing.Blend(palette.CardBackground, palette.Accent, palette.IsDark ? 0.28 : 0.16);
+            UiDrawing.FillRounded(graphics, pill, pillFill, 9f);
+            UiDrawing.DrawRounded(graphics, pill, UiDrawing.Blend(palette.CardBorder, palette.Accent, 0.5f), 9f, 1f);
+            TextRenderer.DrawText(
+                graphics, "PRO", ProFont, Rectangle.Round(pill), ThemeColor.EnsureContrast(palette.Accent, pillFill, 4.0),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
 
         if (_selected)
         {

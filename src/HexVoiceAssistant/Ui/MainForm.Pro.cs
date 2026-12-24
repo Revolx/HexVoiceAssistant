@@ -6,12 +6,19 @@ namespace HexVoiceAssistant;
 
 internal sealed partial class MainForm
 {
+    /// <summary>
+    /// 0.46: visible label for the Profiles &amp; backup button. ModernButton paints with TextFormatFlags.NoPrefix, so
+    /// a single &amp; is shown literally (the old &quot;&amp;&amp;&quot; rendered as two). The explicit AccessibleName keeps
+    /// the same single-&amp; text in UI Automation instead of letting Button treat &amp;b as a mnemonic prefix.
+    /// </summary>
+    internal const string ProProfilesButtonText = "Manage profiles & backups...";
+
     private readonly ModernButton _proUnlockButton = new() { Text = "Unlock Pro", Kind = ButtonKind.Primary, Size = new Size(176, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proRefreshButton = new() { Text = "Refresh licence", Kind = ButtonKind.Link, Size = new Size(140, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proRedeemButton = new() { Text = "Redeem a code", AccessibleName = "Redeem a code", Kind = ButtonKind.Secondary, Size = new Size(142, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proRoutinesButton = new() { Text = "Manage routines...", Kind = ButtonKind.Secondary, Size = new Size(176, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proAlertsButton = new() { Text = "Configure alerts...", Kind = ButtonKind.Secondary, Size = new Size(176, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
-    private readonly ModernButton _proProfilesButton = new() { Text = "Manage profiles && backups...", Kind = ButtonKind.Secondary, Size = new Size(226, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _proProfilesButton = new() { Text = ProProfilesButtonText, AccessibleName = ProProfilesButtonText, Kind = ButtonKind.Secondary, Size = new Size(226, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private Label _proStatusLabel = null!;
     private Label _proDetailLabel = null!;
     private Label _proRoutinesSummary = null!;
@@ -19,6 +26,8 @@ internal sealed partial class MainForm
     private Label _proProfilesSummary = null!;
     private Label _proPurchaseNote = null!;
     private SystemAlertMonitor? _alertsMonitor;
+    private RoutineScheduler? _routineScheduler;
+    private bool _proRoutineSchedulerStarted;
     private bool _proIntegrationStarted;
     private bool _proPurchaseBusy;
     private bool _proRedeemDialogOpen;
@@ -33,7 +42,7 @@ internal sealed partial class MainForm
         var edition = new CardPanel { Height = 260, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         edition.AccessibleName = "Hex Voice Assistant Pro";
         var editionLayout = NewCardLayout(edition);
-        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro removes the free limits and adds routines, alerts, profiles, backup, App actions, screenshots by voice, window control and brightness by voice.");
+        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro removes the free limits and adds routines, alerts, profiles, backup, App actions, screenshots by voice, window control, brightness by voice and custom colour themes.");
         _proStatusLabel = MakeLabel("Checking your licence...", 14F, FontStyle.Bold, "accent");
         _proStatusLabel.AutoSize = true;
         _proStatusLabel.MaximumSize = new Size(620, 0);
@@ -75,7 +84,7 @@ internal sealed partial class MainForm
         limitSystem.MaximumSize = new Size(620, 0);
         limitSystem.Margin = new Padding(0, 2, 0, 2);
         AddAutoRow(moreLayout, limitSystem);
-        var limitAlso = MakeLabel("Also included with Pro: Voice Routines, System alerts, command profiles & backup, App actions, screenshots by voice, window control by voice, and brightness by voice.", 9.25F, FontStyle.Regular);
+        var limitAlso = MakeLabel("Also included with Pro: Voice Routines, System alerts, command profiles & backup, App actions, screenshots by voice, window control by voice, and brightness by voice, plus custom colour themes.", 9.25F, FontStyle.Regular);
         limitAlso.AutoSize = true;
         limitAlso.MaximumSize = new Size(620, 0);
         limitAlso.Margin = new Padding(0, 2, 0, 6);
@@ -91,7 +100,7 @@ internal sealed partial class MainForm
         var routines = new CardPanel { Height = 190, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         routines.AccessibleName = "Voice Routines";
         var routinesLayout = NewCardLayout(routines);
-        AddCardTitle(routinesLayout, "Voice Routines", "Chain existing voice commands into one phrase: for example say \"start work\" to open your apps, set the volume and arrange the desktop in order. Say the routine phrase from push-to-talk or Hands-free.");
+        AddCardTitle(routinesLayout, "Voice Routines", "Chain existing voice commands into one phrase, run them on a schedule, or both: for example say \"start work\" to open your apps, set the volume and arrange the desktop in order. Choose Add action to pick an app, a common task or your own command. Schedules run only while Hex Voice Assistant is open.");
         _proRoutinesSummary = MakeLabel("", 9F, FontStyle.Regular, "muted");
         _proRoutinesSummary.AutoSize = true;
         _proRoutinesSummary.MaximumSize = new Size(620, 0);
@@ -145,6 +154,17 @@ internal sealed partial class MainForm
             AppLog.Warn("ALERTS_INIT_FAILED: " + ex.Message);
             _alertsMonitor = null;
         }
+        try
+        {
+            // 0.46: an in-app schedule runner; started only while Pro is unlocked (see SyncProRoutineScheduler), and
+            // independent of whether the assistant is listening. Runs the normal routine step pipeline via the service.
+            _routineScheduler = new RoutineScheduler((routine, token) => _service.RunScheduledRoutineAsync(routine, token));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("ROUTINE_SCHEDULER_INIT_FAILED: " + ex.Message);
+            _routineScheduler = null;
+        }
         _ = RefreshProLicenceOnStartupAsync();
     }
 
@@ -156,9 +176,13 @@ internal sealed partial class MainForm
         RefreshProUi();
     }
 
-    /// <summary>System alerts are Pro: the monitor runs only while Pro is unlocked, and stops if entitlement goes away.</summary>
+    /// <summary>
+    /// System alerts and scheduled routines are Pro: both background monitors run only while Pro is unlocked, and stop
+    /// if entitlement goes away. Every entitlement refresh path calls this one sync.
+    /// </summary>
     private void SyncProAlertMonitor()
     {
+        SyncProRoutineScheduler();
         if (_alertsMonitor is null) return;
         try
         {
@@ -186,9 +210,38 @@ internal sealed partial class MainForm
         }
     }
 
+    /// <summary>0.46: starts/stops the scheduled-routine timer with the Pro entitlement (same lifecycle as alerts).</summary>
+    private void SyncProRoutineScheduler()
+    {
+        if (_routineScheduler is null) return;
+        try
+        {
+            if (ProEntitlement.IsPro)
+            {
+                if (!_proRoutineSchedulerStarted)
+                {
+                    _routineScheduler.Start();
+                    _proRoutineSchedulerStarted = true;
+                }
+            }
+            else if (_proRoutineSchedulerStarted)
+            {
+                _routineScheduler.Stop();
+                _proRoutineSchedulerStarted = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("ROUTINE_SCHEDULER_SYNC_FAILED: " + ex.Message);
+        }
+    }
+
     private void DisposeProIntegration()
     {
         ProEntitlement.Changed -= OnProEntitlementChanged;
+        try { _routineScheduler?.Dispose(); } catch { }
+        _routineScheduler = null;
+        _proRoutineSchedulerStarted = false;
         try { _alertsMonitor?.Dispose(); } catch { }
         _alertsMonitor = null;
         _proMonitorStarted = false;
@@ -210,6 +263,8 @@ internal sealed partial class MainForm
         RefreshHistoryUi();
         RefreshCommandsLimitUi();
         RefreshSystemLimitUi();
+        // 0.46: a saved Custom theme locks behind the built-in fallback when Pro lapses and restores when Pro returns.
+        RefreshThemeEntitlement();
     }
 
     private async Task RefreshProLicenceAsync()
@@ -259,7 +314,7 @@ internal sealed partial class MainForm
         RelayoutProPage();
         if (ProEntitlement.IsPro)
         {
-            ShowBalloon("Pro is unlocked on this PC. Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots, window control and brightness by voice are now available.");
+            ShowBalloon("Pro is unlocked on this PC. Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots, window control, brightness by voice and custom colour themes are now available.");
         }
         else
         {
@@ -290,7 +345,7 @@ internal sealed partial class MainForm
             {
                 RefreshProUi();
                 RelayoutProPage();
-                ShowBalloon("Pro is unlocked. Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts and command profiles are now available.");
+                ShowBalloon("Pro is unlocked. Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles and custom colour themes are now available.");
                 return;
             }
             RefreshProUi();
@@ -329,7 +384,7 @@ internal sealed partial class MainForm
         {
             _proStatusLabel.Text = "Pro is unlocked";
             _proStatusLabel.ForeColor = _palette.Success;
-            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots by voice, window control by voice and brightness by voice are available.";
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots by voice, window control by voice, brightness by voice and custom colour themes are available.";
             _proDetailLabel.ForeColor = _palette.TextSecondary;
         }
         else if (!checkedNow)
@@ -343,7 +398,7 @@ internal sealed partial class MainForm
         {
             _proStatusLabel.Text = "Free edition";
             _proStatusLabel.ForeColor = _palette.Accent;
-            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots by voice, window control by voice and brightness by voice are Pro features.";
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots by voice, window control by voice, brightness by voice and custom colour themes are Pro features.";
             _proDetailLabel.ForeColor = ProEntitlement.CheckFailed ? _palette.Warning : _palette.TextSecondary;
         }
 
@@ -384,8 +439,12 @@ internal sealed partial class MainForm
     {
         try
         {
-            var count = RoutineStore.Load().Count;
-            return count == 0 ? "No routines yet - choose Manage routines to create your first one." : count + (count == 1 ? " routine saved and ready to run by voice." : " routines saved and ready to run by voice.");
+            var routines = RoutineStore.Load();
+            var count = routines.Count;
+            if (count == 0) return "No routines yet - choose Manage routines to create your first one.";
+            var scheduled = routines.Count(routine => routine.Schedule is not null);
+            if (scheduled == 0) return count + (count == 1 ? " routine saved and ready to run by voice." : " routines saved and ready to run by voice.");
+            return count + (count == 1 ? " routine saved" : " routines saved") + " - " + scheduled + " scheduled to run while Hex Voice Assistant is open.";
         }
         catch (InvalidDataException)
         {
@@ -431,6 +490,8 @@ internal sealed partial class MainForm
             using var dialog = new RoutinesDialog(this, _palette);
             dialog.ShowDialog(this);
             AppLog.Info("PRO_ROUTINES_CLOSED changed=" + (dialog.Changed ? "true" : "false"));
+            // A saved schedule may already be due: check now instead of waiting for the next timer tick.
+            if (dialog.Changed) _routineScheduler?.RequestCheck();
         }
         catch (InvalidDataException ex)
         {

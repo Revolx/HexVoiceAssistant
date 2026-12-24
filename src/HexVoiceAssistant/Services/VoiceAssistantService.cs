@@ -110,6 +110,14 @@ public sealed class VoiceAssistantService : IDisposable
             var mode = SpeechEnginePolicy.Resolve();
             _engineMode = mode;
             var legacyHex = mode == SpeechEngineMode.Hex;
+            if (!legacyHex
+                && string.Equals(SpeechEnginePolicy.StartupPreference, SpeechEnginePolicy.HexValue, StringComparison.Ordinal)
+                && !SpeechEnginePolicy.HasEnvironmentOverride())
+            {
+                // The saved preference is Hex but Hex was not found at startup; SpeechEnginePolicy already fell back
+                // to the bundled local engine. Metadata only; the Settings page shows the same note.
+                AppLog.Warn("SPEECH_ENGINE_FALLBACK: preferred=hex; reason=hex-not-found; engine=local");
+            }
 
             await CleanStaleRunAsync().ConfigureAwait(false);
             if (legacyHex) await HexIndicatorGuard.RestoreLeftoverAsync().ConfigureAwait(false);
@@ -1132,8 +1140,59 @@ public sealed class VoiceAssistantService : IDisposable
             SetState(AssistantState.Listening, "Listening - hold " + _pushToTalkChord.Display + " to speak.");
     }
 
+    /// <summary>
+    /// 0.46: runs one scheduled Pro routine through the existing routine/step pipeline (same step executor and history
+    /// as a voice-triggered routine, with the history mode "Scheduled"). Called by <see cref="RoutineScheduler"/> while
+    /// the app is open, independent of whether the assistant is listening. Returns false (metadata log only) when Pro
+    /// is not unlocked; otherwise true once the run has been attempted.
+    /// </summary>
+    public async Task<bool> RunScheduledRoutineAsync(VoiceRoutine routine, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(routine);
+        if (!ProEntitlement.IsPro)
+        {
+            AppLog.Info("ROUTINE_BLOCKED pro=false scheduled=true");
+            return false;
+        }
+
+        // The assistant may not be listening (StartAsync never ran), so the command catalog has not been loaded yet.
+        // Scheduled routines must still run through the normal step pipeline, so load it here. A damaged commands file is
+        // reported like any other routine failure instead of silently doing nothing.
+        try
+        {
+            ReloadConfigIfChanged();
+            if (_catalog is null)
+            {
+                _catalogIsPro = ProEntitlement.IsPro;
+                _catalog = ConfigStore.LoadCatalog(_catalogIsPro);
+                _configTracker = new ConfigFileChangeTracker(AppPaths.ConfigPath);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            AppLog.Error("ROUTINE_CONFIG_FAILED: " + ex.Message);
+            Notify("A scheduled routine couldn't run because your saved commands could not be loaded.");
+            return false;
+        }
+
+        void Record(string result, bool success, string? detail = null)
+        {
+            var handlers = CommandRecorded;
+            if (handlers is null) return;
+            var entry = new VoiceCommandHistoryEntry(DateTimeOffset.Now, "Scheduled", routine.Name, result, success, detail);
+            foreach (Action<VoiceCommandHistoryEntry> handler in handlers.GetInvocationList())
+            {
+                try { handler(entry); }
+                catch (Exception ex) { AppLog.Warn("HISTORY_HANDLER_FAILED: " + ex.Message); }
+            }
+        }
+
+        await ExecuteRoutineAsync(routine, token, handsFree: false, Record, historyMode: "Scheduled").ConfigureAwait(false);
+        return true;
+    }
+
     /// <summary>Runs the steps of a Pro Voice Routine in order through the normal command pipeline.</summary>
-    private async Task ExecuteRoutineAsync(VoiceRoutine routine, CancellationToken token, bool handsFree, Action<string, bool, string?> record)
+    private async Task ExecuteRoutineAsync(VoiceRoutine routine, CancellationToken token, bool handsFree, Action<string, bool, string?> record, string? historyMode = null)
     {
         var total = routine.Steps.Count;
         var completed = 0;
@@ -1143,7 +1202,7 @@ public sealed class VoiceAssistantService : IDisposable
             token.ThrowIfCancellationRequested();
             try
             {
-                await ExecuteTranscriptAsync(routine.Steps[index], token, handsFree, allowRoutines: false).ConfigureAwait(false);
+                await ExecuteTranscriptAsync(routine.Steps[index], token, handsFree, allowRoutines: false, historyModeOverride: historyMode).ConfigureAwait(false);
                 completed++;
                 AppLog.Info("ROUTINE_STEP index=" + (index + 1) + " ok=true");
             }
@@ -1162,12 +1221,12 @@ public sealed class VoiceAssistantService : IDisposable
         record("Routine: " + routine.Name + " (" + completed + "/" + total + " steps)", completed == total, null);
     }
 
-    private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token, bool handsFree = false, bool allowRoutines = true)
+    private async Task ExecuteTranscriptAsync(string transcript, CancellationToken token, bool handsFree = false, bool allowRoutines = true, string? historyModeOverride = null)
     {
         ReloadConfigIfChanged();
         if (_catalog is null) return;
         var action = VoiceCommandParser.Parse(transcript, _catalog);
-        var historyMode = handsFree ? "Hands-free" : "Push-to-talk";
+        var historyMode = historyModeOverride ?? (handsFree ? "Hands-free" : "Push-to-talk");
 
         void Record(string result, bool success, string? detail = null)
         {

@@ -279,7 +279,7 @@ try {
     Check "scheduled screenshot stayed direct and fired (no prompt)" (($logtext -match "SCREENSHOT_SCHEDULED seconds=1") -and ($logtext -match "SCREENSHOT_TIMER_FIRED seconds=1") -and ($handledPrompts -eq 4)) ([regex]::Matches($logtext, "SCREENSHOT_(SCHEDULED|TIMER_FIRED)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 4)
     Check "direct all-monitors phrase saved a second all-monitors image (no prompt)" (([regex]::Matches($logtext, "SCREENSHOT_SAVED monitors=all ")).Count -eq 2) ([regex]::Matches($logtext, "SCREENSHOT_SAVED monitors=all [^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
 
-    Check "history text shows saved/cancelled/ShareX outcomes" (($histText -like "*Screenshot saved*") -and ($histText -like "*Screenshot saved (all monitors)*") -and ($histText -like "*Opening ShareX*") -and ($histText -like "*Screenshot cancelled*")) $histText.Substring(0, [Math]::Min(1100, $histText.Length))
+    Check "history text shows saved/cancelled/ShareX outcomes (terminal 'Opened ShareX', never a lingering 'Opening ShareX')" (($histText -like "*Screenshot saved*") -and ($histText -like "*Screenshot saved (all monitors)*") -and ($histText -like "*Opened ShareX*") -and ($histText -notlike "*Opening ShareX*") -and ($histText -like "*Screenshot cancelled*")) $histText.Substring(0, [Math]::Min(1100, $histText.Length))
     Check "source logs show no prompt/dry-run bypass for immediate actions" (($logtext -notmatch "SCREENSHOT_DRY_RUN") -and ($logtext -notmatch "SYSTEM_ACTION_DRY_RUN")) "unexpected dry-run logs"
 
     # ----- 0.33 Settings -> Screenshots card (order, tool pills, Ask toggle, immediate persistence) -----
@@ -527,6 +527,103 @@ try {
     Check "quick-action phase leaves Built-in + Ask on before missing-ShareX phase" (($qaSettings3.ScreenshotTool -eq "Built-in") -and ($qaSettings3.ScreenshotAskWhatToCapture -eq $true)) ("tool=" + $qaSettings3.ScreenshotTool + " ask=" + $qaSettings3.ScreenshotAskWhatToCapture)
     try { if ($proc2 -and -not $proc2.HasExited) { $proc2.CloseMainWindow() | Out-Null; if (-not $proc2.WaitForExit(6000)) { $proc2.Kill(); $proc2.WaitForExit(3000) | Out-Null } } } catch { }
     try { if ($server2 -and -not $server2.HasExited) { $server2.Kill(); $server2.WaitForExit(3000) | Out-Null } } catch { }
+
+    # =====================================================================================================
+    # 0.46 Quick action status regression (real, non-dry-run): the ShareX hand-off must end in a terminal status
+    # ("ShareX is open - choose a region to capture."), never a persistent "Opening ShareX...". Cancelling the next
+    # screenshot prompt must REPLACE that status with "Screenshot cancelled." (the reported stale-status bug).
+    # =====================================================================================================
+    Start-Sleep -Milliseconds 400
+    $s4 = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    $s4.ScreenshotTool = "ShareX"
+    $s4.ScreenshotAskWhatToCapture = $true
+    $s4.StartAssistantOnLaunch = $false
+    $s4.ActivationMode = "PushToTalk"
+    [System.IO.File]::WriteAllText($settingsPath, ($s4 | ConvertTo-Json -Depth 8), $utf8)
+    Remove-Item Env:HEXVOICE_E2E_QUICK_ACTION_SCREENSHOT_DRY_RUN -ErrorAction SilentlyContinue
+
+    $proc4 = Start-Process -FilePath $UiApp -ArgumentList "--portable" -WorkingDirectory $root -PassThru
+    $mainH4 = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(15)
+    while ($mainH4 -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline) {
+        $mainH4 = [HexShotCap]::FindWindow($proc4.Id, "Hex Voice Assistant")
+        if ($mainH4 -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 150 }
+    }
+    Check "0.46 status phase: app window appears" ($mainH4 -ne [IntPtr]::Zero) ("pid=" + $proc4.Id)
+    $sysNav4 = $null; $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline -and $null -eq $sysNav4) { $sysNav4 = Find-ElementIn $mainH4 "System" "Button"; if ($null -eq $sysNav4) { Start-Sleep -Milliseconds 200 } }
+    $quick4 = $null
+    if ($null -ne $sysNav4) {
+        Invoke-UiControl $sysNav4
+        Start-Sleep -Milliseconds 900
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Get-Date) -lt $deadline -and $null -eq $quick4) { $quick4 = Find-ElementIn $mainH4 "Take a screenshot" "Button"; if ($null -eq $quick4) { Start-Sleep -Milliseconds 200 } }
+    }
+    $statusDash = [string][char]0x2014
+    $sharexTerminal = "ShareX is open " + $statusDash + " choose a region to capture."
+    $argsBefore4 = Get-ArgsCount $sharexArgs
+    $logLen4 = (Read-Log).Length
+    $sharexStatus4 = $null
+    if ($null -ne $quick4) {
+        Invoke-UiControl $quick4
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Get-Date) -lt $deadline -and $null -eq $sharexStatus4) {
+            $sharexStatus4 = Find-ElementIn $mainH4 $sharexTerminal
+            if ($null -eq $sharexStatus4) { Start-Sleep -Milliseconds 150 }
+        }
+    }
+    $argsAfter4 = Get-ArgsCount $sharexArgs
+    $qaLog4 = (Read-Log).Substring($logLen4)
+    Check "0.46 quick action with the ShareX tool (real launch): fake ShareX invoked once, no prompt, terminal status shown" (($null -ne $sysNav4) -and ($null -ne $quick4) -and ($argsAfter4 -eq ($argsBefore4 + 1)) -and ($null -ne $sharexStatus4) -and ($qaLog4 -match ("SHAREX_SCREENSHOT path=" + [regex]::Escape($fakeShareX))) -and ($qaLog4 -notmatch "QUICK_ACTION_DRY_RUN")) ("nav=" + ($null -ne $sysNav4) + " quick=" + ($null -ne $quick4) + " args=" + $argsBefore4 + "->" + $argsAfter4 + " terminal=" + ($null -ne $sharexStatus4) + " log=" + $qaLog4.Substring(0, [Math]::Min(500, $qaLog4.Length)))
+    $opening4 = Find-ElementIn $mainH4 "Opening ShareX..."
+    Check "0.46 quick action: the persistent status is not 'Opening ShareX...' after the ShareX hand-off" ($null -eq $opening4) ("opening-el=" + ($null -ne $opening4))
+
+    # Built-in + Ask on -> quick action opens the prompt -> Cancel must replace the ShareX terminal status with Cancelled.
+    $setNav4 = Invoke-ElementIn $mainH4 "Settings"
+    Start-Sleep -Milliseconds 800
+    $builtIn4 = Invoke-ElementIn $mainH4 "Screenshot tool Built-in"
+    Start-Sleep -Milliseconds 700
+    $settings4 = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    $sysNav4b = Invoke-ElementIn $mainH4 "System"
+    Start-Sleep -Milliseconds 900
+    $quick4b = Invoke-ElementIn $mainH4 "Take a screenshot"
+    $promptH4 = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline -and $promptH4 -eq [IntPtr]::Zero) {
+        $promptH4 = [HexShotCap]::FindWindow($proc4.Id, $promptTitle)
+        if ($promptH4 -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 120 }
+    }
+    $cancel4 = $false
+    if ($promptH4 -ne [IntPtr]::Zero) {
+        try {
+            $dlg4 = [System.Windows.Automation.AutomationElement]::FromHandle($promptH4)
+            $btnCond4 = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+            $btns4 = $dlg4.FindAll([System.Windows.Automation.TreeScope]::Descendants, $btnCond4)
+            for ($i = 0; $i -lt $btns4.Count; $i++) {
+                if ($btns4[$i].Current.Name -eq "Cancel") { Invoke-UiControl $btns4[$i]; $cancel4 = $true; break }
+            }
+        } catch { }
+    }
+    $cancelledStatus4 = $null
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline -and $null -eq $cancelledStatus4) {
+        $cancelledStatus4 = Find-ElementIn $mainH4 "Screenshot cancelled."
+        if ($null -eq $cancelledStatus4) { Start-Sleep -Milliseconds 150 }
+    }
+    $sharexStatusAfterCancel = Find-ElementIn $mainH4 $sharexTerminal
+    $openingAfterCancel = Find-ElementIn $mainH4 "Opening ShareX..."
+    Check "0.46 quick action prompt Cancel replaces the ShareX status with 'Screenshot cancelled.' (no stale Opening ShareX...)" (($null -ne $setNav4) -and ($null -ne $builtIn4) -and ($settings4.ScreenshotTool -eq "Built-in") -and ($settings4.ScreenshotAskWhatToCapture -eq $true) -and ($null -ne $sysNav4b) -and $quick4b -and ($promptH4 -ne [IntPtr]::Zero) -and $cancel4 -and ($null -ne $cancelledStatus4) -and ($null -eq $sharexStatusAfterCancel) -and ($null -eq $openingAfterCancel)) ("tool=" + $settings4.ScreenshotTool + " ask=" + $settings4.ScreenshotAskWhatToCapture + " prompt=" + ($promptH4 -ne [IntPtr]::Zero) + " cancel=" + $cancel4 + " cancelledStatus=" + ($null -ne $cancelledStatus4) + " oldSharex=" + ($null -ne $sharexStatusAfterCancel) + " opening=" + ($null -ne $openingAfterCancel))
+    Check "0.46 quick action Cancel wrote no built-in screenshot and launched no extra ShareX" (((Get-ArgsCount $sharexArgs) -eq $argsAfter4) -and ((Get-PngCount) -eq $qaBasePng)) ("args=" + (Get-ArgsCount $sharexArgs) + " pngs=" + (Get-PngCount))
+
+    try { if ($proc4 -and -not $proc4.HasExited) { $proc4.CloseMainWindow() | Out-Null; if (-not $proc4.WaitForExit(6000)) { $proc4.Kill(); $proc4.WaitForExit(3000) | Out-Null } } } catch { }
+    Start-Sleep -Milliseconds 500
+    # Restore the settings phase 3 expects (Built-in + Ask on, language/auto-start as before).
+    $s4r = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+    $s4r.ScreenshotTool = "Built-in"
+    $s4r.ScreenshotAskWhatToCapture = $true
+    $s4r.StartAssistantOnLaunch = $true
+    $s4r.ActivationMode = "OpenMic"
+    [System.IO.File]::WriteAllText($settingsPath, ($s4r | ConvertTo-Json -Depth 8), $utf8)
 
     # ----- 0.35 ShareX missing: Settings stays usable, clicking ShareX/Get ShareX opens the GitHub download page (dry-run seam) -----
     $missingShareX = Join-Path $root "missing-sharex.exe"

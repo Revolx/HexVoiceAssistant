@@ -117,7 +117,10 @@ internal sealed partial class MainForm
     private Label _systemProcessSummaryLabel = null!;
     private ModernButton _systemProcessCpuButton = null!;
     private ModernButton _systemProcessMemoryButton = null!;
-    private bool _systemProcessSortByMemory;
+    private ModernButton _systemProcessGraphicsButton = null!;
+    private ModernButton _systemProcessNameButton = null!;
+    // 0.46: By CPU (default), By Memory, By Graphics, or Fixed by name (stable alphabetical order, values update in place).
+    private SystemProcessSortMode _systemProcessSort = SystemProcessSortMode.Cpu;
     private string _systemProcessSignature = string.Empty;
     private int _systemProcessVisibleCount;
     private int _systemLayoutTicks;
@@ -394,7 +397,7 @@ internal sealed partial class MainForm
         var processes = new CardPanel { Height = 420, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         processes.AccessibleName = "Processes";
         var processesLayout = NewCardLayout(processes);
-        AddCardTitle(processesLayout, "Processes", "Search by name or PID, sort by CPU or memory, and end a task (with confirmation). Sampled in the background every second while this page is open.");
+        AddCardTitle(processesLayout, "Processes", "Search by name, sort by CPU, memory or graphics, or keep a fixed name order so rows don\u2019t jump, and end a task (with confirmation). Sampled in the background every second while this page is open.");
         _systemProcessSummaryLabel = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
         _systemProcessSummaryLabel.Margin = new Padding(0, 0, 0, 4);
         _systemProcessSummaryLabel.MaximumSize = new Size(620, 0);
@@ -402,7 +405,7 @@ internal sealed partial class MainForm
         AddAutoRow(processesLayout, _systemProcessSummaryLabel);
         _systemProcessSearch = new ModernSearchBox
         {
-            PlaceholderText = "Search processes by name or PID",
+            PlaceholderText = "Search processes by name",
             AccessibleName = "Search processes",
             Height = 40,
             Dock = DockStyle.Fill,
@@ -416,7 +419,7 @@ internal sealed partial class MainForm
         _systemProcessCpuButton = new ModernButton
         {
             Text = "By CPU",
-            Kind = ButtonKind.Secondary,
+            Kind = ButtonKind.Link,
             Size = new Size(92, 32),
             Margin = new Padding(0, 0, 8, 8),
             Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
@@ -425,17 +428,39 @@ internal sealed partial class MainForm
         };
         _systemProcessMemoryButton = new ModernButton
         {
-            Text = "By memory",
-            Kind = ButtonKind.Link,
-            Size = new Size(108, 32),
+            Text = "By Memory",
+            Kind = ButtonKind.Secondary,
+            Size = new Size(106, 32),
             Margin = new Padding(0, 0, 8, 8),
             Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
             AccessibleName = "Sort processes by memory",
             AccessibleDescription = "Show the top processes ordered by memory (working set).",
         };
-        _systemProcessCpuButton.Click += (_, _) => SetSystemProcessSort(byMemory: false);
-        _systemProcessMemoryButton.Click += (_, _) => SetSystemProcessSort(byMemory: true);
-        var processSortRow = MakeButtonRow(_systemProcessCpuButton, _systemProcessMemoryButton);
+        _systemProcessGraphicsButton = new ModernButton
+        {
+            Text = "By Graphics",
+            Kind = ButtonKind.Secondary,
+            Size = new Size(118, 32),
+            Margin = new Padding(0, 0, 8, 8),
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+            AccessibleName = "Sort processes by graphics",
+            AccessibleDescription = "Show the top processes ordered by per-process GPU usage (GPU memory as the fallback); uses CPU when no GPU data is available.",
+        };
+        _systemProcessNameButton = new ModernButton
+        {
+            Text = "Fixed by name",
+            Kind = ButtonKind.Secondary,
+            Size = new Size(134, 32),
+            Margin = new Padding(0, 0, 8, 8),
+            Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+            AccessibleName = "Sort processes by name (fixed position)",
+            AccessibleDescription = "Keep rows in a fixed alphabetical order by name so they do not jump around; CPU, memory and GPU values update in place.",
+        };
+        _systemProcessCpuButton.Click += (_, _) => SetSystemProcessSort(SystemProcessSortMode.Cpu);
+        _systemProcessMemoryButton.Click += (_, _) => SetSystemProcessSort(SystemProcessSortMode.Memory);
+        _systemProcessGraphicsButton.Click += (_, _) => SetSystemProcessSort(SystemProcessSortMode.Graphics);
+        _systemProcessNameButton.Click += (_, _) => SetSystemProcessSort(SystemProcessSortMode.Name);
+        var processSortRow = MakeButtonRow(_systemProcessCpuButton, _systemProcessMemoryButton, _systemProcessGraphicsButton, _systemProcessNameButton);
         processSortRow.Margin = new Padding(0, 6, 0, 2);
         AddAutoRow(processesLayout, processSortRow);
         _systemProcessRows = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 0, Margin = new Padding(0, 4, 0, 0), Padding = new Padding(0) };
@@ -856,15 +881,17 @@ internal sealed partial class MainForm
                     if (!AppLauncher.TryOpenShellTarget("ms-settings:", out var settingsError))
                         throw new InvalidOperationException(settingsError ?? "Could not open Settings.");
                     AppLog.Info("ACTION SETTINGS");
-                    SetSystemQuickStatus("Opening Windows Settings...");
-                    ShowBalloon("Opening Settings");
+                    // 0.46: terminal wording - a persistent "Opening ..." quick status is what made cancelled/closed
+                    // ShareX and other hand-offs look stuck in progress.
+                    SetSystemQuickStatus("Opened Windows Settings.");
+                    ShowBalloon("Opened Settings");
                     break;
                 case "taskmanager":
                     if (!AppLauncher.TryOpenShellTarget("taskmgr.exe", out var taskManagerError))
                         throw new InvalidOperationException(taskManagerError ?? "Could not open Task Manager.");
                     AppLog.Info("ACTION TASK_MANAGER");
-                    SetSystemQuickStatus("Opening Task Manager...");
-                    ShowBalloon("Opening Task Manager");
+                    SetSystemQuickStatus("Opened Task Manager.");
+                    ShowBalloon("Opened Task Manager");
                     break;
                 case "logs":
                     OpenLogsFolder();
@@ -1048,8 +1075,11 @@ internal sealed partial class MainForm
             return;
         }
         AppLog.Info("SHAREX_SCREENSHOT path=" + sharex);
-        SetSystemQuickStatus("Opening ShareX...");
-        ShowBalloon("Opening ShareX...");
+        // 0.46: ShareX's own region-capture UI owns the rest of the task (the user may capture or cancel there).
+        // Never leave the persistent quick status as "Opening ShareX..." - use the same terminal hand-off wording as
+        // the voice path. A later screenshot outcome (saved / cancelled / failure) replaces this text.
+        SetSystemQuickStatus(SystemCommandExecutor.ShareXOpenedMessage);
+        ShowBalloon(SystemCommandExecutor.ShareXOpenedMessage);
     }
 
     private void FailQuickScreenshot(string detail, string status)
@@ -1808,10 +1838,11 @@ internal sealed partial class MainForm
             SetSystemProcessRows(null);
             return;
         }
-        var top = SystemMetrics.RankProcesses(matched, _systemProcessSortByMemory, SystemProcessRowsShown).ToList();
+        var top = SystemMetrics.RankProcesses(matched, _systemProcessSort, SystemProcessRowsShown).ToList();
+        var order = SystemProcessOrderText();
         _systemProcessMetaLabel.Text = query.Length == 0
-            ? "Top " + top.Count + " of " + snapshot.ProcessCount + " processes · CPU % is the share of all cores · refreshed every 1 s"
-            : "Top " + top.Count + " of " + matched.Count + " matching processes · CPU % is the share of all cores · refreshed every 1 s";
+            ? "Top " + top.Count + " of " + snapshot.ProcessCount + " processes · " + order + " · refreshed every 1 s"
+            : "Top " + top.Count + " of " + matched.Count + " matching processes · " + order + " · refreshed every 1 s";
         SetSystemProcessRows(top);
     }
 
@@ -1834,22 +1865,54 @@ internal sealed partial class MainForm
         if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
     }
 
-    /// <summary>Toggles "By CPU" / "By memory": re-sorts the cached process rows immediately and restyles both buttons.</summary>
-    private void SetSystemProcessSort(bool byMemory)
+    /// <summary>
+    /// 0.46: the order explanation shown in the Processes meta line for the active sort mode. CPU mode keeps the
+    /// original wording; Fixed by name and By Graphics describe themselves, including the graceful GPU fallback.
+    /// </summary>
+    private string SystemProcessOrderText()
     {
-        _systemProcessSortByMemory = byMemory;
-        if (_systemProcessCpuButton is not null)
+        switch (_systemProcessSort)
         {
-            _systemProcessCpuButton.Kind = byMemory ? ButtonKind.Link : ButtonKind.Secondary;
-            _systemProcessCpuButton.Invalidate();
+            case SystemProcessSortMode.Memory:
+                return "sorted by memory (working set)";
+            case SystemProcessSortMode.Graphics:
+            {
+                var usage = _systemSnapshot?.ProcessGpuUsageAvailable == true;
+                var memory = _systemSnapshot?.ProcessGpuMemoryAvailable == true;
+                if (usage && memory) return "sorted by graphics (GPU usage, then GPU memory)";
+                if (usage) return "sorted by graphics (GPU usage)";
+                if (memory) return "sorted by graphics (GPU memory; per-process GPU usage isn't available)";
+                return "per-process GPU data isn't available — showing the top processes by CPU instead";
+            }
+            case SystemProcessSortMode.Name:
+                return "fixed alphabetical order by name · values update in place";
+            default:
+                return "CPU % is the share of all cores";
         }
-        if (_systemProcessMemoryButton is not null)
-        {
-            _systemProcessMemoryButton.Kind = byMemory ? ButtonKind.Secondary : ButtonKind.Link;
-            _systemProcessMemoryButton.Invalidate();
-        }
+    }
+
+    /// <summary>0.46: switches the Processes sort mode and re-ranks the cached rows immediately.</summary>
+    private void SetSystemProcessSort(SystemProcessSortMode mode)
+    {
+        _systemProcessSort = mode;
+        ApplySystemProcessSortButtons();
         UpdateSystemProcesses(_systemSnapshot);
         if (_interfaceReady && _currentPageName == "System" && Visible) RelayoutCurrentPage();
+    }
+
+    /// <summary>Styles the active sort button as a link and the others as secondary (also sets the initial state).</summary>
+    private void ApplySystemProcessSortButtons()
+    {
+        static void Style(ModernButton? button, bool selected)
+        {
+            if (button is null) return;
+            button.Kind = selected ? ButtonKind.Link : ButtonKind.Secondary;
+            button.Invalidate();
+        }
+        Style(_systemProcessCpuButton, _systemProcessSort == SystemProcessSortMode.Cpu);
+        Style(_systemProcessMemoryButton, _systemProcessSort == SystemProcessSortMode.Memory);
+        Style(_systemProcessGraphicsButton, _systemProcessSort == SystemProcessSortMode.Graphics);
+        Style(_systemProcessNameButton, _systemProcessSort == SystemProcessSortMode.Name);
     }
 
     /// <summary>Inline CPU heat tint for one process row: neutral at ~0, accent-blue low, amber mid, red hot.</summary>
@@ -1868,19 +1931,21 @@ internal sealed partial class MainForm
     /// </summary>
     private void BuildSystemProcessTable()
     {
-        _systemProcessHeaderRow = MakeSystemProcessRowControl("Process", "PID", "CPU", "Threads", "Memory", header: true,
+        // 0.46: PID is no longer a column; a GPU column (Between CPU and Threads) replaces it. The visible GPU cell is
+        // short ("12.3%" or "512 MB") while its accessible name says which metric it is ("GPU usage 12.3%").
+        _systemProcessHeaderRow = MakeSystemProcessRowControl("Process", "CPU", "GPU", "Threads", "Memory", header: true,
             out _, out _, out _, out _, out _, out _);
         _systemProcessHeaderRow.Visible = false;
         AddSystemProcessTableRow(_systemProcessHeaderRow);
         for (var i = 0; i < SystemProcessRowsShown; i++)
         {
             var rowIndex = i;
-            var row = MakeSystemProcessRowControl(string.Empty, string.Empty, "0.0%", "0", string.Empty, header: false,
-                out var nameLabel, out var pidLabel, out var cpuLabel, out var threadsLabel, out var memoryLabel, out var endButton);
+            var row = MakeSystemProcessRowControl(string.Empty, "0.0%", "—", "0", string.Empty, header: false,
+                out var nameLabel, out var cpuLabel, out var gpuLabel, out var threadsLabel, out var memoryLabel, out var endButton);
             row.Visible = false;
             AddSystemProcessTableRow(row);
             _systemProcessRowPanels.Add(row);
-            _systemProcessRowLabels.Add(new[] { nameLabel, pidLabel, cpuLabel, threadsLabel, memoryLabel });
+            _systemProcessRowLabels.Add(new[] { nameLabel, cpuLabel, gpuLabel, threadsLabel, memoryLabel });
             _systemProcessCpuLabels.Add(cpuLabel);
             if (endButton is not null)
             {
@@ -1905,7 +1970,9 @@ internal sealed partial class MainForm
         var signature = list.Count == 0
             ? string.Empty
             : string.Join("|", list.Select(p => p.Pid.ToString(CultureInfo.InvariantCulture) + ":" + p.Name + ":" +
-                  p.CpuPercent.ToString("0.00", CultureInfo.InvariantCulture) + ":" + p.WorkingSetBytes.ToString(CultureInfo.InvariantCulture) + ":" + p.ThreadCount));
+                  p.CpuPercent.ToString("0.00", CultureInfo.InvariantCulture) + ":" + p.WorkingSetBytes.ToString(CultureInfo.InvariantCulture) + ":" + p.ThreadCount + ":" +
+                  (p.GpuPercent.HasValue ? p.GpuPercent.Value.ToString("0.00", CultureInfo.InvariantCulture) : "-") + ":" +
+                  (p.GpuMemoryBytes.HasValue ? p.GpuMemoryBytes.Value.ToString(CultureInfo.InvariantCulture) : "-")));
         if (string.Equals(signature, _systemProcessSignature, StringComparison.Ordinal)) return;
         _systemProcessSignature = signature;
         if (list.Count != _systemProcessVisibleCount) _systemRelayoutDue = true;
@@ -1926,17 +1993,18 @@ internal sealed partial class MainForm
                 var process = list[i];
                 var cells = _systemProcessRowLabels[i];
                 cells[0].Text = process.Name;
-                cells[1].Text = process.Pid.ToString(CultureInfo.InvariantCulture);
-                cells[2].Text = SystemMetrics.FormatProcessCpu(process.CpuPercent);
+                cells[1].Text = SystemMetrics.FormatProcessCpu(process.CpuPercent);
+                cells[2].Text = SystemMetrics.FormatProcessGpuCell(process);
                 cells[3].Text = process.ThreadCount.ToString(CultureInfo.InvariantCulture);
                 cells[4].Text = SystemMetrics.FormatProcessMemory(process.WorkingSetBytes);
                 if (i < _systemProcessCpuLabels.Count) _systemProcessCpuLabels[i].BackColor = ProcessCpuHeat(process.CpuPercent);
-                cells[0].AccessibleDescription = "Process name " + process.Name + " (PID " + process.Pid.ToString(CultureInfo.InvariantCulture) + ").";
+                cells[0].AccessibleDescription = "Process name " + process.Name + ".";
                 if (i < _systemProcessEndButtons.Count)
                 {
                     var endButton = _systemProcessEndButtons[i];
-                    endButton.AccessibleName = "End task " + process.Name + " (PID " + process.Pid.ToString(CultureInfo.InvariantCulture) + ")";
-                    endButton.AccessibleDescription = "End " + process.Name + " (PID " + process.Pid.ToString(CultureInfo.InvariantCulture) + "). Shows a confirmation first.";
+                    // 0.46: PID is no longer shown in rows; it stays in the End task confirmation and logs for safety.
+                    endButton.AccessibleName = "End task " + process.Name;
+                    endButton.AccessibleDescription = "End " + process.Name + ". Shows a confirmation first.";
                 }
                 panel.Visible = true;
             }
@@ -1947,8 +2015,8 @@ internal sealed partial class MainForm
         }
     }
 
-    private static TableLayoutPanel MakeSystemProcessRowControl(string name, string pid, string cpu, string threads, string memory, bool header,
-        out Label nameLabel, out Label pidLabel, out Label cpuLabel, out Label threadsLabel, out Label memoryLabel, out ModernButton? endButton)
+    private static TableLayoutPanel MakeSystemProcessRowControl(string name, string cpu, string gpu, string threads, string memory, bool header,
+        out Label nameLabel, out Label cpuLabel, out Label gpuLabel, out Label threadsLabel, out Label memoryLabel, out ModernButton? endButton)
     {
         var row = new TableLayoutPanel
         {
@@ -1975,18 +2043,18 @@ internal sealed partial class MainForm
         nameLabel.Margin = new Padding(0, header ? 0 : 3, 10, 0);
         if (!header) nameLabel.AccessibleDescription = "Process name " + name + ".";
         row.Controls.Add(nameLabel, 0, 0);
-        pidLabel = MakeLabel(pid, size, style, header ? "muted" : null);
-        pidLabel.AutoSize = true;
-        pidLabel.TextAlign = ContentAlignment.MiddleRight;
-        pidLabel.Margin = new Padding(8, header ? 0 : 4, 0, 0);
-        pidLabel.MinimumSize = new Size(44, 0);
-        row.Controls.Add(pidLabel, 1, 0);
         cpuLabel = MakeLabel(cpu, size, style, header ? "muted" : null);
         cpuLabel.AutoSize = true;
         cpuLabel.TextAlign = ContentAlignment.MiddleRight;
         cpuLabel.Margin = new Padding(10, header ? 0 : 4, 0, 0);
         cpuLabel.MinimumSize = new Size(50, 0);
-        row.Controls.Add(cpuLabel, 2, 0);
+        row.Controls.Add(cpuLabel, 1, 0);
+        gpuLabel = MakeLabel(gpu, size, style, header ? "muted" : null);
+        gpuLabel.AutoSize = true;
+        gpuLabel.TextAlign = ContentAlignment.MiddleRight;
+        gpuLabel.Margin = new Padding(10, header ? 0 : 4, 0, 0);
+        gpuLabel.MinimumSize = new Size(56, 0);
+        row.Controls.Add(gpuLabel, 2, 0);
         threadsLabel = MakeLabel(threads, size, style, header ? "muted" : null);
         threadsLabel.AutoSize = true;
         threadsLabel.TextAlign = ContentAlignment.MiddleRight;

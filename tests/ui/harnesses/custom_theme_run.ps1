@@ -65,6 +65,9 @@ $env:HEXVOICE_STARTUP_DIR = Join-Path $root "startup"
 $env:HEXVOICE_START_MENU_DIR = Join-Path $root "startmenu"
 $env:HEXVOICE_HEX_PATH = $FakeHex
 $env:HEX_E2E_CLI_LOG = Join-Path $root "cli.jsonl"
+# 0.46: Custom colour appearance is a Pro feature; this harness exercises the unlocked Pro editing flow.
+$env:HEXVOICE_E2E_PRO = "1"
+Remove-Item Env:HEXVOICE_E2E_PRO_SAVED -ErrorAction SilentlyContinue
 # The app's quiet DrawToBitmap page snapshots are faithful where PrintWindow renders off-screen panels white,
 # so page evidence and pixel checks use them; dialog evidence uses PrintWindow.
 $env:HEXVOICE_E2E_SHOT_DIR = $drawDir

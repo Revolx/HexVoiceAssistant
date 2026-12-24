@@ -810,6 +810,24 @@ internal sealed class ModernDropDownForm : Form
 
     protected override bool ShowWithoutActivation => true;
 
+    private const int WmMouseActivate = 0x0021;
+    private const int MaNoActivate = 3;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmMouseActivate)
+        {
+            // 0.46: WinForms' default Form handling answers MA_ACTIVATE. A real click on this no-activate popup then
+            // activated it and took focus away from the owning ModernComboBox; its OnLostFocus/WatchPopup closed the
+            // menu before the row's MouseDown could commit, so the field stayed on its old item (and no MICROPHONE_SET
+            // was logged). Declining mouse activation keeps keyboard focus on the field and lets the row click select.
+            // Posted-message harness clicks never send WM_MOUSEACTIVATE, which is why the quiet tests missed this.
+            m.Result = (IntPtr)MaNoActivate;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
     protected override CreateParams CreateParams
     {
         get

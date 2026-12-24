@@ -39,6 +39,17 @@ The 0.40 Store update (the first package to submit after 0.38 is published) adds
 
 **Pro add-on certification notes (0.40):** Pro is a durable one-time Microsoft Store add-on (HexVoiceAssistantPro, Store ID 9MTRVT81M9J5, US$9.99 base) that follows the buyer’s Microsoft Store account. No separate account or sign-in exists. Free tier: Basic System view, 2 Detailed System previews, 2 recent history entries, 20 applications. Pro: unlimited applications/history/Detailed System view plus Voice Routines, System alerts, command profiles & backup, App actions, screenshots/window/brightness by voice; Pro via Store purchase or a device-bound redeem code. Payment/tax/refunds are handled by Microsoft Store. The app never sees card details. Do not claim a free trial or subscription. The 0.40 package embeds Hex Voice Assistant License 2.0.0 and ships THIRD_PARTY_NOTICES.md (Hex is a separate MIT-licensed app, not bundled; not affiliated).
 
+## 0.46 update — scheduled routines and actions, Pro custom colours, steadier Processes and a microphone fix
+
+The 0.46 Store update adds **scheduled Voice Routines** — **Once** (date + time) or **Daily** (time) in the routine editor; run while Hex Voice Assistant is open (in-app timer; no Task Scheduler/service), catch up once and never double-fire (Pro). **Add action** builds routines from **Open application** (choose a configured app), **Common tasks** (56 presets: lock, sleep, media, volume, folders, settings, screenshots and more) or **Custom command**. **Custom colour themes are now Pro**; the seven built-in themes stay free and a saved Custom theme falls back to its Dark/Light base while Free (colours kept, restored with Pro). **Processes** adds **Fixed by name** (stable alphabetical rows), **By Memory**, **By Graphics** (per-process GPU) and removes PID; **Storage** shows **SSD/HDD/Unknown**. It also adds an optional **Hex (installed)** speech engine choice (Settings → LISTENING → Speech engine) for users who have Hex and prefer its dictation; bundled local remains the default and no Hex is required (Hex mode uses Hex’s own local API/settings; applies after restart). Fixes: microphone dropdown selection now works on a real mouse click; “Manage profiles & backups...” single ampersand; ShareX/quick-action statuses are terminal (“ShareX is open — choose a region to capture.”, “Opened ShareX”, “Opened Windows Settings.”, “Opened Task Manager.”) and screenshot Cancel shows “Screenshot cancelled.” — no stale “Opening ShareX...”.
+
+**Main listing changes (0.46):**
+- Add a **Voice Routines** / automation paragraph: “Put routines on a schedule — once at a date and time, or daily — and build them from actions: open configured applications, common tasks like lock, sleep, media and volume, or your own commands. Schedules run while Hex Voice Assistant is open (Pro).” Do not say schedules run when the app is closed or through Windows Task Scheduler; confirmations still appear.
+- Add to **Good to know / Settings**: “Custom colours and gradients are a Pro feature. Built-in themes stay free; a saved Custom theme is kept and restored when Pro is unlocked. Processes can be kept in a fixed order by name, sorted by memory or graphics, with no PID clutter. Storage shows SSD or HDD.”
+- **Feature bullets (20 max):** updated Processes/Storage/theme bullets; replaced “Global push-to-talk shortcut and tray support” with “Scheduled routines and an action picker (Pro)”, and “Local-only processing; no telemetry, ads or account” with “PRO badge and Pro history: 20 recent or Unlimited” (kept from 0.45). Count stays 20; local-only remains in the long description.
+- **What's new in this version (0.46):** “Put routines on a schedule (once at a date and time, or daily) and build them from actions — open a configured app, common tasks, or custom commands. Custom colours are now a Pro feature. Processes can stay in a fixed order by name, sort by memory or graphics, and no longer show PID; storage shows SSD or HDD. The microphone dropdown now updates and saves on a real click, an optional Hex (installed) speech engine is available if you already use Hex, and cancelled screenshots no longer leave an ‘Opening ShareX...’ status.”
+- **Certification notes:** Voice Routines are Pro; schedules run only while the app is open (in-app timer, no Task Scheduler/service/startup); power/sleep confirmations still appear; optional Hex speech engine only appears/activates when Hex is installed (bundled local default; no Hex dependency; Hex mode is opt-in and governed by Hex’s own settings/privacy; applies after restart; falls back to local with warning); Open application only lists configured Commands apps; common tasks are existing built-in commands; Custom colour gating is a product limit (built-ins free; fallback/restore); Process GPU uses local PDH; SSD/HDD via local seek-penalty IOCTL without admin/WMI; PID hidden but still used for End task guards; ShareX cancel inside ShareX is not detectable — terminal wording only; no new network, permissions, data collection or third-party components. 0.44/0.45 hardening unchanged.
+
 ## 0.45 update — faster live captions and wake pickup, Pro badge and history choice
 
 The 0.45 Store update adds a **PRO badge** next to the **Hex** wordmark in the sidebar when Pro is unlocked, and a **Pro history choice**: **Settings → APPLICATION → Activity history → Pro history limit** lets Pro show **20 recent commands** (new default; was 5) or **Unlimited** until the app exits (in memory only, safety cap 5,000). Free keeps the 2-entry preview and See Pro; the choice is disabled on Free. Local hands-free gets **faster live captions** (tiny.en partials on the latest ~3 s, up to 200 ms cadence, 250 ms voiced minimum, 600 ms tail, tiny pre-warmed, 1.5 s reset grace) and **more reliable short wake phrases** such as “rev”: longer words beginning with the wake (Reverend/Review/Reverse) match, a noisy first partial can recover on a later clean wake, and repeated/retry wake words are stripped from the command.
@@ -166,7 +177,7 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 ## Feature bullets (up to 20)
 
 - Push-to-talk and optional Hands-free voice commands
-- Fully local speech — no Hex install, sign-in or internet needed
+- Bundled local speech; optional Hex engine if installed
 - Hands-free live captions, wake/stop phrases and silence grace
 - Open and control apps by voice (window control is Pro)
 - Media, volume, power and timer controls (brightness is Pro)
@@ -174,16 +185,16 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 - Live System dashboard with CPU, memory, GPU and disk graphs
 - Per-core CPU heat grid for all 16 logical processors
 - Live CPU speed, model, cores, base clock and heat legend
-- Processes with search, CPU/memory sort and confirmed End task
-- Windows-style Storage rows that open in File Explorer
+- Processes with search, CPU/Memory/Graphics sorts or a fixed order, confirmed End task
+- Storage rows with SSD/HDD labels that open in File Explorer
 - Read-only System specs with click-to-copy values
 - Driver versions/dates, CPU microcode and Windows Update driver check
 - BIOS age warning with manual update steps and vendor links
 - Screenshot prompt, all-monitors, clipboard and ShareX (Pro)
-- Seven themes plus a custom two-colour gradient
+- Seven free themes; custom colours and gradients are Pro
 - Detailed and simplified Basic System views
-- Global push-to-talk shortcut and tray support
-- Local-only processing; no telemetry, ads or account
+- Scheduled routines and an action picker (Pro)
+- PRO badge and Pro history: 20 recent or Unlimited
 - App actions (beta) — open an app and say what to change (Pro)
 
 ## Keywords (up to 7 suggested)

@@ -16,7 +16,10 @@ namespace HexVoiceAssistant;
 /// (EditRoutineButton), "Delete routine" (DeleteRoutineButton), "Close" (CloseRoutinesButton); empty state
 /// "No routines yet" (RoutinesEmptyLabel); errors "Routines error" (RoutinesError) and "Routines load error"
 /// (RoutinesLoadError). The editor opened by Add/Edit has fields "Routine name" (RoutineNameInput),
-/// "Trigger phrases" (RoutinePhrasesInput), "Steps" (RoutineStepsInput) and buttons "Save routine" / "Cancel".
+/// "Schedule" (RoutineScheduleKind combo: Off / Once / Daily), "Schedule date" (RoutineScheduleDate),
+/// "Schedule time" (RoutineScheduleTime), "Trigger phrases" (RoutinePhrasesInput), "Steps" (RoutineStepsInput),
+/// button "Add action" (AddActionButton) and buttons "Save routine" / "Cancel". Add action opens the action picker
+/// (see <see cref="RoutineActionPickerDialog"/>).
 /// </remarks>
 public sealed class RoutinesDialog : Form
 {
@@ -88,7 +91,7 @@ public sealed class RoutinesDialog : Form
         var title = RoutineDialogUi.MakeLabel(palette, "Voice Routines", 18F, FontStyle.Bold, palette.TextPrimary, 760);
         title.Name = "RoutinesTitle";
         title.Margin = new Padding(0, 0, 0, 2);
-        var subtitle = RoutineDialogUi.MakeLabel(palette, "Say a trigger phrase and " + (SpeechEnginePolicy.UsesLegacyHex ? "Hex" : AppInfo.Name) + " runs its steps in order. Each step is an existing voice command.", 9.25F, FontStyle.Regular, palette.TextSecondary, 760);
+        var subtitle = RoutineDialogUi.MakeLabel(palette, "Say a trigger phrase, or let a schedule run a routine while " + (SpeechEnginePolicy.UsesLegacyHex ? "Hex" : AppInfo.Name) + " is open. Steps are existing voice commands.", 9.25F, FontStyle.Regular, palette.TextSecondary, 760);
         subtitle.Name = "RoutinesSubtitle";
         header.Controls.Add(title, 0, 0);
         header.Controls.Add(subtitle, 0, 1);
@@ -102,7 +105,7 @@ public sealed class RoutinesDialog : Form
         _loadErrorLabel.Visible = false;
         RoutineDialogUi.AddRow(root, _loadErrorLabel);
 
-        // Routine list (owner-drawn two-line rows: name, trigger phrases, step count)
+        // Routine list (owner-drawn rows: name, trigger phrases, step count, and the schedule when one is set)
         var listCard = new CardPanel
         {
             Dock = DockStyle.Fill,
@@ -307,21 +310,28 @@ public sealed class RoutinesDialog : Form
         RoutinesChanged?.Invoke();
     }
 
-    /// <summary>Validates the draft against the other routines, saves the whole candidate list, then updates the UI.</summary>
+    /// <summary>
+    /// Validates the draft against the other routines, reconciles its schedule with the stored LastRunKey (unchanged
+    /// schedules keep it; a new/changed Daily time already passed today starts tomorrow), saves the whole candidate
+    /// list, then updates the UI.
+    /// </summary>
     private string? TrySaveRoutine(VoiceRoutine draft, int editingIndex)
     {
+        var existing = editingIndex >= 0 && editingIndex < _routines.Count ? _routines[editingIndex] : null;
+        var prepared = draft with { Schedule = RoutineSchedules.ForSavedDraft(draft.Schedule, existing?.Schedule, DateTime.Now) };
+
         var candidate = new List<VoiceRoutine>(_routines);
         if (editingIndex >= 0 && editingIndex < candidate.Count)
         {
-            candidate[editingIndex] = draft;
+            candidate[editingIndex] = prepared;
         }
         else
         {
             editingIndex = candidate.Count;
-            candidate.Add(draft);
+            candidate.Add(prepared);
         }
 
-        if (!RoutineValidator.TryValidate(draft, _routines, out var validationError, editingIndex))
+        if (!RoutineValidator.TryValidate(prepared, _routines, out var validationError, editingIndex))
             return validationError;
 
         var saveError = Persist(candidate);
@@ -400,16 +410,26 @@ public sealed class RoutinesDialog : Form
 }
 
 /// <summary>
-/// Add/Edit routine form. Fields: Name (single line), Trigger phrases (comma/semicolon/newline separated), Steps
-/// (one existing voice command per line). Save validates the draft first; only a valid, successfully saved routine
-/// closes the form with <see cref="DialogResult.OK"/> and a non-null <see cref="Result"/>. The save callback returns
-/// null on success or a friendly error to show without closing (so typed input is kept).
+/// Add/Edit routine form. Fields: Name; optional Schedule (Off / Once / Daily, with a YYYY-MM-DD date for Once and an
+/// HH:mm time for Once/Daily); Trigger phrases (optional when scheduled); Steps (one existing voice command per line),
+/// with an Add action button opening <see cref="RoutineActionPickerDialog"/> (appends to the typed steps; existing
+/// text is preserved). Save validates the draft first (new/changed Once must be in the future); only a valid,
+/// successfully saved routine closes the form with <see cref="DialogResult.OK"/> and a non-null <see cref="Result"/>.
+/// The save callback returns null on success or a friendly error to show without closing (so typed input is kept).
 /// </summary>
 internal sealed class RoutineEditorDialog : Form
 {
+    private const string ScheduleOffLabel = "Off";
+    private const string ScheduleOnceLabel = "Once";
+    private const string ScheduleDailyLabel = "Daily";
+
     private readonly ThemePalette _palette;
     private readonly Func<VoiceRoutine, string?> _save;
+    private readonly RoutineSchedule? _existingSchedule;
     private readonly ModernTextBox _nameBox;
+    private readonly ModernComboBox _scheduleKindBox;
+    private readonly ModernTextBox _scheduleDateBox;
+    private readonly ModernTextBox _scheduleTimeBox;
     private readonly TextBox _phrasesBox;
     private readonly TextBox _stepsBox;
     private readonly Label _errorLabel;
@@ -426,6 +446,7 @@ internal sealed class RoutineEditorDialog : Form
         ArgumentNullException.ThrowIfNull(save);
         _palette = palette;
         _save = save;
+        _existingSchedule = existing?.Schedule;
         if (owner is Form ownerForm) Owner = ownerForm;
 
         var editing = existing is not null;
@@ -445,7 +466,7 @@ internal sealed class RoutineEditorDialog : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         BackColor = palette.WindowBackground;
         ForeColor = palette.TextPrimary;
-        ClientSize = new Size(700, 612);
+        ClientSize = new Size(700, 660);
 
         var root = new TableLayoutPanel
         {
@@ -465,7 +486,7 @@ internal sealed class RoutineEditorDialog : Form
         var title = RoutineDialogUi.MakeLabel(palette, editing ? "Edit routine" : "Add routine", 17F, FontStyle.Bold, palette.TextPrimary, 640);
         title.Name = "RoutineEditorTitle";
         title.Margin = new Padding(0, 0, 0, 2);
-        var subtitle = RoutineDialogUi.MakeLabel(palette, "A trigger phrase runs its steps in order. Matching ignores case, punctuation, and extra spaces.", 9.25F, FontStyle.Regular, palette.TextSecondary, 640);
+        var subtitle = RoutineDialogUi.MakeLabel(palette, "A trigger phrase or schedule runs the steps in order. Matching a phrase ignores case, punctuation, and extra spaces.", 9.25F, FontStyle.Regular, palette.TextSecondary, 640);
         subtitle.Name = "RoutineEditorSubtitle";
         heading.Controls.Add(title, 0, 0);
         heading.Controls.Add(subtitle, 0, 1);
@@ -491,12 +512,71 @@ internal sealed class RoutineEditorDialog : Form
         _nameBox.TextChanged += (_, _) => HideError();
         RoutineDialogUi.AddRow(root, _nameBox);
 
-        RoutineDialogUi.AddRow(root, RoutineDialogUi.MakeFieldHeader(palette, "Trigger phrases", "Separate with commas, semicolons or new lines · up to 10"));
+        // 0.46 optional schedule: themed text fields (not a native DateTimePicker) so the dialog matches the app theme.
+        RoutineDialogUi.AddRow(root, RoutineDialogUi.MakeFieldHeader(palette, "Schedule", "Optional · Once: date + time; Daily: time · runs only while the app is open"));
+        var scheduleRow = new TableLayoutPanel
+        {
+            AutoSize = true,
+            ColumnCount = 4,
+            RowCount = 1,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 0, 12),
+            Padding = new Padding(0),
+            BackColor = palette.WindowBackground,
+        };
+        scheduleRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 205));
+        scheduleRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
+        scheduleRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        scheduleRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        scheduleRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _scheduleKindBox = new ModernComboBox
+        {
+            Name = "RoutineScheduleKind",
+            AccessibleName = "Schedule",
+            Font = new Font("Segoe UI", 9.75F, FontStyle.Regular, GraphicsUnit.Point),
+            Size = new Size(193, 40),
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Margin = new Padding(0, 0, 12, 0),
+        };
+        _scheduleKindBox.Items.AddRange(new object[] { ScheduleOffLabel, ScheduleOnceLabel, ScheduleDailyLabel });
+        _scheduleDateBox = new ModernTextBox
+        {
+            Name = "RoutineScheduleDate",
+            AccessibleName = "Schedule date",
+            PlaceholderText = "Date: YYYY-MM-DD",
+            Font = new Font("Segoe UI", 9.75F, FontStyle.Regular, GraphicsUnit.Point),
+            Height = 42,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Margin = new Padding(0, 0, 12, 0),
+            Text = existing?.Schedule?.Date is { } existingDate ? RoutineSchedules.DateText(existingDate) : string.Empty,
+        };
+        _scheduleTimeBox = new ModernTextBox
+        {
+            Name = "RoutineScheduleTime",
+            AccessibleName = "Schedule time",
+            PlaceholderText = "Time: HH:mm",
+            Font = new Font("Segoe UI", 9.75F, FontStyle.Regular, GraphicsUnit.Point),
+            Height = 42,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Margin = new Padding(0),
+            Text = existing?.Schedule?.Time is { } existingTime ? RoutineSchedules.TimeText(existingTime) : string.Empty,
+        };
+        _scheduleDateBox.ApplyTheme(palette, palette.WindowBackground);
+        _scheduleTimeBox.ApplyTheme(palette, palette.WindowBackground);
+        _scheduleKindBox.ApplyTheme(palette, palette.WindowBackground);
+        _scheduleDateBox.TextChanged += (_, _) => HideError();
+        _scheduleTimeBox.TextChanged += (_, _) => HideError();
+        scheduleRow.Controls.Add(_scheduleKindBox, 0, 0);
+        scheduleRow.Controls.Add(_scheduleDateBox, 1, 0);
+        scheduleRow.Controls.Add(_scheduleTimeBox, 2, 0);
+        RoutineDialogUi.AddRow(root, scheduleRow);
+
+        RoutineDialogUi.AddRow(root, RoutineDialogUi.MakeFieldHeader(palette, "Trigger phrases", "Optional when scheduled · separate with commas, semicolons or new lines · up to 10"));
         var phrasesCard = new CardPanel
         {
-            Height = 104,
+            Height = 96,
             Anchor = AnchorStyles.Left | AnchorStyles.Right,
-            Margin = new Padding(0, 0, 0, 12),
+            Margin = new Padding(0, 0, 0, 10),
             Padding = new Padding(10, 7, 10, 7),
             CornerRadius = 14,
         };
@@ -523,10 +603,21 @@ internal sealed class RoutineEditorDialog : Form
         phrasesCard.Controls.Add(_phrasesBox);
         RoutineDialogUi.AddRow(root, phrasesCard);
 
-        RoutineDialogUi.AddRow(root, RoutineDialogUi.MakeFieldHeader(palette, "Steps", "One existing voice command per line, run in order · up to 15"));
+        var addActionButton = new ModernButton
+        {
+            Text = "Add action",
+            Name = "AddActionButton",
+            AccessibleName = "Add action",
+            Kind = ButtonKind.Secondary,
+            Size = new Size(112, 32),
+            Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+        };
+        addActionButton.ApplyTheme(palette, palette.WindowBackground);
+        addActionButton.Click += (_, _) => AddAction();
+        RoutineDialogUi.AddRow(root, RoutineDialogUi.MakeFieldHeader(palette, "Steps", "One existing voice command per line, run in order · up to 15", addActionButton));
         var stepsCard = new CardPanel
         {
-            Height = 190,
+            Height = 165,
             Anchor = AnchorStyles.Left | AnchorStyles.Right,
             Margin = new Padding(0, 0, 0, 8),
             Padding = new Padding(10, 7, 10, 7),
@@ -547,7 +638,7 @@ internal sealed class RoutineEditorDialog : Form
             Font = new Font("Segoe UI", 9.75F, FontStyle.Regular, GraphicsUnit.Point),
             ScrollBars = ScrollBars.Both,
             WordWrap = false,
-            PlaceholderText = "For example:\r\nopen notepad\r\nset volume to 30\r\nlock",
+            PlaceholderText = "For example:\r\nopen notepad\r\nset volume to 30\r\nlock computer",
             Text = existing is null ? string.Empty : string.Join(Environment.NewLine, existing.Steps),
         };
         _stepsBox.TextChanged += (_, _) => HideError();
@@ -557,7 +648,7 @@ internal sealed class RoutineEditorDialog : Form
 
         _errorLabel = RoutineDialogUi.MakeLabel(palette, string.Empty, 9.25F, FontStyle.Regular, palette.Danger, 640);
         _errorLabel.Name = "RoutineEditorError";
-        _errorLabel.AccessibleName = "Routine editor error";
+        // No static AccessibleName: the UIA Name is the validation message itself, so screen readers and the harness read it.
         _errorLabel.Margin = new Padding(0, 0, 0, 6);
         _errorLabel.Visible = false;
         RoutineDialogUi.AddRow(root, _errorLabel);
@@ -576,13 +667,81 @@ internal sealed class RoutineEditorDialog : Form
         footer.Controls.Add(_cancelButton);
         RoutineDialogUi.AddRow(root, footer);
 
+        // Select the existing schedule (Off for a new routine) and wire the enable/disable rules after all fields exist.
+        _scheduleKindBox.SelectedIndex = existing?.Schedule?.Kind switch
+        {
+            RoutineScheduleKind.Once => 1,
+            RoutineScheduleKind.Daily => 2,
+            _ => 0,
+        };
+        _scheduleKindBox.SelectedIndexChanged += (_, _) => OnScheduleKindChanged();
+        OnScheduleKindChanged();
+
         Controls.Add(root);
+    }
+
+    private RoutineScheduleKind? SelectedScheduleKind => _scheduleKindBox.SelectedIndex switch
+    {
+        1 => RoutineScheduleKind.Once,
+        2 => RoutineScheduleKind.Daily,
+        _ => null,
+    };
+
+    /// <summary>Off disables both schedule fields; Once enables date and time; Daily enables only the time.</summary>
+    private void OnScheduleKindChanged()
+    {
+        var kind = SelectedScheduleKind;
+        _scheduleDateBox.Enabled = kind == RoutineScheduleKind.Once;
+        _scheduleTimeBox.Enabled = kind is RoutineScheduleKind.Once or RoutineScheduleKind.Daily;
+        HideError();
+    }
+
+    /// <summary>Opens the action picker and appends the chosen command phrase to the end of the steps (typed steps stay).</summary>
+    private void AddAction()
+    {
+        HideError();
+        var existingCount = _stepsBox.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length;
+        if (existingCount >= RoutineLimits.MaxSteps)
+        {
+            ShowError($"A routine can have at most {RoutineLimits.MaxSteps} steps. Remove one before adding another action.");
+            return;
+        }
+        using var picker = new RoutineActionPickerDialog(this, _palette);
+        if (picker.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(picker.SelectedPhrase))
+            AppendStep(picker.SelectedPhrase);
+    }
+
+    /// <summary>Appends one action phrase as a new step without losing anything already typed or picked.</summary>
+    private void AppendStep(string phrase)
+    {
+        var trimmed = (phrase ?? string.Empty).Trim();
+        if (trimmed.Length == 0) return;
+        var current = _stepsBox.Text;
+        if (current.Trim().Length == 0)
+        {
+            _stepsBox.Text = trimmed;
+        }
+        else if (current.EndsWith("\n", StringComparison.Ordinal) || current.EndsWith("\r", StringComparison.Ordinal))
+        {
+            _stepsBox.Text = current + trimmed;
+        }
+        else
+        {
+            _stepsBox.Text = current + Environment.NewLine + trimmed;
+        }
+        _stepsBox.SelectionStart = _stepsBox.TextLength;
+        _stepsBox.SelectionLength = 0;
+        _stepsBox.Focus();
+        HideError();
     }
 
     private void TrySave()
     {
         HideError();
-        if (!RoutineValidator.TryCreateDraft(_nameBox.Text, _phrasesBox.Text, _stepsBox.Text, out var draft, out var error) || draft is null)
+        if (!RoutineValidator.TryCreateDraft(
+                _nameBox.Text, _phrasesBox.Text, _stepsBox.Text,
+                SelectedScheduleKind, _scheduleDateBox.Text, _scheduleTimeBox.Text,
+                DateTime.Now, out var draft, out var error, _existingSchedule) || draft is null)
         {
             ShowError(error);
             FocusFieldFor(error);
@@ -613,6 +772,9 @@ internal sealed class RoutineEditorDialog : Form
     {
         if (message.Contains("trigger phrase", StringComparison.OrdinalIgnoreCase)) _phrasesBox.Focus();
         else if (message.Contains("step", StringComparison.OrdinalIgnoreCase)) _stepsBox.Focus();
+        else if (message.Contains("date", StringComparison.OrdinalIgnoreCase) || message.Contains("once", StringComparison.OrdinalIgnoreCase) || message.Contains("future", StringComparison.OrdinalIgnoreCase)) _scheduleDateBox.Focus();
+        else if (message.Contains("time", StringComparison.OrdinalIgnoreCase)) _scheduleTimeBox.Focus();
+        else if (message.Contains("schedule", StringComparison.OrdinalIgnoreCase)) _scheduleKindBox.Focus();
         else _nameBox.Focus();
     }
 
@@ -655,7 +817,10 @@ internal sealed class RoutineEditorDialog : Form
     }
 }
 
-/// <summary>Accessible text for one routine row: name, quoted trigger phrases and step count.</summary>
+/// <summary>
+/// Accessible text for one routine row: name, trigger phrases (or "no trigger phrases" for a schedule-only routine),
+/// step count and, when scheduled, the schedule. Unscheduled rows keep the 0.39 text exactly.
+/// </summary>
 internal sealed class RoutineListItem
 {
     public RoutineListItem(VoiceRoutine routine) { Routine = routine; }
@@ -664,16 +829,21 @@ internal sealed class RoutineListItem
 
     public override string ToString()
     {
-        var phrases = string.Join(", ", Routine.Phrases.Select(phrase => "\"" + phrase + "\""));
+        var phraseList = Routine.Phrases ?? Array.Empty<string>();
+        var phrases = phraseList.Count == 0
+            ? "no trigger phrases"
+            : "triggers: " + string.Join(", ", phraseList.Select(phrase => "\"" + phrase + "\""));
         var count = Routine.Steps.Count;
-        return Routine.Name + " — triggers: " + phrases + " — " + (count == 1 ? "1 step" : count + " steps");
+        var schedule = Routine.Schedule is null ? string.Empty : " — " + RoutineSchedules.Describe(Routine.Schedule);
+        return Routine.Name + " — " + phrases + " — " + (count == 1 ? "1 step" : count + " steps") + schedule;
     }
 }
 
 /// <summary>
-/// Owner-drawn two-line routine list. Each row shows the routine name (bold), its trigger phrases and its step
-/// count; selection uses the palette's SelectedBackground with an accent bar. UIA exposes the rows as ListItems
-/// named by <see cref="RoutineListItem.ToString"/>.
+/// Owner-drawn routine list. Each row shows the routine name (bold), its trigger phrases, its step count and, for a
+/// scheduled routine, a third accent line with the schedule (Once on … / Daily at …); scheduled rows are taller.
+/// Selection uses the palette's SelectedBackground with an accent bar. UIA exposes the rows as ListItems named by
+/// <see cref="RoutineListItem.ToString"/>.
 /// </summary>
 internal sealed class RoutineListBox : ListBox
 {
@@ -681,6 +851,7 @@ internal sealed class RoutineListBox : ListBox
     private readonly Font _nameFont;
     private readonly Font _metaFont;
     private readonly Font _countFont;
+    private readonly Font _scheduleFont;
 
     public RoutineListBox(ThemePalette palette)
     {
@@ -688,7 +859,8 @@ internal sealed class RoutineListBox : ListBox
         _nameFont = new Font("Segoe UI", 10.5F, FontStyle.Bold, GraphicsUnit.Point);
         _metaFont = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
         _countFont = new Font("Segoe UI", 8.75F, FontStyle.Regular, GraphicsUnit.Point);
-        DrawMode = DrawMode.OwnerDrawFixed;
+        _scheduleFont = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point);
+        DrawMode = DrawMode.OwnerDrawVariable;
         BorderStyle = BorderStyle.None;
         IntegralHeight = false;
         ItemHeight = 72;
@@ -707,6 +879,13 @@ internal sealed class RoutineListBox : ListBox
     {
         base.OnHandleCreated(e);
         ItemHeight = Scaled(72);
+    }
+
+    protected override void OnMeasureItem(MeasureItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= Items.Count) return;
+        var scheduled = Items[e.Index] is RoutineListItem item && item.Routine.Schedule is not null;
+        e.ItemHeight = Scaled(scheduled ? 94 : 72);
     }
 
     protected override void OnGotFocus(EventArgs e)
@@ -729,6 +908,7 @@ internal sealed class RoutineListBox : ListBox
         var palette = _palette;
         var graphics = e.Graphics;
         var bounds = e.Bounds;
+        var routine = item.Routine;
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var background = new SolidBrush(palette.CardBackground))
             graphics.FillRectangle(background, bounds);
@@ -746,7 +926,7 @@ internal sealed class RoutineListBox : ListBox
         }
 
         var rightPad = Scaled(16);
-        var count = item.Routine.Steps.Count;
+        var count = routine.Steps.Count;
         var countText = count == 1 ? "1 step" : count + " steps";
         var countSize = TextRenderer.MeasureText(graphics, countText, _countFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
         var countRect = new Rectangle(bounds.Right - rightPad - countSize.Width, bounds.Y + Scaled(14), countSize.Width, Scaled(22));
@@ -755,13 +935,24 @@ internal sealed class RoutineListBox : ListBox
 
         var textLeft = bounds.X + Scaled(selected ? 22 : 18);
         var nameRect = new Rectangle(textLeft, bounds.Y + Scaled(11), Math.Max(10, countRect.Left - Scaled(10) - textLeft), Scaled(24));
-        TextRenderer.DrawText(graphics, item.Routine.Name, _nameFont, nameRect, palette.TextPrimary,
+        TextRenderer.DrawText(graphics, routine.Name, _nameFont, nameRect, palette.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
-        var phraseText = "Say: " + string.Join("  ·  ", item.Routine.Phrases.Select(phrase => "\"" + phrase + "\""));
+        var phraseList = routine.Phrases ?? Array.Empty<string>();
+        var phraseText = phraseList.Count == 0
+            ? "No trigger phrase - runs on its schedule"
+            : "Say: " + string.Join("  ·  ", phraseList.Select(phrase => "\"" + phrase + "\""));
         var metaRect = new Rectangle(textLeft, bounds.Y + Scaled(39), Math.Max(10, bounds.Right - rightPad - textLeft), Scaled(22));
         TextRenderer.DrawText(graphics, phraseText, _metaFont, metaRect, palette.TextSecondary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+
+        if (routine.Schedule is not null)
+        {
+            var scheduleText = "Schedule: " + RoutineSchedules.Describe(routine.Schedule);
+            var scheduleRect = new Rectangle(textLeft, bounds.Y + Scaled(63), Math.Max(10, bounds.Right - rightPad - textLeft), Scaled(22));
+            TextRenderer.DrawText(graphics, scheduleText, _scheduleFont, scheduleRect, palette.Accent,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -771,12 +962,13 @@ internal sealed class RoutineListBox : ListBox
             _nameFont.Dispose();
             _metaFont.Dispose();
             _countFont.Dispose();
+            _scheduleFont.Dispose();
         }
         base.Dispose(disposing);
     }
 }
 
-/// <summary>Small shared layout helpers so both routine forms follow the same spacing, fonts and button styling.</summary>
+/// <summary>Small shared layout helpers so the routine forms follow the same spacing, fonts and button styling.</summary>
 internal static class RoutineDialogUi
 {
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
@@ -833,12 +1025,13 @@ internal static class RoutineDialogUi
         root.Controls.Add(control, 0, row);
     }
 
-    public static TableLayoutPanel MakeFieldHeader(ThemePalette palette, string label, string hint)
+    /// <summary>Field label + wrapping hint, with an optional trailing control (for example the Steps "Add action" button).</summary>
+    public static TableLayoutPanel MakeFieldHeader(ThemePalette palette, string label, string hint, Control? trailing = null)
     {
         var row = new TableLayoutPanel
         {
             AutoSize = true,
-            ColumnCount = 2,
+            ColumnCount = 3,
             RowCount = 1,
             Dock = DockStyle.Fill,
             Margin = new Padding(0, 0, 0, 4),
@@ -847,6 +1040,7 @@ internal static class RoutineDialogUi
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var title = new Label
         {
@@ -870,6 +1064,11 @@ internal static class RoutineDialogUi
         };
         row.Controls.Add(title, 0, 0);
         row.Controls.Add(note, 1, 0);
+        if (trailing is not null)
+        {
+            trailing.Margin = new Padding(10, 0, 0, 0);
+            row.Controls.Add(trailing, 2, 0);
+        }
         return row;
     }
 }

@@ -252,7 +252,10 @@ public sealed class SystemVoiceInfoService
         {
             var label = string.IsNullOrWhiteSpace(drive.Name) ? "Drive" : drive.Name.Trim();
             if (!label.EndsWith(":", StringComparison.Ordinal)) label += ":";
-            rows.Add(label + " " + SystemMetrics.FormatBytes(Math.Clamp(drive.FreeBytes, 0, drive.TotalBytes)) + " free of " +
+            // 0.46: mention SSD/HDD when detectable (Unknown stays silent in the spoken readout).
+            var media = DriveMediaType.Normalize(drive.MediaType);
+            var mediaText = media == DriveMediaType.Unknown ? string.Empty : " " + media;
+            rows.Add(label + mediaText + " " + SystemMetrics.FormatBytes(Math.Clamp(drive.FreeBytes, 0, drive.TotalBytes)) + " free of " +
                 SystemMetrics.FormatBytes(drive.TotalBytes));
         }
         return new SystemVoiceInfoResult(true, head + " " + string.Join("; ", rows) + ".");

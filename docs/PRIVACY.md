@@ -2,9 +2,11 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.45.0**.
+Current version: **0.46.0**.
 
 ## How speech is handled at a glance
+
+> The table describes the default **Bundled local** engine. If **Settings → LISTENING → Speech engine** is set to **Hex (installed)**, Hex handles capture/transcription under its own settings/terms — see [Speech engine choice](#speech-engine-choice-0460).
 
 | | Push-to-talk (default) | Hands-free (optional, off by default) |
 | --- | --- | --- |
@@ -15,6 +17,10 @@ Current version: **0.45.0**.
 | Activity log | Can record what was heard, unmatched speech, executed actions, and errors. | Records metadata, executed actions, and sanitized errors — not pre-wake, ambient, wake-only, unmatched, or final command transcripts. |
 | Recent commands (Home) | Session-only transcript and result in memory. | Session-only post-wake command text and result in memory — never pre-wake or wake-only speech. |
 | Required consent | Windows microphone permission. No Hex setup, sign-in or account. | Separate in-app consent before hands-free can open the microphone, plus Windows microphone permission. |
+
+## Speech engine choice (0.46.0)
+
+The table above describes the default **Bundled local** engine. **Settings → LISTENING → Speech engine** also offers **Hex (installed)**: the installed Hex app then captures and transcribes audio through its local dictation / local API (using Hex's app, CLI presence and local-api.json). In that mode, **Hex's own settings and privacy terms govern what Hex does with audio and transcripts**, including any cloud processing or account configured in Hex; Hex Voice Assistant does not control that and does not send the audio itself. Hex remains optional and not installed by this app; the default local engine requires no Hex. Hex's own data (history, settings, logs, models) belongs to the Hex app. The app's own activity-log and Recent-commands rules above still apply to what it receives; switching back to Bundled local restores fully on-PC Whisper processing. The choice is saved as SpeechEngine ("local"/"hex") in this app's settings, applies after restarting Hex Voice Assistant, and falls back to local with a warning when Hex is not found. No new network request is made by Hex Voice Assistant itself for either engine.
 
 ## Push-to-talk (the default)
 
@@ -135,6 +141,15 @@ The **Sounds & notifications** settings (Play sounds, Sound style, a chosen cust
 - **Detailed preview counter:** the free Detailed-view preview count is stored in a small checksummed local state file (free-tier-state.dat in the app data root), mirrored with the counter in app-settings.json; the higher value wins. It contains only a version, the count and a checksum — no personal data. Editing the settings JSON alone cannot reset the count; a damaged state file is treated as exhausted. This is a casual-edit barrier, not cryptographic DRM; a determined local user can delete local state or patch the app.
 - **Pro licence file:** only the signed, device-bound code in the local Pro licence is trusted; other fields (if present) are informational. Editing or adding metadata does not unlock Pro. A valid Store entitlement or valid signed code is the only way to unlock in a shipped build.
 - **Test overrides:** release/Store builds ignore test-only environment overrides such as HEXVOICE_E2E_PRO; those are compiled only into the internal UI-harness build. No new collection or network calls are added by any tier check.
+
+## Scheduled routines, Processes/Storage additions and UI fixes (0.46.0)
+
+- **Routine schedules (Pro).** A routine may carry an optional schedule in routines.json: kind (once/daily), local date (once only), local time (HH:mm) and a lastRunKey (the scheduled local occurrence, yyyy-MM-ddTHH:mm) so it runs at most once per occurrence. This is local data in your app data folder; no Windows Task Scheduler entry, Windows service, startup task or background process is created. Schedules are checked only while Hex Voice Assistant is open (an in-app timer about every 5 s); nothing runs while the app is closed. A missed occurrence catches up once on the next tick. Scheduled runs require Pro; the steps run through the same command pipeline (and appear in Home history with mode “Scheduled”); the same activity-log metadata applies (ROUTINE_SCHEDULE_FIRED/DONE/FAILED with routine name/kind/key, ROUTINE_STARTED/STEP/FINISHED) and no step text or audio is added by the scheduler. Confirmations that a task requires (sleep, restart, shut down, empty Recycle Bin, etc.) still appear and are not bypassed.
+- **Routine action picker.** **Open application** lists your configured Commands apps (the same local app names/aliases already on this PC) and inserts a launch command; **Common tasks** are curated preset command phrases verified against the existing built-in parsers; **Custom command** is free text handled exactly like a typed routine step (structural validation only — it is not a new automation surface). No new files, network, account or app discovery are added.
+- **Processes: GPU readings and stable order.** **By Graphics** reads local Windows PDH GPU Engine / GPU Process Memory counters for per-process GPU usage/memory (the same local performance counters already used for the System GPU card); no network. **Fixed by name** orders rows alphabetically by process name; CPU/memory/GPU values still refresh in place. **PID is no longer displayed** or searchable; it remains only internally for End task safety/guards and the confirmation. No new collection or storage.
+- **Storage media type.** SSD/HDD/Unknown comes from a local read-only storage seek-penalty IOCTL on fixed/removable drive letters (no administrator rights, no WMI, no network); network/RAM/CD drives are left Unknown without I/O. Nothing is stored or sent.
+- **Microphone dropdown fix.** The custom popup now declines mouse activation (WM_MOUSEACTIVATE → MA_NOACTIVATE) so choosing a microphone by mouse updates the field and saves the same SpeechMicrophoneDevice setting as before (log MICROPHONE_SET). No new data; this applies to other custom dropdowns too.
+- **Profiles label and cancelled-task wording.** “Manage profiles & backups...” fixes the displayed double ampersand; no data change. ShareX/quick-action status and history use terminal wording (“ShareX is open — choose a region to capture.” / “Opened ShareX” / “Opened Windows Settings.” / “Opened Task Manager.”); the screenshot-prompt Cancel reports “Screenshot cancelled.” These are in-memory status/history text; the ShareX overlay’s own cancel cannot be observed by Hex.
 
 ## System tools, info, timers and the System page (0.29.0)
 
