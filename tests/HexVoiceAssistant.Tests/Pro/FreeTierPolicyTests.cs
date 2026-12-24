@@ -158,28 +158,77 @@ public class FreeTierPolicyTests
         Assert.Contains("1 saved entry is available with Pro.", oneOver);
     }
 
-    // ----- Activity history: 2 most recent on free, up to 5 on Pro -----
+    // ----- Activity history: 2 most recent on free; Pro = 20 recent (default) or Unlimited -----
 
     [Fact]
-    public void History_Free_ShowsOnlyTheTwoMostRecent()
+    public void History_Free_ShowsOnlyTheTwoMostRecent_InEveryMode()
     {
-        Assert.Equal(0, FreeTierPolicy.VisibleHistoryCount(0, isPro: false));
-        Assert.Equal(1, FreeTierPolicy.VisibleHistoryCount(1, isPro: false));
-        Assert.Equal(2, FreeTierPolicy.VisibleHistoryCount(2, isPro: false));
-        Assert.Equal(2, FreeTierPolicy.VisibleHistoryCount(3, isPro: false));
-        Assert.Equal(2, FreeTierPolicy.VisibleHistoryCount(20, isPro: false));
-        Assert.Equal(2, FreeTierPolicy.VisibleHistoryCount(200, isPro: false));
+        foreach (var mode in new[] { null, "", "20", "Unlimited", "garbage" })
+        {
+            Assert.Equal(0, FreeTierPolicy.VisibleHistoryCount(0, isPro: false, mode));
+            Assert.Equal(1, FreeTierPolicy.VisibleHistoryCount(1, isPro: false, mode));
+            Assert.Equal(2, FreeTierPolicy.VisibleHistoryCount(2, isPro: false, mode));
+            Assert.Equal(2, FreeTierPolicy.VisibleHistoryCount(3, isPro: false, mode));
+            Assert.Equal(2, FreeTierPolicy.VisibleHistoryCount(20, isPro: false, mode));
+            Assert.Equal(2, FreeTierPolicy.VisibleHistoryCount(200, isPro: false, mode));
+        }
     }
 
     [Fact]
-    public void History_Pro_ShowsUpToTheExistingFiveEntries()
+    public void History_Pro_DefaultsToTheTwentyMostRecent()
     {
         Assert.Equal(0, FreeTierPolicy.VisibleHistoryCount(0, isPro: true));
         Assert.Equal(3, FreeTierPolicy.VisibleHistoryCount(3, isPro: true));
-        Assert.Equal(5, FreeTierPolicy.VisibleHistoryCount(5, isPro: true));
-        Assert.Equal(5, FreeTierPolicy.VisibleHistoryCount(6, isPro: true));
-        Assert.Equal(5, FreeTierPolicy.VisibleHistoryCount(20, isPro: true));
-        Assert.Equal(5, FreeTierPolicy.VisibleHistoryCount(200, isPro: true));
+        Assert.Equal(20, FreeTierPolicy.VisibleHistoryCount(20, isPro: true));
+        Assert.Equal(20, FreeTierPolicy.VisibleHistoryCount(21, isPro: true));
+        Assert.Equal(20, FreeTierPolicy.VisibleHistoryCount(200, isPro: true));
+        Assert.Equal(20, FreeTierPolicy.VisibleHistoryCount(200, isPro: true, "20"));
+        Assert.Equal(20, FreeTierPolicy.VisibleHistoryCount(200, isPro: true, "garbage"));
+    }
+
+    [Fact]
+    public void History_Pro_Unlimited_ShowsEveryRetainedEntry()
+    {
+        Assert.Equal(0, FreeTierPolicy.VisibleHistoryCount(0, isPro: true, "Unlimited"));
+        Assert.Equal(3, FreeTierPolicy.VisibleHistoryCount(3, isPro: true, "Unlimited"));
+        Assert.Equal(21, FreeTierPolicy.VisibleHistoryCount(21, isPro: true, "Unlimited"));
+        Assert.Equal(200, FreeTierPolicy.VisibleHistoryCount(200, isPro: true, "Unlimited"));
+        Assert.Equal(5000, FreeTierPolicy.VisibleHistoryCount(5000, isPro: true, "Unlimited"));
+        // Never exposes more than the safety cap even if a caller hands in a bigger list.
+        Assert.Equal(FreeTierPolicy.ProHistoryUnlimitedSafetyCap, FreeTierPolicy.VisibleHistoryCount(9999, isPro: true, "Unlimited"));
+    }
+
+    [Fact]
+    public void ProHistoryMode_NormalizesOnlyUnlimited_AndDefaultsToTwenty()
+    {
+        Assert.Equal("20", FreeTierPolicy.ProHistoryRecentMode);
+        Assert.Equal("Unlimited", FreeTierPolicy.ProHistoryUnlimitedMode);
+        Assert.Equal("20", FreeTierPolicy.NormalizeProHistoryMode(null));
+        Assert.Equal("20", FreeTierPolicy.NormalizeProHistoryMode(""));
+        Assert.Equal("20", FreeTierPolicy.NormalizeProHistoryMode("20"));
+        Assert.Equal("20", FreeTierPolicy.NormalizeProHistoryMode(" 20 "));
+        Assert.Equal("20", FreeTierPolicy.NormalizeProHistoryMode("Unlimited-ish"));
+        Assert.Equal("20", FreeTierPolicy.NormalizeProHistoryMode("true"));
+        Assert.Equal("Unlimited", FreeTierPolicy.NormalizeProHistoryMode("Unlimited"));
+        Assert.Equal("Unlimited", FreeTierPolicy.NormalizeProHistoryMode(" unlimited "));
+        Assert.Equal("Unlimited", FreeTierPolicy.NormalizeProHistoryMode("UNLIMITED"));
+        Assert.True(FreeTierPolicy.IsUnlimitedProHistory("unlimited"));
+        Assert.False(FreeTierPolicy.IsUnlimitedProHistory("20"));
+        Assert.Equal("20 recent commands", FreeTierPolicy.ProHistoryModeOption("20"));
+        Assert.Equal("20 recent commands", FreeTierPolicy.ProHistoryModeOption("nonsense"));
+        Assert.Equal("Unlimited", FreeTierPolicy.ProHistoryModeOption("unlimited"));
+    }
+
+    [Fact]
+    public void HistoryRetention_FreeAndDefaultProKeepTwenty_UnlimitedKeepsUpToTheSafetyCap()
+    {
+        Assert.Equal(20, FreeTierPolicy.HistoryRetentionLimit(isPro: false, "20"));
+        Assert.Equal(20, FreeTierPolicy.HistoryRetentionLimit(isPro: false, "Unlimited"));
+        Assert.Equal(20, FreeTierPolicy.HistoryRetentionLimit(isPro: true, "20"));
+        Assert.Equal(20, FreeTierPolicy.HistoryRetentionLimit(isPro: true, null));
+        Assert.Equal(5000, FreeTierPolicy.HistoryRetentionLimit(isPro: true, "Unlimited"));
+        Assert.Equal(5000, FreeTierPolicy.ProHistoryUnlimitedSafetyCap);
+        Assert.InRange(FreeTierPolicy.ProHistoryUnlimitedSafetyCap, 20, 100000);
     }
 
     [Fact]
@@ -190,14 +239,31 @@ public class FreeTierPolicyTests
             Assert.InRange(FreeTierPolicy.VisibleHistoryCount(total, isPro: false), 0, total);
             Assert.InRange(FreeTierPolicy.VisibleHistoryCount(total, isPro: true), 0, total);
         }
-        // Simulated in-memory list: presenting 2 entries for free then 5 for Pro never removes any of the 20.
+        // Simulated in-memory list: presenting 2 entries for free then 20 for Pro never removes any of the 20.
         var stored = Enumerable.Range(1, 20).ToList();
         var freeView = stored.Take(FreeTierPolicy.VisibleHistoryCount(stored.Count, isPro: false)).ToList();
         var proView = stored.Take(FreeTierPolicy.VisibleHistoryCount(stored.Count, isPro: true)).ToList();
         Assert.Equal(2, freeView.Count);
-        Assert.Equal(5, proView.Count);
+        Assert.Equal(20, proView.Count);
         Assert.Equal(Enumerable.Range(1, 20), stored);
         Assert.Equal(freeView, proView.Take(2));
+    }
+
+    [Fact]
+    public void History_Unlimited_KeepsEntriesBeyondTwenty_VisibleOnlyOnProUnlimited()
+    {
+        var stored = Enumerable.Range(1, 30).Reverse().ToList(); // newest first: index 0 is 30, index 29 is 1
+        var freeView = stored.Take(FreeTierPolicy.VisibleHistoryCount(stored.Count, isPro: false, "Unlimited")).ToList();
+        var proDefaultView = stored.Take(FreeTierPolicy.VisibleHistoryCount(stored.Count, isPro: true, "20")).ToList();
+        var proUnlimitedView = stored.Take(FreeTierPolicy.VisibleHistoryCount(stored.Count, isPro: true, "Unlimited")).ToList();
+        Assert.Equal(new[] { 30, 29 }, freeView);
+        Assert.Equal(20, proDefaultView.Count);
+        Assert.Equal(30, proDefaultView[0]);
+        Assert.Equal(11, proDefaultView[19]);
+        Assert.Equal(30, proUnlimitedView.Count);
+        Assert.Equal(1, proUnlimitedView[29]);
+        Assert.Equal(stored, proUnlimitedView);
+        Assert.Equal(proDefaultView, proUnlimitedView.Take(20));
     }
 
     [Fact]
@@ -210,15 +276,16 @@ public class FreeTierPolicyTests
         Assert.True(FreeTierPolicy.ShouldShowHistoryUpsell(20, isPro: false));
         Assert.False(FreeTierPolicy.ShouldShowHistoryUpsell(3, isPro: true));
         Assert.False(FreeTierPolicy.ShouldShowHistoryUpsell(20, isPro: true));
+        Assert.False(FreeTierPolicy.ShouldShowHistoryUpsell(30, isPro: true));
     }
 
     [Fact]
     public void HistoryPreviewNote_NamesTheCountAndTheProOffer()
     {
-        Assert.Equal("Free preview: showing the 2 most recent of 3. Pro unlocks your full history.", FreeTierPolicy.HistoryPreviewNote(3));
-        Assert.Equal("Free preview: showing the 2 most recent of 20. Pro unlocks your full history.", FreeTierPolicy.HistoryPreviewNote(20));
+        Assert.Equal("Free preview: showing the 2 most recent of 3. Pro shows the 20 most recent, or Unlimited in Settings.", FreeTierPolicy.HistoryPreviewNote(3));
+        Assert.Equal("Free preview: showing the 2 most recent of 20. Pro shows the 20 most recent, or Unlimited in Settings.", FreeTierPolicy.HistoryPreviewNote(20));
         Assert.Equal(2, FreeTierPolicy.FreeHistoryPreviewCount);
-        Assert.Equal(5, FreeTierPolicy.ProHistoryVisibleCount);
+        Assert.Equal(20, FreeTierPolicy.ProHistoryDefaultCount);
     }
 
     // ----- System Detailed view: 2 free previews, then Basic + gate; Pro unlimited -----

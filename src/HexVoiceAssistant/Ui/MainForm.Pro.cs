@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace HexVoiceAssistant;
@@ -22,6 +23,7 @@ internal sealed partial class MainForm
     private bool _proPurchaseBusy;
     private bool _proRedeemDialogOpen;
     private bool _proMonitorStarted;
+    private ProBadge? _proBadge;
 
     private void BuildProPage()
     {
@@ -63,7 +65,7 @@ internal sealed partial class MainForm
         limitApplications.MaximumSize = new Size(620, 0);
         limitApplications.Margin = new Padding(0, 2, 0, 2);
         AddAutoRow(moreLayout, limitApplications);
-        var limitHistory = MakeLabel("Activity history: the 2 most recent commands on Free \u2014 up to 5 on Pro.", 9.25F, FontStyle.Regular);
+        var limitHistory = MakeLabel("Activity history: the 2 most recent commands on Free \u2014 20 recent on Pro, or Unlimited in Settings.", 9.25F, FontStyle.Regular);
         limitHistory.AutoSize = true;
         limitHistory.MaximumSize = new Size(620, 0);
         limitHistory.Margin = new Padding(0, 2, 0, 2);
@@ -315,8 +317,12 @@ internal sealed partial class MainForm
 
     private void RefreshProUi()
     {
-        if (_proStatusLabel is null || IsDisposed) return;
+        if (IsDisposed) return;
         var pro = ProEntitlement.IsPro;
+        // 0.45: the sidebar PRO badge follows the same live entitlement state as this page (startup refresh,
+        // ProEntitlement.Changed after a redeem/purchase, and the Refresh licence button all end up here).
+        UpdateProBadge(pro);
+        if (_proStatusLabel is null) return;
         var store = ProEntitlement.IsStoreBuild;
         var checkedNow = ProEntitlement.HasChecked;
         if (pro)
@@ -504,5 +510,108 @@ internal sealed partial class MainForm
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
         }
+    }
+
+    /// <summary>
+    /// 0.45: places the PRO pill 8 px right of the sidebar "Hex" wordmark, vertically centred on it. The sidebar is
+    /// a fixed 220 px column, so this leaves the badge clear of the subtitle and well above the nav list at every
+    /// supported window width (minimum 980).
+    /// </summary>
+    private void AddSidebarProBadge(Label brand)
+    {
+        // Use the auto-sized label's real bounds (it includes the label's small text padding) so the pill clears
+        // the whole wordmark control, not just the measured glyphs. Fall back to a measured width if the label has
+        // not been auto-sized yet.
+        brand.PerformLayout();
+        var brandRight = brand.Width > 0
+            ? brand.Left + brand.Width
+            : brand.Left + TextRenderer.MeasureText(brand.Text, brand.Font, new Size(400, 80), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+        _proBadge = new ProBadge
+        {
+            Name = "ProBadge",
+            Location = new Point(brandRight + 8, 17),
+        };
+        _sidebar.Controls.Add(_proBadge);
+        _proBadge.BringToFront();
+    }
+
+    /// <summary>Shows the sidebar PRO pill only while Pro is unlocked; hidden on Free and if entitlement is lost.</summary>
+    private void UpdateProBadge(bool pro)
+    {
+        if (_proBadge is null || _proBadge.IsDisposed) return;
+        if (_proBadge.IsUnlocked == pro) return;
+        _proBadge.SetUnlocked(pro);
+        AppLog.Info("PRO_BADGE: visible=" + (pro ? "true" : "false"));
+    }
+}
+
+/// <summary>
+/// 0.45 sidebar PRO pill: a small, non-interactive accent capsule shown beside the "Hex" wordmark only while Pro is
+/// unlocked. Themed through <see cref="IThemedControl"/> (accent / accent-text, including custom accent gradients)
+/// and exposed to accessibility as "Pro status: Pro" when visible ("Pro status: Free" while hidden).
+/// </summary>
+internal sealed class ProBadge : Control, IThemedControl
+{
+    public const string TextValue = "PRO";
+    public const string UnlockedAccessibleName = "Pro status: Pro";
+    public const string FreeAccessibleName = "Pro status: Free";
+    public const string AccessibleHelp = "Pro is unlocked on this PC.";
+
+    private ThemePalette? _palette;
+    private bool _unlocked;
+
+    public ProBadge()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        // The visible wordmark is always painted as "PRO" (TextValue). Text/AccessibleName both carry the
+        // accessibility label so UI Automation announces the status no matter which one the bridge reads.
+        Text = FreeAccessibleName;
+        Font = new Font("Segoe UI", 8F, FontStyle.Bold, GraphicsUnit.Point);
+        TabStop = false;
+        AccessibleRole = AccessibleRole.StaticText;
+        AccessibleName = FreeAccessibleName;
+        AccessibleDescription = AccessibleHelp;
+        var textWidth = TextRenderer.MeasureText(TextValue, Font, new Size(200, 40), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+        Size = new Size(Math.Max(38, textWidth + 18), 20);
+        Visible = false;
+    }
+
+    internal bool IsUnlocked => _unlocked;
+
+    /// <summary>True = show the pill and announce "Pro status: Pro"; false = hide it for Free.</summary>
+    internal void SetUnlocked(bool isPro)
+    {
+        _unlocked = isPro;
+        var label = isPro ? UnlockedAccessibleName : FreeAccessibleName;
+        AccessibleName = label;
+        if (!string.Equals(Text, label, StringComparison.Ordinal)) Text = label;
+        if (Visible != isPro) Visible = isPro;
+        Invalidate();
+    }
+
+    public void ApplyTheme(ThemePalette palette, Color surface)
+    {
+        _palette = palette;
+        BackColor = surface;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var palette = _palette;
+        if (palette is null) { base.OnPaint(e); return; }
+        var graphics = e.Graphics;
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        graphics.Clear(BackColor);
+        var bounds = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+        var radius = (Height - 1f) / 2f;
+        if (palette.HasAccentGradient)
+            UiDrawing.FillRoundedGradient(graphics, bounds, palette.Accent, palette.AccentGradient, radius, LinearGradientMode.Horizontal);
+        else
+            UiDrawing.FillRounded(graphics, bounds, palette.Accent, radius);
+        // A soft rim keeps the pill legible on both dark/light sidebars and over custom accent colours.
+        UiDrawing.DrawRounded(graphics, bounds, UiDrawing.Blend(palette.Accent, palette.AccentText, palette.IsDark ? 0.18f : 0.10f), radius, 1f);
+        TextRenderer.DrawText(graphics, TextValue, Font, ClientRectangle, palette.AccentText,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
     }
 }

@@ -68,6 +68,10 @@ public sealed class LocalDictationClient : IHexDictationClient, IDisposable
         if (_options.ScriptedHandsFreeScript is not null)
             return Task.FromResult<IHexDictationSession>(StartScriptedSession());
 
+        // 0.45 pre-warm: load tiny.en while the microphone opens instead of on the first partial. Fire and
+        // forget: the partial worker still serializes behind this through the runtime's inference gate.
+        _ = WarmTinyAsync();
+
         string? deviceId;
         try
         {
@@ -87,6 +91,18 @@ public sealed class LocalDictationClient : IHexDictationClient, IDisposable
         {
             AppLog.Error("SPEECH_MIC_OPEN_FAILED: " + ex.GetType().Name + ": " + ex.Message);
             throw new HexLocalApiException("microphone-unavailable", "The microphone could not be opened. Check that it is connected and allowed, then try again.", ex);
+        }
+    }
+
+    private async Task WarmTinyAsync()
+    {
+        try
+        {
+            await _runtime.WarmAsync(SpeechModelKind.TinyEnglish).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AppLog.Warn("SPEECH_PARTIAL_WARM_FAILED: " + ex.GetType().Name);
         }
     }
 
@@ -131,14 +147,17 @@ public sealed class LocalDictationClient : IHexDictationClient, IDisposable
 /// <summary>
 /// One real local hands-free session. Owns a WASAPI microphone capture and two background loops: a 20 Hz
 /// level pump and a single tiny-model partial worker. The utterance buffer keeps at most ~30 s of audio;
-/// partials transcribe only the most recent 12 s so they stay timely. FinishAsync stops capture, waits for
-/// any in-flight partial to finish (the shared runtime also serialises Whisper), then transcribes the
+/// 0.45 partials transcribe only the most recent 3 s (200 ms cadence, 250 ms of voiced audio minimum) so
+/// live captions stay close to the speech edge and an earlier non-wake start slides out quickly. FinishAsync
+/// stops capture and cancels any in-flight partial (stale results are never emitted), then transcribes the
 /// utterance with base.en on a thread-pool task. Audio never leaves memory and is never written to disk.
 /// </summary>
 internal sealed class LocalDictationSession : IHexDictationSession
 {
     private const int LevelTickMilliseconds = 50;
-    private const int PartialPollMilliseconds = 50;
+    // 0.45: poll at 25 ms so the first partial starts as soon as enough voiced audio exists and a finished
+    // partial is followed by the next snapshot without an artificial interval wait.
+    private const int PartialPollMilliseconds = 25;
     private const int PartialTailVoiceMilliseconds = 80;
 
     private readonly LocalSpeechRuntime _runtime;
@@ -173,6 +192,15 @@ internal sealed class LocalDictationSession : IHexDictationSession
     private long _lastVoiceSampleIndex;
     private long _lastVoiceTimestamp;
     private long _lastPartialStartedTimestamp;
+    // 0.45 timing metadata only (no transcript text): per-session partial cadence for SPEECH_PARTIAL_STATS.
+    private readonly long _sessionStartedTimestamp = Stopwatch.GetTimestamp();
+    private int _partialCount;
+    private long _partialInferTotalMs;
+    private long _partialInferMaxMs;
+    private long _firstPartialAtMs = -1;
+    private long _lastPartialEmittedTimestamp;
+    private long _partialEmitGapTotalMs;
+    private int _partialEmitGapCount;
     private bool _everVoice;
     private bool _voiceActive;
     private bool _partialStarted;
@@ -299,22 +327,17 @@ internal sealed class LocalDictationSession : IHexDictationSession
                 var now = Stopwatch.GetTimestamp();
                 lock (_audioGate)
                 {
-                    if (!_everVoice || _utterance.Count == 0 || _lastVoiceTimestamp == 0) continue;
                     var sinceVoiceMs = Stopwatch.GetElapsedTime(_lastVoiceTimestamp, now).TotalMilliseconds;
-                    if (sinceVoiceMs > _partialTailMs) continue;
-                    if (_partialStarted)
-                    {
-                        if (Stopwatch.GetElapsedTime(_lastPartialStartedTimestamp, now).TotalMilliseconds < _partialIntervalMs) continue;
-                    }
-                    else if (_utterance.Count < _partialMinimumSamples)
-                    {
+                    var sinceLastPartialMs = Stopwatch.GetElapsedTime(_lastPartialStartedTimestamp, now).TotalMilliseconds;
+                    if (!ShouldRequestPartial(_everVoice, _utterance.Count, _preRollSamples, _lastVoiceTimestamp != 0,
+                        _partialStarted, sinceVoiceMs, sinceLastPartialMs, _partialMinimumSamples, _partialIntervalMs, _partialTailMs))
                         continue;
-                    }
                     snapshot = BuildPartialWindowLocked();
                 }
                 if (snapshot.Length == 0) continue;
                 _partialStarted = true;
                 _lastPartialStartedTimestamp = Stopwatch.GetTimestamp();
+                var inferStarted = Stopwatch.GetTimestamp();
                 string text;
                 try
                 {
@@ -329,8 +352,13 @@ internal sealed class LocalDictationSession : IHexDictationSession
                     AppLog.Error("SPEECH_PARTIAL_FAILED: " + ex.GetType().Name + ": " + ex.Message);
                     continue;
                 }
+
+                // A partial that finished after the session was finished or cancelled is stale: never emit it.
+                if (ct.IsCancellationRequested) break;
+                RecordPartialInference((long)Stopwatch.GetElapsedTime(inferStarted).TotalMilliseconds);
                 if (text.Length == 0 || string.Equals(text, _lastPartialText, StringComparison.Ordinal)) continue;
                 _lastPartialText = text;
+                RecordPartialEmitted();
                 _events.Writer.TryWrite(new HexPartialEvent(string.Empty, text));
             }
         }
@@ -341,6 +369,70 @@ internal sealed class LocalDictationSession : IHexDictationSession
         {
             AppLog.Error("SPEECH_PARTIAL_LOOP_FAILED: " + ex.GetType().Name);
         }
+    }
+
+    // ---- 0.45 partial timing metadata (no transcript text; safe for the activity log) ----
+
+    private void RecordPartialInference(long inferMs)
+    {
+        _partialCount++;
+        _partialInferTotalMs += inferMs;
+        if (inferMs > _partialInferMaxMs) _partialInferMaxMs = inferMs;
+    }
+
+    private void RecordPartialEmitted()
+    {
+        var emittedAt = Stopwatch.GetTimestamp();
+        if (_firstPartialAtMs < 0)
+        {
+            _firstPartialAtMs = (long)Stopwatch.GetElapsedTime(_sessionStartedTimestamp, emittedAt).TotalMilliseconds;
+        }
+        else
+        {
+            _partialEmitGapTotalMs += (long)Stopwatch.GetElapsedTime(_lastPartialEmittedTimestamp, emittedAt).TotalMilliseconds;
+            _partialEmitGapCount++;
+        }
+        _lastPartialEmittedTimestamp = emittedAt;
+    }
+
+    /// <summary>
+    /// Logs one metadata-only line per real session: how many partial inferences ran, how long they took and
+    /// how quickly the first/next partial text arrived. Never includes transcript text.
+    /// </summary>
+    private void LogPartialStats()
+    {
+        if (_partialCount == 0) return;
+        var avgInfer = _partialInferTotalMs / _partialCount;
+        var avgGap = _partialEmitGapCount > 0 ? _partialEmitGapTotalMs / _partialEmitGapCount : 0;
+        AppLog.Info("SPEECH_PARTIAL_STATS: count=" + _partialCount + "; inferAvgMs=" + avgInfer + "; inferMaxMs=" + _partialInferMaxMs
+            + "; firstAtMs=" + _firstPartialAtMs + "; emitGapAvgMs=" + avgGap
+            + "; windowMs=" + (_partialWindowSamples * 1000 / SampleRate) + "; intervalMs=" + _partialIntervalMs
+            + "; minMs=" + (_partialMinimumSamples * 1000 / SampleRate) + "; tailMs=" + _partialTailMs);
+    }
+
+    /// <summary>
+    /// Pure scheduling decision for the tiny-model partial loop (unit-testable without audio): a new partial
+    /// snapshot is allowed while voice has been heard within <paramref name="tailMs"/>; before the first
+    /// partial at least <paramref name="minimumVoicedSamples"/> of audio beyond the pre-roll must exist, and
+    /// after that the next partial starts once <paramref name="intervalMs"/> has elapsed since the previous
+    /// start (a slower inference simply becomes the cadence; only one partial is ever in flight).
+    /// </summary>
+    internal static bool ShouldRequestPartial(
+        bool everVoice,
+        int utteranceSamples,
+        int preRollSamples,
+        bool hasLastVoice,
+        bool partialStarted,
+        double sinceVoiceMs,
+        double sinceLastPartialStartMs,
+        int minimumVoicedSamples,
+        int intervalMs,
+        int tailMs)
+    {
+        if (!everVoice || utteranceSamples == 0 || !hasLastVoice) return false;
+        if (sinceVoiceMs > tailMs) return false;
+        if (partialStarted) return sinceLastPartialStartMs >= intervalMs;
+        return utteranceSamples - preRollSamples >= minimumVoicedSamples;
     }
 
     private float[] BuildPartialWindowLocked()
@@ -366,6 +458,7 @@ internal sealed class LocalDictationSession : IHexDictationSession
         if (Volatile.Read(ref _cancelled) != 0) return string.Empty;
         Interlocked.Exchange(ref _finishStarted, 1);
         await StopCaptureAndLoopsAsync().ConfigureAwait(false);
+        LogPartialStats();
 
         float[] audio;
         bool hadVoice;
@@ -424,6 +517,7 @@ internal sealed class LocalDictationSession : IHexDictationSession
     {
         if (Interlocked.Exchange(ref _cancelled, 1) != 0) return;
         await StopCaptureAndLoopsAsync().ConfigureAwait(false);
+        LogPartialStats();
         lock (_audioGate)
         {
             _pending.Clear();

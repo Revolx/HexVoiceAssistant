@@ -319,7 +319,10 @@ public class HandsFreePolicyTests
 
         Assert.Equal(NoAction(), policy.OnPartial("hey", "", T0));
         Assert.Equal(NoAction(), policy.OnPartial("hey there", "", At(0.2)));
-        Assert.Equal(NoAction(), policy.OnPartial("hey computer open chrome", "", At(0.4)));
+        // 0.45: a later snapshot that STARTS with the wake would recover (see
+        // HandsFreePolicyWakeRobustnessTests.OnPartial_MismatchThenWakeStartSnapshot_Recovers). A snapshot
+        // that still does not start with the wake stays rejected and the attempt is cancelled after the grace.
+        Assert.Equal(NoAction(), policy.OnPartial("hey there again", "", At(0.4)));
 
         Assert.False(policy.IsAwake);
         Assert.Equal("", policy.Caption);
@@ -332,7 +335,9 @@ public class HandsFreePolicyTests
         var policy = Create();
 
         Assert.Equal(NoAction(), policy.OnPartial("hello there", "", T0));
-        Assert.Equal(NoAction(), policy.OnPartial("hey computer open chrome", "", At(0.5)));
+        // 0.45: a later snapshot that starts with the wake recovers; one that still leads with ambient speech
+        // does not wake and cancels after the reset grace.
+        Assert.Equal(NoAction(), policy.OnPartial("hello there again", "", At(0.5)));
         Assert.False(policy.IsAwake);
         Assert.Equal("", policy.Caption);
 
@@ -379,7 +384,9 @@ public class HandsFreePolicyTests
         const string ambient = "super secret ambient chatter";
 
         Assert.Equal(NoAction(), policy.OnPartial(ambient, "", T0));
-        Assert.Equal(NoAction(), policy.OnPartial("hey computer open chrome", "", At(1)));
+        // Ambient speech before the wake keeps the snapshot start non-wake; a wake-start snapshot would
+        // recover at the start only (the ambient prefix never becomes caption or command).
+        Assert.Equal(NoAction(), policy.OnPartial(ambient + " hey computer open chrome", "", At(1)));
         Assert.False(policy.IsAwake);
         Assert.Equal("", policy.Caption);
 
@@ -901,7 +908,7 @@ public class HandsFreePolicyTests
         var policy = Create();
 
         Assert.Equal(NoAction(), policy.OnPartial("stop listening", "", T0));
-        Assert.Equal(NoAction(), policy.OnPartial("hey computer open chrome", "", Ms(100)));
+        Assert.Equal(NoAction(), policy.OnPartial("stop listening again", "", Ms(100)));
 
         Assert.False(policy.IsAwake);
         Assert.Equal("", policy.Caption);

@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.45.0",
+      "title": "Faster live captions and wake pickup, Pro badge and history choice",
+      "changes": [
+        "Faster live captions and quicker wake-phrase pickup",
+        "Short wake phrases like \"rev\" handle more near-homophones",
+        "Pro badge next to the app name",
+        "Pro history: 20 recent commands or unlimited",
+        "Bug fixes and polish"
+      ]
+    },
+    {
       "version": "0.44.0",
       "title": "App actions, sound controls, easier Settings and stronger Pro",
       "changes": [

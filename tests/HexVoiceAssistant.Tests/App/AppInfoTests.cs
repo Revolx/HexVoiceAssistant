@@ -10,9 +10,9 @@ public class AppInfoTests
     public void VersionText_RepresentsTheShippedVersion()
     {
         Assert.True(Version.TryParse(AppInfo.VersionText, out var parsed), AppInfo.VersionText);
-        Assert.Equal(new Version(0, 44, 0, 0), VersionUtil.Normalize(AppInfo.Version));
-        Assert.Equal(new Version(0, 44, 0, 0), VersionUtil.Normalize(parsed!));
-        Assert.Matches(@"^0\.44\.0(?:\.0)?$", AppInfo.VersionText);
+        Assert.Equal(new Version(0, 45, 0, 0), VersionUtil.Normalize(AppInfo.Version));
+        Assert.Equal(new Version(0, 45, 0, 0), VersionUtil.Normalize(parsed!));
+        Assert.Matches(@"^0\.45\.0(?:\.0)?$", AppInfo.VersionText);
     }
 
     [Fact]
@@ -38,15 +38,15 @@ public class AppInfoTests
         Assert.Equal("Hex Voice Assistant", assembly.GetCustomAttribute<AssemblyProductAttribute>()?.Product);
         Assert.Equal("Hex Voice Assistant", assembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title);
         Assert.Equal("Revolx", assembly.GetCustomAttribute<AssemblyCompanyAttribute>()?.Company);
-        Assert.Equal("0.44.0.0", assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version);
+        Assert.Equal("0.45.0.0", assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version);
         var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? string.Empty;
-        Assert.StartsWith("0.44.0", informational);
+        Assert.StartsWith("0.45.0", informational);
     }
 
     [Fact]
     public void UserAgent_UsesExecutableNameAndVersionText()
     {
         Assert.Equal("HexVoiceAssistant/" + AppInfo.VersionText, AppInfo.UserAgent);
-        Assert.StartsWith("HexVoiceAssistant/0.44.0", AppInfo.UserAgent);
+        Assert.StartsWith("HexVoiceAssistant/0.45.0", AppInfo.UserAgent);
     }
 }

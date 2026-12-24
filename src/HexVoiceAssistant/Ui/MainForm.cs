@@ -654,6 +654,8 @@ internal sealed partial class MainForm : Form
         brandSub.Location = new Point(73, 41);
         _sidebar.Controls.Add(brand);
         _sidebar.Controls.Add(brandSub);
+        // 0.45: the Pro pill sits right of the "Hex" wordmark; it stays hidden until Pro is unlocked (see MainForm.Pro.cs).
+        AddSidebarProBadge(brand);
 
         var navFlow = new FlowLayoutPanel
         {
@@ -2360,6 +2362,8 @@ internal sealed partial class MainForm : Form
         page.Controls.Add(BuildScreenshotSettingsCard());
         page.Controls.Add(AddSettingsSection(page, "application", "APPLICATION"));
         page.Controls.Add(behavior);
+        // 0.45: Pro activity-history choice (20 recent commands or Unlimited), inside APPLICATION.
+        page.Controls.Add(BuildProHistorySettingsCard());
 
         // 0.44 App actions (beta), formerly "Smart local actions": default-off, on-device intent parser, allowlisted settings only.
         page.Controls.Add(MakeSettingsSectionLabel("APP ACTIONS"));

@@ -100,7 +100,8 @@ public class HandsFreePolicyWakeToleranceTests
 
         Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("heyp", "", T0));
         Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("heypcopen brave", "", Ms(200)));
-        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("hey pc open brave", "", Ms(400)));
+        // 0.45: a later snapshot that starts with the wake recovers; this one still leads with the merged word.
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("heypcopen brave again", "", Ms(400)));
 
         Assert.False(policy.IsAwake);
         Assert.Equal("", policy.Caption);

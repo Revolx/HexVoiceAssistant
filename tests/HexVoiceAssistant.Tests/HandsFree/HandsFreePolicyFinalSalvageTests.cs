@@ -156,8 +156,9 @@ public class HandsFreePolicyFinalSalvageTests
         Assert.Equal(new HandsFreeCommandResult(false, "", "no-wake"), policy.ExtractFinal("hello there open brave", null));
         Assert.Equal(new HandsFreeCommandResult(false, "", "no-wake"), policy.ExtractFinal("hello there hey pc open brave", null));
 
-        // Even a later snapshot that starts with the wake stays rejected by the mismatch latch.
-        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("hey pc open brave", "", T0.AddSeconds(1)));
+        // 0.45: a later snapshot that STARTS with the wake recovers from the mismatch; a wake-less snapshot
+        // that still carries the ambient prefix stays rejected and is cancelled at the reset grace.
+        Assert.Equal(new HandsFreeAction(HandsFreeActionKind.None), policy.OnPartial("hello there open brave again", "", T0.AddSeconds(1)));
         Assert.False(policy.IsAwake);
         Assert.Equal(new HandsFreeAction(HandsFreeActionKind.CancelAndRestart, "no-wake"), policy.Tick(T0.AddSeconds(11)));
     }

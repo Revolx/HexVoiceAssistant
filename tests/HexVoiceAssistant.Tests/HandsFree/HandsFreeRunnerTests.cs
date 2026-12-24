@@ -34,9 +34,9 @@ public class HandsFreeRunnerTests
         Assert.Equal(TimeSpan.FromMilliseconds(500), options.SilenceGrace);
         Assert.Equal("hey computer", options.WakePhrase);
         Assert.Equal("stop listening", options.StopPhrase);
-        // Cold start: the first tiny partial can arrive after ~1.4 s of model load, so the passive reset
-        // grace was raised from 1.2 s to 2.5 s.
-        Assert.Equal(TimeSpan.FromMilliseconds(2500), options.ResetGrace);
+        // 0.45: faster partials (200 ms interval / 3 s window / 250 ms voiced minimum / 600 ms tail), tiny
+        // pre-warm and mismatch recovery bring the passive reset grace back down from 2.5 s to 1.5 s.
+        Assert.Equal(TimeSpan.FromMilliseconds(1500), options.ResetGrace);
         Assert.Equal(TimeSpan.FromSeconds(30), options.MaxUtterance);
     }
 
@@ -356,7 +356,9 @@ public class HandsFreeRunnerTests
         await using var scope = new RunnerScope();
         var session = scope.Client.Enqueue("hey pc open example app");
         session.EmitPartial("hello there open example app");
-        session.EmitPartial("hey pc open example app");
+        // 0.45: a snapshot that STARTS with the wake recovers from the mismatch; this one still leads with
+        // the ambient prefix, so it stays rejected and is cancelled at the reset grace.
+        session.EmitPartial("hello there open example app again");
         scope.Start(Options());
 
         await session.Cancelled.WaitAsync(Wait);
@@ -773,5 +775,150 @@ public class HandsFreeRunnerTests
         Assert.Empty(scope.Recorder.Commands);
         Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake; detail=mismatch", scope.Log);
         Assert.DoesNotContain("HANDSFREE_BASE_FINAL", scope.Log);
+    }
+
+    // ------------------------------------------------------------------ 0.45: mismatch recovery, prefix family, retry boundaries
+
+    [Fact]
+    public async Task RunAsync_LegacyHex_MismatchThenWakeStartSnapshot_RecoversAndExecutes()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("hey pc open example app");
+        session.EmitPartial("hello there");
+        session.EmitPartial("hey pc open example app");
+        scope.Start(Options()); // legacy Hex path
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no; family=no; recovered=yes", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", scope.Log);
+        Assert.DoesNotContain("example app", scope.Log);
+        Assert.DoesNotContain("hello there", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_GarbageFirstPartialThenCleanWakeSnapshot_Recovers()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        // tiny.en often emits a junk first fragment (here "Right.") before it hears the short wake word; the
+        // old policy latched that mismatch until reset. 0.45 recovers when a later snapshot starts with "rev".
+        session.EmitPartial("Right.");
+        session.EmitPartial("Rev open example app");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        var log = scope.Log;
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no; family=no; recovered=yes", log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", log);
+        Assert.DoesNotContain("HANDSFREE_BASE_FINAL", log);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", log);
+        Assert.DoesNotContain("Right", log);
+        Assert.DoesNotContain("example app", log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_PrefixFamilyWakeFromLivePartial_WakesAndLogsFamily()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        // "Reverend" for "rev": the common tiny.en prefix-family completion of a short wake word.
+        session.EmitPartial("Reverend open example app");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        var log = scope.Log;
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=yes; leadin=no; family=yes; recovered=no", log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", log);
+        Assert.DoesNotContain("HANDSFREE_BASE_FINAL", log);
+        Assert.DoesNotContain("Reverend", log);
+        Assert.DoesNotContain("example app", log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_BaseFinalPrefixFamilyWake_ExecutesCommand()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("Revrent, open example app");
+        session.EmitPartial("open example app");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("WAKE_MATCH: source=base-final; fuzzy=yes; leadin=no; family=yes", scope.Log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_RepeatedWakeRetryBoundary_ExecutesCommandAfterLastWake()
+    {
+        await using var scope = new RunnerScope();
+        // The user repeated the wake after the first attempt; the base final contains both attempts. Only the
+        // text after the last wake ("play spotify") is the command (the old policy sent "play spotify rev play
+        // spotify" to the executor, which produced MEDIA_APP_NOT_FOUND spotify rev play spotify in the log).
+        var session = scope.Client.Enqueue("Rev. Play Spotify. Rev. Play Spotify.");
+        session.EmitPartial("Rev. Play Spotify. Rev. Play Spotify.");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("play spotify", command);
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no; family=no; recovered=no", scope.Log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("spotify", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_LeadingRepeatedWakeWords_AreStrippedFromCommand()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("Rev. Rev. Open example app.");
+        session.EmitPartial("Rev. Rev. Open example app.");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_BaseFinalRepeatedWakeRetryBoundary_StripsRetry()
+    {
+        await using var scope = new RunnerScope();
+        // tiny only hears the repeated part; the base final starts with "Rev" plus a retry boundary.
+        var session = scope.Client.Enqueue("Rev play spotify rev play spotify");
+        session.EmitPartial("play spotify rev play spotify");
+        scope.Start(Options(wake: "rev", resetSeconds: 0.5), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("play spotify", command);
+        Assert.Contains("WAKE_MATCH: source=base-final; fuzzy=no; leadin=no; family=no", scope.Log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("spotify", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_ExactWakeThenReverseCamera_KeepsCommandWord()
+    {
+        await using var scope = new RunnerScope();
+        // After an exact "rev" wake, "reverse" is command text, not a repeated prefix-family wake. (The base
+        // final repeats the wake here; a final that drops the wake entirely is ambiguous and the family rules
+        // treat a leading "reverse..." as the wake spelling - documented tradeoff.)
+        var session = scope.Client.Enqueue("Rev reverse camera");
+        session.EmitPartial("rev reverse camera");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("reverse camera", command);
     }
 }

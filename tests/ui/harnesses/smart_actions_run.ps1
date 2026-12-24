@@ -368,7 +368,7 @@ try {
     finally { Stop-App $p }
 
     # =====================================================================================================
-    # CASE 2 - OP Auto Clicker via the fake seam (HEXVOICE_E2E_SMART_OP_VALUES), PRO=1 (Pro feature + 5-entry history):
+    # CASE 2 - OP Auto Clicker via the fake seam (HEXVOICE_E2E_SMART_OP_VALUES), PRO=1 (Pro feature + Pro history, default 20 most recent):
     #          apply, already, cancel, restore.
     # =====================================================================================================
     $op = New-Case "op-fake" (Base-Settings @{ SmartActionsEnabled=$true; StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
@@ -622,7 +622,7 @@ try {
         Check "refuse: no HEXVOICE_HEX_PATH / Hex CLI / HUD logs" (-not ($log3 -match "Hex CLI|HEXVOICE_HEX|HEX_CLI|HEX_STATUS|HEX_HOTKEY|HUD_|HEARD:")) $log3
         Check "refuse: app stayed running" (-not $p.HasExited)
 
-        # PRO=1 history shows up to 5 entries: all three refusals + the calculator result.
+        # PRO=1 history shows the 20 most recent (all of these): the refusals + the calculator result.
         [void](Go-Page $ui "Home")
         $rh1 = Wait-NamesText $ui "*App actions can't change*" 15
         Check "refuse: Home history shows the helpful wake-phrase refusal wording" (($null -ne $rh1) -and ($rh1 -like "*wake phrase*Hex Voice Assistant*Supported settings are*")) ((Get-Names $ui) -join " | ")
