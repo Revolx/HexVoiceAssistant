@@ -98,11 +98,14 @@ internal sealed partial class MainForm : Form
     private bool _syncingPageScroll;
     private PictureBox _brandIconBox = null!;
     private NotifyIcon _tray = null!;
-    private ContextMenuStrip _trayMenu = null!;
-    private ToolStripMenuItem _trayStartItem = null!;
-    private ToolStripMenuItem _trayStopItem = null!;
-    private ToolStripMenuItem _trayUpdateItem = null!;
-    private ToolStripMenuItem _trayCommandsItem = null!;
+    // 0.47: custom themed tray flyout replaces the native ContextMenuStrip. These mirror UpdateControlStates so the
+    // flyout always opens with the same Start/Stop/update enabled state and dynamic update label as the main UI.
+    private TrayFlyout? _trayFlyout;
+    private long _trayFlyoutHiddenAt;
+    private string _trayUpdateText = "Check for updates";
+    private bool _trayCanStart;
+    private bool _trayCanStop;
+    private bool _trayCanCheckUpdates;
     private LicenseDialog? _licenseDialog;
     private Icon? _appIcon;
     private Image? _brandImage;
@@ -1091,6 +1094,16 @@ internal sealed partial class MainForm : Form
     /// </summary>
     protected override void WndProc(ref Message m)
     {
+        // 0.47 quiet-harness seam: re-show the tray flyout without a real notification-area click (only when the
+        // existing tray preview switch is set). Lets the harness exercise every flyout action repeatedly, off-screen.
+        if (m.Msg == TrayFlyout.WmTrayTestShow
+            && string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SHOW_TRAY_MENU"), "1", StringComparison.Ordinal))
+        {
+            try { ShowTrayFlyoutForPreview(); }
+            catch (Exception ex) { AppLog.Warn("TRAY_TEST_SHOW_FAILED: " + ex.Message); }
+            m.Result = IntPtr.Zero;
+            return;
+        }
         if (m.Msg == WmSize)
         {
             var kind = (int)(m.WParam.ToInt64() & 0xFFFF);
@@ -2733,6 +2746,8 @@ internal sealed partial class MainForm : Form
                     page.Visible = true;
                 }
                 _currentPageName = pageName;
+                // 0.47: page navigation is observable (tray Commands/Settings, sidebar, starts) without logging content.
+                AppLog.Info("PAGE_SHOW: page=" + pageName);
                 UpdateSystemViewSelectorForPage(pageName == "System");
 
                 switch (pageName)
@@ -3068,74 +3083,158 @@ case "Updates":
 
     private void BuildTray()
     {
-        _trayMenu = new ContextMenuStrip();
-        _trayStartItem = new ToolStripMenuItem("Start assistant", null, async (_, _) => await StartAssistantAsync());
-        _trayStopItem = new ToolStripMenuItem("Stop assistant", null, async (_, _) => await StopAssistantAsync());
-        _trayUpdateItem = new ToolStripMenuItem(StoreMode.IsPackaged ? StoreMode.UpdatesButtonText : "Check for updates", null, async (_, _) => await CheckForUpdatesAsync());
-        _trayCommandsItem = new ToolStripMenuItem("Commands...", null, (_, _) => { ShowFromTray(); ShowPage("Commands"); });
-        var settingsItem = new ToolStripMenuItem("Settings...", null, (_, _) => { ShowFromTray(); ShowPage("Settings"); });
-        _trayMenu.Items.Add(new ToolStripMenuItem("Open Hex Voice Assistant", null, (_, _) => ShowFromTray()));
-        _trayMenu.Items.Add(_trayStartItem);
-        _trayMenu.Items.Add(_trayStopItem);
-        _trayMenu.Items.Add(new ToolStripSeparator());
-        _trayMenu.Items.Add(_trayCommandsItem);
-        _trayMenu.Items.Add(settingsItem);
-        _trayMenu.Items.Add(_trayUpdateItem);
-        _trayMenu.Items.Add(new ToolStripSeparator());
-        _trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => ExitApplication()));
-        _trayMenu.Opened += OnTrayMenuOpened;
+        // 0.47: custom WhatPulse-style themed flyout instead of the native ContextMenuStrip. The same events are
+        // raised as before (open/start/stop/commands/settings/update/exit) plus footer gear/refresh/close; the action
+        // handler closes the flyout first and defers restore/show so the closing popup cannot hide the main window.
+        _trayFlyout = new TrayFlyout(_palette, _brandImage, BuildTrayFlyoutState());
+        _trayFlyout.ActionRequested += OnTrayFlyoutActionRequested;
+        _trayFlyout.Hidden += () => _trayFlyoutHiddenAt = Environment.TickCount64;
 
         _tray = new NotifyIcon
         {
             Text = AppInfo.Name,
             Icon = _appIcon ?? SystemIcons.Application,
-            ContextMenuStrip = _trayMenu,
             // Quiet tests must not add a notification-area icon to the user's desktop.
             Visible = !UiTestMode.Quiet,
         };
-        _tray.DoubleClick += (_, _) => ShowFromTray();
+        // Left or right click opens the flyout; double-click still restores the main window (preserved tray semantics).
+        _tray.MouseUp += OnTrayIconMouseUp;
+        _tray.DoubleClick += OnTrayIconDoubleClick;
     }
 
     private void ApplyTrayMenuTheme()
     {
-        if (_trayMenu is null) return;
-        _trayMenu.Renderer = new ModernMenuRenderer(_palette);
-        _trayMenu.BackColor = _palette.CardBackground;
-        _trayMenu.ForeColor = _palette.TextPrimary;
-        _trayMenu.Font = new Font("Segoe UI", 9.5F, FontStyle.Regular, GraphicsUnit.Point);
-        _trayMenu.ShowImageMargin = false;
-        _trayMenu.ShowCheckMargin = false;
-        _trayMenu.Padding = new Padding(6, 6, 6, 6);
-        foreach (ToolStripItem item in _trayMenu.Items)
-        {
-            if (item is ToolStripMenuItem menuItem) menuItem.Padding = new Padding(8, 4, 10, 4);
-        }
+        _trayFlyout?.ApplyTheme(_palette);
     }
 
-    /// <summary>Test-only preview hook so the isolated tray-menu harness can capture the themed dropdown.</summary>
+    /// <summary>Snapshot for the flyout: assistant state, mode, edition, recent command count and tray-action state.</summary>
+    private TrayFlyoutState BuildTrayFlyoutState()
+    {
+        var state = _currentState;
+        var statusWord = state switch
+        {
+            AssistantState.Starting => "Starting",
+            AssistantState.Listening => "Listening",
+            AssistantState.Recording => "Recording",
+            AssistantState.Transcribing => "Transcribing",
+            AssistantState.Processing => "Processing",
+            AssistantState.Stopping => "Stopping",
+            AssistantState.Error => "Error",
+            _ => "Stopped",
+        };
+        var tone = state switch
+        {
+            AssistantState.Listening or AssistantState.Recording => TrayStatusTone.Success,
+            AssistantState.Starting or AssistantState.Transcribing or AssistantState.Processing or AssistantState.Stopping => TrayStatusTone.Accent,
+            AssistantState.Error => TrayStatusTone.Danger,
+            _ => TrayStatusTone.Neutral,
+        };
+        var mode = HandsFreeSettings.IsOpenMic(_settings) ? "Hands-free" : "Push-to-talk";
+        var edition = ProEntitlement.IsPro ? "Pro" : "Free";
+        var commands = _commandHistory.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return new TrayFlyoutState(statusWord, tone, statusWord, mode, edition, commands,
+            _trayCanStart, _trayCanStop, _trayUpdateText, _trayCanCheckUpdates, "v" + AppInfo.VersionText);
+    }
+
+    private void RefreshTrayFlyoutIfOpen()
+    {
+        if (_trayFlyout is null || _trayFlyout.IsDisposed || !_trayFlyout.Visible) return;
+        _trayFlyout.UpdateState(BuildTrayFlyoutState());
+    }
+
+    /// <summary>Footer refresh: re-read state and update the open flyout without closing it (logged as TRAY_ACTION).</summary>
+    private void RefreshTrayFlyoutState()
+    {
+        RefreshTrayFlyoutIfOpen();
+        AppLog.Info("TRAY_ACTION: action=refresh; page=" + _currentPageName + "; visible=" + Visible);
+    }
+
+    /// <summary>Shows the flyout for the test hooks: off-screen in quiet mode, beside the main window in interactive mode.</summary>
+    private void ShowTrayFlyoutForPreview()
+    {
+        if (IsDisposed || _shutdownStarted || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        _trayFlyout.UpdateState(BuildTrayFlyoutState());
+        if (UiTestMode.Quiet)
+        {
+            // Quiet harnesses run off-screen: keep the flyout off-screen too (visible to Win32/UIA, never to the user).
+            _trayFlyout.ShowAt(new Point(-3900, 80));
+        }
+        else
+        {
+            var area = Screen.FromControl(this)?.WorkingArea ?? Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+            var x = Math.Min(area.Right - _trayFlyout.Width - 20, Math.Max(area.Left + 20, Right + 12));
+            var y = Math.Min(area.Bottom - _trayFlyout.Height - 20, Math.Max(area.Top + 20, Top + 70));
+            _trayFlyout.ShowAt(new Point(x, y));
+        }
+        AppLog.Info("TRAY_ACTION: action=show; source=preview");
+        MaybeCaptureTrayFlyoutForTest();
+    }
+
+    /// <summary>Test-only preview hook: HEXVOICE_E2E_SHOW_TRAY_MENU=1 opens the flyout (quiet harnesses keep it off-screen).</summary>
     private void PreviewTrayMenuForTestIfRequested()
     {
-        // The tray dropdown is a native top-level popup and would appear on the real desktop; the tray-menu
-        // harness is therefore a visual/VM-only check and is skipped in quiet mode.
-        if (UiTestMode.Quiet) return;
         if (!string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_SHOW_TRAY_MENU"), "1", StringComparison.Ordinal)) return;
-        if (_trayMenu is null || IsDisposed) return;
-        // The preview anchors beside the main window, so clamp it to the monitor that hosts that window rather than
-        // always the primary display (the floating overlays follow the active monitor via OverlayMonitor).
-        var area = Screen.FromControl(this)?.WorkingArea ?? Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-        var point = new Point(
-            Math.Min(area.Right - 280, Math.Max(area.Left + 40, Right + 12)),
-            Math.Min(area.Bottom - 320, Math.Max(area.Top + 40, Top + 90)));
-        BeginInvoke(new Action(() => { if (!IsDisposed && _trayMenu is not null) _trayMenu.Show(point); }));
+        if (_trayFlyout is null || IsDisposed) return;
+        BeginInvoke(new Action(ShowTrayFlyoutForPreview));
     }
 
-    private void OnTrayMenuOpened(object? sender, EventArgs e)
+    private void MaybeCaptureTrayFlyoutForTest()
     {
-        if (_trayMenu is null || _trayMenu.Width <= 0 || _trayMenu.Height <= 0) return;
-        using var path = UiDrawing.RoundedRect(new RectangleF(0, 0, _trayMenu.Width, _trayMenu.Height), 12f);
-        var old = _trayMenu.Region;
-        _trayMenu.Region = new Region(path);
-        old?.Dispose();
+        var directory = Environment.GetEnvironmentVariable("HEXVOICE_E2E_SHOT_DIR");
+        if (string.IsNullOrWhiteSpace(directory) || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        BeginInvoke(new Action(() =>
+        {
+            if (IsDisposed || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+            try
+            {
+                Directory.CreateDirectory(directory);
+                _trayFlyout.Refresh();
+                using var bitmap = new Bitmap(_trayFlyout.ClientSize.Width, _trayFlyout.ClientSize.Height);
+                _trayFlyout.DrawToBitmap(bitmap, new Rectangle(0, 0, bitmap.Width, bitmap.Height));
+                bitmap.Save(Path.Combine(directory, "tray-flyout.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            catch (Exception ex) { AppLog.Warn("E2E_TRAY_SHOT_FAILED: " + ex.Message); }
+        }));
+    }
+
+    private void OnTrayIconMouseUp(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left && e.Button != MouseButtons.Right) return;
+        if (IsDisposed || _shutdownStarted || _exitRequested) return;
+        if (_trayFlyout is { Visible: true })
+        {
+            _trayFlyout.HideFlyout();
+            return;
+        }
+        // Clicking the tray icon dismisses an open flyout via Deactivate first; don't immediately reopen it.
+        if (Environment.TickCount64 - _trayFlyoutHiddenAt < 350) return;
+        ShowTrayFlyoutAtCursor("tray-click");
+    }
+
+    private void OnTrayIconDoubleClick(object? sender, EventArgs e)
+    {
+        if (IsDisposed || _shutdownStarted || _exitRequested) return;
+        _trayFlyout?.HideFlyout();
+        AppLog.Info("TRAY_ACTION: action=open; source=double-click");
+        ShowFromTray();
+    }
+
+    /// <summary>Anchors the flyout above/left of the tray icon/cursor, clamped to the working area of that screen.</summary>
+    private void ShowTrayFlyoutAtCursor(string source)
+    {
+        if (IsDisposed || _shutdownStarted || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        _trayFlyout.UpdateState(BuildTrayFlyoutState());
+        var cursor = Cursor.Position;
+        var area = Screen.FromPoint(cursor).WorkingArea;
+        var x = Math.Clamp(cursor.X - _trayFlyout.Width, area.Left + 8, Math.Max(area.Left + 8, area.Right - _trayFlyout.Width - 8));
+        var y = Math.Clamp(cursor.Y - _trayFlyout.Height - 8, area.Top + 8, Math.Max(area.Top + 8, area.Bottom - _trayFlyout.Height - 8));
+        _trayFlyout.ShowAt(new Point(x, y));
+        AppLog.Info("TRAY_ACTION: action=show; source=" + source);
+    }
+
+    private void HideTrayFlyout()
+    {
+        if (_trayFlyout is { IsDisposed: false, Visible: true }) _trayFlyout.HideFlyout();
     }
 
     private void OpenExternalLink(string url)
