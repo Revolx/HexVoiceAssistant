@@ -29,7 +29,8 @@ New-Item -ItemType Directory -Force -Path $base | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $times = [string][char]0x00D7
 $dash = [string][char]0x2014
-$betaCopy = "Beta " + $dash + " free for now. On-device intent parser; no cloud."
+$proCopy = "Pro feature " + $dash + " on-device intent parser; no cloud."
+$proNote = "Smart local actions is a Pro feature. Unlock Pro or redeem a Pro code on the Pro page."
 $dialogTitle = "Apply smart action? - Hex Voice Assistant"
 $fakeOp = "click_interval_ms=200;random_offset_ms=40;repeat_count=1;cursor_x=0;cursor_y=0;mouse_button=Left;click_type=Single"
 $fakeMics = "mic-usb|Studio USB Mic;mic-headset|Headset Mic"
@@ -124,6 +125,14 @@ function Get-NamesText($window) { return ((Get-Names $window) -join " || ") }
 function Wait-NamesText($window, [string]$pattern, [int]$seconds = 15) {
     $d = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $d) { try { $t = Get-NamesText $window; if ($t -like $pattern) { return $t } } catch { }; Start-Sleep -Milliseconds 220 }
+    return $null
+}
+function Wait-NamesAll($window, [string[]]$patterns, [int]$seconds = 18) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) {
+        try { $t = Get-NamesText $window; $missing = @($patterns | Where-Object { $t -notlike $_ }); if ($missing.Count -eq 0) { return $t } } catch { }
+        Start-Sleep -Milliseconds 220
+    }
     return $null
 }
 function Wait-Log([string]$logPath, [string]$pattern, [int]$seconds = 30) {
@@ -223,11 +232,11 @@ function Test-MetadataOnly([string]$log) {
 
 try {
     # =====================================================================================================
-    # CASE 1 - default off; beta is free (PRO=0); toggle persists; own-setting dialogs: theme cancel, minimize to
-    #          tray apply, silence grace apply, theme apply (last, then UI caption + UI restore), UI read-back.
+    # CASE 1 - PRO=1: default off; a Pro user can enable the toggle and it persists; own-setting dialogs: theme
+    #          cancel, minimize to tray apply, silence grace apply, theme apply (last, then UI caption + UI restore), UI read-back.
     # =====================================================================================================
     $own = New-Case "own-settings" (Base-Settings @{ StartAssistantOnLaunch=$false; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00"; MinimizeToTray=$false; SilenceGraceMilliseconds=500 }) @{
-        HEXVOICE_E2E_PRO = "0"
+        HEXVOICE_E2E_PRO = "1"
         HEXVOICE_E2E_SMART_OP_VALUES = $fakeOp
         HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
     }
@@ -252,16 +261,16 @@ try {
         $names0 = Get-NamesText $ui
         Check "own: Settings shows the Smart local actions (beta) card" ($null -ne $cardSeen)
         Check "own: SMART ACTIONS section heading is present" ($names0 -like "*SMART ACTIONS*")
-        Check "own: card has the beta/free/on-device copy" ($names0 -like ("*" + $betaCopy + "*")) $betaCopy
+        Check "own: card has the Pro/on-device copy" ($names0 -like ("*" + $proCopy + "*")) $proCopy
         Check "own: card shows the OP Auto Clicker example" ($names0 -like "*in OP Auto Clicker change the millisecond to 300*")
         Check "own: card states off by default and every change is confirmed" ($names0 -like "*Off by default; every change is confirmed*")
-        Check "own: card has no Pro-gating copy (free beta)" (-not ($names0 -like "*Smart local actions are a Pro feature*") -and -not ($names0 -like "*Unlock Pro to use*"))
+        Check "own: a Pro user sees no Pro-lock note" (-not ($names0 -like ("*" + $proNote + "*"))) "free lock note shown for PRO=1"
         $toggle = Find-CheckBox $ui "Smart local actions (beta)"
         Check "own: the smart actions toggle exists (accessible name)" ($null -ne $toggle)
         Check "own: toggle is OFF by default" ((Get-CheckState $toggle) -eq "Off") (Get-CheckState $toggle)
         $toggleEnabled = $false
         if ($toggle) { try { $toggleEnabled = [bool]$toggle.Current.IsEnabled } catch { } }
-        Check "own: toggle is enabled for a free user (HEXVOICE_E2E_PRO=0)" $toggleEnabled
+        Check "own: toggle is enabled for a Pro user (HEXVOICE_E2E_PRO=1)" $toggleEnabled
         $s0 = Read-Json (Join-Path $own.Data "app-settings.json")
         Check "own: SmartActionsEnabled is absent/off in the saved settings" ((-not ($s0.PSObject.Properties.Name -contains "SmartActionsEnabled")) -or (-not $s0.SmartActionsEnabled))
         Check "own: normal Home/other Settings sections still render" ($names0 -like "*Advanced*" -and $names0 -like "*APPLICATION*")
@@ -356,8 +365,8 @@ try {
     finally { Stop-App $p }
 
     # =====================================================================================================
-    # CASE 2 - OP Auto Clicker via the fake seam (HEXVOICE_E2E_SMART_OP_VALUES): apply, already, cancel, restore.
-    #          PRO=1 only for the 5-entry history view (the feature itself is free).
+    # CASE 2 - OP Auto Clicker via the fake seam (HEXVOICE_E2E_SMART_OP_VALUES), PRO=1 (Pro feature + 5-entry history):
+    #          apply, already, cancel, restore.
     # =====================================================================================================
     $op = New-Case "op-fake" (Base-Settings @{ SmartActionsEnabled=$true; StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
         HEXVOICE_E2E_PRO = "1"
@@ -448,11 +457,11 @@ try {
     finally { Stop-App $p }
 
     # =====================================================================================================
-    # CASE 3 - free beta (PRO=0), enabled: unsupported value + unknown settings are refused (no dialog, no
-    #          fall-through), normal commands still work, and refusals are worded without guessing.
+    # CASE 3 - PRO=1, enabled: unsupported value + unknown settings are refused (no dialog, no fall-through),
+    #          normal commands still work, and refusals are worded without guessing.
     # =====================================================================================================
     $refuse = New-Case "refusals" (Base-Settings @{ SmartActionsEnabled=$true; StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
-        HEXVOICE_E2E_PRO = "0"
+        HEXVOICE_E2E_PRO = "1"
         HEXVOICE_E2E_SMART_OP_VALUES = $fakeOp
         HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
     }
@@ -480,7 +489,7 @@ try {
         Check "refuse: unknown OP setting opened no dialog" ([SmartActionsWin]::FindWindow([int]$p.Id, $dialogTitle) -eq [IntPtr]::Zero)
 
         $ok3 = Wait-LogCount $refuse.Log "SMART_ACTION_FAILED app=hex_voice_assistant reason=unknown-setting" 1 35
-        Check "refuse: Hex wake phrase is refused as unknown-setting on a free profile" $ok3
+        Check "refuse: Hex wake phrase is refused as unknown-setting on a Pro profile" $ok3
         Check "refuse: unknown Hex setting opened no dialog" ([SmartActionsWin]::FindWindow([int]$p.Id, $dialogTitle) -eq [IntPtr]::Zero)
 
         $calc = Wait-Log $refuse.Log "*CALCULATOR ok=true*" 35
@@ -493,12 +502,76 @@ try {
         Check "refuse: no HEXVOICE_HEX_PATH / Hex CLI / HUD logs" (-not ($log3 -match "Hex CLI|HEXVOICE_HEX|HEX_CLI|HEX_STATUS|HEX_HOTKEY|HUD_|HEARD:")) $log3
         Check "refuse: app stayed running" (-not $p.HasExited)
 
-        # Free history preview shows the 2 most recent entries: wake-phrase refusal + calculator.
+        # PRO=1 history shows up to 5 entries: all three refusals + the calculator result.
         [void](Go-Page $ui "Home")
         $rh1 = Wait-NamesText $ui "*Smart local actions can't change*" 15
         Check "refuse: Home history shows the helpful wake-phrase refusal wording" (($null -ne $rh1) -and ($rh1 -like "*wake phrase*Hex Voice Assistant*Supported settings are*")) ((Get-Names $ui) -join " | ")
         $rh2 = Wait-NamesText $ui ("*Heard: what is 12 times 8. 12 " + $times + " 8 = 96.*") 12
         Check "refuse: Home history shows the normal calculator command result" ($null -ne $rh2)
+    }
+    finally { Stop-App $p }
+
+    # =====================================================================================================
+    # CASE 4 - 0.43 FREE (PRO=0) with SmartActionsEnabled=true saved from an earlier Pro period: the Settings
+    #          card locks the toggle (disabled + unchecked) and shows the Pro note while the saved setting is
+    #          preserved; a spoken smart instruction gets the Pro upsell in history/log, no dialog, no change,
+    #          no SMART_ACTION_PARSED. A normal command (calculator) still works.
+    # =====================================================================================================
+    $free = New-Case "free-pro-gate" (Base-Settings @{ SmartActionsEnabled=$true; StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_PRO = "0"
+        HEXVOICE_E2E_SMART_OP_VALUES = $fakeOp
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    Write-VoiceScript $free @(
+        "in Hex Voice Assistant change theme to Light",
+        "what is 12 times 8"
+    )
+    $p = $null
+    try {
+        $p = Start-App
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "free-gate: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -eq [IntPtr]::Zero) { throw "main window did not appear" }
+        $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+        $ready = $false; $d = (Get-Date).AddSeconds(15)
+        while ((Get-Date) -lt $d -and -not $ready) { $ready = ($null -ne (Find-Button $ui "Start assistant")); if (-not $ready) { Start-Sleep -Milliseconds 150 } }
+        Check "free-gate: home page is ready" $ready
+        [void](Go-Page $ui "Settings")
+        $cardSeen = Wait-NamesText $ui "*Smart local actions (beta)*" 12
+        Check "free-gate: Settings shows the Smart local actions (beta) card for a free user" ($null -ne $cardSeen)
+        $names1 = Get-NamesText $ui
+        Check "free-gate: card shows the exact Pro-lock note" ($names1 -like ("*" + $proNote + "*")) $proNote
+        Check "free-gate: card has the Pro copy and no longer says 'free for now'" (($names1 -like ("*" + $proCopy + "*")) -and (-not ($names1 -like "*free for now*")) -and (-not ($names1 -like "*free during beta*"))) "copy mismatch"
+        Check "free-gate: card still says off by default and every change is confirmed" ($names1 -like "*Off by default; every change is confirmed*") "copy missing"
+        $toggle = Find-CheckBox $ui "Smart local actions (beta)"
+        Check "free-gate: the smart actions toggle exists (accessible name)" ($null -ne $toggle)
+        $toggleEnabled = $false
+        if ($toggle) { try { $toggleEnabled = [bool]$toggle.Current.IsEnabled } catch { } }
+        Check "free-gate: toggle is disabled for a free user (HEXVOICE_E2E_PRO=0)" (-not $toggleEnabled) "toggle=enabled"
+        Check "free-gate: toggle reads Off for a free user even though the saved setting is true" ((Get-CheckState $toggle) -eq "Off") (Get-CheckState $toggle)
+        $sf = Read-Json (Join-Path $free.Data "app-settings.json")
+        Check "free-gate: the persisted SmartActionsEnabled=true setting is preserved (not rewritten)" ($sf.SmartActionsEnabled -eq $true) ((Read-Json (Join-Path $free.Data "app-settings.json")) | ConvertTo-Json -Compress)
+        Check "free-gate: no SMART_ACTIONS_ENABLED/DISABLED was logged for the free lock" (((Count-Log $free.Log "SMART_ACTIONS_ENABLED") -eq 0) -and ((Count-Log $free.Log "SMART_ACTIONS_DISABLED") -eq 0)) ((Read-Text $free.Log) -match "SMART_ACTIONS[^\r\n]*")
+        Check "free-gate: local hands-free started (PRO=0)" ((Wait-Log $free.Log "*HANDSFREE_STARTED*" 30) -ne $null)
+
+        # The smart instruction reaches the Pro gate instead of the parser/confirmation flow.
+        $gate = Wait-LogCount $free.Log "PRO_GATE kind=SmartAction feature=smart_local_actions pro=false" 1 40
+        Check "free-gate: the smart instruction logs PRO_GATE kind=SmartAction feature=smart_local_actions (once)" ($gate -and ((Count-Log $free.Log "PRO_GATE kind=SmartAction") -eq 1)) ((Read-Text $free.Log) -match "PRO_GATE[^\r\n]*")
+        Check "free-gate: no smart action was parsed/applied/cancelled/refused" (((Count-Log $free.Log "SMART_ACTION_PARSED") -eq 0) -and ((Count-Log $free.Log "SMART_ACTION_APPLIED") -eq 0) -and ((Count-Log $free.Log "SMART_ACTION_CANCELLED") -eq 0) -and ((Count-Log $free.Log "SMART_ACTION_FAILED") -eq 0)) ((Read-Text $free.Log) -match "SMART_ACTION_[^\r\n]*")
+        Check "free-gate: no Apply smart action? dialog opened" ([SmartActionsWin]::FindWindow([int]$p.Id, $dialogTitle) -eq [IntPtr]::Zero)
+        $calcFree = Wait-Log $free.Log "*CALCULATOR ok=true*" 35
+        Check "free-gate: a normal command still works for a free user (calculator)" ($null -ne $calcFree)
+        [void](Wait-LogCount $free.Log "HANDSFREE_FINISHED: reason=" 2 25)
+        Start-Sleep -Milliseconds 400
+        $sFree = Read-Json (Join-Path $free.Data "app-settings.json")
+        Check "free-gate: the blocked smart instruction leaves Theme Dark and SmartActionsEnabled=true" (($sFree.Theme -eq "Dark") -and ($sFree.SmartActionsEnabled -eq $true)) ((Read-Json (Join-Path $free.Data "app-settings.json")) | ConvertTo-Json -Compress)
+        Check "free-gate: the blocked smart instruction did not fall through to UNMATCHED_HANDSFREE" (-not ((Read-Text $free.Log) -like "*UNMATCHED_HANDSFREE*")) ((Read-Text $free.Log) -match "UNMATCHED_HANDSFREE[^\r\n]*")
+        [void](Go-Page $ui "Home")
+        $homeNames = Wait-NamesAll $ui @("*Heard: in Hex Voice Assistant change theme to Light. Pro feature: smart local actions*", ("*Heard: what is 12 times 8. 12 " + $times + " 8 = 96.*")) 18
+        Check "free-gate: Home history shows the smart-action Pro upsell row and the calculator result" ($null -ne $homeNames) ((Get-Names $ui) -join " | ")
+        Check "free-gate: the upsell row carries the Pro feature result and the Pro page / redeem hint" (($null -ne $homeNames) -and ($homeNames -like "*Pro feature: smart local actions*Unlock Pro on the Pro page, or redeem a Pro code there.*")) $homeNames
+        Check "free-gate: no smart action was applied to the Theme setting" (($null -ne $homeNames) -and ($homeNames -notlike "*Theme set to Light*") -and ($sFree.Theme -eq "Dark")) $homeNames
+        Check "free-gate: app stayed running" (-not $p.HasExited)
     }
     finally { Stop-App $p }
 }

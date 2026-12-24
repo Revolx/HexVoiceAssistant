@@ -117,35 +117,35 @@ function Open-Manual-Add([string]$phrase,[string]$target) {
 }
 
 try {
-    # ===== A: FREE Commands at the 50-application cap (grandfathered count is covered in B) =====
-    $a = New-Phase "free-apps" 50
+    # ===== A: FREE Commands at the 20-application cap (grandfathered count is covered in B) =====
+    $a = New-Phase "free-apps" 20
     Use-PhaseData $a
     $env:HEXVOICE_E2E_PRO = "0"
     [void](Start-App)
     $win = $script:win
     Click-Button $win "Commands"
-    $rowsReady = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "50 commands configured.")) } 25
-    Check "free Commands page lists the seeded 50 applications" $rowsReady ("status=" + ((Get-Texts $win | Where-Object { $_ -like "*configured*" }) -join " | "))
-    $limitNote = "Free limit reached: 50 of 50 applications. Pro unlocks unlimited applications."
-    Check "free Commands page shows the 50-of-50 limit note with a See Pro link" (($null -ne (Find-Text $win $limitNote)) -and ($null -ne (Find-Button $win "See Pro"))) "note or link missing"
+    $rowsReady = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "20 commands configured.")) } 25
+    Check "free Commands page lists the seeded 20 applications" $rowsReady ("status=" + ((Get-Texts $win | Where-Object { $_ -like "*configured*" }) -join " | "))
+    $limitNote = "Free limit reached: 20 of 20 applications. Pro unlocks unlimited applications."
+    Check "free Commands page shows the 20-of-20 limit note with a See Pro link" (($null -ne (Find-Text $win $limitNote)) -and ($null -ne (Find-Button $win "See Pro"))) "note or link missing"
     $addBtn = Find-Button $win "Add command"
     Check "Add command stays clickable at the cap so the Pro upsell can open" ($null -ne $addBtn -and $addBtn.Current.IsEnabled) "add missing or disabled"
     Click-Button $win "Add command"
     $dh = Wait-Window $proc.Id "Application limit reached - Hex Voice Assistant" 10
-    Check "adding at 50 is blocked by the themed Application limit reached dialog" ($dh -ne [IntPtr]::Zero) ("hwnd=" + $dh)
+    Check "adding at 20 is blocked by the themed Application limit reached dialog" ($dh -ne [IntPtr]::Zero) ("hwnd=" + $dh)
     if ($dh -ne [IntPtr]::Zero) {
         $dlg = [System.Windows.Automation.AutomationElement]::FromHandle($dh)
         Start-Sleep -Milliseconds 350
         Check "limit dialog heading is Application limit reached" ($null -ne (Find-Text $dlg "Application limit reached")) "heading missing"
-        Check "limit dialog explains the 50 cap, the actual count, and that edit/remove/restore stay available" (($null -ne (Find-TextContaining $dlg "Free edition holds up to 50 applications in Commands.")) -and ($null -ne (Find-TextContaining $dlg "You have 50.")) -and ($null -ne (Find-TextContaining $dlg "Pro unlocks unlimited applications.")) -and ($null -ne (Find-TextContaining $dlg "You can still edit or remove your existing commands, or restore the defaults."))) ((Get-Texts $dlg) -join " | ")
+        Check "limit dialog explains the 20 cap, the actual count, and that edit/remove/restore stay available" (($null -ne (Find-TextContaining $dlg "Free edition holds up to 20 applications in Commands.")) -and ($null -ne (Find-TextContaining $dlg "You have 20.")) -and ($null -ne (Find-TextContaining $dlg "Pro unlocks unlimited applications.")) -and ($null -ne (Find-TextContaining $dlg "You can still edit or remove your existing commands, or restore the defaults."))) ((Get-Texts $dlg) -join " | ")
         Check "limit dialog offers See Pro and Not now" (($null -ne (Find-Button $dlg "See Pro")) -and ($null -ne (Find-Button $dlg "Not now"))) "buttons missing"
         Check "the Add command editor did not open behind the cap dialog" ([LimitCap]::Find($proc.Id, "Add command - Hex Voice Assistant") -eq [IntPtr]::Zero) "editor opened"
         Click-Button $dlg "Not now"
         $closed = Wait-NoWindow $proc.Id "Application limit reached - Hex Voice Assistant" 8
         Start-Sleep -Milliseconds 300
-        Check "Not now closes the limit dialog and leaves the profile at 50" ($closed -and ((Count-Apps (Read-Config)) -eq 50)) ("closed=" + $closed + " count=" + (Count-Apps (Read-Config)))
+        Check "Not now closes the limit dialog and leaves the profile at 20" ($closed -and ((Count-Apps (Read-Config)) -eq 20)) ("closed=" + $closed + " count=" + (Count-Apps (Read-Config)))
         Check "no editor opened after cancelling the limit dialog" ([LimitCap]::Find($proc.Id, "Add command - Hex Voice Assistant") -eq [IntPtr]::Zero) "editor opened"
-        Check "the blocked add is logged as FREE_APP_LIMIT_REACHED count=50 limit=50" ((Read-Log) -match "FREE_APP_LIMIT_REACHED count=50 limit=50") ([regex]::Match((Read-Log), "FREE_APP_LIMIT[^\r\n]*").Value)
+        Check "the blocked add is logged as FREE_APP_LIMIT_REACHED count=20 limit=20" ((Read-Log) -match "FREE_APP_LIMIT_REACHED count=20 limit=20") ([regex]::Match((Read-Log), "FREE_APP_LIMIT[^\r\n]*").Value)
     }
 
     # See Pro from the limit dialog opens the Pro page (no dead end).
@@ -159,7 +159,7 @@ try {
         $onPro = Wait-Condition { $null -ne (Find-Text $script:win "More with Pro") } 10
         Start-Sleep -Milliseconds 500
         Check "See Pro in the limit dialog opens the Pro page" $onPro "Pro page not active"
-        Check "free Pro page shows the 0.40 More with Pro limits summary" (($null -ne (Find-TextContaining $win "Applications: up to 50 on Free")) -and ($null -ne (Find-TextContaining $win "Activity history: the 2 most recent commands on Free")) -and ($null -ne (Find-TextContaining $win "System Detailed view: 2 free previews")) -and ($null -ne (Find-TextContaining $win "Also included with Pro: Voice Routines, System alerts"))) "limits summary missing"
+        Check "free Pro page shows the 0.40 More with Pro limits summary" (($null -ne (Find-TextContaining $win "Applications: up to 20 on Free")) -and ($null -ne (Find-TextContaining $win "Activity history: the 2 most recent commands on Free")) -and ($null -ne (Find-TextContaining $win "System Detailed view: 2 free previews")) -and ($null -ne (Find-TextContaining $win "Also included with Pro: Voice Routines, System alerts"))) "limits summary missing"
         Check "free Pro page explains there is no separate Hex account and data stays on this PC" (($null -ne (Find-TextContaining $win "No separate Hex account: Pro follows your Microsoft Store account.")) -and ($null -ne (Find-TextContaining $win "routines, alerts, profiles, history and settings stay on this PC."))) "account copy missing"
         Check "Pro edition copy no longer says three power features" (($null -eq (Find-TextContaining $win "three power features")) -and ($null -eq (Find-TextContaining $win "three Pro feature groups")) -and ($null -ne (Find-TextContaining $win "The core app stays free. Pro removes the free limits"))) "old or missing edition copy"
         Check "the limit dialog See Pro action is logged" ((Read-Log) -match "FREE_APP_LIMIT_SEE_PRO") "log missing"
@@ -185,12 +185,12 @@ try {
             if ($saveEdit) { Invoke-UiControl $saveEdit }
             $eclosed = Wait-NoWindow $proc.Id "Edit command - Hex Voice Assistant" 10
             Start-Sleep -Milliseconds 450
-            Check "saving an edited application at the cap succeeds and keeps 50 applications" ($eclosed -and ((Count-Apps (Read-Config)) -eq 50)) ("closed=" + $eclosed + " count=" + (Count-Apps (Read-Config)))
+            Check "saving an edited application at the cap succeeds and keeps 20 applications" ($eclosed -and ((Count-Apps (Read-Config)) -eq 20)) ("closed=" + $eclosed + " count=" + (Count-Apps (Read-Config)))
             Check "the edit is logged as COMMAND_UPDATED App 01" ((Read-Log) -match "COMMAND_UPDATED: App 01") ([regex]::Match((Read-Log), "COMMAND_UPDATED[^\r\n]*").Value)
         }
     }
 
-    # Removing an existing application at the cap is allowed; the freed slot lets a new one be added below 50.
+    # Removing an existing application at the cap is allowed; the freed slot lets a new one be added below 20.
     [void](Wait-Condition { $null -ne (Find-Button $script:win "Remove command App 01") } 12)
     $remBtn = Find-Button $win "Remove command App 01"
     Check "Remove remains enabled at the cap" ($null -ne $remBtn -and $remBtn.Current.IsEnabled) "remove missing or disabled"
@@ -203,26 +203,26 @@ try {
             Start-Sleep -Milliseconds 300
             Click-Button $rdlg "Remove command"
             $rclosed = Wait-NoWindow $proc.Id "Remove command? - Hex Voice Assistant" 8
-            $went49 = Wait-ConfigCount 49 10
-            Check "an existing application can be removed at the cap (50 -> 49)" ($rclosed -and $went49) ("closed=" + $rclosed + " count=" + (Count-Apps (Read-Config)))
+            $went49 = Wait-ConfigCount 19 10
+            Check "an existing application can be removed at the cap (20 -> 19)" ($rclosed -and $went49) ("closed=" + $rclosed + " count=" + (Count-Apps (Read-Config)))
             [void](Wait-Condition { $null -eq (Find-Button $script:win "Edit command App 01") } 8)
             Check "the removed row leaves the Commands list" ($null -eq (Find-Button $win "Edit command App 01")) "row still shown"
         }
     }
     Start-Sleep -Milliseconds 500
     $afterRemove = Get-Texts $win
-    Check "below the cap the Commands note updates to 49 of 50" (@($afterRemove | Where-Object { $_ -eq "Free edition: 49 of 50 applications used. Pro unlocks unlimited applications." }).Count -ge 1) (($afterRemove | Where-Object { $_ -like "*applications used*" }) -join " | ")
+    Check "below the cap the Commands note updates to 19 of 20" (@($afterRemove | Where-Object { $_ -eq "Free edition: 19 of 20 applications used. Pro unlocks unlimited applications." }).Count -ge 1) (($afterRemove | Where-Object { $_ -like "*applications used*" }) -join " | ")
 
-    # Below the cap the editor opens and a new application can be added (back to 50).
+    # Below the cap the editor opens and a new application can be added (back to 20).
     $openedBelow = Open-Manual-Add "Extra App" "C:\Windows\notepad.exe"
-    $added = Wait-ConfigCount 50 10
+    $added = Wait-ConfigCount 20 10
     $addClosed = Wait-NoWindow $proc.Id "Add command - Hex Voice Assistant" 10
     $rowAppears = Wait-Condition { $null -ne (Find-Button $script:win "Edit command Extra App") } 10
-    Check "at 49 a free user can open the editor and add a new application (back to 50)" ($openedBelow -and $added -and $addClosed -and $rowAppears -and (Config-Has "Extra App")) ("opened=" + $openedBelow + " count=" + (Count-Apps (Read-Config)) + " closed=" + $addClosed + " row=" + $rowAppears)
+    Check "at 19 a free user can open the editor and add a new application (back to 20)" ($openedBelow -and $added -and $addClosed -and $rowAppears -and (Config-Has "Extra App")) ("opened=" + $openedBelow + " count=" + (Count-Apps (Read-Config)) + " closed=" + $addClosed + " row=" + $rowAppears)
     Check "the added command is logged as COMMAND_ADDED Extra App" ((Read-Log) -match "COMMAND_ADDED: Extra App") ([regex]::Match((Read-Log), "COMMAND_ADDED[^\r\n]*").Value)
     Start-Sleep -Milliseconds 600
 
-    # Restore defaults stays allowed at the cap and resets to the 9 built-in commands (not a bypass back to >50).
+    # Restore defaults stays allowed at the cap and resets to the 9 built-in commands (not a bypass back to >20).
     Click-Button $win "Restore defaults"
     $rsh = Wait-Window $proc.Id "Restore default commands? - Hex Voice Assistant" 10
     Check "Restore defaults is available at the cap and asks for confirmation" ($rsh -ne [IntPtr]::Zero) ("hwnd=" + $rsh)
@@ -235,7 +235,7 @@ try {
         [void](Wait-Condition { $null -ne (Find-Button $script:win "Edit command Discord") } 10)
         Start-Sleep -Milliseconds 500
         Check "Restore defaults at the cap resets the list to the 9 built-in commands" ($restored -and -not (Config-Has "Extra App") -and ($null -ne (Find-Button $win "Edit command Discord"))) ("count=" + (Count-Apps (Read-Config)))
-        Check "restore defaults is logged and the note returns to 9 of 50" ((((Read-Log) -match "COMMANDS_RESTORED_DEFAULTS") -and ($null -ne (Find-Text $win "Free edition: 9 of 50 applications used. Pro unlocks unlimited applications.")))) "log or note missing"
+        Check "restore defaults is logged and the note returns to 9 of 20" ((((Read-Log) -match "COMMANDS_RESTORED_DEFAULTS") -and ($null -ne (Find-Text $win "Free edition: 9 of 20 applications used. Pro unlocks unlimited applications.")))) "log or note missing"
     }
     Stop-App
 
@@ -249,7 +249,7 @@ try {
     $gfReady = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "55 commands configured.")) } 25
     Check "a profile with 55 applications still loads and lists every entry (grandfathered, not trimmed)" ($gfReady -and ((Count-Apps (Read-Config)) -eq 55) -and ($null -ne (Find-Button $win "Edit command App 55"))) ("ready=" + $gfReady + " count=" + (Count-Apps (Read-Config)))
     Start-Sleep -Milliseconds 400
-    Check "the grandfathered Commands note says the profile is above the 50 limit and Pro unlocks unlimited" ($null -ne (Find-Text $win "Free edition: 55 applications - above the 50 limit. Pro unlocks unlimited applications.")) "note missing"
+    Check "the grandfathered Commands note says the profile is above the 20 limit and Pro unlocks unlimited" ($null -ne (Find-Text $win "Free edition: 55 applications - above the 20 limit. Pro unlocks unlimited applications.")) "note missing"
     Click-Button $win "Add command"
     $gdh = Wait-Window $proc.Id "Application limit reached - Hex Voice Assistant" 10
     Check "adding to a grandfathered 55-application profile is still blocked" ($gdh -ne [IntPtr]::Zero) ("hwnd=" + $gdh)
@@ -260,13 +260,13 @@ try {
         Click-Button $gdlg "Not now"
         [void](Wait-NoWindow $proc.Id "Application limit reached - Hex Voice Assistant" 8)
         Start-Sleep -Milliseconds 400
-        Check "cancelling keeps all 55 applications and logs FREE_APP_LIMIT_REACHED count=55 limit=50" (((Count-Apps (Read-Config)) -eq 55) -and ((Read-Log) -match "FREE_APP_LIMIT_REACHED count=55 limit=50")) ("count=" + (Count-Apps (Read-Config)))
+        Check "cancelling keeps all 55 applications and logs FREE_APP_LIMIT_REACHED count=55 limit=20" (((Count-Apps (Read-Config)) -eq 55) -and ((Read-Log) -match "FREE_APP_LIMIT_REACHED count=55 limit=20")) ("count=" + (Count-Apps (Read-Config)))
     }
     Check "grandfathered entries remain editable and removable" (($null -ne (Find-Button $win "Edit command App 01") -and (Find-Button $win "Edit command App 01").Current.IsEnabled) -and ($null -ne (Find-Button $win "Remove command App 01") -and (Find-Button $win "Remove command App 01").Current.IsEnabled)) "edit/remove missing"
     Stop-App
 
-    # ===== C: PRO Commands beyond 50 (unlimited) =====
-    $c = New-Phase "pro-apps" 50
+    # ===== C: PRO Commands beyond 20 (unlimited) =====
+    $c = New-Phase "pro-apps" 20
     Use-PhaseData $c
     $env:HEXVOICE_E2E_PRO = "1"
     [void](Start-App)
@@ -276,16 +276,16 @@ try {
     Check "PRO=1 is recognised before the Pro Commands checks" $proReadyC "Pro not unlocked"
     Start-Sleep -Milliseconds 350
     Click-Button $win "Commands"
-    $proRows = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "50 commands configured.")) } 25
-    Check "Pro opens the seeded 50-application Commands list" $proRows "rows missing"
+    $proRows = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "20 commands configured.")) } 25
+    Check "Pro opens the seeded 20-application Commands list" $proRows "rows missing"
     Start-Sleep -Milliseconds 500
     $proTexts = Get-Texts $win
-    Check "Pro hides the free application-limit note and its See Pro link on Commands" ((-not ($proTexts -contains "Free limit reached: 50 of 50 applications. Pro unlocks unlimited applications.")) -and ($null -eq (Find-TextContaining $win "Pro unlocks unlimited applications.")) -and ($null -eq (Find-Button $win "See Pro"))) "free limit note still visible"
+    Check "Pro hides the free application-limit note and its See Pro link on Commands" ((-not ($proTexts -contains "Free limit reached: 20 of 20 applications. Pro unlocks unlimited applications.")) -and ($null -eq (Find-TextContaining $win "Pro unlocks unlimited applications.")) -and ($null -eq (Find-Button $win "See Pro"))) "free limit note still visible"
     $openedPro = Open-Manual-Add "Pro Extra" "C:\Windows\notepad.exe"
-    $addedPro = Wait-ConfigCount 51 12
+    $addedPro = Wait-ConfigCount 21 12
     $proAddClosed = Wait-NoWindow $proc.Id "Add command - Hex Voice Assistant" 10
     $proRowAppears = Wait-Condition { $null -ne (Find-Button $script:win "Edit command Pro Extra") } 10
-    Check "Pro can add an application beyond 50 (51 applications, editor allowed)" ($openedPro -and $addedPro -and $proAddClosed -and $proRowAppears -and (Config-Has "Pro Extra")) ("opened=" + $openedPro + " count=" + (Count-Apps (Read-Config)) + " closed=" + $proAddClosed + " row=" + $proRowAppears)
+    Check "Pro can add an application beyond 20 (21 applications, editor allowed)" ($openedPro -and $addedPro -and $proAddClosed -and $proRowAppears -and (Config-Has "Pro Extra")) ("opened=" + $openedPro + " count=" + (Count-Apps (Read-Config)) + " closed=" + $proAddClosed + " row=" + $proRowAppears)
     Check "the Pro add is logged as COMMAND_ADDED Pro Extra" ((Read-Log) -match "COMMAND_ADDED: Pro Extra") ([regex]::Match((Read-Log), "COMMAND_ADDED[^\r\n]*").Value)
     Start-Sleep -Milliseconds 300
     Stop-App

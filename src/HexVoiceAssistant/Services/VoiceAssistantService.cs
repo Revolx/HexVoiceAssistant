@@ -1177,6 +1177,15 @@ public sealed class VoiceAssistantService : IDisposable
             }
         }
 
+        // 0.43: one shared gate for every Pro-only voice feature. Metadata-only log, one notification, one history
+        // entry; the caller returns before any confirmation dialog or side effect. The transcript is never logged.
+        void BlockPro(string featureLabel, string logDetail)
+        {
+            AppLog.Info("PRO_GATE " + logDetail + " pro=false");
+            Notify(ProFeaturePolicy.GateMessage(featureLabel));
+            Record(ProFeaturePolicy.GateResult(featureLabel), false, ProFeaturePolicy.ProPageHint);
+        }
+
         // 0.39 Pro Voice Routines: a top-level phrase that exactly matches a saved routine runs each stored
         // command phrase through the normal voice-command pipeline. Steps cannot start another routine.
         if (allowRoutines)
@@ -1203,10 +1212,12 @@ public sealed class VoiceAssistantService : IDisposable
             }
         }
 
-        // 0.42 Smart local actions (beta): opt-in, default off, FREE for now (beta — not Pro-gated). A deterministic
-        // on-device intent parser recognises only explicit allowlisted app-setting instructions ("in OP Auto Clicker
-        // change the millisecond from 200 to 300"). Anything else stays NotSmart and continues down the normal path,
-        // so "open notepad" and every other existing command behave exactly as before while the toggle is off.
+        // 0.43 Smart local actions (beta): opt-in (default off) AND Pro. A deterministic on-device intent parser
+        // recognises only explicit allowlisted app-setting instructions ("in OP Auto Clicker change the millisecond
+        // from 200 to 300"). Anything else stays NotSmart and continues down the normal path, so "open notepad" and
+        // every other existing command behave exactly as before while the toggle is off. When the persisted toggle
+        // is still on but Pro is not unlocked (for example a lapsed Pro), a smart-looking instruction is blocked here
+        // with a Pro upsell before any refusal or confirmation; the persisted SmartActionsEnabled value is untouched.
         // Runs after routines (routine steps reach it too) and before the timer/system/catalog fallbacks. Logs carry
         // metadata only (app/setting ids + canonical values); the raw transcript is never written by this block.
         var smartSettings = SettingsStore.Load();
@@ -1215,6 +1226,12 @@ public sealed class VoiceAssistantService : IDisposable
             var smart = SmartActionParser.Parse(transcript);
             if (SmartActionPolicy.ShouldHandle(smartSettings, smart))
             {
+                if (!ProEntitlement.IsPro)
+                {
+                    BlockPro(ProFeaturePolicy.SmartActionsFeatureLabel, "kind=SmartAction feature=smart_local_actions");
+                    return;
+                }
+
                 if (smart.Status is SmartParseStatus.UnknownSetting or SmartParseStatus.UnsupportedValue)
                 {
                     var refusalReason = smart.Status == SmartParseStatus.UnknownSetting ? "unknown-setting" : "unsupported-value";
@@ -1316,6 +1333,14 @@ public sealed class VoiceAssistantService : IDisposable
 
         if (SystemCommandParser.TryParse(transcript, out var systemCommand) && systemCommand is not null)
         {
+            // 0.43 Pro-gated built-ins: screenshots, window control and brightness are Pro features. The gate runs
+            // after parsing and BEFORE execution/confirmation, so a free user gets one clear upsell and no dialog,
+            // no side effect and no executor log. Media/volume/power/lock/apps/readouts/timers stay free.
+            if (ProFeaturePolicy.TryGetProOnlyFeature(systemCommand.Kind, out var proFeatureLabel) && !ProEntitlement.IsPro)
+            {
+                BlockPro(proFeatureLabel, "kind=SystemCommand kind=" + systemCommand.Kind);
+                return;
+            }
             await ExecuteSystemCommandAsync(systemCommand, token, Record).ConfigureAwait(false);
             return;
         }
