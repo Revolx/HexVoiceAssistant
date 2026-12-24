@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.43.0",
+      "title": "Pro redeem codes, a fairer free limit and Hands-free fixes",
+      "changes": [
+        "Redeem a Pro code - device-bound and offline",
+        "Free edition now holds up to 20 applications",
+        "More Pro: smart actions, screenshots, windows and brightness",
+        "Push-to-talk works while Hands-free is on",
+        "Better wake-word pickup"
+      ]
+    },
+    {
       "version": "0.42.0",
       "title": "Smart local actions: change supported settings by voice",
       "changes": [
