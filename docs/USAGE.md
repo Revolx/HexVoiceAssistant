@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.42.0** on Windows. It covers installing and first-run setup, the eight pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.43.0** on Windows. It covers installing and first-run setup, the eight pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -140,33 +140,45 @@ The sidebar has eight pages and a footer with GitHub, License, and the current v
 
 Uninstall is deliberately tucked into **Settings → Advanced**, not the main screen or tray.
 
-## Pro and the free-edition limits (0.40.0)
+## Pro, redeem codes and the free-edition limits (0.43.0)
 
-The core app is free. **Hex Voice Assistant Pro** is an optional one-time Microsoft Store add-on (US$9.99 base; local prices are shown by the Store) that removes the free-edition limits and adds Voice Routines, System alerts, and command profiles & backup. **Pro can only be bought in the Microsoft Store build**; the direct/GitHub edition stays free and its Pro page explains where to get the Store version.
+The core app is free. **Hex Voice Assistant Pro** is an optional one-time purchase (US$9.99 base in the Microsoft Store; local prices are shown by the Store) that removes the free-edition limits and adds the Pro tools. There are **two ways to unlock Pro**: buy the Store add-on in the Microsoft Store build, or **redeem a device-bound Pro code** on the Pro page (available in both builds; the direct/GitHub edition is unlocked with a redeem code because it cannot use the Store purchase). A redeemed code is tied to one PC and cannot be shared to another PC.
 
 | Free edition | Pro (one-time) |
 | --- | --- |
 | Core voice commands and the **Basic** System view (Live overview + CPU total graph + System specs) | Everything in Free |
-| Up to **50 applications** in Commands | **Unlimited applications** |
+| Up to **20 applications** in Commands | **Unlimited applications** |
 | Recent voice commands: **2 most recent entries** (all up to 20 still kept in memory this session) | **Full history** (up to 5 visible entries) |
 | **2 Detailed System view previews** in total; after that System opens **Basic** | **Unlimited Detailed System views** — all System cards |
 | Voice Routines, System alerts and command profiles & backup are locked | All three unlocked |
+| Screenshots by voice, window control by voice, brightness/display by voice and Smart local actions are locked | All four unlocked |
 
 - **Voice Routines:** open **Pro → Manage routines…** to create a named routine with up to 10 trigger phrases and up to 15 ordered voice commands (for example: set volume to 30, open notepad, lock). Say a trigger phrase from push-to-talk or Hands-free; each step runs through the normal command pipeline in order. Routines cannot call other routines. Trigger matching is exact after normalising case, punctuation and spacing; routine triggers win over built-in/custom commands. Stored in `%LOCALAPPDATA%\HexVoiceAssistant\routines.json`.
 - **System alerts:** open **Pro → Configure alerts…** to enable tray notifications for high CPU, high memory and low free space on any fixed drive. Thresholds are 1–100%; cooldown 1–1440 minutes; alerts repeat only after the cooldown and re-arm after the reading recovers by 5 points. They run only while Hex Voice Assistant is open and Pro is unlocked. Stored in `alerts.json`.
 - **Command profiles & backup:** open **Pro → Manage profiles & backups…** to save the current Commands list as a named profile (up to 20), apply/delete profiles, and export or import a portable JSON backup containing commands, profiles, routines and alert settings (never app settings, licence acceptance, logs or personal secrets). Import asks for confirmation and keeps a safety copy under `backups/`.
-- **The application limit:** a free profile holds up to 50 applications in Commands. Adding a new command at the cap shows **Application limit reached** with **See Pro** / **Not now**; you can still edit or remove existing commands and restore defaults. A profile that already has more than 50 entries is kept (grandfathered) but cannot add more until Pro.
+- **The application limit:** a free profile holds up to **20 applications** in Commands. Adding a new command at the cap shows **Application limit reached** with **See Pro** / **Not now**; you can still edit or remove existing commands and restore defaults. A profile that already has more than 20 entries is kept (grandfathered) but cannot add more until Pro.
 - **The Detailed System preview:** each real visit to the System page while **Detailed** is selected uses one of 2 free previews (the header shows e.g. “Detailed view · free preview 1 of 2”). After the second, System falls back to **Basic** and saves that; choosing **Detailed** shows the Pro gate with **See Pro** / **Not now**. **Basic**, the System specs dialog and everything else on the System page remain free. Hidden startup prewarm does not spend a preview.
 - **History preview:** with more than 2 entries, the Home card shows “Free preview: showing the 2 most recent of N. Pro unlocks your full history.” with **See Pro**. Entries remain in memory (up to 20) so upgrading Pro shows them immediately; History still clears when the app exits.
-- **No separate accounts.** There is no Hex username, password, sign-up or cloud sync. Pro entitlement follows the **Microsoft Store account** that bought the add-on; the Store and Microsoft handle payment, tax, refunds and the purchase record. Routines, alerts, profiles, history and settings stay on this PC. Use **Pro → Refresh licence** if the status has not updated after a purchase.
-- **Purchasing:** the Store build calls the Microsoft Store in-app purchase API for the durable `HexVoiceAssistantPro` add-on (Store ID `9MTRVT81M9J5`). It is not a subscription and does not auto-renew. The app never sees card details.
+- **No separate accounts.** There is no Hex username, password, sign-up or cloud sync. Store Pro entitlement follows the **Microsoft Store account** that bought the add-on; Microsoft handles payment, tax, refunds and the purchase record. A redeemed Pro code is stored locally on this PC, bound to this PC’s device ID; it needs no account and no network. Routines, alerts, profiles, history and settings stay on this PC. Use **Pro → Refresh licence** if store status has not updated after a purchase. See [Redeem a Pro code (0.43.0)](#redeem-a-pro-code-0430).
+- **Purchasing:** the Store build calls the Microsoft Store in-app purchase API for the durable `HexVoiceAssistantPro` add-on (Store ID `9MTRVT81M9J5`). It is not a subscription and does not auto-renew. The app never sees card details. The Store package also accepts a redeem code (for example one issued by the owner/developer).
+- **Redeem codes are the only other route:** a valid code is signed by the owner’s private key and bound to the Device ID shown on the Pro page. The app contains only the public key, so a user cannot generate a valid code; a code copied to another PC is refused. Codes unlock Pro on that PC without an account or network. The owner’s private key is never shipped or committed — see [Pro codes](PRO_CODES.md).
 - **Licence change:** 0.40.0 ships **Hex Voice Assistant License 2.0.0** (commercial use allowed, competing use prohibited; Pro/Store terms included), replacing the Noncommercial 1.0.0 licence. Existing installs read and accept the new agreement once on next launch. See [LICENSING.md](LICENSING.md) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 
 
-## Smart local actions (beta, 0.42.0)
+## Redeem a Pro code (0.43.0)
 
-**Settings → Smart local actions → Smart local actions (beta)** is **off by default**. When on, you can change supported settings by voice with an ordinary sentence. It uses a small **on-device intent parser** — no cloud, no AI account and no model download. This is not a general-purpose LLM: it only understands explicit instructions about the allowlisted settings below. The toggle is **free during the beta**; it may move behind Pro later.
+On **Pro**, choose **Redeem a code** while the edition is Free. The dialog shows this PC’s **Device ID** (with **Copy**) and a code box. Paste the code you were given and choose **Redeem code**. On success Pro unlocks immediately (routines, alerts, profiles, unlimited applications, full history, unlimited Detailed view, screenshots/window/brightness by voice and Smart local actions), and the page updates. A malformed, tampered, wrong-device or otherwise invalid code is refused with a message and nothing is unlocked. The code is stored locally in your app data; **Refresh licence** re-checks it, along with the Store entitlement.
+
+- **Codes are per PC.** Send the owner/developer your Device ID from the dialog; they generate a signed code for that ID. A code issued for another PC is refused. Reinstalling on the same PC keeps working while your app data remains; if you remove app data or reinstall Windows you may need a new code.
+- **No account or network is needed to redeem.** The app verifies the signature locally with its embedded public key. Only the owner/developer has the private key and generator tool; it is not in the app or the repository. The owner can create lifetime codes for themselves or others. There is no expiry, revocation or online single-use check in this version; device binding is what stops code sharing. Local Pro is not a Microsoft Store purchase or receipt and cannot be transferred or resold.
+- **Store Pro still works as before:** if you bought the add-on, Pro is unlocked on your Microsoft account; you do not need a code. A code can also be redeemed in the Store build.
+- **Honest limits:** an offline local entitlement cannot stop someone from patching the app binary; no offline scheme can. It does prevent forged codes, leaked private-key-free generation, and code sharing across different PCs. The owner must back up the private key and keep it secret. See [Pro codes](PRO_CODES.md) for the owner generator.
+- **Trouble?** Check you copied the whole code (spaces/line breaks are fine; case is ignored), confirm the Device ID in the dialog matches the code’s PC, and check the activity log for `PRO_REDEEM_INVALID` metadata (the full code is never logged).
+
+## Smart local actions (Pro, beta, 0.42.0)
+
+**Smart local actions is a Pro feature.** Unlock Pro (buy in the Microsoft Store build or redeem a code on **Pro**) first. Then **Settings → Smart local actions → Smart local actions (beta)** is **off by default**; when on, you can change supported settings by voice with an ordinary sentence. It uses a small **on-device intent parser** — no cloud, no AI account and no model download. This is not a general-purpose LLM: it only understands explicit instructions about the allowlisted settings below. The toggle stays disabled for free users with a note explaining it is a Pro feature.
 
 **Supported apps and settings**
 
@@ -188,7 +200,7 @@ Wording can be “in APP change SETTING from OLD to NEW”, “change/set SETTIN
 
 **What happens when you say one**
 
-1. If the smart toggle is off, nothing special happens — the phrase goes through the normal command flow exactly as before. Turn **Smart local actions (beta)** on first.
+1. If you are not Pro, a recognised smart instruction gets a Pro upsell and nothing changes. If Pro is unlocked but the smart toggle is off, nothing special happens — the phrase goes through the normal command flow exactly as before. Turn **Smart local actions (beta)** on first.
 2. For a recognised instruction, the app reads the current value and shows a themed **Apply smart action?** confirmation naming the app, setting, current value and new value. For OP Auto Clicker it notes that this changes another app’s setting and that nothing is clicked or started.
 3. **Apply change** writes the value; **Cancel** leaves everything untouched. If the value is already set, no confirmation appears and the app tells you it is already that value. If “from OLD” differs from the current value, the confirmation tells you the current value and the instruction’s mentioned value.
 4. After applying, the app reads the setting back and reports the result. A mismatch/failure is reported (and OP Auto Clicker is restored where possible).
@@ -232,7 +244,7 @@ Open **Settings → Push-to-talk shortcut**. In 0.41 the card has one control: y
 
 ## Hands-free mode
 
-Hands-free is an optional open-microphone mode for Windows. It is **off by default**: the app stays on push-to-talk until you turn on **Hands-free mode (wake phrase required)** on the **Hands-free** page and accept the consent dialog. While it is running, the app keeps the microphone open and its bundled local engine streams live partial text to the app; no command runs without the wake phrase. No Hex app or service is involved.
+Hands-free is an optional open-microphone mode for Windows. It is **off by default**: the app stays on push-to-talk until you turn on **Hands-free mode (wake phrase required)** on the **Hands-free** page and accept the consent dialog. While it is running, the app keeps the microphone open and its bundled local engine streams live partial text to the app; no command runs without the wake phrase. **Since 0.43, your push-to-talk shortcut still works while Hands-free is on:** hold the chord (default Ctrl + Alt) to pause hands-free, record and transcribe as usual; hands-free resumes listening afterwards. No Hex app or service is involved.
 
 ### Requirements and consent
 
@@ -255,7 +267,7 @@ Hands-free is an optional open-microphone mode for Windows. It is **off by defau
 
 ### Use it
 
-1. Say the wake phrase at the **very beginning** of the utterance, for example **"Hey computer, open Example App."** The wake phrase must be the first thing in the utterance. Speech before it, or a wake phrase in the middle of a sentence, does not wake the app. An utterance that does not start with the wake phrase is ignored: no caption appears and no command runs. Short wake phrases also ignore letter spacing: **"hey pc"** matches **"Hey, P.C."**, **"hey p c"**, and **"heypc"** (at a word boundary); a shorter prefix such as **"hey p"** waits for the rest.
+1. Say the wake phrase at the **very beginning** of the utterance, for example **"Hey computer, open Example App."** The wake phrase is matched at the start after optional attention lead-ins such as **Hey**, **Okay**, **OK**, **Hi**, **Hello**, **Um**, **Uh**, or **So** (so **“Hey Rev, open notepad”** works for wake phrase **rev**). Since 0.43 the matcher also tolerates a close recognizer variant of the wake word (for example **red** or **ref** for **rev**, or one typo in a longer wake phrase). Speech before the wake phrase, or a wake phrase in the middle of a sentence, does not wake the app. An utterance that does not start with the wake phrase (after a lead-in) is ignored: no caption appears and no command runs. Short wake phrases also ignore letter spacing: **"hey pc"** matches **"Hey, P.C."**, **"hey p c"**, and **"heypc"** (at a word boundary); a shorter prefix such as **"hey p"** waits for the rest.
 2. After the wake phrase, a live caption shows only the post-wake speech. Say your command.
 3. Just stop speaking. The app ends the command automatically after a short pause (default **0.50 s**) and transcribes it; you do not need a cooldown or a stop phrase. You can also finish immediately by saying the stop phrase (default **"stop listening"**), or raise **Silence grace** (0.25–10 s) if automatic ending ever cuts you off. A capture also ends after **30 seconds** as a safety limit. Saying the stop phrase ends only the capture, not hands-free mode: the app transcribes and processes the command, then re-arms the microphone for the next wake phrase. The microphone indicator shows off while the local engine finishes transcription and the command is processed, then returns when listening re-arms. **"Hey computer, stop listening"** runs nothing.
 4. When capture ends, the app takes the final transcript and removes the wake phrase and anything from the stop phrase onward, then matches the remaining command locally. If live partials from the fast `tiny.en` model already woke the session but the final `base.en` transcript drops the wake phrase, the final post-wake text is still used as the command; if the final is empty, the last live caption is used. A session that never woke is cancelled before this point, so ambient speech cannot run. If the final contains a later wake phrase, anything before it is dropped. A bare wake phrase runs nothing, and unmatched speech is not executed.

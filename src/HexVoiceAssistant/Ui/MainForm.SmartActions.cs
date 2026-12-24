@@ -5,9 +5,12 @@ namespace HexVoiceAssistant;
 
 internal sealed partial class MainForm
 {
-    // Smart local actions (beta), 0.42: default-off, free-for-now, on-device intent parser. The toggle and card
+    // Smart local actions (beta), 0.42: default-off, on-device intent parser; Pro since 0.43. The toggle and card
     // live on the Settings page; the confirmation + apply flow runs on the UI thread from the service callback.
+    // The service gates execution on ProEntitlement.IsPro; this card only reflects that state (disabled + unchecked
+    // toggle with an upsell note for a free user, and it follows ProEntitlement.Changed while the page is open).
     private readonly ToggleSwitch _smartActionsToggle = new();
+    private Label _smartActionsProNote = null!;
     private ISmartAppAdapter? _smartOpAutoClicker;
     private bool _smartActionsSyncing;
 
@@ -24,11 +27,11 @@ internal sealed partial class MainForm
 
         var blurb = MakeLabel(
             "Change supported app settings by voice, for example \"in OP Auto Clicker change the millisecond to 300\". " +
-            SmartActionPolicy.BetaCopy + " Off by default; every change is confirmed with the exact app, setting and value first.",
+            SmartActionPolicy.ProCopy + " Off by default; every change is confirmed with the exact app, setting and value first.",
             9F, FontStyle.Regular, "muted");
         blurb.AutoSize = true;
         blurb.MaximumSize = new Size(620, 0);
-        blurb.Margin = new Padding(0, 0, 0, 8);
+        blurb.Margin = new Padding(0, 0, 0, 1);
         AddAutoRow(layout, blurb);
 
         _smartActionsToggle.Checked = _settings.SmartActionsEnabled;
@@ -40,7 +43,16 @@ internal sealed partial class MainForm
         // MakeSettingRow/MakeCompactToggleRow set the accessible name from the row title; the switch itself is the
         // named control the harness and screen readers look for.
         _smartActionsToggle.AccessibleName = "Smart local actions (beta)";
-        _smartActionsToggle.AccessibleDescription = "Default off. Beta — free for now. On-device intent parser; no cloud. Every change is confirmed.";
+        _smartActionsToggle.AccessibleDescription = "Default off. Pro feature. On-device intent parser; no cloud. Every change is confirmed.";
+
+        // 0.43: Pro feature note (visible only while free). It sits AFTER the toggle row on purpose: WinForms uses the
+        // preceding Label as a fallback accessible name for the next control, so a hidden note above the row would
+        // leak its text into the row's UIA name even for Pro users. Below the row it is just the lock explanation.
+        _smartActionsProNote = MakeLabel(ProFeaturePolicy.SmartActionsCardNote, 8.75F, FontStyle.Bold, "accent");
+        _smartActionsProNote.AutoSize = true;
+        _smartActionsProNote.MaximumSize = new Size(620, 0);
+        _smartActionsProNote.Margin = new Padding(0, 6, 0, 0);
+        AddAutoRow(layout, _smartActionsProNote);
 
         var note = MakeLabel(
             "Works with Hex Voice Assistant's own settings (theme, silence grace, minimize to tray, start listening on launch, " +
@@ -55,12 +67,24 @@ internal sealed partial class MainForm
         // Creating the OP adapter here freezes the test seam (HEXVOICE_E2E_SMART_OP_VALUES) at startup; without it
         // the real Win32 adapter is used and looks up a fresh window handle for every read/write.
         _smartOpAutoClicker ??= OpAutoClickerAdapter.CreateFromEnvironment();
+
+        // 0.43: follow the entitlement while the card is open (unlocked / redeemed / lapsed) without touching
+        // MainForm.Pro.cs. The card's own Disposed handler unsubscribes, so no handler outlives the form.
+        ProEntitlement.Changed += OnSmartActionsEntitlementChanged;
+        card.Disposed += (_, _) => ProEntitlement.Changed -= OnSmartActionsEntitlementChanged;
+        RefreshSmartActionsUi();
         return card;
     }
 
     private void OnSmartActionsToggleChanged(object? sender, EventArgs e)
     {
         if (_smartActionsSyncing) return;
+        // A disabled toggle cannot be clicked; if anything ever flips it while Pro is locked, never persist that.
+        if (!ProEntitlement.IsPro)
+        {
+            RefreshSmartActionsUi();
+            return;
+        }
         var enabled = _smartActionsToggle.Checked;
         if (_settings.SmartActionsEnabled == enabled) return;
         _settings.SmartActionsEnabled = enabled;
@@ -68,13 +92,37 @@ internal sealed partial class MainForm
         AppLog.Info(enabled ? "SMART_ACTIONS_ENABLED" : "SMART_ACTIONS_DISABLED");
     }
 
-    /// <summary>Re-reads the persisted flag into the switch (used after settings are reloaded elsewhere).</summary>
+    /// <summary>Runs on the UI thread whenever ProEntitlement changes (refresh, purchase, redeem or lapse).</summary>
+    private void OnSmartActionsEntitlementChanged()
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(OnSmartActionsEntitlementChanged)); } catch { }
+            return;
+        }
+        RefreshSmartActionsUi();
+    }
+
+    /// <summary>
+    /// Re-reads the persisted flag and the Pro entitlement into the switch and the lock note (called at build time
+    /// and from ProEntitlement.Changed). A free user always sees an unchecked, disabled toggle while the saved
+    /// SmartActionsEnabled value is left exactly as it was, so unlocking Pro again restores their earlier choice.
+    /// </summary>
     private void RefreshSmartActionsUi()
     {
         if (IsDisposed) return;
+        var isPro = ProEntitlement.IsPro;
         _smartActionsSyncing = true;
-        try { _smartActionsToggle.Checked = _settings.SmartActionsEnabled; }
+        try
+        {
+            _smartActionsToggle.Enabled = isPro;
+            _smartActionsToggle.Checked = isPro && _settings.SmartActionsEnabled;
+            if (_smartActionsProNote is not null) _smartActionsProNote.Visible = !isPro;
+        }
         finally { _smartActionsSyncing = false; }
+        // The note adds/removes a row, so the Settings page must re-fit when the entitlement changes on screen.
+        RelayoutCurrentPage();
     }
 
     /// <summary>

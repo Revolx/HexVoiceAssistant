@@ -1,8 +1,8 @@
 namespace HexVoiceAssistant;
 
 /// <summary>
-/// 0.40 free-tier limits. One place for the rules behind the three free caps:
-///   - Commands: a free profile can hold 50 applications; Pro is unlimited.
+/// 0.40 free-tier limits (0.43: the application cap was lowered from 50 to 20). One place for the rules behind the three free caps:
+///   - Commands: a free profile can hold 20 applications; Pro is unlimited.
 ///   - Activity (Home history): free shows the 2 most recent commands; Pro shows up to 5.
 ///   - System: free gets 2 Detailed view previews in total; Pro is unlimited.
 /// Everything here is pure (no disk, no UI, no entitlement lookup) so the rules can be unit tested;
@@ -10,7 +10,7 @@ namespace HexVoiceAssistant;
 /// </summary>
 internal static class FreeTierPolicy
 {
-    public const int FreeApplicationLimit = 50;
+    public const int FreeApplicationLimit = 20;
     public const int FreeHistoryPreviewCount = 2;
     public const int ProHistoryVisibleCount = 5;
     public const int FreeDetailedSystemPreviewLimit = 2;
@@ -26,7 +26,7 @@ internal static class FreeTierPolicy
     public static bool CanAddApplication(int applicationCount, bool isPro) =>
         isPro || applicationCount < FreeApplicationLimit;
 
-    /// <summary>True for a free profile at (or, when grandfathered, above) the 50-application cap.</summary>
+    /// <summary>True for a free profile at (or, when grandfathered, above) the 20-application cap.</summary>
     public static bool IsApplicationLimitReached(int applicationCount, bool isPro) =>
         !isPro && applicationCount >= FreeApplicationLimit;
 

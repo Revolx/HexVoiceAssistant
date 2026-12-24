@@ -90,3 +90,7 @@ packaging/store-identity.json
 *.appxbundle
 *.pfx
 *.cer
+
+# Owner Pro-code signing keys must never be committed (default path is outside the repo).
+*.pem
+.hexvoice-owner/

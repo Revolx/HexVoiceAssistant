@@ -20,13 +20,13 @@ Use the values below in Partner Center. Screenshots and the 300×300 logo are ge
 The 0.40 Store update (the first package to submit after 0.38 is published) adds free-edition limits and the Pro unlocks, a commercial-friendly licence, and fixes the clipped System specs copy buttons. **Use this copy instead of the 0.39 copy below for the next Store submission.** The 0.39 package was never uploaded.
 
 **Free vs Pro (listing copy):**
-- **Free:** core voice commands, **Basic** System view (Live overview + CPU total graph + System specs), up to **50 applications** in Commands, **2 most recent** history entries, and **2 Detailed System previews** in total form.
-- **Pro (one-time):** unlimited applications, full recent-command history, unlimited Detailed System views, plus Voice Routines, System alerts and command profiles & backup. No separate Hex account — Pro follows the buyer’s Microsoft Store account; settings and history stay on this PC.
+- **Free:** core voice commands, **Basic** System view (Live overview + CPU total graph + System specs), up to **20 applications** in Commands, **2 most recent** history entries, and **2 Detailed System previews** in total form.
+- **Pro (one-time):** unlimited applications, full recent-command history, unlimited Detailed System views, Voice Routines, System alerts, command profiles & backup, plus **Smart local actions**, **screenshots by voice**, **window control by voice** and **brightness by voice**. Buy in the Store or **redeem a device-bound Pro code** on the Pro page. Store Pro follows the buyer’s Microsoft Store account; a redeemed code stays on that PC. No separate Hex account.
 
 **Main app listing changes (0.40):**
 - Replace the **Go Pro** paragraph with:
 
-  > **Go Pro (optional, one-time).** Unlock **Voice Routines** — chain existing voice commands into one phrase. Add **System alerts** for high CPU, high memory or low disk space. Save, switch and back up command profiles and routines. Pro also removes the free limits: **unlimited applications** (free includes up to 50), the **full recent-command history** (free shows your last 2), and unlimited **Detailed System** views (free includes 2 previews; Basic view and System specs stay free). Pro is a one-time Microsoft Store in-app purchase; core voice commands stay free.
+  > **Go Pro (optional, one-time).** Unlock **Voice Routines** — chain existing voice commands into one phrase. Add **System alerts** for high CPU, high memory or low disk space. Save, switch and back up command profiles and routines. Get **Smart local actions** (change supported settings by voice), **screenshots by voice**, **window control by voice** and **brightness control by voice**. Pro also removes the free limits: **unlimited applications** (free includes up to 20), the **full recent-command history** (free shows your last 2), and unlimited **Detailed System** views (free includes 2 previews; Basic view and System specs stay free). Buy Pro once in the Microsoft Store, or **redeem a device-bound Pro code** from the owner on the Pro page; core voice commands stay free.
 
 - Update the System paragraph so it says Detailed view has **2 free previews, then Pro**, while **Basic stays free**.
 - Add: **Startup loading now stays smooth**, and the System specs copy buttons are fixed (visual polish, no listing text needed).
@@ -35,9 +35,25 @@ The 0.40 Store update (the first package to submit after 0.38 is published) adds
 - Existing screenshots remain valid. Optionally add a Pro page screenshot (free or unlocked, without a test-override label).
 
 **Pro add-on description (update draft listing; max 200 chars):**
-- **Unlock Voice Routines, System alerts, profiles, unlimited apps, full history and Detailed System view with a one-time Pro upgrade. Core voice commands stay free.** (161 characters)
+- **Unlock Voice Routines, alerts, profiles, unlimited apps, full history, Detailed System and smart actions with one-time Pro.** (126 characters)
 
-**Pro add-on certification notes (0.40):** Pro is a durable one-time Microsoft Store add-on (HexVoiceAssistantPro, Store ID 9MTRVT81M9J5, US$9.99 base) that follows the buyer’s Microsoft Store account. No separate account or sign-in exists. Free tier: Basic System view, 2 Detailed System previews, 2 recent history entries, 50 applications. Pro: unlimited applications/history/Detailed System view plus Voice Routines, System alerts, command profiles & backup. Payment/tax/refunds are handled by Microsoft Store. The app never sees card details. Do not claim a free trial or subscription. The 0.40 package embeds Hex Voice Assistant License 2.0.0 and ships THIRD_PARTY_NOTICES.md (Hex is a separate MIT-licensed app, not bundled; not affiliated).
+**Pro add-on certification notes (0.40):** Pro is a durable one-time Microsoft Store add-on (HexVoiceAssistantPro, Store ID 9MTRVT81M9J5, US$9.99 base) that follows the buyer’s Microsoft Store account. No separate account or sign-in exists. Free tier: Basic System view, 2 Detailed System previews, 2 recent history entries, 20 applications. Pro: unlimited applications/history/Detailed System view plus Voice Routines, System alerts, command profiles & backup, Smart local actions, screenshots/window/brightness by voice; Pro via Store purchase or a device-bound redeem code. Payment/tax/refunds are handled by Microsoft Store. The app never sees card details. Do not claim a free trial or subscription. The 0.40 package embeds Hex Voice Assistant License 2.0.0 and ships THIRD_PARTY_NOTICES.md (Hex is a separate MIT-licensed app, not bundled; not affiliated).
+
+## 0.43 update — Pro redeem codes, 20-app free limit, more Pro and Hands-free fixes
+
+The 0.43 Store update adds **Pro redeem codes**: a device-bound, offline code can unlock Pro on **Pro → Redeem a code** (the owner/developer issues codes; the app verifies a signature locally; no account/network). The Microsoft Store add-on purchase remains available. The **free Commands limit is now 20 applications** (was 50; existing profiles above 20 are grandfathered). **Screenshots by voice, window control by voice, brightness/display by voice and Smart local actions** are now **Pro**; free users get a clear Pro upsell, and free core commands (apps, media, volume, power, lock, calculator, web search, timers, system info/tools) still work. **Push-to-talk works while Hands-free is on** (hold the chord to pause hands-free and record), and wake matching is more tolerant (attention lead-ins like “Hey …”, close variants such as red/ref for “rev”, cold-start timing).
+
+**Main listing changes (0.43):**
+- **Free vs Pro:** change 50 → **20 applications**; add to Pro: **Smart local actions**, **screenshots by voice**, **window control by voice**, **brightness/display by voice**; mention buy in the Store **or redeem a device-bound Pro code** on the Pro page.
+- Replace the **Go Pro** paragraph with the updated 0.43 text above (use the updated main listing in this file; it already reflects 20 apps, new Pro features and redeem codes).
+- Update **Talk to your PC** to add: “Push-to-talk still works while Hands-free is on — hold Ctrl + Alt to pause hands-free and record; hands-free resumes afterwards.” Wake phrase matching now handles short lead-ins like “Hey rev” and close variants.
+- Update the **Smart local actions** paragraph: it is a **Pro, beta, off-by-default** feature (remove “free during beta”).
+- Update **Screenshots**/window/brightness mentions to say **Pro**; update the feature bullets (stay at 20): “Open and control apps by voice (window control is Pro)”, “Media, volume, power and timer controls (brightness is Pro)”, “Screenshot prompt, all-monitors, clipboard and ShareX (Pro)”, “Smart local actions (Pro, beta) — change supported settings by voice”.
+- **Feature bullets:** optionally replace “Global push-to-talk shortcut and tray support” with “Redeem a Pro code — device-bound, offline” (keep 20 bullets) so redeem codes are discoverable.
+- **What's new in this version (0.43):** “Pro redeem codes are here — unlock Pro with a device-bound code on the Pro page, or buy in the Store. The free edition now holds up to 20 applications. Screenshots by voice, window control, brightness and Smart local actions are now Pro features. Push-to-talk now works while Hands-free is on, and wake-word matching is more tolerant of common lead-ins and close variants. Also bug fixes and polish.”
+- **Certification notes:** add that Pro can be unlocked by a local device-bound signed code or the Store add-on; a malformed/wrong-device code never unlocks; redeem requires no network/account. No new network or data collection; the local device ID is hash-derived and shown only in the redeem dialog. Gated voice features show a Pro upsell and do not act for free users. OP Auto Clicker/screenshot/window/brightness test notes from 0.42 still apply. Free limit 20; grandfathering existing profiles.
+- **Pro add-on description (max 200 chars, update draft):** “Unlock Voice Routines, alerts, profiles, unlimited apps, full history, Detailed System and smart actions with one-time Pro.” (126 characters). Price unchanged.
+- **Screenshots:** refresh Pro page (Redeem a code), Settings (20-app limit note / Smart actions Pro card) and Hands-free (if changed).
 
 ## 0.42 update — Smart local actions (beta), off by default
 
@@ -45,7 +61,7 @@ The 0.42 Store update adds an optional **Smart local actions (beta)** toggle in 
 
 **Main listing changes (0.42):**
 - Add a **Smart local actions (beta)** paragraph to the **Long description** after “Talk to your PC”:
-  > **Smart local actions (beta).** Turn on the optional, off-by-default Smart local actions toggle in Settings to change supported settings by voice — for example, “in OP Auto Clicker change the millisecond from 200 to 300” or “in Hex Voice Assistant change theme to Dark”. It uses an on-device intent parser; no cloud service or model download. Only allowlisted settings for this app and OP Auto Clicker are supported, every change is confirmed with the current → new value and read back, and it never clicks, types or starts apps.
+  > **Smart local actions (Pro, beta, off by default).** With Pro unlocked, turn on the optional Smart local actions toggle in Settings to change supported settings by voice — for example, “in OP Auto Clicker change the millisecond from 200 to 300” or “in Hex Voice Assistant change theme to Dark”. It uses an on-device intent parser; no cloud service or model download. Only allowlisted settings for this app and OP Auto Clicker are supported, every change is confirmed with the current → new value and read back, and it never clicks, types or starts apps.
 - **Feature bullets (still 20 max):** replace “Microsoft Store updates; no installer prompts” with **Smart local actions (beta) — change supported settings by voice**. (Or merge the Store-updates wording elsewhere if you prefer to keep it.)
 - Update **Good to know** by appending: “Smart local actions (beta) is off by default, free during beta, runs on-device and supports only the listed Hex Voice Assistant and OP Auto Clicker settings; it is not a general app agent.”
 - **What's new in this version (0.42):** “Smart local actions (beta) are here — off by default and free during beta. Turn them on in Settings to change supported settings by voice, such as “in OP Auto Clicker change the millisecond from 200 to 300” or “in Hex Voice Assistant change theme to Dark”. Runs locally with no cloud or model download; every change is confirmed and read back. Supports only allowlisted Hex Voice Assistant and OP Auto Clicker 4.0 settings. Also bug fixes and polish.”
@@ -103,7 +119,7 @@ Voice commands for Windows apps, media, power, screenshots and more — plus a l
 
 Hex Voice Assistant is a Windows voice-command assistant and live System dashboard in one app.
 
-**Talk to your PC.** Hold Ctrl + Alt and speak, or turn on optional Hands-free with a wake phrase. Speech is recognised entirely on this PC by the app's bundled local engine — no Hex app, sign-in or internet connection is needed. Open and switch apps, control media and volume, lock or sleep the PC, snap and centre windows, adjust monitor brightness, take screenshots, set timers, do calculator sums, run web searches, open Windows tools and settings, or ask about your PC — CPU, GPU, memory, drives, motherboard and more. Add your own commands with the Commands page; there is no JSON to edit.
+**Talk to your PC.** Hold Ctrl + Alt and speak, or turn on optional Hands-free with a wake phrase. **Push-to-talk still works while Hands-free is on** — hold the chord to pause hands-free and record, then hands-free resumes. Speech is recognised entirely on this PC by the app's bundled local engine — no Hex app, sign-in or internet connection is needed. Open and switch apps, control media and volume, lock or sleep the PC, snap and centre windows, adjust monitor brightness, take screenshots, set timers, do calculator sums, run web searches, open Windows tools and settings, or ask about your PC — CPU, GPU, memory, drives, motherboard and more. Add your own commands with the Commands page; there is no JSON to edit.
 
 **Smart local actions (beta).** Turn on the optional, off-by-default Smart local actions toggle in Settings to change supported settings by voice — for example, “in OP Auto Clicker change the millisecond from 200 to 300” or “in Hex Voice Assistant change theme to Dark”. It uses an on-device intent parser; no cloud service or model download. Only allowlisted settings for this app and OP Auto Clicker are supported, every change is confirmed with the current → new value and read back, and it never clicks, types or starts apps.
 
@@ -111,7 +127,7 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 
 **Hardware details without hunting.** View system specs in one read-only dialog: Windows edition/build, CPU cores/threads/base clock, memory, graphics adapters and drivers, storage, motherboard, BIOS and more. Click any value to copy it, copy the whole sheet, check GPU driver versions/dates and CPU microcode, and see a clear warning when the BIOS looks old with manual steps (BIOS updates are never automatic). The Check for driver updates button searches Windows Update for available driver updates.
 
-**Screenshots your way.** Take a screenshot and choose a screen, all monitors, ShareX (if installed) or cancel; optionally copy to the clipboard instead of saving. Use Settings to pick Built-in or ShareX and whether to ask first.
+**Screenshots your way (Pro).** Take a screenshot and choose a screen, all monitors, ShareX (if installed) or cancel; optionally copy to the clipboard instead of saving. Use Settings to pick Built-in or ShareX and whether to ask first. Screenshot voice commands, window control and brightness/display commands are Pro features.
 
 **Made to fit your desktop.** Seven themes plus a custom colour gradient, the app's own microphone mark in the page header, tray support, global hotkeys and a compact floating bubble. Settings are saved per Windows user. Speech is transcribed locally on this PC by the app's bundled engine, and System readings are local too. No telemetry, no ads, no account.
 
@@ -124,8 +140,8 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 - Push-to-talk and optional Hands-free voice commands
 - Fully local speech — no Hex install, sign-in or internet needed
 - Hands-free live captions, wake/stop phrases and silence grace
-- Open and control apps and windows by voice
-- Media, volume, power, brightness and timer controls
+- Open and control apps by voice (window control is Pro)
+- Media, volume, power and timer controls (brightness is Pro)
 - Built-in calculator, Google/YouTube search and Windows tools
 - Live System dashboard with CPU, memory, GPU and disk graphs
 - Per-core CPU heat grid for all 16 logical processors
@@ -135,12 +151,12 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 - Read-only System specs with click-to-copy values
 - Driver versions/dates, CPU microcode and Windows Update driver check
 - BIOS age warning with manual update steps and vendor links
-- Screenshot prompt, all-monitors, clipboard and ShareX options
+- Screenshot prompt, all-monitors, clipboard and ShareX (Pro)
 - Seven themes plus a custom two-colour gradient
 - Detailed and simplified Basic System views
 - Global push-to-talk shortcut and tray support
 - Local-only processing; no telemetry, ads or account
-- Smart local actions (beta) — change supported settings by voice
+- Smart local actions (Pro, beta) — change supported settings by voice
 
 ## Keywords (up to 7 suggested)
 

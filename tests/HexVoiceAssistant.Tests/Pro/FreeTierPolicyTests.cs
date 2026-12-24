@@ -4,17 +4,18 @@ using Xunit;
 namespace HexVoiceAssistant.Tests;
 
 /// <summary>
-/// 0.40 free-tier limits: 50 applications in Commands, 2 visible history entries and 2 System Detailed previews.
-/// These tests pin the pure rules; the UI harness pro_limits_run drives the real dialogs and persisted counter.
+/// 0.40 free-tier limits (0.43: the application cap is 20, lowered from 50): 20 applications in Commands,
+/// 2 visible history entries and 2 System Detailed previews. These tests pin the pure rules; the UI harness
+/// pro_limits_run drives the real dialogs and persisted counter.
 /// </summary>
 public class FreeTierPolicyTests
 {
-    // ----- Commands: 50 applications -----
+    // ----- Commands: 20 applications (0.43; was 50) -----
 
     [Fact]
-    public void ApplicationLimit_IsFiftyApplications()
+    public void ApplicationLimit_IsTwentyApplications()
     {
-        Assert.Equal(50, FreeTierPolicy.FreeApplicationLimit);
+        Assert.Equal(20, FreeTierPolicy.FreeApplicationLimit);
         Assert.Equal("Application limit reached", FreeTierPolicy.ApplicationLimitTitle);
         Assert.Equal("See Pro", FreeTierPolicy.SeeProText);
         Assert.Equal("Not now", FreeTierPolicy.NotNowText);
@@ -25,9 +26,10 @@ public class FreeTierPolicyTests
     {
         Assert.True(FreeTierPolicy.CanAddApplication(0, isPro: false));
         Assert.True(FreeTierPolicy.CanAddApplication(9, isPro: false));
-        Assert.True(FreeTierPolicy.CanAddApplication(49, isPro: false));
+        Assert.True(FreeTierPolicy.CanAddApplication(19, isPro: false));
+        Assert.False(FreeTierPolicy.CanAddApplication(20, isPro: false));
+        Assert.False(FreeTierPolicy.CanAddApplication(21, isPro: false));
         Assert.False(FreeTierPolicy.CanAddApplication(50, isPro: false));
-        Assert.False(FreeTierPolicy.CanAddApplication(51, isPro: false));
         Assert.False(FreeTierPolicy.CanAddApplication(500, isPro: false));
     }
 
@@ -35,52 +37,57 @@ public class FreeTierPolicyTests
     public void CanAddApplication_Pro_IsAlwaysAllowed()
     {
         Assert.True(FreeTierPolicy.CanAddApplication(0, isPro: true));
-        Assert.True(FreeTierPolicy.CanAddApplication(49, isPro: true));
+        Assert.True(FreeTierPolicy.CanAddApplication(19, isPro: true));
+        Assert.True(FreeTierPolicy.CanAddApplication(20, isPro: true));
+        Assert.True(FreeTierPolicy.CanAddApplication(21, isPro: true));
         Assert.True(FreeTierPolicy.CanAddApplication(50, isPro: true));
-        Assert.True(FreeTierPolicy.CanAddApplication(51, isPro: true));
         Assert.True(FreeTierPolicy.CanAddApplication(1000, isPro: true));
     }
 
     [Fact]
-    public void IsApplicationLimitReached_FreeOnly_AtOrAboveFifty()
+    public void IsApplicationLimitReached_FreeOnly_AtOrAboveTwenty()
     {
         Assert.False(FreeTierPolicy.IsApplicationLimitReached(0, isPro: false));
-        Assert.False(FreeTierPolicy.IsApplicationLimitReached(49, isPro: false));
+        Assert.False(FreeTierPolicy.IsApplicationLimitReached(19, isPro: false));
+        Assert.True(FreeTierPolicy.IsApplicationLimitReached(20, isPro: false));
+        Assert.True(FreeTierPolicy.IsApplicationLimitReached(21, isPro: false));
         Assert.True(FreeTierPolicy.IsApplicationLimitReached(50, isPro: false));
-        Assert.True(FreeTierPolicy.IsApplicationLimitReached(55, isPro: false));
+        Assert.False(FreeTierPolicy.IsApplicationLimitReached(20, isPro: true));
         Assert.False(FreeTierPolicy.IsApplicationLimitReached(50, isPro: true));
-        Assert.False(FreeTierPolicy.IsApplicationLimitReached(55, isPro: true));
     }
 
     [Fact]
-    public void GrandfatheredProfile_WithMoreThanFifty_KeepsEntries_ButCannotAdd()
+    public void GrandfatheredProfile_WithMoreThanTwenty_KeepsEntries_ButCannotAdd()
     {
-        // Reading a pre-existing 55-application file is never blocked or trimmed by the policy; only Add is.
-        Assert.True(FreeTierPolicy.IsApplicationLimitReached(55, isPro: false));
-        Assert.False(FreeTierPolicy.CanAddApplication(55, isPro: false));
-        Assert.True(FreeTierPolicy.CanAddApplication(55, isPro: true));
-        var summary = FreeTierPolicy.ApplicationLimitSummary(55, isPro: false);
-        Assert.Contains("55 applications", summary);
-        Assert.Contains("above the 50 limit", summary);
+        // Reading a pre-existing 25- (or 55-) application file is never blocked or trimmed by the policy; only Add is.
+        Assert.True(FreeTierPolicy.IsApplicationLimitReached(25, isPro: false));
+        Assert.False(FreeTierPolicy.CanAddApplication(25, isPro: false));
+        Assert.True(FreeTierPolicy.CanAddApplication(25, isPro: true));
+        var summary = FreeTierPolicy.ApplicationLimitSummary(25, isPro: false);
+        Assert.Contains("25 applications", summary);
+        Assert.Contains("above the 20 limit", summary);
         Assert.Contains("Pro unlocks unlimited applications", summary);
+        // A profile created under the old 50-app cap is grandfathered the same way.
+        Assert.True(FreeTierPolicy.IsApplicationLimitReached(55, isPro: false));
+        Assert.Contains("above the 20 limit", FreeTierPolicy.ApplicationLimitSummary(55, isPro: false));
     }
 
     [Fact]
     public void ApplicationLimitSummary_ShowsUsedCount_AtLimitAndForPro()
     {
-        Assert.Equal("Free edition: 0 of 50 applications used. Pro unlocks unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(0, isPro: false));
-        Assert.Equal("Free edition: 49 of 50 applications used. Pro unlocks unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(49, isPro: false));
-        Assert.Equal("Free limit reached: 50 of 50 applications. Pro unlocks unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(50, isPro: false));
-        Assert.Equal("Pro: unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(50, isPro: true));
+        Assert.Equal("Free edition: 0 of 20 applications used. Pro unlocks unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(0, isPro: false));
+        Assert.Equal("Free edition: 19 of 20 applications used. Pro unlocks unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(19, isPro: false));
+        Assert.Equal("Free limit reached: 20 of 20 applications. Pro unlocks unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(20, isPro: false));
+        Assert.Equal("Pro: unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(20, isPro: true));
         Assert.Equal("Pro: unlimited applications.", FreeTierPolicy.ApplicationLimitSummary(250, isPro: true));
     }
 
     [Fact]
     public void ApplicationLimitDialog_IsClearAtTheCapAndWhenGrandfathered_AndKeepsEditRemoveRestore()
     {
-        var atCap = FreeTierPolicy.ApplicationLimitDialogMessage(50);
-        Assert.Contains("up to 50 applications", atCap);
-        Assert.Contains("You have 50", atCap);
+        var atCap = FreeTierPolicy.ApplicationLimitDialogMessage(20);
+        Assert.Contains("up to 20 applications", atCap);
+        Assert.Contains("You have 20", atCap);
         Assert.Contains("Pro unlocks unlimited applications", atCap);
         Assert.Contains("edit or remove", atCap);
         Assert.Contains("restore the defaults", atCap);

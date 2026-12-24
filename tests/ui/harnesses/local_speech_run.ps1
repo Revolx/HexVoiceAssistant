@@ -193,6 +193,116 @@ try {
     }
     finally { Stop-App $p }
 
+    # ------------------------------------------------------------------ 1b) 0.43 local wake robustness: fuzzy/lead-in wakes + base-final fallback
+    $wakeScriptPath = Join-Path $base "wake-robustness-script.json"
+    $wakeScriptJson = '{"sessions":[{"final":"Hey Rev, what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Hey rev"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Hey rev what is 12 times 8"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]},{"final":"Red, what is 9 times 9","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Red"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Red what is 9 times 9"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]},{"final":"Rev, what is 6 times 7","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"what is 6 times 7"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"what is 6 times 7"},{"atMs":1500,"rmsDb":-95,"peakDb":-95}]},{"final":"hello there open notepad","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"hello there open notepad"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"hello there open notepad"},{"atMs":1500,"rmsDb":-95,"peakDb":-95}]}]}'
+    [System.IO.File]::WriteAllText($wakeScriptPath, $wakeScriptJson, $utf8)
+    $wake = New-Case "local-wake-robustness" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $wakeScriptPath
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $env:HEX_E2E_CLI_LOG = Join-Path $wake.Root "cli.jsonl"
+    $env:HEX_E2E_SETTINGS_STATE = Join-Path $wake.Root "hex-state.json"
+    $env:HEXVOICE_HEX_API_CONFIG = Join-Path $wake.Root "discovery-should-not-be-used.json"
+    $p = $null
+    try {
+        $p = Start-App
+        $log = Wait-Log $wake.Log "*HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake*" 75
+        $p.Refresh()
+        $log = Read-Text $wake.Log
+        $calcCount = ([regex]::Matches($log, 'CALCULATOR ok=true')).Count
+        $silenceFinishCount = ([regex]::Matches($log, 'HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok')).Count
+        Check "wake robustness: app stayed running" (-not $p.HasExited) $(if ($p.HasExited) { "exit=" + $p.ExitCode } else { "" })
+        Check "wake robustness: engine resolved to the bundled local engine" ($log -like "*SPEECH_ENGINE_STARTING:*engine=local*") $log
+        Check "wake robustness: hands-free started with the 'rev' wake phrase" ($log -like "*HANDSFREE_STARTED*") $log
+        Check "wake robustness: 'Hey rev ...' lead-in wake matched (WAKE_MATCH leadin=yes)" ($log -like "*WAKE_MATCH: source=partial; fuzzy=no; leadin=yes*") $log
+        Check "wake robustness: 'Red ...' fuzzy wake matched (WAKE_MATCH fuzzy=yes)" ($log -like "*WAKE_MATCH: source=partial; fuzzy=yes; leadin=no*") $log
+        Check "wake robustness: tiny-missed wake rescued by the base final (reason=base-final)" ($log -like "*WAKE_MATCH: source=base-final; fuzzy=no; leadin=no*" -and $log -like "*HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok*") $log
+        Check "wake robustness: three scripted wake commands executed (CALCULATOR ok x3)" ($calcCount -eq 3) ("count=" + $calcCount + "; log=" + $log)
+        Check "wake robustness: two live-partial wakes finished by silence (wake=yes result=ok)" ($silenceFinishCount -eq 2) ("count=" + $silenceFinishCount + "; log=" + $log)
+        Check "wake robustness: unrelated speech discarded via the base final (detail=base-no-wake)" ($log -like "*HANDSFREE_BASE_FINAL: partials=seen*" -and (([regex]::Matches($log, 'HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake')).Count -eq 1)) $log
+        Check "wake robustness: pre-wake/command transcript text never reaches the activity log" ($log -notmatch "hello there|open notepad|what is 12 times 8|what is 9 times 9|Hey rev|Red, what") $log
+        Check "wake robustness: no HEARD log and no PTT start in hands-free-only mode" ($log -notlike "*HEARD:*" -and $log -notlike "*DICTATION_START*") $log
+        Check "wake robustness: no Hex CLI/API path, needs-Hex copy or Hex HUD/shortcut logs" (-not ($log -match "Hex CLI|Hex status|HEX_|Check Hex|needs Hex|Hex could not|Hex did not|Hex ended|HUD_|Hex is busy|Hex transcription|Hex returned")) $log
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 15
+        Check "wake robustness: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            # The free history preview shows only the two most recent entries, so the oldest ("what is 12 times 8")
+            # has rolled off; the fuzzy-wake command and the base-final rescued command are still listed.
+            $historyFuzzySeen = Wait-NamesText $ui ("*Heard: what is 9 times 9. 9 " + $times + " 9 = 81.*") 12
+            Check "wake robustness: Home history shows the fuzzy-wake hands-free command" ($null -ne $historyFuzzySeen) ((Get-Names $ui) -join " | ")
+            $historyBaseFinalSeen = Wait-NamesText $ui ("*Heard: what is 6 times 7. 6 " + $times + " 7 = 42.*") 12
+            Check "wake robustness: Home history shows the base-final rescued hands-free command" ($null -ne $historyBaseFinalSeen) ((Get-Names $ui) -join " | ")
+            $namesText = Get-NamesText $ui
+            Check "wake robustness: UI returns to hands-free listening after the discards" ($namesText -like "*Assistant listening*" -and $namesText -like "*Microphone on - say*") $namesText
+        }
+        Check "wake robustness: no Hex CLI log was written" (-not (Test-Path -LiteralPath (Join-Path $wake.Root "cli.jsonl")))
+    }
+    finally { Stop-App $p }
+
+    # ------------------------------------------------------------------ 1c) 0.43 push-to-talk while local hands-free is on (hands-free command + PTT command in one run)
+    $pttHfScriptPath = Join-Path $base "hands-free-ptt-script.json"
+    $pttHfScriptJson = '{"sessions":[{"final":"Hey rev, what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Hey rev"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Hey rev what is 12 times 8"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]},{"final":"","steps":[]},{"final":"Red, what is 9 times 9","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Red"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Red what is 9 times 9"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]}]}'
+    [System.IO.File]::WriteAllText($pttHfScriptPath, $pttHfScriptJson, $utf8)
+    $hfptt = New-Case "local-handsfree-ptt" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $pttHfScriptPath
+        HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT = "what is 6 times 7"
+        HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO = "1"
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $env:HEX_E2E_CLI_LOG = Join-Path $hfptt.Root "cli.jsonl"
+    $env:HEX_E2E_SETTINGS_STATE = Join-Path $hfptt.Root "hex-state.json"
+    $env:HEXVOICE_HEX_API_CONFIG = Join-Path $hfptt.Root "discovery-should-not-be-used.json"
+    $p = $null
+    try {
+        $p = Start-App
+        $log = Wait-Log $hfptt.Log "*HEARD: what is 6 times 7*" 60
+        $d = (Get-Date).AddSeconds(45)
+        while ((Get-Date) -lt $d) {
+            $log = Read-Text $hfptt.Log
+            if (([regex]::Matches($log, 'HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok')).Count -ge 2 -and $log -like "*HEARD: what is 6 times 7*" -and ([regex]::Matches($log, 'CALCULATOR ok=true')).Count -ge 3) { break }
+            Start-Sleep -Milliseconds 200
+        }
+        $p.Refresh()
+        $log = Read-Text $hfptt.Log
+        $firstFinish = $log.IndexOf("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok")
+        $pauseAt = $log.IndexOf("HANDSFREE_PTT_PAUSED")
+        $dictationAt = $log.IndexOf("DICTATION_START")
+        $heardAt = $log.IndexOf("HEARD: what is 6 times 7")
+        $lastFinish = $log.LastIndexOf("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok")
+        $calcCount = ([regex]::Matches($log, 'CALCULATOR ok=true')).Count
+        $silenceFinishCount = ([regex]::Matches($log, 'HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok')).Count
+        Check "hands-free PTT: app stayed running" (-not $p.HasExited) $(if ($p.HasExited) { "exit=" + $p.ExitCode } else { "" })
+        Check "hands-free PTT: local engine and hands-free started" ($log -like "*SPEECH_ENGINE_STARTING:*engine=local*" -and $log -like "*HANDSFREE_STARTED*") $log
+        Check "hands-free PTT: PTT is announced available while hands-free listens" ($log -like "*LOCAL_HANDSFREE_PTT_READY*") $log
+        Check "hands-free PTT: PTT chord paused the hands-free session" ($log -like "*HANDSFREE_PTT_PAUSED*") $log
+        Check "hands-free PTT: PTT recording started via the normal local flow (DICTATION_START preserved)" ($dictationAt -ge 0 -and ([regex]::Matches($log, 'DICTATION_START')).Count -eq 1) $log
+        Check "hands-free PTT: scripted PTT transcript was heard (HEARD preserved, exactly once)" ($heardAt -ge 0 -and ([regex]::Matches($log, 'HEARD:')).Count -eq 1) $log
+        Check "hands-free PTT: PTT command executed (CALCULATOR ok)" ($log -like "*CALCULATOR ok=true*") $log
+        Check "hands-free PTT: hands-free command and PTT command both executed in the same run (CALCULATOR ok x3)" ($calcCount -eq 3) ("count=" + $calcCount + "; log=" + $log)
+        Check "hands-free PTT: two hands-free commands finished around the PTT command" ($silenceFinishCount -eq 2) ("count=" + $silenceFinishCount + "; log=" + $log)
+        Check "hands-free PTT: in-flight hands-free command finished before the chord paused it (no interrupted capture)" ($firstFinish -ge 0 -and $firstFinish -lt $pauseAt) ("firstFinish=" + $firstFinish + "; pause=" + $pauseAt)
+        Check "hands-free PTT: PTT ran after the pause and before hands-free restarted" ($pauseAt -ge 0 -and $pauseAt -lt $dictationAt -and $dictationAt -lt $heardAt -and $heardAt -lt $lastFinish) ("pause=" + $pauseAt + "; dictation=" + $dictationAt + "; heard=" + $heardAt + "; lastFinish=" + $lastFinish)
+        Check "hands-free PTT: wake metadata shows both lead-in ('Hey rev') and fuzzy ('Red') wakes" (($log -like "*WAKE_MATCH: source=partial; fuzzy=no; leadin=yes*") -and ($log -like "*WAKE_MATCH: source=partial; fuzzy=yes; leadin=no*")) $log
+        Check "hands-free PTT: no base-final fallback needed and nothing was discarded" ($log -notlike "*HANDSFREE_BASE_FINAL*" -and $log -notlike "*HANDSFREE_DISCARDED*") $log
+        Check "hands-free PTT: no real microphone/model was opened (scripted seam)" (-not ($log -match "SPEECH_MODEL_LOADED|SPEECH_PTT_MIC_OPEN_FAILED|SPEECH_PTT_TRANSCRIBE_FAILED")) $log
+        Check "hands-free PTT: no Hex CLI/API path, needs-Hex copy or Hex HUD/shortcut logs" (-not ($log -match "Hex CLI|Hex status|HEX_|Check Hex|needs Hex|Hex could not|Hex did not|Hex ended|HUD_|Hex is busy|Hex transcription|Hex returned")) $log
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 15
+        Check "hands-free PTT: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            $pttHistorySeen = Wait-NamesText $ui ("*Heard: what is 6 times 7. 6 " + $times + " 7 = 42.*") 12
+            Check "hands-free PTT: Home history shows the PTT command heard" ($null -ne $pttHistorySeen) ((Get-Names $ui) -join " | ")
+            $hfHistorySeen = Wait-NamesText $ui ("*Heard: what is 9 times 9. 9 " + $times + " 9 = 81.*") 12
+            Check "hands-free PTT: Home history shows the fuzzy-wake hands-free command heard after PTT" ($null -ne $hfHistorySeen) ((Get-Names $ui) -join " | ")
+            $namesText = Get-NamesText $ui
+            Check "hands-free PTT: UI returns to hands-free listening after the PTT command" ($namesText -like "*Assistant listening*" -and $namesText -like "*Microphone on - say*") $namesText
+        }
+        Check "hands-free PTT: no Hex CLI log was written" (-not (Test-Path -LiteralPath (Join-Path $hfptt.Root "cli.jsonl")))
+    }
+    finally { Stop-App $p }
+
     # ------------------------------------------------------------------ 2) local push-to-talk (scripted transcript + auto chord)
     $ptt = New-Case "local-ptt" (Base-Settings @{ StartAssistantOnLaunch=$true }) @{
         HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT = "what is 12 times 8"
