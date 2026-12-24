@@ -66,7 +66,7 @@ internal sealed class LicenseConsentDialog : Form
         };
         var subtitle = new Label
         {
-            Text = $"Hex Voice Assistant Noncommercial License {LicenseText.Version}. You must agree before installing or using the app.",
+            Text = $"Hex Voice Assistant License {LicenseText.Version} · commercial use allowed; competing use prohibited. You must agree before installing or using the app.",
             AutoSize = true,
             Font = new Font("Segoe UI", 9F),
             ForeColor = palette.TextSecondary,
