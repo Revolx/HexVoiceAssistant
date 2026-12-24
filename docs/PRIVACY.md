@@ -6,6 +6,8 @@ Current version: **0.46.0**.
 
 ## How speech is handled at a glance
 
+> The table describes the default **Bundled local** engine. If **Settings → LISTENING → Speech engine** is set to **Hex (installed)**, Hex handles capture/transcription under its own settings/terms — see [Speech engine choice](#speech-engine-choice-0460).
+
 | | Push-to-talk (default) | Hands-free (optional, off by default) |
 | --- | --- | --- |
 | Microphone | Used only while you hold Ctrl + Alt. The app records locally while the chord is held. | The app keeps the microphone open while waiting for the wake phrase and during each capture. |
@@ -15,6 +17,10 @@ Current version: **0.46.0**.
 | Activity log | Can record what was heard, unmatched speech, executed actions, and errors. | Records metadata, executed actions, and sanitized errors — not pre-wake, ambient, wake-only, unmatched, or final command transcripts. |
 | Recent commands (Home) | Session-only transcript and result in memory. | Session-only post-wake command text and result in memory — never pre-wake or wake-only speech. |
 | Required consent | Windows microphone permission. No Hex setup, sign-in or account. | Separate in-app consent before hands-free can open the microphone, plus Windows microphone permission. |
+
+## Speech engine choice (0.46.0)
+
+The table above describes the default **Bundled local** engine. **Settings → LISTENING → Speech engine** also offers **Hex (installed)**: the installed Hex app then captures and transcribes audio through its local dictation / local API (using Hex's app, CLI presence and local-api.json). In that mode, **Hex's own settings and privacy terms govern what Hex does with audio and transcripts**, including any cloud processing or account configured in Hex; Hex Voice Assistant does not control that and does not send the audio itself. Hex remains optional and not installed by this app; the default local engine requires no Hex. Hex's own data (history, settings, logs, models) belongs to the Hex app. The app's own activity-log and Recent-commands rules above still apply to what it receives; switching back to Bundled local restores fully on-PC Whisper processing. The choice is saved as SpeechEngine ("local"/"hex") in this app's settings, applies after restarting Hex Voice Assistant, and falls back to local with a warning when Hex is not found. No new network request is made by Hex Voice Assistant itself for either engine.
 
 ## Push-to-talk (the default)
 

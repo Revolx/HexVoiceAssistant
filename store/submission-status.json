@@ -341,5 +341,75 @@
       "status": "built locally, not uploaded; release ignores E2eTestHooks"
     },
     "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
+  },
+  "release046": {
+    "version": "0.46.0",
+    "state": "Implementation merged in root 0.46 worktree; unit 4792 + merged-root harnesses green; MSIX built locally, not uploaded/submitted",
+    "features": [
+      "Scheduled Voice Routines (Pro): Schedule Off/Once(date+time)/Daily(time) in routine editor; trigger phrases optional when scheduled; in-app scheduler only while app open (5s timer, no Task Scheduler/service), Pro-only, catch-up once, LastRunKey persisted, no double-fire; metadata logs ROUTINE_SCHEDULE_FIRED/DONE/FAILED; list shows schedule; Pro page count",
+      "Routine action picker: Add action → Open application (configured Commands apps, inserts launch <app>, verified resolution incl Notepad/Settings/Sleep), Common tasks (56 presets verified against built-in parsers), Custom command; appends up to 15 steps, preserves typed steps, cancels cleanly",
+      "Custom colour themes Pro gate: 7 built-ins free; Custom tile PRO pill + Pro page; colour editor locked on Free; saved Custom falls back to Dark/Light base without losing values and restores on Pro; handlers guarded; THEME_GATE log; ThemeCatalog tier helpers; Program/dialogs tier-aware",
+      "Processes: By CPU / By Memory / By Graphics / Fixed by name; stable alphabetical top 12; per-process GPU usage from PDH GPU Engine then GPU memory, fallback meta; GPU cell; PID removed from rows/search (still internal for End guards/confirmation; hidden pid:<n>), search by name; columns Process/CPU/GPU/Threads/Memory/End task",
+      "Storage SSD/HDD/Unknown via local seek-penalty DeviceIoControl (no admin/WMI; unknown for network/cloud/RAM/CD); label next to drive name + accessible detail + List my drives readout includes SSD/HDD, omits Unknown",
+      "Microphone dropdown real-click fix: ModernDropDownForm WM_MOUSEACTIVATE → MA_NOACTIVATE(3); field updates immediately, saves SpeechMicrophoneDevice, logs MICROPHONE_SET; popup-click harness + unit tests",
+      "Manage profiles & backups... single & (was && literal because ModernButton NoPrefix)",
+      "Terminal ShareX/quick-action status: ShareX is open — choose a region to capture. / Opened ShareX; Opened Windows Settings. / Opened Task Manager.; prompt Cancel Screenshot cancelled.; no stale Opening ShareX...; history updated",
+      "Optional Hex speech engine: AppSettings.SpeechEngine local(default)|hex; Settings → LISTENING → Speech engine card (Bundled local (default) / Hex (installed)); uses installed Hex local dictation/local API if selected; applies after app restart; falls back local with warning if Hex not found; env/test overrides win; Hex optional; Hex mode governed by Hex own settings/privacy"
+    ],
+    "tests": {
+      "unit": 4792,
+      "new_tests": 112,
+      "pre_hex_merged": {
+        "whats_new_run": 12,
+        "pro_run": 45,
+        "routines_run": 53,
+        "custom_theme_gate_run": 32,
+        "settings_ux_run": 115,
+        "screenshot_prompt_run": 52,
+        "system_info_run": 22,
+        "system_page_run": 230
+      },
+      "post_hex_pending": [],
+      "branch": {
+        "custom_theme_run": 72,
+        "pro_redeem_no_key": 36,
+        "system_process_dry_run": 7,
+        "quiet_polish_run": 36,
+        "settings_ux_hexbranch": 126,
+        "e2e_run": 28
+      },
+      "mergedRoot": {
+        "whats_new_run": 12,
+        "pro_run": 45,
+        "routines_run": 53,
+        "custom_theme_gate_run": 32,
+        "settings_ux_run": 140,
+        "screenshot_prompt_run": 52,
+        "system_info_run": 22,
+        "system_page_run": 230,
+        "local_speech_run": 114,
+        "e2e_run": 28,
+        "pro_redeem_run_with_key": 53,
+        "pro_gates_run": 45,
+        "pro_limits_run": 124
+      }
+    },
+    "securityNotes": [
+      "Routines: in-app timer only, Pro-gated, single-flight, marks occurrence before execution, corrupt file does not fire, no cross-process lock (single instance), missed occurrence catches up once; confirmations still prompt; metadata logs only. Action picker only configured apps/curated presets/custom text via normal pipeline — no arbitrary exe browsing or new OS capability.",
+      "Custom theme gating is a product limit not DRM; handlers guarded; saved custom preserved & falls back.",
+      "Processes GPU sort reads local PDH GPU Engine/GPU Process Memory; SSD/HDD uses read-only seek-penalty IOCTL no admin/WMI; PID hidden in UI but still used for End task safety; no new network.",
+      "Mic popup: WM_MOUSEACTIVATE→MA_NOACTIVATE; real click commit; quiet harness previously bypassed activation.",
+      "Hex speech engine is explicit opt-in; only selected when Hex installed (or env override); applies after restart; falls back local with warning; Hex handles capture/transcription under its own settings/privacy; default local; no new network from app itself."
+    ],
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.46.0-x64.msix",
+      "bytes": 156051044,
+      "sha256": "a7b8078de2f82a3745e35aaeef2c2bcd4036e096915a7cc04a65f9be702968c2",
+      "version": "0.46.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "status": "built locally, not uploaded; release ignores E2eTestHooks"
+    },
+    "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
   }
 }
