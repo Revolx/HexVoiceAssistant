@@ -6,7 +6,7 @@
 
 A Windows voice-command app with a live System dashboard, hardware specs and driver checks. Hold **Ctrl + Alt** and speak, or use opt-in **Hands-free** with a wake phrase — then control apps, windows, media, volume, power, brightness, screenshots, web search, a calculator and Windows tools. Speech is recognised entirely on this PC by the app's own bundled local engine — no Hex app, sign-in, local API or cloud service. Ships as one self-contained WinForms EXE; no separate .NET runtime, installer package or admin rights.
 
-**Current version:** **0.40.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.41.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![System page in Detailed view: live KPI tiles, CPU graph, per-core heat grid, memory/GPU/disk cards and processes](docs/images/system-page.png)
 
@@ -36,12 +36,12 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 
 ## Quick start
 
-1. Download **HexVoiceAssistant-0.40.0.exe** (or **HexVoiceAssistant.exe**) from [Releases](https://github.com/Revolx/HexVoiceAssistant/releases); verify SHA-256 against `SHA256SUMS.txt`.
+1. Download **HexVoiceAssistant-0.41.0.exe** (or **HexVoiceAssistant.exe**) from [Releases](https://github.com/Revolx/HexVoiceAssistant/releases); verify SHA-256 against `SHA256SUMS.txt`.
 2. Run it and accept the licence. Keep the default `%LOCALAPPDATA%\Programs\HexVoiceAssistant` folder or choose another; it installs per-user with Desktop, Start Menu and Installed apps entries.
 3. Open **Home → Start assistant**. Hold **Ctrl + Alt** and speak, or enable **Hands-free** on its page (with consent) and say your wake phrase at the start of an utterance. The first time speech is used, the app extracts its bundled model files locally and loads the engine (expect a short delay once).
 4. Keep it current from **Updates → Check for updates**, or enable **Check for updates when this app opens**. **Restart to update** applies a staged update; exiting also installs it.
 
-> **SmartScreen:** v0.40.0 is unsigned, so a manual download may show **Windows protected your PC / Unknown publisher**. Verify the SHA-256, then **More info → Run anyway**. In-app updates avoid the browser prompt. See [Code signing](docs/CODE_SIGNING.md).
+> **SmartScreen:** v0.41.0 is unsigned, so a manual download may show **Windows protected your PC / Unknown publisher**. Verify the SHA-256, then **More info → Run anyway**. In-app updates avoid the browser prompt. See [Code signing](docs/CODE_SIGNING.md).
 
 ## Docs
 
