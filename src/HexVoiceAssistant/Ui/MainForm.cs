@@ -2360,6 +2360,8 @@ internal sealed partial class MainForm : Form
         page.Controls.Add(BuildScreenshotSettingsCard());
         page.Controls.Add(AddSettingsSection(page, "application", "APPLICATION"));
         page.Controls.Add(behavior);
+        // 0.45: Pro activity-history choice (20 recent commands or Unlimited), inside APPLICATION.
+        page.Controls.Add(BuildProHistorySettingsCard());
 
         // 0.44 App actions (beta), formerly "Smart local actions": default-off, on-device intent parser, allowlisted settings only.
         page.Controls.Add(MakeSettingsSectionLabel("APP ACTIONS"));

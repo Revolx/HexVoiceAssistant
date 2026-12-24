@@ -1,11 +1,11 @@
 using System.Drawing;
+using System.Globalization;
 using System.Windows.Forms;
 
 namespace HexVoiceAssistant;
 
 internal sealed partial class MainForm
 {
-    private const int MaxHistoryEntries = 20;
     private readonly List<VoiceCommandHistoryEntry> _commandHistory = new();
     private TableLayoutPanel? _historyRows;
     private Label? _historyEmpty;
@@ -13,6 +13,12 @@ internal sealed partial class MainForm
     // 0.40 free preview: the in-card note plus a See Pro link, shown only when free and older entries are hidden.
     private TableLayoutPanel? _historyUpsell;
     private Label? _historyUpsellLabel;
+    // 0.45 Settings -> APPLICATION: Pro activity-history choice (20 recent commands or Unlimited). The card is shown
+    // for free users too but the combo stays disabled there; free history remains the 2-entry preview + upsell.
+    private ModernComboBox? _proHistoryCombo;
+    private Label? _proHistoryHelper;
+    private bool _proHistoryUiBuilt;
+    private bool _proHistoryUiSyncing;
 
     private void BuildHistoryCard(ModernScrollPage page)
     {
@@ -76,9 +82,17 @@ internal sealed partial class MainForm
     private void AddHistoryEntry(VoiceCommandHistoryEntry entry)
     {
         _commandHistory.Insert(0, entry);
-        if (_commandHistory.Count > MaxHistoryEntries)
-            _commandHistory.RemoveRange(MaxHistoryEntries, _commandHistory.Count - MaxHistoryEntries);
+        // 0.45: 20 kept on free and in the default Pro mode; Unlimited (Pro) keeps every command for this session
+        // up to the safety cap. History stays in memory only and clears when the app exits.
+        TrimHistoryToRetention();
         RefreshHistoryUi();
+    }
+
+    private void TrimHistoryToRetention()
+    {
+        var limit = FreeTierPolicy.HistoryRetentionLimit(ProEntitlement.IsPro, _settings.ProHistoryMode);
+        if (_commandHistory.Count > limit)
+            _commandHistory.RemoveRange(limit, _commandHistory.Count - limit);
     }
 
     private void ClearHistory()
@@ -90,6 +104,7 @@ internal sealed partial class MainForm
     private void RefreshHistoryUi()
     {
         if (_historyRows is null || _historyEmpty is null || _clearHistoryButton is null || IsDisposed) return;
+        RefreshProHistorySettingsUi();
         _historyRows.SuspendLayout();
         try
         {
@@ -101,13 +116,16 @@ internal sealed partial class MainForm
 
             _historyEmpty.Visible = _commandHistory.Count == 0;
             _clearHistoryButton.Enabled = _commandHistory.Count > 0;
-            // 0.40: free shows the 2 most recent commands and offers Pro; Pro shows up to 5. The full 20-entry
-            // in-memory list is kept either way, so unlocking Pro never loses entries.
+            // 0.40 free preview: 2 most recent + upsell. 0.45: Pro shows the 20 most recent by default, or every
+            // retained entry when ProHistoryMode is Unlimited. The in-memory list is kept for the whole session, so
+            // switching 20 -> Unlimited or unlocking Pro never loses entries (Unlimited -> 20 trims the visible tail
+            // in OnProHistoryModeChanged).
             var isPro = ProEntitlement.IsPro;
+            var proHistoryMode = _settings.ProHistoryMode;
             var showUpsell = FreeTierPolicy.ShouldShowHistoryUpsell(_commandHistory.Count, isPro);
             if (_historyUpsell is not null) _historyUpsell.Visible = showUpsell;
             if (_historyUpsellLabel is not null) _historyUpsellLabel.Text = showUpsell ? FreeTierPolicy.HistoryPreviewNote(_commandHistory.Count) : string.Empty;
-            var shown = _commandHistory.Take(FreeTierPolicy.VisibleHistoryCount(_commandHistory.Count, isPro)).ToList();
+            var shown = _commandHistory.Take(FreeTierPolicy.VisibleHistoryCount(_commandHistory.Count, isPro, proHistoryMode)).ToList();
             for (var i = 0; i < shown.Count; i++)
             {
                 if (i > 0) AddHistoryDivider();
@@ -193,15 +211,99 @@ internal sealed partial class MainForm
     }
 
     /// <summary>
+    /// 0.45 Settings -> APPLICATION: the Pro activity-history choice. "20 recent commands" is the default; "Unlimited"
+    /// keeps every command for this session (in memory, safety-capped) until the app exits. Free users see the control
+    /// disabled and keep the 2-entry preview with its upsell.
+    /// </summary>
+    private Control BuildProHistorySettingsCard()
+    {
+        var card = new CardPanel { Height = 226, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16), AccessibleName = "Activity history" };
+        var layout = NewCardLayout(card);
+        AddCardTitle(layout, "Activity history", "Choose how many recent voice commands Pro shows on Home. History is kept in memory only and clears when the app exits.");
+
+        _proHistoryCombo = new ModernComboBox { Name = "ProHistoryCombo", AccessibleName = "Pro history limit" };
+        _proHistoryCombo.Items.AddRange(new object[] { FreeTierPolicy.ProHistoryRecentOption, FreeTierPolicy.ProHistoryUnlimitedOption });
+        _proHistoryCombo.SelectedIndexChanged += OnProHistoryModeChanged;
+        AddAutoRow(layout, MakeSoundComboRow("Pro history limit", "20 recent commands (default) shows the 20 most recent. Unlimited keeps every command until the app exits (up to 5,000; in memory only). Free always shows the 2 most recent with an upsell.", _proHistoryCombo));
+
+        _proHistoryHelper = MakeLabel(string.Empty, 8.5F, FontStyle.Regular, "muted");
+        _proHistoryHelper.AutoSize = false;
+        _proHistoryHelper.Dock = DockStyle.Fill;
+        _proHistoryHelper.Height = 42;
+        _proHistoryHelper.Margin = new Padding(0, 0, 0, 0);
+        _proHistoryHelper.UseMnemonic = false;
+        AddAutoRow(layout, _proHistoryHelper);
+
+        _proHistoryUiBuilt = true;
+        RefreshProHistorySettingsUi();
+        return card;
+    }
+
+    /// <summary>Syncs the Settings combo/helper with the saved ProHistoryMode and the current entitlement.</summary>
+    private void RefreshProHistorySettingsUi()
+    {
+        if (!_proHistoryUiBuilt || IsDisposed || _proHistoryCombo is null || _proHistoryHelper is null) return;
+        var previous = _proHistoryUiSyncing;
+        _proHistoryUiSyncing = true;
+        try
+        {
+            var isPro = ProEntitlement.IsPro;
+            var mode = FreeTierPolicy.NormalizeProHistoryMode(_settings.ProHistoryMode);
+            var label = FreeTierPolicy.ProHistoryModeOption(mode);
+            var index = _proHistoryCombo.IndexOfLabel(label);
+            if (index >= 0 && _proHistoryCombo.SelectedIndex != index) _proHistoryCombo.SelectedIndex = index;
+            _proHistoryCombo.Enabled = isPro && !_maintenanceBusy && !_shutdownStarted;
+            _proHistoryCombo.AccessibleDescription = isPro
+                ? "Choose how many recent voice commands Pro shows on Home. Current: " + label + "."
+                : "Pro setting. Free shows the 2 most recent commands; unlock Pro to choose 20 recent commands or Unlimited.";
+            _proHistoryHelper.Text = !isPro
+                ? "Pro setting: unlock Pro to choose 20 recent commands or Unlimited. Free always shows the 2 most recent commands with an upsell."
+                : mode == FreeTierPolicy.ProHistoryUnlimitedMode
+                    ? "Unlimited keeps every command from this session (up to " + FreeTierPolicy.ProHistoryUnlimitedSafetyCap.ToString("N0", CultureInfo.InvariantCulture) + "), in memory only; it clears when the app exits."
+                    : "Showing the 20 most recent commands. Choose Unlimited to keep every command until the app exits (in memory only).";
+        }
+        finally
+        {
+            _proHistoryUiSyncing = previous;
+        }
+    }
+
+    /// <summary>Persists a Pro history choice immediately, applies its retention and refreshes the Home history.</summary>
+    private void OnProHistoryModeChanged(object? sender, EventArgs e)
+    {
+        if (_proHistoryUiSyncing || !_proHistoryUiBuilt || _proHistoryCombo is null) return;
+        if (!ProEntitlement.IsPro)
+        {
+            RefreshProHistorySettingsUi();
+            return;
+        }
+        var mode = string.Equals(_proHistoryCombo.SelectedItem as string, FreeTierPolicy.ProHistoryUnlimitedOption, StringComparison.Ordinal)
+            ? FreeTierPolicy.ProHistoryUnlimitedMode
+            : FreeTierPolicy.ProHistoryRecentMode;
+        if (string.Equals(mode, FreeTierPolicy.NormalizeProHistoryMode(_settings.ProHistoryMode), StringComparison.Ordinal))
+        {
+            RefreshProHistorySettingsUi();
+            return;
+        }
+        _settings.ProHistoryMode = mode;
+        SaveSettings();
+        // Unlimited -> 20 trims the retained list to the newest 20 (the Home rows refresh below). 20 -> Unlimited keeps
+        // the current entries and records future ones up to the safety cap.
+        TrimHistoryToRetention();
+        AppLog.Info("PRO_HISTORY_SETTING: mode=" + mode + " retained=" + _commandHistory.Count);
+        RefreshHistoryUi();
+    }
+
+    /// <summary>
     /// Test-only seam: HEXVOICE_E2E_HISTORY_SEED=N preloads N synthetic entries into the in-memory list (newest
-    /// first) so a UI harness can exercise the free 2-entry preview and the Pro 5-entry view without driving voice
-    /// commands. The history stays in memory only; nothing is written to disk.
+    /// first) so a UI harness can exercise the free 2-entry preview, the Pro 20-recent default and the Pro Unlimited
+    /// view without driving voice commands. The history stays in memory only; nothing is written to disk.
     /// </summary>
     private void SeedHistoryForTest()
     {
         var raw = Environment.GetEnvironmentVariable("HEXVOICE_E2E_HISTORY_SEED");
         if (string.IsNullOrWhiteSpace(raw) || !int.TryParse(raw, out var count)) return;
-        count = Math.Clamp(count, 0, MaxHistoryEntries);
+        count = Math.Clamp(count, 0, FreeTierPolicy.ProHistoryUnlimitedSafetyCap);
         if (count == 0) return;
         var now = DateTimeOffset.Now;
         for (var i = count; i >= 1; i--)

@@ -63,7 +63,7 @@ internal sealed partial class MainForm
         limitApplications.MaximumSize = new Size(620, 0);
         limitApplications.Margin = new Padding(0, 2, 0, 2);
         AddAutoRow(moreLayout, limitApplications);
-        var limitHistory = MakeLabel("Activity history: the 2 most recent commands on Free \u2014 up to 5 on Pro.", 9.25F, FontStyle.Regular);
+        var limitHistory = MakeLabel("Activity history: the 2 most recent commands on Free \u2014 20 recent on Pro, or Unlimited in Settings.", 9.25F, FontStyle.Regular);
         limitHistory.AutoSize = true;
         limitHistory.MaximumSize = new Size(620, 0);
         limitHistory.Margin = new Padding(0, 2, 0, 2);
