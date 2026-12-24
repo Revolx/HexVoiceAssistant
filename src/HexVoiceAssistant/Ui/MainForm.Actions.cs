@@ -630,7 +630,7 @@ internal sealed partial class MainForm
         if (!InstallationService.IsRunningInstalled()) return;
 
         var installDirectory = Path.GetDirectoryName(AppPaths.CurrentExecutablePath) ?? AppPaths.InstallDirectory;
-        using var dialog = new UninstallDialog(_palette, installDirectory, AppPaths.DataRoot);
+        using var dialog = new UninstallDialog(_palette, installDirectory);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         var removeData = dialog.RemoveEverything;
 

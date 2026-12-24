@@ -23,7 +23,9 @@ pwsh -File tests/ui/run.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/ui/run.ps1
 ```
 
-The first run publishes `src/HexVoiceAssistant` and the fixtures into `tests/ui/.work`; later runs are incremental. By default it runs the **core** suite in quiet mode and exits non-zero if any harness fails. A summary lists each harness, its check counts and timing.
+The first run publishes `src/HexVoiceAssistant` and the fixtures into `tests/ui/.work`; later runs are incremental.
+
+> **0.44 build flag:** `run.ps1` publishes the harness app with `-p:E2eTestHooks=true`. That compile-time switch compiles in the `HEXVOICE_E2E_PRO` test override (and other harness-only seams) these tests rely on. Release, Store and CI publishes do not pass it: their builds ignore `HEXVOICE_E2E_PRO`, so setting the variable cannot unlock Pro in a shipped app. Run the harnesses through `run.ps1` (or pass the flag yourself) rather than reusing a release publish. By default it runs the **core** suite in quiet mode and exits non-zero if any harness fails. A summary lists each harness, its check counts and timing.
 
 ```powershell
 pwsh -File tests/ui/run.ps1 -Suite full          # core + extended (state / e2e / watchdog)

@@ -57,19 +57,74 @@ public class FreeTierPolicyTests
     }
 
     [Fact]
-    public void GrandfatheredProfile_WithMoreThanTwenty_KeepsEntries_ButCannotAdd()
+    public void EffectiveApplicationCount_Free_CapsAtTwenty_ProSeesEveryEntry()
     {
-        // Reading a pre-existing 25- (or 55-) application file is never blocked or trimmed by the policy; only Add is.
+        Assert.Equal(0, FreeTierPolicy.EffectiveApplicationCount(0, isPro: false));
+        Assert.Equal(19, FreeTierPolicy.EffectiveApplicationCount(19, isPro: false));
+        Assert.Equal(20, FreeTierPolicy.EffectiveApplicationCount(20, isPro: false));
+        Assert.Equal(20, FreeTierPolicy.EffectiveApplicationCount(21, isPro: false));
+        Assert.Equal(20, FreeTierPolicy.EffectiveApplicationCount(25, isPro: false));
+        Assert.Equal(20, FreeTierPolicy.EffectiveApplicationCount(55, isPro: false));
+        Assert.Equal(0, FreeTierPolicy.EffectiveApplicationCount(-7, isPro: false));
+        Assert.Equal(25, FreeTierPolicy.EffectiveApplicationCount(25, isPro: true));
+        Assert.Equal(55, FreeTierPolicy.EffectiveApplicationCount(55, isPro: true));
+        Assert.Equal(5, FreeTierPolicy.LockedApplicationCount(25, isPro: false));
+        Assert.Equal(35, FreeTierPolicy.LockedApplicationCount(55, isPro: false));
+        Assert.Equal(0, FreeTierPolicy.LockedApplicationCount(20, isPro: false));
+        Assert.Equal(0, FreeTierPolicy.LockedApplicationCount(55, isPro: true));
+        Assert.Equal(0, FreeTierPolicy.LockedApplicationCount(0, isPro: false));
+    }
+
+    [Fact]
+    public void EffectiveApplications_Free_TakesTheFirstTwentyInFileOrder_ProTakesAll()
+    {
+        var configured = Enumerable.Range(1, 25)
+            .Select(i => "App " + i.ToString("D2", System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+
+        var free = FreeTierPolicy.EffectiveApplications(configured, isPro: false);
+
+        Assert.Equal(20, free.Count);
+        Assert.Equal("App 01", free[0]);
+        Assert.Equal("App 20", free[19]);
+        Assert.DoesNotContain("App 21", free);
+        Assert.DoesNotContain("App 25", free);
+
+        var pro = FreeTierPolicy.EffectiveApplications(configured, isPro: true);
+        Assert.Equal(25, pro.Count);
+        Assert.Equal("App 25", pro[24]);
+        Assert.Equal(configured, pro);
+    }
+
+    [Fact]
+    public void EffectiveApplications_AtOrBelowTheCap_ReturnsEveryEntry()
+    {
+        var twenty = Enumerable.Range(1, 20).ToArray();
+        var free = FreeTierPolicy.EffectiveApplications(twenty, isPro: false);
+        Assert.Equal(20, free.Count);
+        Assert.Equal(twenty, free);
+        Assert.Empty(FreeTierPolicy.EffectiveApplications(Array.Empty<int>(), isPro: false));
+    }
+
+    [Fact]
+    public void OverLimitProfile_Free_SeesOnlyTwenty_UsesTwenty_AndCannotAdd()
+    {
+        // 0.44: no grandfathering. A pre-existing or hand-edited 25- (or 55-) application file keeps all its entries
+        // on disk, but free counts and uses only the first 20, so the cap is reached and Add stays blocked.
         Assert.True(FreeTierPolicy.IsApplicationLimitReached(25, isPro: false));
-        Assert.False(FreeTierPolicy.CanAddApplication(25, isPro: false));
-        Assert.True(FreeTierPolicy.CanAddApplication(25, isPro: true));
-        var summary = FreeTierPolicy.ApplicationLimitSummary(25, isPro: false);
-        Assert.Contains("25 applications", summary);
-        Assert.Contains("above the 20 limit", summary);
-        Assert.Contains("Pro unlocks unlimited applications", summary);
-        // A profile created under the old 50-app cap is grandfathered the same way.
         Assert.True(FreeTierPolicy.IsApplicationLimitReached(55, isPro: false));
-        Assert.Contains("above the 20 limit", FreeTierPolicy.ApplicationLimitSummary(55, isPro: false));
+        Assert.False(FreeTierPolicy.CanAddApplication(25, isPro: false));
+        Assert.False(FreeTierPolicy.CanAddApplication(55, isPro: false));
+        Assert.True(FreeTierPolicy.CanAddApplication(25, isPro: true));
+        Assert.False(FreeTierPolicy.IsApplicationLimitReached(55, isPro: true));
+
+        var summary25 = FreeTierPolicy.ApplicationLimitSummary(25, isPro: false);
+        Assert.Equal("Free edition: 20 of 20 applications used; 5 saved entries are available with Pro.", summary25);
+        Assert.DoesNotContain("above the 20 limit", summary25);
+        var summary55 = FreeTierPolicy.ApplicationLimitSummary(55, isPro: false);
+        Assert.Equal("Free edition: 20 of 20 applications used; 35 saved entries are available with Pro.", summary55);
+        Assert.DoesNotContain("above the 20 limit", summary55);
+        Assert.Equal("Free edition: 20 of 20 applications used; 1 saved entry is available with Pro.", FreeTierPolicy.ApplicationLimitSummary(21, isPro: false));
     }
 
     [Fact]
@@ -83,7 +138,7 @@ public class FreeTierPolicyTests
     }
 
     [Fact]
-    public void ApplicationLimitDialog_IsClearAtTheCapAndWhenGrandfathered_AndKeepsEditRemoveRestore()
+    public void ApplicationLimitDialog_IsClearAtTheCapAndOverTheCap_AndKeepsEditRemoveRestore()
     {
         var atCap = FreeTierPolicy.ApplicationLimitDialogMessage(20);
         Assert.Contains("up to 20 applications", atCap);
@@ -91,10 +146,16 @@ public class FreeTierPolicyTests
         Assert.Contains("Pro unlocks unlimited applications", atCap);
         Assert.Contains("edit or remove", atCap);
         Assert.Contains("restore the defaults", atCap);
-        // A grandfathered profile is told its actual (higher) count; the dialog never suggests data loss.
-        var grandfathered = FreeTierPolicy.ApplicationLimitDialogMessage(55);
-        Assert.Contains("You have 55", grandfathered);
-        Assert.DoesNotContain("delete", grandfathered, StringComparison.OrdinalIgnoreCase);
+        // An over-limit (hand-edited / saved-with-Pro) profile is told its usable count and that its extra saved
+        // entries unlock with Pro; the dialog never suggests data loss (and never claims the user has 55 usable).
+        var over = FreeTierPolicy.ApplicationLimitDialogMessage(55);
+        Assert.Contains("You have 20.", over);
+        Assert.Contains("35 saved entries are available with Pro.", over);
+        Assert.DoesNotContain("You have 55", over);
+        Assert.DoesNotContain("delete", over, StringComparison.OrdinalIgnoreCase);
+        var oneOver = FreeTierPolicy.ApplicationLimitDialogMessage(21);
+        Assert.Contains("You have 20.", oneOver);
+        Assert.Contains("1 saved entry is available with Pro.", oneOver);
     }
 
     // ----- Activity history: 2 most recent on free, up to 5 on Pro -----

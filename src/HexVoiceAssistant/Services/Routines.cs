@@ -350,7 +350,7 @@ public static class RoutineStore
     /// <summary>
     /// Loads the stored routines in display order. A missing file is an empty list. Corrupt JSON, an unsupported
     /// schemaVersion or invalid routine content throws <see cref="InvalidDataException"/> with a friendly message
-    /// that includes the file path and a suggested next step.
+    /// and a suggested next step. 0.44: messages stay plain and never include local file names or paths.
     /// </summary>
     public static IReadOnlyList<VoiceRoutine> Load()
     {
@@ -360,7 +360,7 @@ public static class RoutineStore
             if (!File.Exists(path)) return Array.Empty<VoiceRoutine>();
 
             var json = File.ReadAllText(path, Utf8NoBom);
-            if (json.Trim().Length == 0) throw Corrupt("the file is empty.");
+            if (json.Trim().Length == 0) throw Corrupt("the saved routines are empty.");
 
             RoutineFile? document;
             try
@@ -369,14 +369,14 @@ public static class RoutineStore
             }
             catch (JsonException)
             {
-                throw Corrupt("the file is not valid routines JSON.");
+                throw Corrupt("the saved routines are not valid routines JSON.");
             }
             catch (NotSupportedException)
             {
-                throw Corrupt("the file is not valid routines JSON.");
+                throw Corrupt("the saved routines are not valid routines JSON.");
             }
 
-            if (document is null) throw Corrupt("the file does not contain a routines document.");
+            if (document is null) throw Corrupt("the saved routines do not contain a routines document.");
             if (document.SchemaVersion != SchemaVersion)
                 throw Corrupt($"unsupported schemaVersion {document.SchemaVersion}; expected {SchemaVersion}.");
 
@@ -458,7 +458,7 @@ public static class RoutineStore
     }
 
     private static InvalidDataException Corrupt(string reason) =>
-        new("Routines could not be loaded from " + FilePath + ": " + reason + " Fix or remove this file, then try again.");
+        new("Routines could not be loaded: " + reason + " Reset the saved routines and try again.");
 
     private static void TryDelete(string path)
     {

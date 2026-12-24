@@ -108,8 +108,8 @@ $catalog = @(
     [pscustomobject]@{ Name = "system_actions_run"; Tier = "extended"; Type = "ps1"; File = "system_actions_run.ps1"; What = "Built-in media/volume/system controls in dry-run: media keys, exact volume, themed confirm/cancel, shutdown/cancel/restart/sleep/sign-out, play Spotify focus, history" },
     [pscustomobject]@{ Name = "screenshot_prompt_run"; Tier = "extended"; Type = "ps1"; File = "screenshot_prompt_run.ps1"; What = "Screenshot prompt (each screen / All monitors / ShareX / Cancel + copy-to-clipboard checkbox), direct ShareX phrases, Settings Screenshots card, provider=ShareX immediate/delayed, Quick action honours Ask/ShareX/prompt (dry-run seam), ShareX-missing download link, Settings section headings and header logo" },
    [pscustomobject]@{ Name = "pro_run"; Tier = "extended"; Type = "ps1"; File = "pro_run.ps1"; What = "Hex Voice Assistant Pro (HEXVOICE_E2E_PRO): free/Pro states, Store IAP gating, Pro page limits + account copy, routines/alerts/profiles dialogs, alerts monitor, profile+backup flows" },
-    [pscustomobject]@{ Name = "pro_limits_run"; Tier = "extended"; Type = "ps1"; File = "pro_limits_run.ps1"; What = "0.40/0.43 free-tier limits: 20-application cap + upsell + grandfathered 55-app profiles + Pro unlimited, 2-entry history preview + upsell + Pro 5, System Detailed 2 free previews then Basic + Pro gate + persisted fallback/restart + Pro unlimited" },
-    [pscustomobject]@{ Name = "pro_gates_run"; Tier = "extended"; Type = "ps1"; File = "pro_gates_run.ps1"; What = "0.43 Pro-gated built-ins: PRO=0 screenshots/window/brightness voice commands get one Pro upsell each + PRO_GATE log, no dialog/executor log/side effect, free calculator still works, Screenshots settings card stays viewable; PRO=1 executes all three via the dry-run seam with no PRO_GATE" },
+    [pscustomobject]@{ Name = "pro_limits_run"; Tier = "extended"; Type = "ps1"; File = "pro_limits_run.ps1"; What = "0.44 free-tier limits: runtime-enforced 20-app cap (free lists/uses only the first 20 even with 55 saved; Pro sees all; Add blocked) + upsell, 2-entry history preview + upsell + Pro 5, System Detailed 2 free previews with a protected counter outside app-settings.json (JSON reset cannot grant more) then Basic + Pro gate + persisted fallback/restart + Pro unlimited" },
+    [pscustomobject]@{ Name = "pro_gates_run"; Tier = "extended"; Type = "ps1"; File = "pro_gates_run.ps1"; What = "0.43 Pro-gated built-ins: PRO=0 screenshots/window/brightness voice commands get one Pro upsell each + PRO_GATE log, no dialog/executor log/side effect, free calculator still works, Screenshots settings card stays viewable; PRO=1 executes all three via the dry-run seam with no PRO_GATE; 0.44 free voice 20-app cap: the first 20 saved apps launch, the 21st hidden app does not" },
  [pscustomobject]@{ Name = "store_mode_run"; Tier = "extended"; Type = "ps1"; File = "store_mode_run.ps1"; What = "0.38 Microsoft Store packaged mode (HEXVOICE_E2E_STORE_MODE=1): skips installer/registration/startup shortcut, first-run consent still appears, Store updates page + Check Store updates (ms-windows-store URI dry-run), no GitHub update path, Store Settings/Hands-free/uninstall copy, ignored --uninstall/--apply-update" },
     [pscustomobject]@{ Name = "timer_run"; Tier = "extended"; Type = "ps1"; File = "timer_run.ps1"; What = "Built-in voice timers via fake-API hands-free: set/status/cancel/reset phrases, countdown, expiry log + Home history, no leftover timer after cancel/fire (sound muted)" },
     [pscustomobject]@{ Name = "utility_run"; Tier = "extended"; Type = "ps1"; File = "utility_run.ps1"; What = "Built-in calculator + web search via fake-API hands-free: arithmetic, percent, parentheses, divide-by-zero, Google/YouTube dry-run searches (provider-only log, no browser), Home history, time readout untouched" },
@@ -221,10 +221,14 @@ if (-not $SkipBuild) {
             if (Test-Path $legacy) { Remove-Item -Recurse -Force $legacy }
         }
         $appProject = Join-Path $repo "src\HexVoiceAssistant\HexVoiceAssistant.csproj"
+        # 0.44: harness-only build switch. Compiles in the HEXVOICE_E2E_PRO / other E2E environment seams so the
+        # harnesses can force free/Pro states. Release, Store and CI publishes must never pass E2eTestHooks=true;
+        # their builds ignore HEXVOICE_E2E_PRO and only accept the Store add-on or a signed, device-bound code.
         Invoke-DotnetPublish "Publish HexVoiceAssistant" @(
             "publish", $appProject, "-c", "Release", "-r", "win-x64", "--self-contained", "true",
             "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
             "-p:IncludeAllContentForSelfExtract=true", "-p:EnableCompressionInSingleFile=true",
+            "-p:E2eTestHooks=true",
             "-o", $appDir, "--nologo", "-v:minimal"
         )
         $fixtureObj = Join-Path $objRoot "fake-hex"

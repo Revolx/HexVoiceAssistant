@@ -320,7 +320,7 @@ public static class CommandProfileStore
     /// </summary>
     public static IReadOnlyList<CommandProfile> ParseProfilesJson(string json, bool validateSnapshots = true)
     {
-        if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException("The command profiles file is empty.");
+        if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException("The saved command profiles are empty.");
         ProfilesFileDto? file;
         try
         {
@@ -330,14 +330,14 @@ public static class CommandProfileStore
         {
             throw new InvalidDataException("Invalid JSON: " + ex.Message, ex);
         }
-        if (file is null) throw new InvalidDataException("The command profiles file is empty.");
+        if (file is null) throw new InvalidDataException("The saved command profiles are empty.");
         if (file.SchemaVersion is null)
-            throw new InvalidDataException($"The command profiles file is missing 'schemaVersion' (expected {SchemaVersion}).");
+            throw new InvalidDataException($"The saved command profiles are missing 'schemaVersion' (expected {SchemaVersion}).");
         if (file.SchemaVersion.Value != SchemaVersion)
             throw new InvalidDataException($"Unsupported command profiles schema version {file.SchemaVersion.Value}; expected {SchemaVersion}.");
-        if (file.Profiles is null) throw new InvalidDataException("The command profiles file is missing the 'profiles' list.");
+        if (file.Profiles is null) throw new InvalidDataException("The saved command profiles are missing the 'profiles' list.");
         if (file.Profiles.Count > MaxProfiles)
-            throw new InvalidDataException($"The command profiles file contains {file.Profiles.Count} profiles; at most {MaxProfiles} are allowed.");
+            throw new InvalidDataException($"The saved command profiles contain {file.Profiles.Count} profiles; at most {MaxProfiles} are allowed.");
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var profiles = new List<CommandProfile>(file.Profiles.Count);
@@ -350,7 +350,7 @@ public static class CommandProfileStore
             if (dto.SavedAtUtc is null || dto.SavedAtUtc.Value == default)
                 throw new InvalidDataException($"Profile '{name}' is missing a valid 'savedAtUtc' timestamp.");
             if (!seen.Add(name))
-                throw new InvalidDataException($"The command profiles file contains more than one profile named '{name}' (names are not case-sensitive).");
+                throw new InvalidDataException($"The saved command profiles contain more than one profile named '{name}' (names are not case-sensitive).");
             if (dto.Applications is null) throw new InvalidDataException($"Profile '{name}' is missing its 'applications' mapping.");
 
             var applications = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -376,7 +376,7 @@ public static class CommandProfileStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            throw new InvalidDataException($"Could not read command profiles from {path}: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not read the saved command profiles: {ex.Message}", ex);
         }
         try
         {
@@ -384,7 +384,7 @@ public static class CommandProfileStore
         }
         catch (InvalidDataException ex)
         {
-            throw new InvalidDataException($"Invalid command profiles file at {path}: {ex.Message}", ex);
+            throw new InvalidDataException($"The saved command profiles could not be loaded: {ex.Message}", ex);
         }
     }
 
@@ -471,7 +471,7 @@ public static class CommandProfileStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             try { if (File.Exists(temp)) File.Delete(temp); } catch { }
-            throw new InvalidDataException($"Could not save command profiles to {path}: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not save command profiles: {ex.Message}", ex);
         }
     }
 

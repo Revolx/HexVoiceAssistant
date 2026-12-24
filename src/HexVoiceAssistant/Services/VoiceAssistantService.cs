@@ -49,6 +49,7 @@ public sealed class VoiceAssistantService : IDisposable
     private LocalSpeechEngine? _localSpeech;
     private LocalPushToTalkSession? _pttSession;
     private AppCatalog? _catalog;
+    private bool _catalogIsPro;
     private ConfigFileChangeTracker? _configTracker;
     private HexShortcutGuard? _shortcutGuard;
     private HotkeyChord _pushToTalkChord = HotkeyChord.Default;
@@ -135,7 +136,8 @@ public sealed class VoiceAssistantService : IDisposable
                 }
 
                 SetState(AssistantState.Starting, "Loading command mappings...");
-                _catalog = ConfigStore.LoadCatalog();
+                _catalogIsPro = ProEntitlement.IsPro;
+                _catalog = ConfigStore.LoadCatalog(_catalogIsPro);
                 _configTracker = new ConfigFileChangeTracker(AppPaths.ConfigPath);
                 token.ThrowIfCancellationRequested();
 
@@ -1798,13 +1800,27 @@ public sealed class VoiceAssistantService : IDisposable
 
     private void ReloadConfigIfChanged()
     {
-        if (_catalog is null || _configTracker is null || !_configTracker.HasChanged()) return;
+        if (_catalog is null || _configTracker is null) return;
+        var isPro = ProEntitlement.IsPro;
+        var fileChanged = _configTracker.HasChanged();
+        // 0.44: the free catalog exposes only the first 20 configured applications. Reload when the entitlement
+        // changes too, so unlocking Pro makes the saved entries usable without needing a file edit or restart
+        // (and losing Pro takes them away again on the next spoken command).
+        if (_catalogIsPro == isPro && !fileChanged) return;
 
         try
         {
-            _catalog = ConfigStore.LoadCatalog();
-            AppLog.Info("CONFIG_RELOADED: " + AppPaths.ConfigPath);
-            Notify("Command mappings reloaded.");
+            _catalog = ConfigStore.LoadCatalog(isPro);
+            _catalogIsPro = isPro;
+            if (fileChanged)
+            {
+                AppLog.Info("CONFIG_RELOADED: " + AppPaths.ConfigPath);
+                Notify("Command mappings reloaded.");
+            }
+            else
+            {
+                AppLog.Info("CONFIG_RELOADED tier=" + (isPro ? "pro" : "free"));
+            }
         }
         catch (Exception ex)
         {

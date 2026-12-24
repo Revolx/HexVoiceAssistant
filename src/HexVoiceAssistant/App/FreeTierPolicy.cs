@@ -6,7 +6,9 @@ namespace HexVoiceAssistant;
 ///   - Activity (Home history): free shows the 2 most recent commands; Pro shows up to 5.
 ///   - System: free gets 2 Detailed view previews in total; Pro is unlimited.
 /// Everything here is pure (no disk, no UI, no entitlement lookup) so the rules can be unit tested;
-/// MainForm applies them, and the only persisted free-tier state is AppSettings.SystemDetailedPreviewUses.
+/// MainForm, the catalog loader and the command editor apply them. 0.44: the 20-application cap is enforced at
+/// runtime by exposing only the first 20 configured entries on free (the rest stay in the file for Pro), and the
+/// Detailed-preview counter is mirrored outside app-settings.json by FreeTierState.
 /// </summary>
 internal static class FreeTierPolicy
 {
@@ -22,32 +24,65 @@ internal static class FreeTierPolicy
 
     // ----- Commands: applications -----
 
-    /// <summary>True when a new application/command may be added. Existing entries are never removed by the limit.</summary>
-    public static bool CanAddApplication(int applicationCount, bool isPro) =>
-        isPro || applicationCount < FreeApplicationLimit;
-
-    /// <summary>True for a free profile at (or, when grandfathered, above) the 20-application cap.</summary>
-    public static bool IsApplicationLimitReached(int applicationCount, bool isPro) =>
-        !isPro && applicationCount >= FreeApplicationLimit;
-
-    /// <summary>Short in-page note showing the current application count against the free limit.</summary>
-    public static string ApplicationLimitSummary(int applicationCount, bool isPro)
+    /// <summary>
+    /// How many configured applications the current tier may actually use. Pro sees every entry; free sees only
+    /// the first <see cref="FreeApplicationLimit"/> entries in file order (0.44: no grandfathering - a hand-edited
+    /// 25-entry file stays on disk, but only its first 20 entries are listed, counted or matched by voice).
+    /// </summary>
+    public static int EffectiveApplicationCount(int configuredCount, bool isPro)
     {
-        var count = Math.Max(0, applicationCount);
+        var count = Math.Max(0, configuredCount);
+        return isPro ? count : Math.Min(count, FreeApplicationLimit);
+    }
+
+    /// <summary>Saved entries that exist in the file but are unavailable on the free tier until Pro is unlocked.</summary>
+    public static int LockedApplicationCount(int configuredCount, bool isPro) =>
+        Math.Max(0, Math.Max(0, configuredCount) - EffectiveApplicationCount(configuredCount, isPro));
+
+    /// <summary>The usable subset of configured applications, in file order: first 20 on free, all on Pro.</summary>
+    public static IReadOnlyList<T> EffectiveApplications<T>(IReadOnlyList<T> configured, bool isPro)
+    {
+        ArgumentNullException.ThrowIfNull(configured);
+        var take = EffectiveApplicationCount(configured.Count, isPro);
+        if (take == configured.Count) return configured;
+        var effective = new List<T>(take);
+        for (var i = 0; i < take; i++) effective.Add(configured[i]);
+        return effective;
+    }
+
+    /// <summary>True when a new application/command may be added: free only below the effective 20-entry cap.</summary>
+    public static bool CanAddApplication(int configuredApplicationCount, bool isPro) =>
+        isPro || EffectiveApplicationCount(configuredApplicationCount, isPro) < FreeApplicationLimit;
+
+    /// <summary>True for a free profile whose effective (usable) application count has reached the 20-application cap.</summary>
+    public static bool IsApplicationLimitReached(int configuredApplicationCount, bool isPro) =>
+        !isPro && EffectiveApplicationCount(configuredApplicationCount, isPro) >= FreeApplicationLimit;
+
+    /// <summary>Short in-page note showing how many of the 20 free applications are used (and any locked saved entries).</summary>
+    public static string ApplicationLimitSummary(int configuredApplicationCount, bool isPro)
+    {
+        var count = Math.Max(0, configuredApplicationCount);
         if (isPro) return "Pro: unlimited applications.";
-        if (count > FreeApplicationLimit)
-            return "Free edition: " + count + " applications - above the " + FreeApplicationLimit + " limit. Pro unlocks unlimited applications.";
-        if (count >= FreeApplicationLimit)
+        var effective = EffectiveApplicationCount(count, isPro);
+        var locked = LockedApplicationCount(count, isPro);
+        if (locked > 0)
+            return "Free edition: " + effective + " of " + FreeApplicationLimit + " applications used; " + locked
+                + (locked == 1 ? " saved entry is" : " saved entries are") + " available with Pro.";
+        if (effective >= FreeApplicationLimit)
             return "Free limit reached: " + FreeApplicationLimit + " of " + FreeApplicationLimit + " applications. Pro unlocks unlimited applications.";
-        return "Free edition: " + count + " of " + FreeApplicationLimit + " applications used. Pro unlocks unlimited applications.";
+        return "Free edition: " + effective + " of " + FreeApplicationLimit + " applications used. Pro unlocks unlimited applications.";
     }
 
     /// <summary>Themed upsell dialog body shown when a free profile tries to add an application at the cap.</summary>
-    public static string ApplicationLimitDialogMessage(int applicationCount)
+    public static string ApplicationLimitDialogMessage(int configuredApplicationCount)
     {
-        var count = Math.Max(0, applicationCount);
-        return "Free edition holds up to " + FreeApplicationLimit + " applications in Commands. You have " + count
-            + ". Pro unlocks unlimited applications. You can still edit or remove your existing commands, or restore the defaults.";
+        var count = Math.Max(0, configuredApplicationCount);
+        var effective = EffectiveApplicationCount(count, isPro: false);
+        var locked = LockedApplicationCount(count, isPro: false);
+        var message = "Free edition holds up to " + FreeApplicationLimit + " applications in Commands. You have " + effective + ".";
+        if (locked > 0)
+            message += " " + locked + (locked == 1 ? " saved entry is" : " saved entries are") + " available with Pro.";
+        return message + " Pro unlocks unlimited applications. You can still edit or remove your existing commands, or restore the defaults.";
     }
 
     // ----- Activity history -----

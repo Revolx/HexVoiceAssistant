@@ -124,9 +124,9 @@ public class RoutineStoreTests
 
         var error = Assert.Throws<InvalidDataException>(() => RoutineStore.Load());
         Assert.Contains("Routines could not be loaded", error.Message);
-        Assert.Contains("routines.json", error.Message);
+        Assert.DoesNotContain("routines.json", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("not valid routines JSON", error.Message);
-        Assert.Contains("Fix or remove this file", error.Message);
+        Assert.Contains("Reset the saved routines and try again", error.Message);
     }
 
     [Theory]
@@ -139,8 +139,8 @@ public class RoutineStoreTests
         File.WriteAllText(data.FilePath, json);
 
         var error = Assert.Throws<InvalidDataException>(() => RoutineStore.Load());
-        Assert.Contains("the file is empty", error.Message);
-        Assert.Contains("routines.json", error.Message);
+        Assert.Contains("the saved routines are empty", error.Message);
+        Assert.DoesNotContain("routines.json", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public class RoutineStoreTests
 
         File.WriteAllText(data.FilePath, "null");
         var nullError = Assert.Throws<InvalidDataException>(() => RoutineStore.Load());
-        Assert.Contains("does not contain a routines document", nullError.Message);
+        Assert.Contains("do not contain a routines document", nullError.Message);
     }
 
     [Theory]
@@ -184,10 +184,10 @@ public class RoutineStoreTests
 
         var error = Assert.Throws<InvalidDataException>(() => RoutineStore.Load());
         Assert.Contains("Routines could not be loaded", error.Message);
-        Assert.Contains("routines.json", error.Message);
+        Assert.DoesNotContain("routines.json", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(routineLabel, error.Message);
         Assert.Contains(reason, error.Message);
-        Assert.Contains("Fix or remove this file", error.Message);
+        Assert.Contains("Reset the saved routines and try again", error.Message);
     }
 
     [Fact]

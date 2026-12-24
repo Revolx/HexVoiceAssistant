@@ -179,7 +179,7 @@ internal static class Program
             {
                 var installSettings = SettingsStore.Load();
                 var installPalette = ThemeCatalog.Resolve(installSettings);
-                using var optionsDialog = new InstallOptionsDialog(installPalette, AppPaths.DefaultInstallDirectory, AppPaths.DataRoot);
+    using var optionsDialog = new InstallOptionsDialog(installPalette, AppPaths.DefaultInstallDirectory);
                 if (optionsDialog.ShowDialog() != DialogResult.OK)
                 {
                     AppLog.Info("INSTALL_CANCELLED: location dialog closed");
@@ -257,7 +257,7 @@ internal static class Program
 
         var settings = SettingsStore.Load();
         var palette = ThemeCatalog.Resolve(settings);
-        using var dialog = new UninstallDialog(palette, installDirectory, AppPaths.DataRoot);
+    using var dialog = new UninstallDialog(palette, installDirectory);
         if (dialog.ShowDialog() != DialogResult.OK) return 0;
 
         var removeData = dialog.RemoveEverything;
