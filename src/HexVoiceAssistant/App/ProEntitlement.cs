@@ -11,8 +11,12 @@ internal readonly record struct ProEntitlementDecision(bool IsPro, string Detail
 /// 0.39-0.43 Pro entitlement. The core app is free; "Hex Voice Assistant Pro" can be unlocked in two ways:
 /// (a) the durable Microsoft Store add-on (Store ID 9MTRVT81M9J5, product ID HexVoiceAssistantPro) in the packaged
 /// Store build, or (b) a signed, device-bound redeem code saved to pro-license.json on this PC (offline; works in
-/// both the direct download build and the Store build). Pro if either is valid. HEXVOICE_E2E_PRO=1 / 0 is a
-/// test-only override used by the UI harness and unit tests and always wins.
+/// both the direct download build and the Store build). Pro if either is valid.
+///
+/// 0.44 hardening: the HEXVOICE_E2E_PRO=1 / 0 environment override is a test-only seam that is compiled in only for
+/// UI-harness builds (-p:E2eTestHooks=true -&gt; HEXVOICE_E2E_TEST_HOOKS). Shipped release and Store builds ignore the
+/// variable completely; only the Store add-on or a valid signed device-bound code can unlock Pro there. Unit tests
+/// use the internal in-process <see cref="TestOverride"/> seam instead of the environment.
 /// </summary>
 internal static class ProEntitlement
 {
@@ -20,6 +24,20 @@ internal static class ProEntitlement
     internal const string AddOnProductId = "HexVoiceAssistantPro";
     internal const string EnvOverride = "HEXVOICE_E2E_PRO";
     internal const string DisplayPrice = "$9.99";
+
+    /// <summary>True only when compiled with the E2eTestHooks MSBuild switch (UI harness builds).</summary>
+    internal static bool TestHooksCompiledIn =>
+#if HEXVOICE_E2E_TEST_HOOKS
+        true;
+#else
+        false;
+#endif
+
+    /// <summary>
+    /// In-process seam for unit tests only (InternalsVisibleTo). Never read from the environment, the data folder or
+    /// any user-editable file, so it is not a bypass in a shipped build. Harness builds use HEXVOICE_E2E_PRO instead.
+    /// </summary>
+    internal static bool? TestOverride { get; set; }
 
     internal const string RedeemDetail = "Pro is unlocked on this PC by a redeemed code.";
     internal const string StoreDetail = "Pro is unlocked on this Microsoft account.";
@@ -69,6 +87,19 @@ internal static class ProEntitlement
         "0" => false,
         _ => null,
     };
+
+    /// <summary>
+    /// The override that applies right now. The environment variable is consulted only in test-hook builds and wins
+    /// over the in-process test seam; release/Store builds can only see the (normally null) in-process seam.
+    /// </summary>
+    private static bool? ResolveConfiguredOverride()
+    {
+#if HEXVOICE_E2E_TEST_HOOKS
+        var fromEnvironment = ResolveOverride(Environment.GetEnvironmentVariable(EnvOverride));
+        if (fromEnvironment.HasValue) return fromEnvironment;
+#endif
+        return TestOverride;
+    }
 
     internal static void ResetForTests()
     {
@@ -135,7 +166,7 @@ internal static class ProEntitlement
 
     private static async Task RefreshCoreAsync(ProLicenseStore? localLicenseStore)
     {
-        var overridden = ResolveOverride(Environment.GetEnvironmentVariable(EnvOverride));
+        var overridden = ResolveConfiguredOverride();
         if (overridden.HasValue)
         {
             TrySet(overridden.Value, overridden.Value ? OverrideDetail : "Pro is locked (test override).");
@@ -209,7 +240,7 @@ internal static class ProEntitlement
     /// <summary>Starts the Microsoft Store purchase dialog for the durable Pro add-on and refreshes entitlement.</summary>
     public static async Task<ProPurchaseOutcome> PurchaseAsync()
     {
-        var overridden = ResolveOverride(Environment.GetEnvironmentVariable(EnvOverride));
+        var overridden = ResolveConfiguredOverride();
         if (overridden.HasValue)
         {
             if (overridden.Value) return ProPurchaseOutcome.AlreadyOwned;

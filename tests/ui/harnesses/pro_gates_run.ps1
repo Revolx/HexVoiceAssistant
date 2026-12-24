@@ -68,7 +68,7 @@ $allTestVars = @(
     "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOW_TRAY_MENU",
     "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_E2E_STORE_MODE", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN",
     "HEXVOICE_E2E_DRIVER_CHECK_FAKE", "HEXVOICE_E2E_SYSTEM_TICKS", "HEXVOICE_E2E_OPEN_URL_DRY_RUN", "HEXVOICE_E2E_ALERTS_DRY_RUN",
-    "HEXVOICE_E2E_SMART_OP_VALUES"
+    "HEXVOICE_E2E_SMART_OP_VALUES", "HEXVOICE_E2E_SMART_OP_CLOSED", "HEXVOICE_E2E_SMART_OP_LAUNCH"
 )
 function Clear-TestEnvironment {
     foreach ($name in $allTestVars) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
@@ -195,8 +195,8 @@ try {
         Check "free: exactly one PRO_GATE per blocked command (two total, no duplicates)" ((Count-Log $f1.Log "PRO_GATE ") -eq 2) ("count=" + (Count-Log $f1.Log "PRO_GATE "))
         Check "free: no screenshot or window action executed (no dry-run/action log at all)" (-not ($log1 -match "SYSTEM_ACTION_DRY_RUN|SCREENSHOT_DRY_RUN|SCREENSHOT_SAVED|SCREENSHOT_CLIPBOARD|WINDOW_MAXIMIZE|WINDOW_RESTORE|WINDOW_SNAP|WINDOW_CENTER|WINDOW_TOPMOST")) ([regex]::Match($log1, "(SYSTEM_ACTION_DRY_RUN|SCREENSHOT_|WINDOW_)[^\r\n]*").Value)
         Check "free: no system action failure or ERROR was logged" ((-not ($log1 -match "SYSTEM_ACTION_FAILED")) -and (-not ($log1 -match "\[ERROR\]"))) ([regex]::Match($log1, "\[ERROR\][^\r\n]*|SYSTEM_ACTION_FAILED[^\r\n]*").Value)
-        Check "free: no smart action was parsed (Smart local actions is off by default)" ((Count-Log $f1.Log "SMART_ACTION_") -eq 0) ([regex]::Match($log1, "SMART_ACTION_[^\r\n]*").Value)
-        Check "free: no Apply smart action? dialog opened" ([ProGatesWin]::FindWindow([int]$p.Id, "Apply smart action? - Hex Voice Assistant") -eq [IntPtr]::Zero)
+        Check "free: no app action was parsed (App actions is off by default)" ((Count-Log $f1.Log "SMART_ACTION_") -eq 0) ([regex]::Match($log1, "SMART_ACTION_[^\r\n]*").Value)
+        Check "free: no Apply app action? dialog opened" ([ProGatesWin]::FindWindow([int]$p.Id, "Apply app action? - Hex Voice Assistant") -eq [IntPtr]::Zero)
         # Home history (free preview shows the 2 most recent): both blocked commands carry the Pro upsell result.
         [void](Go-Page $ui "Home")
         $upsells = Wait-NamesAll $ui @("*Heard: take a screenshot. Pro feature: screenshots by voice*", "*Heard: maximize the window. Pro feature: window control by voice*") 18
@@ -281,6 +281,46 @@ try {
         Check "pro: Home history shows the executed screenshot, window, brightness and calculator results" ($null -ne $proNames) ((Get-Names $ui) -join " | ")
         Check "pro: Home history shows no Pro upsell rows" (($null -ne $proNames) -and ($proNames -notlike "*Pro feature:*") -and ($proNames -notlike "*That's a Pro feature*")) $proNames
         Check "pro: app stayed running through the executed session" (-not $p.HasExited)
+    }
+    finally { Stop-App $p }
+
+    # =====================================================================================================
+    # CASE 4 (0.44) - FREE voice cap: 21 hand-edited saved applications, but only the first 20 are usable.
+    #          "open HexCap 20" launches its mapped marker target; the hidden 21st entry cannot be voice-matched.
+    # =====================================================================================================
+    $f4Root = Join-Path $base "free-app-cap-voice"
+    $f4 = New-Case "free-app-cap-voice" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_PRO = "0"
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = "mic-usb|Studio USB Mic;mic-headset|Headset Mic"
+        HEX_E2E_MARKER = (Join-Path $f4Root "marker.jsonl")
+    }
+    $capApps = [ordered]@{}
+    for ($ci=1; $ci -le 21; $ci++) { $capApps[("HexCap {0:D2}" -f $ci)] = $UiMarkerTarget }
+    [System.IO.File]::WriteAllText((Join-Path $f4.Data "applications.json"), ([ordered]@{ applications=$capApps; aliases=[ordered]@{}; processes=[ordered]@{} } | ConvertTo-Json -Depth 5), $utf8)
+    Write-VoiceScript $f4 @("open HexCap 20", "open HexCap 21")
+    $p = $null
+    try {
+        $p = Start-App
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "free cap: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -eq [IntPtr]::Zero) { throw "main window did not appear" }
+        Check "free cap: local hands-free started (PRO=0)" ((Wait-Log $f4.Log "*HANDSFREE_STARTED*" 30) -ne $null)
+        [void](Wait-LogCount $f4.Log "HANDSFREE_FINISHED: reason=" 2 60)
+        $markerPath = Join-Path $f4Root "marker.jsonl"
+        $d4 = (Get-Date).AddSeconds(6)
+        while ((Get-Date) -lt $d4) { if ((Test-Path -LiteralPath $markerPath) -and (@(Get-Content -LiteralPath $markerPath | Where-Object { $_.Trim().Length -gt 0 }).Count -ge 1)) { break }; Start-Sleep -Milliseconds 150 }
+        Start-Sleep -Milliseconds 800
+        $log4 = Read-Text $f4.Log
+        $markerCount = 0
+        if (Test-Path -LiteralPath $markerPath) { $markerCount = @(Get-Content -LiteralPath $markerPath | Where-Object { $_.Trim().Length -gt 0 }).Count }
+        Check "free cap: the 20th saved app is usable by voice (open HexCap 20 launches its target once)" (($log4 -match "OPEN HexCap 20") -and ($markerCount -eq 1)) ("marker=" + $markerCount + " log=" + [regex]::Match($log4, "OPEN [^\r\n]*").Value)
+        Check "free cap: the hidden 21st saved app is NOT matched or launched by voice (no OPEN HexCap 21, no extra launch)" (($log4 -notmatch "OPEN HexCap 21") -and ($log4 -notmatch "APP_NOT_FOUND HexCap 21") -and ($markerCount -eq 1)) ("marker=" + $markerCount + " log=" + [regex]::Match($log4, "(OPEN|APP_NOT_FOUND)[^\r\n]*").Value)
+        $savedCap = Get-Content -Raw -LiteralPath (Join-Path $f4.Data "applications.json") | ConvertFrom-Json
+        $savedCapCount = @($savedCap.applications.PSObject.Properties).Count
+        Check "free cap: the 21-entry applications.json is still intact after voice use (not truncated by loading)" ($savedCapCount -eq 21) ("saved=" + $savedCapCount)
+        Check "free cap: the app stayed running through the capped session" (-not $p.HasExited)
+        $ui4 = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+        Check "free cap: Home history shows the 20th app was opened" ($null -ne (Wait-NamesText $ui4 "*Heard: open HexCap 20. Opened HexCap 20*" 12)) ((Get-Names $ui4) -join " | ")
     }
     finally { Stop-App $p }
 }

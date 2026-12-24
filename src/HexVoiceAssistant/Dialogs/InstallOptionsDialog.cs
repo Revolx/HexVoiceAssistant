@@ -8,7 +8,6 @@ internal sealed class InstallOptionsDialog : Form
 {
     private readonly ThemePalette _palette;
     private readonly string _defaultDirectory;
-    private readonly string _dataRoot;
     private readonly ModernTextBox _pathBox;
     private readonly Label _errorLabel;
     private readonly ModernButton _browseButton;
@@ -18,11 +17,10 @@ internal sealed class InstallOptionsDialog : Form
 
     public string InstallDirectory { get; private set; } = string.Empty;
 
-    public InstallOptionsDialog(ThemePalette palette, string defaultDirectory, string dataRoot)
+    public InstallOptionsDialog(ThemePalette palette, string defaultDirectory)
     {
         _palette = palette;
         _defaultDirectory = defaultDirectory;
-        _dataRoot = dataRoot;
         Text = "Install " + AppInfo.Name;
         Icon = BrandAssets.LoadAppIcon() ?? SystemIcons.Application;
         Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
@@ -112,7 +110,7 @@ internal sealed class InstallOptionsDialog : Form
         notesLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddNoteRow(notesLayout, palette, "Default folder (recommended): " + _defaultDirectory);
         AddNoteRow(notesLayout, palette, "Custom folders: choose a new or empty folder. Hex Voice Assistant installs into its own folder so uninstall can remove it safely, and existing unrelated files are not allowed in it.");
-        AddNoteRow(notesLayout, palette, "Settings, command mappings, and logs stay in " + _dataRoot + " regardless of where the app files go.");
+        AddNoteRow(notesLayout, palette, "Settings, command mappings, and logs stay on this PC in a separate app-data folder, regardless of where the app files go.");
         AddNoteRow(notesLayout, palette, "No administrator rights are needed. Choose a folder you can write to; installing into a protected folder will fail.");
         notes.Controls.Add(notesLayout);
         AddRow(root, notes);

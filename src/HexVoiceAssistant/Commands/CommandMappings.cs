@@ -25,6 +25,14 @@ public static class CommandMappings
     /// <summary>Lists the current mappings in file order. Throws InvalidDataException when the file is invalid.</summary>
     public static IReadOnlyList<CommandMapping> List() => FromConfig(LoadValidatedConfig());
 
+    /// <summary>
+    /// Lists the mappings the tier may use, in file order: the first 20 configured applications on free, every saved
+    /// entry on Pro. 0.44: this is what the Commands page lists and counts; the remaining saved entries stay in the
+    /// file untouched and become visible when Pro is unlocked. Throws InvalidDataException when the file is invalid.
+    /// </summary>
+    public static IReadOnlyList<CommandMapping> ListForTier(bool isPro) =>
+        FreeTierPolicy.EffectiveApplications(List(), isPro);
+
     /// <summary>Builds a normalized, field-validated draft from raw editor text.</summary>
     public static CommandMapping CreateDraft(string? phrase, string? aliasesText, string? target, string? processesText) =>
         NormalizeDraft(phrase, SplitList(aliasesText), target, SplitList(processesText));
@@ -92,6 +100,10 @@ public static class CommandMappings
     public static CommandMapping Add(CommandMapping draft)
     {
         var mappings = List().ToList();
+        // 0.44 defense in depth: the free 20-application cap is enforced here too, not only by the Add command
+        // button. A hand-edited file with more than 20 entries cannot grow further until Pro is unlocked.
+        if (!FreeTierPolicy.CanAddApplication(mappings.Count, ProEntitlement.IsPro))
+            throw new InvalidDataException(FreeTierPolicy.ApplicationLimitDialogMessage(mappings.Count));
         var normalized = NormalizeDraft(draft.Name, draft.Aliases, draft.Target, draft.ProcessNames);
         EnsureNoConflicts(normalized, mappings, ignoreIndex: null);
         mappings.Add(normalized);

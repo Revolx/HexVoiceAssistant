@@ -2206,7 +2206,10 @@ internal sealed partial class MainForm : Form
     private void BuildSettingsPage()
     {
         var page = CreatePage("Settings");
-        page.Controls.Add(MakeSettingsSectionLabel("SHORTCUTS"));
+        // 0.44: a jump bar before the first section keeps this longer Settings page easy to navigate. Each pill
+        // animates the page to the section eyebrow recorded by AddSettingsSection (see MainForm.Sounds.cs).
+        page.Controls.Add(BuildSettingsJumpCard());
+        page.Controls.Add(AddSettingsSection(page, "shortcuts", "SHORTCUTS"));
 
         var behavior = new CardPanel { Height = 316, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var behaviorLayout = NewCardLayout(behavior);
@@ -2349,18 +2352,24 @@ internal sealed partial class MainForm : Form
 
         // ----- listening & overlays (moved from Hands-free in 0.32): microphone incl. hear-yourself, silence grace,
         // floating bubble. They live here regardless of whether hands-free mode is on. -----
-        page.Controls.Add(MakeSettingsSectionLabel("LISTENING"));
+        page.Controls.Add(AddSettingsSection(page, "listening", "LISTENING"));
         page.Controls.Add(BuildMicrophoneCard());
         page.Controls.Add(BuildSilenceGraceCard());
         page.Controls.Add(BuildFloatingBubbleCard());
-        page.Controls.Add(MakeSettingsSectionLabel("SCREENSHOTS"));
+        page.Controls.Add(AddSettingsSection(page, "screenshots", "SCREENSHOTS"));
         page.Controls.Add(BuildScreenshotSettingsCard());
-        page.Controls.Add(MakeSettingsSectionLabel("APPLICATION"));
+        page.Controls.Add(AddSettingsSection(page, "application", "APPLICATION"));
         page.Controls.Add(behavior);
 
-        // 0.42 Smart local actions (beta): default-off, on-device intent parser, allowlisted settings only.
-        page.Controls.Add(MakeSettingsSectionLabel("SMART ACTIONS"));
+        // 0.44 App actions (beta), formerly "Smart local actions": default-off, on-device intent parser, allowlisted settings only.
+        page.Controls.Add(MakeSettingsSectionLabel("APP ACTIONS"));
         page.Controls.Add(BuildSmartActionsCard());
+
+        // 0.44: Sounds & notifications follows App actions; the App actions eyebrow itself is found at runtime
+        // by RegisterLateSettingsAnchors (its label text is owned by the Smart actions work).
+        page.Controls.Add(AddSettingsSection(page, "sounds", "SOUNDS & NOTIFICATIONS"));
+        page.Controls.Add(BuildSoundsSettingsCard());
+        page.Controls.Add(AddSettingsSection(page, "advanced", "ADVANCED"));
 
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var advancedLayout = NewCardLayout(advanced);
@@ -2378,6 +2387,14 @@ internal sealed partial class MainForm : Form
         if (!StoreMode.IsPackaged) advancedButtons.Add(_uninstallButton);
         AddAutoRow(advancedLayout, MakeButtonRow(advancedButtons.ToArray()));
         page.Controls.Add(advanced);
+
+        // 0.44: a quiet Back to top link after the last section returns to the jump bar without a long scroll.
+        var backRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 2, 0, 10), Padding = new Padding(0) };
+        var backButton = new ModernButton { Text = "Back to top", Kind = ButtonKind.Link, Size = new Size(112, 32), Margin = new Padding(0), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), AccessibleName = "Back to top" };
+        backButton.Click += (_, _) => JumpToSettingsSection("top");
+        backRow.Controls.Add(backButton);
+        page.Controls.Add(backRow);
+        RegisterLateSettingsAnchors(page);
     }
 
     private string PushToTalkDisplay => _pttChord.Display;
@@ -2617,6 +2634,7 @@ internal sealed partial class MainForm : Form
                         _ = EnsureMicrophoneLoadedAsync();
                         _ = RefreshHexDictationAsync();
                         RefreshScreenshotSettingsUi(); // 0.35: re-detect ShareX each time Settings opens
+                        RefreshSoundsUi(); // 0.44: reset the Sounds card from saved state each time Settings opens
                         break;
                 }
 
@@ -2828,6 +2846,7 @@ case "Updates":
         if (_whatsNewPanel is not null && _whatsNewEntries.Count > 0 && _whatsNewExpanded) RebuildWhatsNewPanel();
         RelayoutUpdateCard();
         RefreshHandsFreeUi();
+        RefreshSoundsUi();
         if (IsHandleCreated) WindowChrome.Apply(Handle, _palette);
     }
 

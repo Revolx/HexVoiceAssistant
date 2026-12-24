@@ -127,14 +127,14 @@ public class SmartActionRunnerTests
 
         Assert.Equal(1, stub.ConfirmCalls);
         var confirmation = stub.Confirmation!;
-        Assert.Equal("Apply smart action?", confirmation.Title);
+        Assert.Equal("Apply app action?", confirmation.Title);
         Assert.Equal("Apply change", confirmation.ConfirmLabel);
         Assert.Equal("Cancel", confirmation.CancelLabel);
         Assert.False(confirmation.Danger);
         Assert.Contains("App: OP Auto Clicker", confirmation.Message);
         Assert.Contains("Setting: Click interval (milliseconds)", confirmation.Message);
         Assert.Contains("Current: 200 ms → New: 300 ms", confirmation.Message);
-        Assert.Contains("This changes a setting in another app. Nothing is clicked or started.", confirmation.Message);
+        Assert.Contains("This changes a setting in another app. Nothing is clicked, and clicking is never started.", confirmation.Message);
         Assert.DoesNotContain("Instruction said", confirmation.Message);
 
         Assert.Equal(1, stub.ApplyCalls);
@@ -261,11 +261,11 @@ public class SmartActionRunnerTests
     {
         var stub = new Stub().With("check_for_updates_on_launch", "false");
         stub.ApplyBehavior = (_, _) => SmartSettingApplyResult.Failure(
-            "Check for updates on launch is unavailable in this build, so smart actions can't change it.");
+            "Check for updates on launch is unavailable in this build, so app actions can't change it.");
         var outcome = await stub.Run("in Hex Voice Assistant turn on check for updates on launch");
         Assert.False(outcome.Success);
         Assert.Equal("apply-failed", outcome.FailureReason);
-        Assert.Equal("Check for updates on launch is unavailable in this build, so smart actions can't change it.", outcome.Message);
+        Assert.Equal("Check for updates on launch is unavailable in this build, so app actions can't change it.", outcome.Message);
         Assert.Equal(1, stub.ConfirmCalls); // confirm was shown; failure came from apply
         Assert.Contains("SMART_ACTION_FAILED app=hex_voice_assistant setting=check_for_updates_on_launch reason=apply-failed", stub.Logs);
     }
@@ -308,7 +308,7 @@ public class SmartActionRunnerTests
     public async Task ReadFailure_SkipsDialog_FailsWithAdapterMessage()
     {
         var stub = new Stub();
-        const string notOpen = "OP Auto Clicker isn't open. Open OP Auto Clicker and try again — smart local actions never start apps or click anything.";
+        const string notOpen = "OP Auto Clicker isn't open. Open OP Auto Clicker and try again — app actions never click anything or start clicking.";
         stub.ReadBehavior = _ => SmartSettingReadResult.Failure(notOpen);
         var outcome = await stub.Run("in OP Auto Clicker change the millisecond to 300");
         Assert.False(outcome.Success);

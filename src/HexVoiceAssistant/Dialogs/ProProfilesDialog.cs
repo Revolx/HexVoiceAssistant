@@ -593,7 +593,7 @@ public sealed class ProProfilesDialog : Form
         }
         else if (_profilesLoadError is not null)
         {
-            _profilesDetailsLabel.Text = "The saved profiles file is damaged. Nothing was changed; fix or remove command-profiles.json and reopen this dialog.";
+        _profilesDetailsLabel.Text = "The saved command profiles are damaged. Nothing was changed. Close and reopen this dialog to try again.";
         }
         else if (_profiles.Count == 0)
         {
@@ -729,7 +729,7 @@ public sealed class ProProfilesDialog : Form
         }
         if (!_currentConfigValid)
         {
-            ShowProfilesMessage("Your current commands could not be read, so there is nothing to save. Fix applications.json and reopen this dialog.", MessageTone.Error);
+        ShowProfilesMessage("Your current commands could not be read, so there is nothing to save. Close this dialog, restore the default commands on the Commands page if needed, then try again.", MessageTone.Error);
             return;
         }
 

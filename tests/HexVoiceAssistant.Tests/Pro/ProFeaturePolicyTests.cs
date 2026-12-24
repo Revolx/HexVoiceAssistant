@@ -119,14 +119,14 @@ public class ProFeaturePolicyTests
         Assert.Equal("screenshots by voice", ProFeaturePolicy.ScreenshotsFeatureLabel);
         Assert.Equal("window control by voice", ProFeaturePolicy.WindowControlFeatureLabel);
         Assert.Equal("brightness control by voice", ProFeaturePolicy.BrightnessFeatureLabel);
-        Assert.Equal("smart local actions", ProFeaturePolicy.SmartActionsFeatureLabel);
+        Assert.Equal("app actions", ProFeaturePolicy.SmartActionsFeatureLabel);
     }
 
     [Theory]
     [InlineData("screenshots by voice", "That's a Pro feature: screenshots by voice. Unlock Pro on the Pro page, or redeem a Pro code there.")]
     [InlineData("window control by voice", "That's a Pro feature: window control by voice. Unlock Pro on the Pro page, or redeem a Pro code there.")]
     [InlineData("brightness control by voice", "That's a Pro feature: brightness control by voice. Unlock Pro on the Pro page, or redeem a Pro code there.")]
-    [InlineData("smart local actions", "That's a Pro feature: smart local actions. Unlock Pro on the Pro page, or redeem a Pro code there.")]
+    [InlineData("app actions", "That's a Pro feature: app actions. Unlock Pro on the Pro page, or redeem a Pro code there.")]
     public void GateMessage_IsOneClearProUpsell_WithTheRedeemHint(string label, string expected)
     {
         var message = ProFeaturePolicy.GateMessage(label);
@@ -142,14 +142,14 @@ public class ProFeaturePolicyTests
         Assert.Equal("Pro feature: screenshots by voice", ProFeaturePolicy.GateResult(ProFeaturePolicy.ScreenshotsFeatureLabel));
         Assert.Equal("Pro feature: window control by voice", ProFeaturePolicy.GateResult(ProFeaturePolicy.WindowControlFeatureLabel));
         Assert.Equal("Pro feature: brightness control by voice", ProFeaturePolicy.GateResult(ProFeaturePolicy.BrightnessFeatureLabel));
-        Assert.Equal("Pro feature: smart local actions", ProFeaturePolicy.GateResult(ProFeaturePolicy.SmartActionsFeatureLabel));
+        Assert.Equal("Pro feature: app actions", ProFeaturePolicy.GateResult(ProFeaturePolicy.SmartActionsFeatureLabel));
     }
 
     [Fact]
     public void SmartActionsUpsell_AndSettingsCardNote_AreExact_AndPointAtTheProPage()
     {
-        Assert.Equal("That's a Pro feature: smart local actions. Unlock Pro on the Pro page, or redeem a Pro code there.", ProFeaturePolicy.SmartActionsGateMessage);
-        Assert.Equal("Smart local actions is a Pro feature. Unlock Pro or redeem a Pro code on the Pro page.", ProFeaturePolicy.SmartActionsCardNote);
+        Assert.Equal("That's a Pro feature: app actions. Unlock Pro on the Pro page, or redeem a Pro code there.", ProFeaturePolicy.SmartActionsGateMessage);
+        Assert.Equal("App actions is a Pro feature. Unlock Pro or redeem a Pro code on the Pro page.", ProFeaturePolicy.SmartActionsCardNote);
         Assert.Contains("Pro feature", ProFeaturePolicy.SmartActionsCardNote);
         Assert.DoesNotContain("free", ProFeaturePolicy.SmartActionsCardNote, StringComparison.OrdinalIgnoreCase);
     }

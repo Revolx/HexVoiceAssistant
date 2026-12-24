@@ -203,8 +203,9 @@ public sealed class ProAlertsDialogTests
 
             var error = Assert.Throws<InvalidDataException>(() => new ProAlertsDialog(owner, Palette, store));
 
-            Assert.Contains("alerts settings file", error.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("Delete alerts.json", error.Message);
+            Assert.Contains("saved alert settings", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("alerts.json", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Reset the alert settings to the defaults", error.Message);
         });
     }
 
@@ -227,7 +228,7 @@ public sealed class ProAlertsDialogTests
             Assert.NotEqual(DialogResult.OK, dialog.DialogResult);
             var saveError = Find<Label>(dialog, ProAlertsDialog.SaveErrorControlName);
             Assert.StartsWith("Could not save system alerts. ", saveError.Text);
-            Assert.Contains("alerts.json", saveError.Text);
+            Assert.DoesNotContain("alerts.json", saveError.Text, StringComparison.OrdinalIgnoreCase);
             Assert.True(Directory.Exists(path)); // the path that blocked the save is untouched
         });
     }

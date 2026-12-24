@@ -7,21 +7,21 @@ namespace HexVoiceAssistant;
 ///   - screenshots by voice: Take a screenshot / Screenshot in N seconds / cancel / all monitors / clipboard / ShareX
 ///   - window control by voice: maximize, restore, snap, move to monitor, center, pin/unpin on top
 ///   - brightness control by voice: brightness up/down/set/status
-/// Smart local actions are handled separately by the service (they are a Pro feature too, but not a
-/// <see cref="SystemCommandKind"/>).
+/// App actions (user-facing name since 0.44; internal SmartAction* names kept) are handled separately by the
+/// service (they are a Pro feature too, but not a <see cref="SystemCommandKind"/>).
 /// </summary>
 internal static class ProFeaturePolicy
 {
     public const string ScreenshotsFeatureLabel = "screenshots by voice";
     public const string WindowControlFeatureLabel = "window control by voice";
     public const string BrightnessFeatureLabel = "brightness control by voice";
-    public const string SmartActionsFeatureLabel = "smart local actions";
+    public const string SmartActionsFeatureLabel = "app actions";
 
     /// <summary>Where a blocked user goes to unlock Pro (purchase or redeem a code).</summary>
     public const string ProPageHint = "Unlock Pro on the Pro page, or redeem a Pro code there.";
 
-    /// <summary>Settings-card note shown while Smart local actions is locked for a free user.</summary>
-    public const string SmartActionsCardNote = "Smart local actions is a Pro feature. Unlock Pro or redeem a Pro code on the Pro page.";
+    /// <summary>Settings-card note shown while App actions is locked for a free user.</summary>
+    public const string SmartActionsCardNote = "App actions is a Pro feature. Unlock Pro or redeem a Pro code on the Pro page.";
 
     /// <summary>
     /// True when the built-in system command is Pro-only, with the plain-language feature label used in
@@ -74,6 +74,6 @@ internal static class ProFeaturePolicy
     /// <summary>Short Activity-history result shown for a blocked Pro feature (the detail carries the hint).</summary>
     public static string GateResult(string featureLabel) => "Pro feature: " + featureLabel;
 
-    /// <summary>Upsell for Smart local actions when it is still enabled from an earlier Pro period but Pro has lapsed.</summary>
+    /// <summary>Upsell for App actions when it is still enabled from an earlier Pro period but Pro has lapsed.</summary>
     public static string SmartActionsGateMessage => GateMessage(SmartActionsFeatureLabel);
 }

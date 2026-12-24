@@ -76,7 +76,7 @@ public class SmartActionTextTests
     {
         var theme = S(Hex, "theme");
         var confirmation = SmartActionText.BuildConfirmation(theme, "Dark", "Light");
-        Assert.Equal("Apply smart action?", confirmation.Title);
+        Assert.Equal("Apply app action?", confirmation.Title);
         Assert.Equal("Apply change", confirmation.ConfirmLabel);
         Assert.Equal("Cancel", confirmation.CancelLabel);
         Assert.False(confirmation.Danger);
@@ -94,9 +94,9 @@ public class SmartActionTextTests
         var confirmation = SmartActionText.BuildConfirmation(click, "200", "300");
         Assert.Equal(
             "App: OP Auto Clicker\nSetting: Click interval (milliseconds)\nCurrent: 200 ms → New: 300 ms\n" +
-            "This changes a setting in another app. Nothing is clicked or started.",
+            "This changes a setting in another app. Nothing is clicked, and clicking is never started.",
             confirmation.Message);
-        Assert.Equal("This changes a setting in another app. Nothing is clicked or started.", SmartActionText.OtherAppWarning);
+        Assert.Equal("This changes a setting in another app. Nothing is clicked, and clicking is never started.", SmartActionText.OtherAppWarning);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public class SmartActionTextTests
         Assert.Equal(
             "App: OP Auto Clicker\nSetting: Click interval (milliseconds)\nCurrent: 300 ms → New: 400 ms\n" +
             "Instruction said from 500, current is 300.\n" +
-            "This changes a setting in another app. Nothing is clicked or started.",
+            "This changes a setting in another app. Nothing is clicked, and clicking is never started.",
             message);
     }
 
@@ -131,8 +131,8 @@ public class SmartActionTextTests
     [Fact]
     public void ProCopy_AndFeatureName_AreExact()
     {
-        // 0.43: Smart local actions is a Pro feature; the old "free for now" beta copy must be gone.
-        Assert.Equal("Smart local actions (beta)", SmartActionPolicy.FeatureName);
+        // 0.44: the user-facing name is "App actions (beta)"; it is still a Pro feature and the old "free for now" copy must be gone.
+        Assert.Equal("App actions (beta)", SmartActionPolicy.FeatureName);
         Assert.Equal("Pro feature — on-device intent parser; no cloud.", SmartActionPolicy.ProCopy);
         Assert.DoesNotContain("free", SmartActionPolicy.ProCopy, StringComparison.OrdinalIgnoreCase);
     }

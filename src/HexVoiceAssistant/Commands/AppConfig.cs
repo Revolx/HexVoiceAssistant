@@ -27,11 +27,17 @@ public sealed class AppCatalog
     private static readonly string[] ScriptExtensions = { ".ps1", ".bat", ".cmd" };
     private readonly List<AppEntry> _entries;
 
-    public AppCatalog(AppConfig config)
+    /// <summary>
+    /// Builds a catalog from the configured applications. Every saved entry is validated, but only the first
+    /// <paramref name="maxEntries"/> entries become usable when a limit is supplied (0.44: free tier = 20).
+    /// The parameterless constructor keeps the full catalog for validation and Pro callers.
+    /// </summary>
+    public AppCatalog(AppConfig config, int? maxEntries = null)
     {
         var applications = config.Applications ?? throw new InvalidDataException("The applications section is missing.");
         if (applications.Count == 0) throw new InvalidDataException("The applications section is empty.");
 
+        var limit = maxEntries is null ? int.MaxValue : Math.Max(0, maxEntries.Value);
         _entries = new List<AppEntry>();
         foreach (var pair in applications)
         {
@@ -40,6 +46,9 @@ public sealed class AppCatalog
 
             var target = pair.Value.Trim();
             EnsureTargetIsAllowed(pair.Key, target);
+            // Validate every saved entry, but beyond the tier limit only validate: the entry is not selectable,
+            // not visible in Commands, and not reachable by voice on the free tier.
+            if (_entries.Count >= limit) continue;
 
             var aliases = config.Aliases is not null && config.Aliases.TryGetValue(pair.Key, out var configuredAliases)
                 ? configuredAliases.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).ToArray()

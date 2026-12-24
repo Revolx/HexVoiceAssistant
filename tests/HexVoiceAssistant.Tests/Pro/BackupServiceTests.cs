@@ -160,14 +160,15 @@ public sealed class BackupServiceTests
 
         var ex = Assert.Throws<InvalidDataException>(() => BackupService.ExportToFile(target));
 
-        Assert.Contains("applications.json", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("your saved commands", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("applications.json", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(target));
         Assert.Empty(Directory.GetFiles(root.Root, "*.tmp-*"));
     }
 
     public static IEnumerable<object[]> InvalidExportProfilesStores()
     {
-        yield return new object[] { "{ broken", "command-profiles.json" };
+        yield return new object[] { "{ broken", "saved profiles" };
         yield return new object[] { ProTestData.ProfilesJsonWithOneProfile("Broken", "{\"Bad\": \"run.ps1\"}"), "Broken" };
     }
 
@@ -187,9 +188,9 @@ public sealed class BackupServiceTests
     }
 
     [Theory]
-    [InlineData("routines.json")]
-    [InlineData("alerts.json")]
-    public void Export_InvalidOpaqueJsonFile_Throws_AndDoesNotCreateTheTarget(string fileName)
+    [InlineData("routines.json", "saved routines")]
+    [InlineData("alerts.json", "alert settings")]
+    public void Export_InvalidOpaqueJsonFile_Throws_AndDoesNotCreateTheTarget(string fileName, string expectedLabel)
     {
         using var root = new TempDataRoot();
         root.Write("applications.json", ProTestData.SampleApplicationsJson);
@@ -198,7 +199,8 @@ public sealed class BackupServiceTests
 
         var ex = Assert.Throws<InvalidDataException>(() => BackupService.ExportToFile(target));
 
-        Assert.Contains(fileName, ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(expectedLabel, ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(fileName, ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(target));
     }
 

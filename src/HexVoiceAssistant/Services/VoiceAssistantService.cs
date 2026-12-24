@@ -49,6 +49,7 @@ public sealed class VoiceAssistantService : IDisposable
     private LocalSpeechEngine? _localSpeech;
     private LocalPushToTalkSession? _pttSession;
     private AppCatalog? _catalog;
+    private bool _catalogIsPro;
     private ConfigFileChangeTracker? _configTracker;
     private HexShortcutGuard? _shortcutGuard;
     private HotkeyChord _pushToTalkChord = HotkeyChord.Default;
@@ -135,7 +136,8 @@ public sealed class VoiceAssistantService : IDisposable
                 }
 
                 SetState(AssistantState.Starting, "Loading command mappings...");
-                _catalog = ConfigStore.LoadCatalog();
+                _catalogIsPro = ProEntitlement.IsPro;
+                _catalog = ConfigStore.LoadCatalog(_catalogIsPro);
                 _configTracker = new ConfigFileChangeTracker(AppPaths.ConfigPath);
                 token.ThrowIfCancellationRequested();
 
@@ -993,6 +995,8 @@ public sealed class VoiceAssistantService : IDisposable
     {
         _recording = false;
         StopPushToTalkLevelMonitor();
+        // 0.44: pair the push-to-talk start cue with a stop cue (the saved Sounds setting decides the style).
+        PlayTone();
         SetState(AssistantState.Transcribing, "Transcribing...");
         if (_engineMode == SpeechEngineMode.Local)
         {
@@ -1212,7 +1216,7 @@ public sealed class VoiceAssistantService : IDisposable
             }
         }
 
-        // 0.43 Smart local actions (beta): opt-in (default off) AND Pro. A deterministic on-device intent parser
+        // 0.44 App actions (beta), formerly "Smart local actions": opt-in (default off) AND Pro. A deterministic on-device intent parser
         // recognises only explicit allowlisted app-setting instructions ("in OP Auto Clicker change the millisecond
         // from 200 to 300"). Anything else stays NotSmart and continues down the normal path, so "open notepad" and
         // every other existing command behave exactly as before while the toggle is off. When the persisted toggle
@@ -1236,7 +1240,7 @@ public sealed class VoiceAssistantService : IDisposable
                 {
                     var refusalReason = smart.Status == SmartParseStatus.UnknownSetting ? "unknown-setting" : "unsupported-value";
                     AppLog.Info("SMART_ACTION_FAILED app=" + (smart.AppId ?? "unknown") + " reason=" + refusalReason);
-                    var refusal = smart.Message ?? "Smart local actions can't do that.";
+                    var refusal = smart.Message ?? "App actions can't do that.";
                     Notify(refusal);
                     Record(refusal, false, refusalReason);
                     return;
@@ -1246,10 +1250,10 @@ public sealed class VoiceAssistantService : IDisposable
                 var smartHandler = SmartActionRequested;
                 if (smartHandler is null)
                 {
-                    const string unavailable = "Smart local actions aren't available right now.";
+                    const string unavailable = "App actions aren't available right now.";
                     AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=unavailable");
                     Notify(unavailable);
-                    Record(unavailable, false, "Smart action handler unavailable.");
+                    Record(unavailable, false, "App action handler unavailable.");
                     return;
                 }
 
@@ -1265,7 +1269,7 @@ public sealed class VoiceAssistantService : IDisposable
                 catch (Exception ex)
                 {
                     AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=handler-error " + ex.GetType().Name);
-                    const string failed = "Smart local actions couldn't finish that change.";
+                    const string failed = "App actions couldn't finish that change.";
                     Notify(failed);
                     Record(failed, false, ex.Message);
                     return;
@@ -1274,7 +1278,7 @@ public sealed class VoiceAssistantService : IDisposable
                 if (outcome is null)
                 {
                     AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=no-outcome");
-                    const string failed = "Smart local actions couldn't finish that change.";
+                    const string failed = "App actions couldn't finish that change.";
                     Notify(failed);
                     Record(failed, false, "No outcome was returned.");
                     return;
@@ -1283,7 +1287,7 @@ public sealed class VoiceAssistantService : IDisposable
                 if (outcome.Cancelled)
                 {
                     Notify(outcome.Message.Length > 0 ? outcome.Message : "Okay, cancelled.");
-                    Record("Smart action cancelled", true);
+                    Record("App action cancelled", true);
                     return;
                 }
 
@@ -1687,15 +1691,9 @@ public sealed class VoiceAssistantService : IDisposable
         AppLog.Info("TIMER_FIRED seconds=" + seconds);
         Notify("Timer finished — " + label + " is up.");
         RecordTimerHistory("Timer", "Timer finished: " + label, true);
-        try
-        {
-            // Quiet harness runs can mute the notification sound; a missing/blocked sound device must never fail the timer.
-            if (string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_MUTE_TIMER_SOUND"), "1", StringComparison.Ordinal))
-                AppLog.Info("TIMER_SOUND muted=true");
-            else
-                SystemSounds.Exclamation.Play();
-        }
-        catch (Exception ex) { AppLog.Warn("TIMER_SOUND_FAILED: " + ex.Message); }
+        // 0.44: the saved Sounds settings pick the notification style. AppSounds never throws; it still honours
+        // HEXVOICE_E2E_MUTE_TIMER_SOUND=1 (logging TIMER_SOUND muted=true) and HEXVOICE_E2E_MUTE_SOUNDS=1.
+        AppSounds.PlayNotification();
     }
 
     /// <summary>Adds a timer-originated Home history entry (the expiry has no spoken transcript).</summary>
@@ -1802,13 +1800,27 @@ public sealed class VoiceAssistantService : IDisposable
 
     private void ReloadConfigIfChanged()
     {
-        if (_catalog is null || _configTracker is null || !_configTracker.HasChanged()) return;
+        if (_catalog is null || _configTracker is null) return;
+        var isPro = ProEntitlement.IsPro;
+        var fileChanged = _configTracker.HasChanged();
+        // 0.44: the free catalog exposes only the first 20 configured applications. Reload when the entitlement
+        // changes too, so unlocking Pro makes the saved entries usable without needing a file edit or restart
+        // (and losing Pro takes them away again on the next spoken command).
+        if (_catalogIsPro == isPro && !fileChanged) return;
 
         try
         {
-            _catalog = ConfigStore.LoadCatalog();
-            AppLog.Info("CONFIG_RELOADED: " + AppPaths.ConfigPath);
-            Notify("Command mappings reloaded.");
+            _catalog = ConfigStore.LoadCatalog(isPro);
+            _catalogIsPro = isPro;
+            if (fileChanged)
+            {
+                AppLog.Info("CONFIG_RELOADED: " + AppPaths.ConfigPath);
+                Notify("Command mappings reloaded.");
+            }
+            else
+            {
+                AppLog.Info("CONFIG_RELOADED tier=" + (isPro ? "pro" : "free"));
+            }
         }
         catch (Exception ex)
         {
@@ -2105,7 +2117,7 @@ public sealed class VoiceAssistantService : IDisposable
 
     private static void PlayTone()
     {
-        try { SystemSounds.Asterisk.Play(); }
-        catch { /* Sounds are optional. */ }
+        // 0.44: saved Sounds settings (Default / Soft / Chime / Custom) for push-to-talk start and stop cues.
+        AppSounds.PlayCue();
     }
 }

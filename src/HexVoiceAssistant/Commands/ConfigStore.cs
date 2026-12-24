@@ -17,7 +17,7 @@ public static class ConfigStore
     public static string GetEmbeddedJson()
     {
         using var stream = typeof(ConfigStore).Assembly.GetManifestResourceStream(EmbeddedResourceName)
-            ?? throw new InvalidDataException("The embedded default applications.json is missing.");
+            ?? throw new InvalidDataException("The built-in default commands are missing.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }
@@ -52,7 +52,7 @@ public static class ConfigStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new InvalidDataException($"Could not create the default configuration at {AppPaths.ConfigPath}: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not create the default commands: {ex.Message}", ex);
         }
     }
 
@@ -67,7 +67,7 @@ public static class ConfigStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new InvalidDataException($"Could not read {AppPaths.ConfigPath}: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not read your saved commands: {ex.Message}", ex);
         }
 
         try
@@ -76,11 +76,20 @@ public static class ConfigStore
         }
         catch (InvalidDataException ex)
         {
-            throw new InvalidDataException($"Invalid configuration in {AppPaths.ConfigPath}: {ex.Message}", ex);
+            throw new InvalidDataException($"Your saved commands could not be loaded: {ex.Message}", ex);
         }
     }
 
-    public static AppCatalog LoadCatalog() => new(LoadConfig());
+    /// <summary>Loads the catalog for the current entitlement (free: first 20 configured applications only).</summary>
+    public static AppCatalog LoadCatalog() => LoadCatalog(ProEntitlement.IsPro);
+
+    /// <summary>
+    /// Loads the catalog the tier may use. Free exposes only the first 20 configured applications in file order
+    /// (0.44: editing applications.json to add more entries no longer makes them usable or visible); Pro sees all.
+    /// Every saved entry is still validated so a damaged file is reported consistently.
+    /// </summary>
+    public static AppCatalog LoadCatalog(bool isPro) =>
+        new(LoadConfig(), isPro ? null : FreeTierPolicy.FreeApplicationLimit);
 
     /// <summary>
     /// Validates and atomically replaces applications.json. The candidate must parse and load as a catalog
@@ -113,7 +122,7 @@ public static class ConfigStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             try { if (File.Exists(temp)) File.Delete(temp); } catch { }
-            throw new InvalidDataException($"Could not save command mappings to {path}: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not save your commands: {ex.Message}", ex);
         }
     }
 }

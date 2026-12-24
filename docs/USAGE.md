@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.43.0** on Windows. It covers installing and first-run setup, the eight pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.44.0** on Windows. It covers installing and first-run setup, the eight pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -10,7 +10,8 @@ For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and micr
 - [Local speech](#local-speech-0410)
 - [Install and first run](#install-and-first-run)
 - [The eight pages](#the-eight-pages)
-- [Smart local actions (beta)](#smart-local-actions-beta-0420)
+- [App actions (beta)](#app-actions-beta-0440)
+- [Sounds & notifications](#sounds--notifications-0440)
 - [Home and push-to-talk](#home-and-push-to-talk)
 - [Hands-free mode](#hands-free-mode)
 - [Microphone source and hear-yourself test](#microphone-source-and-hear-yourself-test)
@@ -151,12 +152,12 @@ The core app is free. **Hex Voice Assistant Pro** is an optional one-time purcha
 | Recent voice commands: **2 most recent entries** (all up to 20 still kept in memory this session) | **Full history** (up to 5 visible entries) |
 | **2 Detailed System view previews** in total; after that System opens **Basic** | **Unlimited Detailed System views** — all System cards |
 | Voice Routines, System alerts and command profiles & backup are locked | All three unlocked |
-| Screenshots by voice, window control by voice, brightness/display by voice and Smart local actions are locked | All four unlocked |
+| Screenshots by voice, window control by voice, brightness/display by voice and App actions are locked | All four unlocked |
 
-- **Voice Routines:** open **Pro → Manage routines…** to create a named routine with up to 10 trigger phrases and up to 15 ordered voice commands (for example: set volume to 30, open notepad, lock). Say a trigger phrase from push-to-talk or Hands-free; each step runs through the normal command pipeline in order. Routines cannot call other routines. Trigger matching is exact after normalising case, punctuation and spacing; routine triggers win over built-in/custom commands. Stored in `%LOCALAPPDATA%\HexVoiceAssistant\routines.json`.
-- **System alerts:** open **Pro → Configure alerts…** to enable tray notifications for high CPU, high memory and low free space on any fixed drive. Thresholds are 1–100%; cooldown 1–1440 minutes; alerts repeat only after the cooldown and re-arm after the reading recovers by 5 points. They run only while Hex Voice Assistant is open and Pro is unlocked. Stored in `alerts.json`.
-- **Command profiles & backup:** open **Pro → Manage profiles & backups…** to save the current Commands list as a named profile (up to 20), apply/delete profiles, and export or import a portable JSON backup containing commands, profiles, routines and alert settings (never app settings, licence acceptance, logs or personal secrets). Import asks for confirmation and keeps a safety copy under `backups/`.
-- **The application limit:** a free profile holds up to **20 applications** in Commands. Adding a new command at the cap shows **Application limit reached** with **See Pro** / **Not now**; you can still edit or remove existing commands and restore defaults. A profile that already has more than 20 entries is kept (grandfathered) but cannot add more until Pro.
+- **Voice Routines:** open **Pro → Manage routines…** to create a named routine with up to 10 trigger phrases and up to 15 ordered voice commands (for example: set volume to 30, open notepad, lock). Say a trigger phrase from push-to-talk or Hands-free; each step runs through the normal command pipeline in order. Routines cannot call other routines. Trigger matching is exact after normalising case, punctuation and spacing; routine triggers win over built-in/custom commands. Stored in your app data and managed from **Manage routines**.
+- **System alerts:** open **Pro → Configure alerts…** to enable tray notifications for high CPU, high memory and low free space on any fixed drive. Thresholds are 1–100%; cooldown 1–1440 minutes; alerts repeat only after the cooldown and re-arm after the reading recovers by 5 points. They run only while Hex Voice Assistant is open and Pro is unlocked. Managed from **Configure alerts**.
+- **Command profiles & backup:** open **Pro → Manage profiles & backups…** to save the current Commands list as a named profile (up to 20), apply/delete profiles, and export or import a portable JSON backup containing commands, profiles, routines and alert settings (never app settings, licence acceptance, logs or personal secrets). Import asks for confirmation and keeps a safety copy automatically.
+- **The application limit:** a free profile can use up to **20 applications** in Commands. Adding a new command at the cap shows **Application limit reached** with **See Pro** / **Not now**; you can still edit or remove existing commands and restore defaults. **0.44:** the cap is enforced when the app loads/uses the list — if more than 20 entries are saved, free sees and uses only the first 20; the extra saved entries are kept but available only with Pro. You can remove entries to promote others into the first 20.
 - **The Detailed System preview:** each real visit to the System page while **Detailed** is selected uses one of 2 free previews (the header shows e.g. “Detailed view · free preview 1 of 2”). After the second, System falls back to **Basic** and saves that; choosing **Detailed** shows the Pro gate with **See Pro** / **Not now**. **Basic**, the System specs dialog and everything else on the System page remain free. Hidden startup prewarm does not spend a preview.
 - **History preview:** with more than 2 entries, the Home card shows “Free preview: showing the 2 most recent of N. Pro unlocks your full history.” with **See Pro**. Entries remain in memory (up to 20) so upgrading Pro shows them immediately; History still clears when the app exits.
 - **No separate accounts.** There is no Hex username, password, sign-up or cloud sync. Store Pro entitlement follows the **Microsoft Store account** that bought the add-on; Microsoft handles payment, tax, refunds and the purchase record. A redeemed Pro code is stored locally on this PC, bound to this PC’s device ID; it needs no account and no network. Routines, alerts, profiles, history and settings stay on this PC. Use **Pro → Refresh licence** if store status has not updated after a purchase. See [Redeem a Pro code (0.43.0)](#redeem-a-pro-code-0430).
@@ -168,7 +169,7 @@ The core app is free. **Hex Voice Assistant Pro** is an optional one-time purcha
 
 ## Redeem a Pro code (0.43.0)
 
-On **Pro**, choose **Redeem a code** while the edition is Free. The dialog shows this PC’s **Device ID** (with **Copy**) and a code box. Paste the code you were given and choose **Redeem code**. On success Pro unlocks immediately (routines, alerts, profiles, unlimited applications, full history, unlimited Detailed view, screenshots/window/brightness by voice and Smart local actions), and the page updates. A malformed, tampered, wrong-device or otherwise invalid code is refused with a message and nothing is unlocked. The code is stored locally in your app data; **Refresh licence** re-checks it, along with the Store entitlement.
+On **Pro**, choose **Redeem a code** while the edition is Free. The dialog shows this PC’s **Device ID** (with **Copy**) and a code box. Paste the code you were given and choose **Redeem code**. On success Pro unlocks immediately (routines, alerts, profiles, unlimited applications, full history, unlimited Detailed view, screenshots/window/brightness by voice and App actions), and the page updates. A malformed, tampered, wrong-device or otherwise invalid code is refused with a message and nothing is unlocked. The code is stored locally in your app data; **Refresh licence** re-checks it, along with the Store entitlement.
 
 - **Codes are per PC.** Send the owner/developer your Device ID from the dialog; they generate a signed code for that ID. A code issued for another PC is refused. Reinstalling on the same PC keeps working while your app data remains; if you remove app data or reinstall Windows you may need a new code.
 - **No account or network is needed to redeem.** The app verifies the signature locally with its embedded public key. Only the owner/developer has the private key and generator tool; it is not in the app or the repository. The owner can create lifetime codes for themselves or others. There is no expiry, revocation or online single-use check in this version; device binding is what stops code sharing. Local Pro is not a Microsoft Store purchase or receipt and cannot be transferred or resold.
@@ -176,38 +177,51 @@ On **Pro**, choose **Redeem a code** while the edition is Free. The dialog shows
 - **Honest limits:** an offline local entitlement cannot stop someone from patching the app binary; no offline scheme can. It does prevent forged codes, leaked private-key-free generation, and code sharing across different PCs. The owner must back up the private key and keep it secret. See [Pro codes](PRO_CODES.md) for the owner generator.
 - **Trouble?** Check you copied the whole code (spaces/line breaks are fine; case is ignored), confirm the Device ID in the dialog matches the code’s PC, and check the activity log for `PRO_REDEEM_INVALID` metadata (the full code is never logged).
 
-## Smart local actions (Pro, beta, 0.42.0)
+## App actions (Pro, beta, 0.44.0)
 
-**Smart local actions is a Pro feature.** Unlock Pro (buy in the Microsoft Store build or redeem a code on **Pro**) first. Then **Settings → Smart local actions → Smart local actions (beta)** is **off by default**; when on, you can change supported settings by voice with an ordinary sentence. It uses a small **on-device intent parser** — no cloud, no AI account and no model download. This is not a general-purpose LLM: it only understands explicit instructions about the allowlisted settings below. The toggle stays disabled for free users with a note explaining it is a Pro feature.
+**App actions is a Pro feature.** Unlock Pro (buy in the Microsoft Store build or redeem a code on **Pro**) first. Then **Settings → APP ACTIONS → App actions (beta)** is **off by default**; when on, you can change supported settings in an app by voice with an ordinary sentence. It uses a small **on-device intent parser** — no cloud, no AI account and no model download. This is not a general-purpose LLM and works only with supported apps: **Hex Voice Assistant** and **OP Auto Clicker**. Every change is confirmed (current → new) and read back.
 
 **Supported apps and settings**
 
 - **Hex Voice Assistant:** theme (System, Light, Dark, Midnight, Ocean, Forest, Blossom), silence grace (milliseconds, 250–10000 in 250 ms steps), minimize to tray, start listening when this app opens, check for updates when this app opens, compact volume bubble.
-- **OP Auto Clicker 4.0** (must already be open; the app never starts it): click interval in milliseconds (0–999), random offset in milliseconds (0–999), repeat count (1–999999), cursor X and cursor Y (0–99999), mouse button (Left/Right/Middle), click type (Single/Double).
+- **OP Auto Clicker 4.0:** click interval in milliseconds (0–999), random offset in milliseconds (0–999), repeat count (1–999999), cursor X and cursor Y (0–99999), mouse button (Left/Right/Middle), click type (Single/Double). For the “in OP Auto Clicker …” and “change SETTING to … in OP Auto Clicker” forms, OP Auto Clicker must already be open. If you literally say **“Open OP Auto Clicker and change …”** while it is closed, App actions may open OP Auto Clicker with the same normal app-launch path used by “open OP Auto Clicker”, wait briefly for its window, and then confirm the change. It never starts clicking.
 
-Nothing else is exposed: smart actions never click, type, press keys, start/stop OP Auto Clicker, run shell commands, change files outside the app’s own settings, or change any setting not listed above. Wake phrase, microphone, shortcuts and screenshot settings are not smart-action targets in this beta.
+Nothing else is exposed: app actions never click, type, press keys, start/stop clicking in OP Auto Clicker, run shell commands, change files outside the app’s own settings, or change any setting not listed above. Wake phrase, microphone, shortcuts and screenshot settings are not app-action targets. “Open OP Auto Clicker and start clicking” is not an app action.
 
 **Example instructions**
 
+- “Open OP Auto Clicker and change the milliseconds to 300”
+- “Open OP Auto Clicker then set the mouse button to right”
 - “In OP Auto Clicker change the millisecond from 200 to 300”
 - “Set the click interval to 300 milliseconds in OP Auto Clicker”
-- “In OP Auto Clicker change the mouse button to right”
-- “In Hex Voice Assistant change theme to Dark”
+- “Open Hex Voice Assistant and change theme to Light”
 - “Change the silence grace to 750 milliseconds in Hex Voice Assistant”
 - “In Hex Voice Assistant turn off compact volume bubble”
 
-Wording can be “in APP change SETTING from OLD to NEW”, “change/set SETTING to NEW in APP”, “turn on/off SETTING in APP”, “enable/disable SETTING in APP”, and close variations; “please/thanks” and punctuation are tolerated. Integers may include commas or a ms/milliseconds suffix where relevant.
+Wording can be **“open APP and/then change SETTING to NEW”** (e.g. “Open OP Auto Clicker and change…”), or the existing **“in APP change SETTING from OLD to NEW”**, **“change/set SETTING to NEW in APP”**, **“turn/switch SETTING to NEW”**, **“turn on/off SETTING in APP”** and **“enable/disable SETTING in APP”** forms, with close variations; “please/thanks” and punctuation are tolerated. Integers may include commas or a ms/milliseconds suffix where relevant. Only the allowlisted apps are recognised; “open notepad and change…” and other unsupported apps are normal commands, not app actions. A bare “open OP Auto Clicker” (no change) stays a normal open command.
 
 **What happens when you say one**
 
-1. If you are not Pro, a recognised smart instruction gets a Pro upsell and nothing changes. If Pro is unlocked but the smart toggle is off, nothing special happens — the phrase goes through the normal command flow exactly as before. Turn **Smart local actions (beta)** on first.
-2. For a recognised instruction, the app reads the current value and shows a themed **Apply smart action?** confirmation naming the app, setting, current value and new value. For OP Auto Clicker it notes that this changes another app’s setting and that nothing is clicked or started.
-3. **Apply change** writes the value; **Cancel** leaves everything untouched. If the value is already set, no confirmation appears and the app tells you it is already that value. If “from OLD” differs from the current value, the confirmation tells you the current value and the instruction’s mentioned value.
-4. After applying, the app reads the setting back and reports the result. A mismatch/failure is reported (and OP Auto Clicker is restored where possible).
-5. Metadata only is logged (`SMART_ACTION_PARSED/APPLIED/CANCELLED/FAILED` with app, setting and values); raw transcripts are not added to the new smart-action logs.
+1. If you are not Pro, a recognised app-action instruction gets a Pro upsell and nothing changes. If Pro is unlocked but the app-action toggle is off, nothing special happens — the phrase goes through the normal command flow exactly as before. Turn **App actions (beta)** on first.
+2. If the instruction was “open OP Auto Clicker and …” and OP Auto Clicker is closed, the app opens it through the normal launcher and waits briefly for its window (up to 5 seconds); if it cannot open, it reports that and changes nothing. The change still needs confirmation.
+3. For a recognised instruction, the app reads the current value and shows a themed **Apply app action?** confirmation naming the app, setting, current value and new value. For OP Auto Clicker it notes that this changes another app’s setting and that nothing is clicked and clicking is never started.
+4. **Apply change** writes the value; **Cancel** leaves everything untouched. If the value is already set, no confirmation appears and the app tells you it is already that value. If “from OLD” differs from the current value, the confirmation tells you the current value and the instruction’s mentioned value.
+5. After applying, the app reads the setting back and reports the result. A mismatch/failure is reported (and OP Auto Clicker is restored where possible).
+6. Metadata only is logged (`SMART_ACTION_PARSED/APPLIED/CANCELLED/FAILED` and open-request metadata with app, setting and values); raw transcripts are not added to the new app-action logs.
 
-**Limits:** only the two apps above are supported; an unknown app falls through to normal commands, while a recognised app with an unsupported setting/value gets a clear refusal. OP Auto Clicker must be **open and idle enough** for its controls to exist; if it is not running, the app will not start it. This first release has no generative local LLM and no custom adapter editor — those are future increments. Values are limited to the ranges above. The parser is English-only. Changing silence grace/update-check settings while limitations apply follows the existing Settings behaviour (some take effect next time the assistant starts).
+**Limits:** only the two apps above are supported; an unknown app falls through to normal commands, while a recognised app with an unsupported setting/value gets a clear refusal. OP Auto Clicker must be open for in-app phrases; only the explicit “open OP Auto Clicker and …” form can launch it, and only via the normal start-menu launch path. OP must have its allowlisted controls readable (e.g. no blocking dialog); if not, the app reports that and changes nothing. This release has no generative local LLM and no custom adapter editor — those are future increments. Values are limited to the ranges above. The parser is English-only.
 
+
+## Sounds & notifications (0.44.0)
+
+**Settings → SOUNDS & NOTIFICATIONS** controls the app's own sounds and tray popups. Choices are saved for the current Windows user.
+
+- **Play sounds** (default **On**) — plays the short cue when push-to-talk starts/stops and the timer/alert notification tone. Turn it **off** to make the app silent. When off, the cue and timer tone do not play.
+- **Sound style** — **Default** uses the normal Windows cue sounds; **Soft** plays a short gentle tone; **Chime** plays a two-note chime; **Custom** uses a WAV file you choose with **Choose WAV…** (local file; invalid/missing files fall back to Default with a message). **Test sound** plays the current notification style so you can check it; it is disabled while Play sounds is off.
+- **Show tray notification popups** (default **On**) — controls tray balloons such as update-ready, "Opening Settings", screenshot-saved and Pro system alerts. Turn it **off** to stop those popups. Errors and dialogs still appear. Tray popups use **Windows' own notification sound** (the app cannot replace that with a custom WAV); if you want no popup sound, turn this off as well as **Play sounds**.
+- **Custom WAVs** are read only from the file you pick and remain local. Nothing is sent anywhere. Custom sound path is saved in app settings; the UI shows only the file name.
+
+For settings navigation, see [Settings, startup, and tray](#settings-startup-and-tray).
 
 ## Home and push-to-talk
 
@@ -333,7 +347,7 @@ The **Microphone** card in **Settings** (moved there in 0.32.0; previously on Ha
 
 - **Microphone source** lists **System default** plus every Windows recording device the app finds, with the saved choice preselected. A configured device that is unplugged is kept and marked *not currently detected*. **Refresh** re-reads devices and the saved choice. The selection is stored in the app's own settings and applies to push-to-talk and hands-free capture; no other app's microphone setting is changed. If the assistant is running, the change applies to the next capture; if a capture still uses the old source, stop and start the assistant.
 - **Hear yourself back (5s)** shows a compact **live level monitor** with two rows: **Microphone** while recording and **Playback** while playing back. The meters use a **dBFS scale** (−64 dBFS = 0%, −14 dBFS = 100%) for both live input and playback, so ordinary speech fills the bar instead of sitting near 2%, and the playback meter uses the same scale. While recording it shows the live input level and elapsed time; during playback it shows the playback level and time. **Pause** (then **Resume**) and **Stop** buttons control both recording and playback: pausing holds the current point, resuming continues, and Stop ends the test immediately and resets the controls. The monitor also reports state, percent levels and completion in real text for screen readers. The recording is held in memory only — it is not saved to disk, logged, sent anywhere, or passed to the speech engine. Use headphones to avoid feedback. Inline errors still cover a busy device, unplugged microphone, or no audio.
-- Stop the assistant before changing the source or testing; both controls are disabled while it is active so the test and capture do not fight over the device.
+- **You can change the microphone while the assistant is running (local engine, 0.44).** The **Microphone source** dropdown and **Refresh** stay available while listening. The new choice is saved and applies to the **next push-to-talk capture** or the **next hands-free session**; a hands-free capture that is already open keeps the old microphone until it ends. For an immediate change, stop and start the assistant. **Hear yourself back (5s)** remains disabled while the assistant is active so the test and capture do not fight over the device. (Legacy Hex mode still asks you to stop the assistant first.)
 
 ![Recording a microphone test with live input and playback levels](images/microphone-recording.png)
 
@@ -393,7 +407,7 @@ Choose from the seven ready themes in the **Appearance** gallery: **System** (fo
 
 ## Commands
 
-The **Commands** page is the built-in editor for your command mappings. You do not need to open or edit applications.json for normal use.
+The **Commands** page is the built-in editor for your command mappings. You do not need to open or edit any command files for normal use.
 
 ![Commands page with real app icons on each row](images/commands-page.png)
 
@@ -459,40 +473,12 @@ Both "minimise" and "minimize" spellings are accepted. "Cancel", "never mind", o
 
 ![Commands page showing an invalid mapping error and restore option](images/commands-error.png)
 
-### Phrases, targets, and the command file
+### Phrases, targets, and how commands are saved
 
 - App names and aliases are matched locally after normalizing case, punctuation, and polite lead-ins. A launch request can omit the launch word. Close requests are checked before launch requests.
-- Launching a mapped app first looks for a **currently running window** matching the request, app name, aliases or configured process names and, if found, switches to it instead of launching a duplicate. Otherwise it looks for a valid Start Menu shortcut matching the app name or an alias, then falls back to the target. A shortcut whose target file no longer exists is skipped, so a stale shortcut (for example an old Roblox version) no longer blocks a valid newer shortcut of the same app. For a portable app with no Start Menu shortcut, set **Opens** to the full .exe path using **Browse...**. To make Open Discord mean Canary, edit the Discord command or add a Discord Canary command with the desired alias.
-- The shipped defaults live in [src/HexVoiceAssistant/config/applications.json](../src/HexVoiceAssistant/config/applications.json) and are embedded in the EXE. The first load copies them to %LOCALAPPDATA%\HexVoiceAssistant\applications.json. The app owns that per-user file and saves canonical JSON from the editor. Manual edits are still read (comments and trailing commas are tolerated) for advanced recovery, but are not needed and are overwritten the next time you save from the app.
-
-For reference, the file shape is:
-
-```json
-{
-  "applications": {
-    "Example App": "C:\\Tools\\ExampleApp.exe"
-  },
-  "aliases": {
-    "Example App": ["demo app", "sample app"]
-  },
-  "processes": {
-    "Example App": ["ExampleApp"]
-  }
-}
-```
-
-| Section | Purpose |
-| --- | --- |
-| applications | Required and must not be empty. Each key is a phrase/app name; each value is how to launch it: an executable name or full path, a shortcut path, a name that matches a Start Menu shortcut, a folder, or a shell target (https://..., shell:..., ms-settings:...). |
-| aliases | Optional extra spoken names. App names and aliases are matched case-insensitively after punctuation is normalized. |
-| processes | Optional; required for `Close <phrase>`. Process names (without .exe) to terminate after you confirm a close. |
-
-**Validation and errors.**
-
-- The file must be valid JSON (comments and trailing commas are tolerated). applications must exist and contain at least one app; app names and targets must not be empty.
-- Targets ending in .ps1, .bat, or .cmd are rejected. In the app, targets can be apps, shortcuts, folders, URLs, or shell targets.
-- If the file is invalid at startup or fails validation, starting the assistant reports the error and does not start listening; the app window still opens. Open **Commands** to see the error inline; choose **Restore defaults** to recover, or fix the file externally. If an external change becomes invalid while the assistant is already listening, the previous mappings stay active and a notification and log entry describe the failure.
-- The source file under src/ is tracked in Git. The per-user copy in %LOCALAPPDATA% is local data, not part of the repository.
+- Launching a mapped app first looks for a **currently running window** matching the request, app name, aliases or configured process names and, if found, switches to it instead of launching a duplicate. Otherwise it looks for a valid Start Menu shortcut matching the app name or an alias, then falls back to the target. A shortcut whose target file no longer exists is skipped, so a stale shortcut (for example an old Roblox version) no longer blocks a valid newer shortcut of the same app.
+- Each command has a phrase/app name, a launch target (an app name, full path, shortcut, folder, URL or shell target), optional extra spoken aliases and optional process names used by **Close**. Use the Commands page to add, edit, remove or restore them; the shipped defaults are built into the app and **Restore defaults** brings them back.
+- **Validation:** a command must have a non-empty name and target. Targets ending in .ps1, .bat or .cmd are rejected in the editable list. If your saved command list is damaged, the Commands page shows the error inline and the assistant will not start listening until you fix it or choose **Restore defaults**. The app repairs its list from the editor; you do not need to edit a file.
 
 ## Voice controls for media, volume, power, windows, system, info and timers
 
@@ -662,7 +648,9 @@ See [Updates and What's new](UPDATES.md) for the full update model, asset and ve
 
 ## Settings, startup, and tray
 
-Settings are saved for the current Windows user in %LOCALAPPDATA%\HexVoiceAssistant\app-settings.json. They survive updates and reinstalls unless you remove user data during uninstall.
+Settings are saved for the current Windows user. They survive updates and reinstalls unless you remove user data during uninstall.
+
+**Settings navigation (0.44.0).** The top of **Settings** has a **Jump to** bar with buttons for **Shortcuts**, **Listening**, **Screenshots**, **App actions**, **Sounds & notifications**, **Application** and **Advanced**; choosing one scrolls straight to that section. A **Back to top** button at the bottom returns you to the top. All controls remain on the same page; the jump bar follows the page order and every existing control keeps its name and behaviour.
 
 **Settings groups (0.35.0).** The Settings page now has clear section headings: **SHORTCUTS** (Push-to-talk shortcut) → **LISTENING** (Microphone, Silence grace, Floating bubble) → **SCREENSHOTS** (Screenshot tool, Ask what to capture) → **APPLICATION** (Startup & behavior, then Advanced). All controls keep their names and behaviour; **Get ShareX** appears next to the tool pills when ShareX is not detected and opens its GitHub download page (never changes the tool).
 
@@ -679,7 +667,7 @@ Settings are saved for the current Windows user in %LOCALAPPDATA%\HexVoiceAssist
 | Ask what to capture | On | **Settings → Screenshots.** On: immediate Take a screenshot shows the per-screen/All monitors/ShareX/Cancel prompt (Built-in tool). Off: captures the active monitor directly. Disabled while tool=ShareX. `ScreenshotAskWhatToCapture` (0.33.0). |
 | Copy to clipboard instead of saving | Off (per prompt) | Prompt checkbox; checked + a screen/All monitors copies the image instead of writing a file. Not persisted; ShareX/Cancel ignore it. |
 
-Since 0.32.0 **Settings** is also the home for **Microphone** (source, refresh, live levels and Hear yourself back), **Silence grace**, and **Floating bubble** (Compact volume bubble, six-way Listening bar position) — they are available without turning Hands-free on. The **Hands-free** page keeps the mode switch, wake/stop phrases and privacy/consent. App preferences are saved in app-settings.json; the microphone source is stored in the app's own settings. There is no separate hands-free startup flag, scheduled task, or registry entry. **Recent voice commands** on Home is not a setting; it is session-only and in memory.
+Since 0.32.0 **Settings** is also the home for **Microphone** (source, refresh, live levels and Hear yourself back), **Silence grace**, and **Floating bubble** (Compact volume bubble, six-way Listening bar position) — they are available without turning Hands-free on. The **Hands-free** page keeps the mode switch, wake/stop phrases and privacy/consent. App preferences are saved for your Windows user; the microphone source is stored in the app's own settings. There is no separate hands-free startup flag, scheduled task, or registry entry. **Recent voice commands** on Home is not a setting; it is session-only and in memory.
 
 **Tray menu.** The themed tray icon menu contains:
 

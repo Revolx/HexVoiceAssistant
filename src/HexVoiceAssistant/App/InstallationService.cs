@@ -160,7 +160,7 @@ public static class InstallationService
             || trimmed.StartsWith(dataRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             || trimmed.StartsWith(dataRoot + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         {
-            error = "Choose a folder separate from the app data folder (" + AppPaths.DataRoot + ").";
+            error = "Choose a folder separate from the app's data folder.";
             return false;
         }
 

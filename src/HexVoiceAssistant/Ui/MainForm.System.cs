@@ -1494,7 +1494,7 @@ internal sealed partial class MainForm
             if (!_systemViewBasic) return;
             if (!ProEntitlement.IsPro)
             {
-                var used = FreeTierPolicy.NormalizeDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
+                var used = FreeTierState.EffectiveDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
                 if (!FreeTierPolicy.CanViewDetailed(used, false))
                 {
                     AppLog.Info("FREE_SYSTEM_PREVIEW_EXHAUSTED uses=" + used + " limit=" + FreeTierPolicy.FreeDetailedSystemPreviewLimit);
@@ -1556,7 +1556,7 @@ internal sealed partial class MainForm
             ApplySystemViewLayout();
             return;
         }
-        var used = FreeTierPolicy.NormalizeDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
+        var used = FreeTierState.EffectiveDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
         if (!FreeTierPolicy.CanViewDetailed(used, false))
         {
             _systemViewBasic = true;
@@ -1579,13 +1579,16 @@ internal sealed partial class MainForm
     /// </summary>
     private bool ConsumeDetailedPreview()
     {
-        var used = FreeTierPolicy.NormalizeDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
+        var used = FreeTierState.EffectiveDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
         if (!FreeTierPolicy.CanViewDetailed(used, false))
         {
             AppLog.Info("FREE_SYSTEM_PREVIEW_EXHAUSTED uses=" + used + " limit=" + FreeTierPolicy.FreeDetailedSystemPreviewLimit);
             return false;
         }
         var next = FreeTierPolicy.NextDetailedPreviewUses(used);
+        // 0.44: mirror the consumed count outside app-settings.json before saving the editable copy. Editing
+        // SystemDetailedPreviewUses in app-settings.json down to 0 can no longer grant extra previews.
+        FreeTierState.RecordDetailedPreviewUses(next);
         _settings.SystemDetailedPreviewUses = next;
         _settings.SystemViewMode = FreeTierPolicy.IsDetailedPreviewExhausted(next, false) ? SystemViewSettings.Basic : SystemViewSettings.Detailed;
         SaveSettings();
@@ -1622,7 +1625,7 @@ internal sealed partial class MainForm
         if (IsDisposed || _systemDashboard is null || _systemViewStateLabel is null) return;
         if (!ProEntitlement.IsPro && _currentPageName == "System" && !_systemViewBasic)
         {
-            var used = FreeTierPolicy.NormalizeDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
+            var used = FreeTierState.EffectiveDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
             if (!FreeTierPolicy.CanViewDetailed(used, false))
             {
                 _systemViewBasic = true;
@@ -1649,7 +1652,7 @@ internal sealed partial class MainForm
         if (_systemDashboard is null || _systemHeroCard is null) return;
         var detailed = !_systemViewBasic;
         var isPro = ProEntitlement.IsPro;
-        var previewUses = _settings.SystemDetailedPreviewUses;
+        var previewUses = FreeTierState.EffectiveDetailedPreviewUses(_settings.SystemDetailedPreviewUses);
         if (_systemViewStateLabel is not null)
         {
             _systemViewStateLabel.Text = detailed ? FreeTierPolicy.DetailedViewStateText(previewUses, isPro) : FreeTierPolicy.BasicViewStateText(previewUses, isPro);

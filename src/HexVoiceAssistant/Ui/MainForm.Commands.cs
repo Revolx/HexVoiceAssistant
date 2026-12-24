@@ -21,6 +21,10 @@ internal sealed partial class MainForm
     // In-memory cache of the last loaded command file. Search only filters this cache; the disk is read again
     // only when RefreshCommandsList runs after a data change (add/edit/remove/restore/recover/external change).
     private IReadOnlyList<CommandMapping> _commandMappings = Array.Empty<CommandMapping>();
+    // 0.44: entries saved in the file vs. entries this tier may use. Free sees/uses only the first 20 configured
+    // applications; the rest stay untouched in the file and show up when Pro is unlocked.
+    private int _commandsConfiguredCount;
+    private bool _commandsListIsPro;
     // One shared icon cache for the Commands rows: the installed-app index is scanned once and each bitmap is loaded
     // once, then reused across row rebuilds. It is disposed with the form.
     private AppIconCache? _commandIconCache;
@@ -122,7 +126,7 @@ internal sealed partial class MainForm
         _restoreCommandsButton.Click += (_, _) => RestoreDefaultCommands();
         AddAutoRow(mappingsLayout, MakeButtonRow(_addCommandButton, _restoreCommandsButton));
 
-        var pathNote = MakeLabel("Stored for this Windows user in " + AppPaths.ConfigPath + " — the app writes and validates it for you, so there is no JSON to edit by hand.", 8.25F, FontStyle.Regular, "muted");
+        var pathNote = MakeLabel("Your commands are saved for this Windows user. The app writes and validates them for you, so there is nothing to edit by hand.", 8.25F, FontStyle.Regular, "muted");
         pathNote.AutoSize = false;
         pathNote.Dock = DockStyle.Fill;
         pathNote.Height = 40;
@@ -190,7 +194,7 @@ internal sealed partial class MainForm
             RefreshCommandsLimitUi();
             RebuildCommandRows();
             _commandEmpty.Visible = false;
-            SetCommandsStatus("Could not read your commands: " + ex.Message + " Use Restore defaults to recover the file.", "danger");
+            SetCommandsStatus("Could not read your commands: " + ex.Message + " Use Restore defaults to recover.", "danger");
             _commandsSourceStamp = ReadCommandsSourceStamp();
             RelayoutCurrentPage();
             return;
@@ -199,7 +203,11 @@ internal sealed partial class MainForm
         _commandsLoadFailed = false;
         _addCommandButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
-        _commandMappings = allMappings;
+        var isPro = ProEntitlement.IsPro;
+        _commandsConfiguredCount = allMappings.Count;
+        _commandsListIsPro = isPro;
+        // 0.44 runtime cap: on free the Commands page lists/counts only the first 20 configured applications.
+        _commandMappings = FreeTierPolicy.EffectiveApplications(allMappings, isPro);
         RefreshCommandsLimitUi();
         RebuildCommandRows();
         ApplyCommandFilter(status, tag ?? "muted");
@@ -329,12 +337,24 @@ internal sealed partial class MainForm
     private void RefreshCommandsLimitUi()
     {
         if (IsDisposed || _commandsLimitNote is null || _commandsLimitRow is null) return;
-        if (ProEntitlement.IsPro || _commandsLoadFailed)
+        if (_commandsLoadFailed)
         {
             _commandsLimitRow.Visible = false;
             return;
         }
-        var count = _commandMappings.Count;
+        // Entitlement changed since the list was built: rebuild it for the new tier's effective entries (all saved
+        // entries on Pro, first 20 on free). RefreshCommandsList calls this again with the matching tier flag.
+        if (_commandsListIsPro != ProEntitlement.IsPro)
+        {
+            RefreshCommandsList();
+            return;
+        }
+        if (ProEntitlement.IsPro)
+        {
+            _commandsLimitRow.Visible = false;
+            return;
+        }
+        var count = _commandsConfiguredCount;
         _commandsLimitNote.Text = FreeTierPolicy.ApplicationLimitSummary(count, false);
         _commandsLimitNote.ForeColor = FreeTierPolicy.IsApplicationLimitReached(count, false) ? _palette.Warning : _palette.TextSecondary;
         _commandsLimitRow.Visible = true;
@@ -356,8 +376,9 @@ internal sealed partial class MainForm
         if (existing is null)
         {
             // 0.40 free cap: adding a new application/command beyond FreeTierPolicy.FreeApplicationLimit (20 since 0.43)
-            // needs Pro. Editing, removing and restoring defaults stay available, and an existing profile above the
-            // cap is grandfathered (kept as-is, no additions).
+            // needs Pro. Editing, removing and restoring defaults stay available. 0.44: a profile with more than 20
+            // saved entries is capped rather than grandfathered - only the first 20 are usable on free, so adding is
+            // blocked until Pro is unlocked (or enough saved entries are removed to get below 20).
             int count;
             try
             {
@@ -371,7 +392,10 @@ internal sealed partial class MainForm
             }
             if (!FreeTierPolicy.CanAddApplication(count, ProEntitlement.IsPro))
             {
-                AppLog.Info("FREE_APP_LIMIT_REACHED count=" + count + " limit=" + FreeTierPolicy.FreeApplicationLimit);
+                var effectiveCount = FreeTierPolicy.EffectiveApplicationCount(count, false);
+                var lockedCount = FreeTierPolicy.LockedApplicationCount(count, false);
+                AppLog.Info("FREE_APP_LIMIT_REACHED count=" + effectiveCount + " limit=" + FreeTierPolicy.FreeApplicationLimit
+                    + (lockedCount > 0 ? " saved=" + lockedCount : string.Empty));
                 using var limitDialog = new ConfirmActionDialog(
                     _palette,
                     FreeTierPolicy.ApplicationLimitTitle,
@@ -440,8 +464,14 @@ internal sealed partial class MainForm
         string current;
         try
         {
-            var count = CommandMappings.List().Count;
+            // 0.44: report what the user can actually use, and mention hidden saved entries explicitly because
+            // Restore defaults replaces the whole saved set (including entries that only Pro can see).
+            var configured = CommandMappings.List().Count;
+            var count = FreeTierPolicy.EffectiveApplicationCount(configured, ProEntitlement.IsPro);
+            var locked = FreeTierPolicy.LockedApplicationCount(configured, ProEntitlement.IsPro);
             current = count == 1 ? "your 1 current command" : "your " + count + " current commands";
+            if (locked > 0)
+                current += " and " + locked + (locked == 1 ? " saved entry that needs Pro" : " saved entries that need Pro");
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {

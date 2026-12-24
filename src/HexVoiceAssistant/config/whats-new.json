@@ -1,21 +1,32 @@
 {
   "versions": [
     {
+      "version": "0.44.0",
+      "title": "App actions, sound controls, easier Settings and stronger Pro",
+      "changes": [
+        "App actions (beta): open an app and say what to change",
+        "Choose, test or turn off app sounds; control tray popups",
+        "Jump-to navigation in Settings",
+        "Change the microphone while the assistant is running",
+        "Pro checks hardened: 20-app cap enforced, JSON edits cannot unlock"
+      ]
+    },
+    {
       "version": "0.43.0",
       "title": "Pro redeem codes, a fairer free limit and Hands-free fixes",
       "changes": [
         "Redeem a Pro code - device-bound and offline",
         "Free edition now holds up to 20 applications",
-        "More Pro: smart actions, screenshots, windows and brightness",
+        "More Pro: app actions, screenshots, windows and brightness",
         "Push-to-talk works while Hands-free is on",
         "Better wake-word pickup"
       ]
     },
     {
       "version": "0.42.0",
-      "title": "Smart local actions: change supported settings by voice",
+      "title": "App actions: change supported settings by voice",
       "changes": [
-        "Smart local actions (beta), off by default",
+        "App actions (beta), off by default",
         "Change Hex Voice Assistant settings by voice",
         "Change OP Auto Clicker settings by voice",
         "Local intent parser - no cloud or model download",

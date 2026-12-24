@@ -210,7 +210,7 @@ public sealed class RoutinesDialog : Form
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _loadError = "Routines could not be loaded from " + RoutineStore.FilePath + ": " + ex.Message + " Fix or remove this file, then try again.";
+            _loadError = "Routines could not be loaded: " + ex.Message + " Try again in a moment.";
             AppLog.Error("ROUTINES_LOAD_FAILED: " + ex.Message);
         }
 
@@ -237,7 +237,7 @@ public sealed class RoutinesDialog : Form
 
         if (_loadError is not null)
         {
-            _emptyLabel.Text = "Routines can't be shown until routines.json is fixed.\r\nClose this window, then fix or remove the file.";
+            _emptyLabel.Text = "Routines can't be shown because the saved routines are damaged.\r\nClose this window, then reset your saved routines to start fresh.";
             _emptyLabel.Visible = true;
             _list.Visible = false;
         }

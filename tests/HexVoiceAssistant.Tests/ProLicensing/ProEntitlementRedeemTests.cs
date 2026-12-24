@@ -135,7 +135,7 @@ public class ProEntitlementRedeemTests
     }
 
     [Fact]
-    public async Task RefreshAsync_EnvOverride_IsTheTopPrecedence_OverAValidRedeemedLicence()
+    public async Task RefreshAsync_TestOverride_IsTheTopPrecedence_OverAValidRedeemedLicence()
     {
         using var dataRoot = new TempDataRoot();
         using var temp = new TempDirectory();
@@ -149,13 +149,13 @@ public class ProEntitlementRedeemTests
         Assert.Equal("Pro is locked (test override).", ProEntitlement.Detail);
         Assert.Contains("PRO_STATUS source=override pro=false", ReadLog(dataRoot.Root));
 
-        Environment.SetEnvironmentVariable(ProEntitlement.EnvOverride, "1");
+        ProEntitlement.TestOverride = true;
         await ProEntitlement.RefreshAsync(store);
         Assert.True(ProEntitlement.IsPro);
         Assert.Equal(ProEntitlement.OverrideDetail, ProEntitlement.Detail);
         Assert.Contains("PRO_STATUS source=override pro=true", ReadLog(dataRoot.Root));
 
-        Environment.SetEnvironmentVariable(ProEntitlement.EnvOverride, null);
+        ProEntitlement.TestOverride = null;
         await ProEntitlement.RefreshAsync(store);
         Assert.True(ProEntitlement.IsPro);
         Assert.Equal(ProEntitlement.RedeemDetail, ProEntitlement.Detail);
@@ -163,7 +163,7 @@ public class ProEntitlementRedeemTests
     }
 
     [Fact]
-    public async Task RefreshAsync_EnvOverrideOne_UnlocksWithoutAnyLicence()
+    public async Task RefreshAsync_TestOverrideOne_UnlocksWithoutAnyLicence()
     {
         using var dataRoot = new TempDataRoot();
         using var temp = new TempDirectory();
@@ -225,6 +225,29 @@ public class ProEntitlementRedeemTests
         Assert.Contains("PRO_STATUS source=none pro=false", log);
         Assert.DoesNotContain(forged, log);
         Assert.DoesNotContain(forged.Substring(5), log);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_EditableProFlagAndMetadataInTheLicenceFile_NeverUnlockPro()
+    {
+        using var dataRoot = new TempDataRoot();
+        using var temp = new TempDirectory();
+        using var scope = new ProEntitlementScope();
+        using var key = ProTestCodes.NewKey();
+        var path = temp.File("pro-license.json");
+        var store = new ProLicenseStore(path, ProTestCodes.DeviceA, key);
+        // Hand-edited file with a "pro" flag and believable metadata but no valid signed code.
+        File.WriteAllText(path, "{\"format\":\"hexvoice-pro-license\",\"version\":1,\"pro\":true,\"codeId\":\"112233445566\",\"deviceId\":\"ABCD-EFGH-JKMN-PQRS\",\"keyFingerprint\":\"deadbeef\",\"issuedOn\":\"2026-01-01\",\"note\":\"Pro unlocked\"}");
+
+        await ProEntitlement.RefreshAsync(store);
+
+        Assert.False(ProEntitlement.IsPro);
+        Assert.True(ProEntitlement.HasChecked);
+        Assert.Equal(ProEntitlement.DirectInvalidDetail, ProEntitlement.Detail);
+        var log = ReadLog(dataRoot.Root);
+        Assert.Contains("PRO_LICENSE_INVALID", log);
+        Assert.Contains("PRO_STATUS source=none pro=false", log);
+        Assert.DoesNotContain("source=redeem pro=true", log);
     }
 
     [Fact]

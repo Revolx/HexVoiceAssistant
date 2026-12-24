@@ -31,7 +31,7 @@ internal sealed partial class MainForm
         var edition = new CardPanel { Height = 260, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         edition.AccessibleName = "Hex Voice Assistant Pro";
         var editionLayout = NewCardLayout(edition);
-        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro removes the free limits and adds routines, alerts, profiles, backup, Smart local actions, screenshots by voice, window control and brightness by voice.");
+        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro removes the free limits and adds routines, alerts, profiles, backup, App actions, screenshots by voice, window control and brightness by voice.");
         _proStatusLabel = MakeLabel("Checking your licence...", 14F, FontStyle.Bold, "accent");
         _proStatusLabel.AutoSize = true;
         _proStatusLabel.MaximumSize = new Size(620, 0);
@@ -73,7 +73,7 @@ internal sealed partial class MainForm
         limitSystem.MaximumSize = new Size(620, 0);
         limitSystem.Margin = new Padding(0, 2, 0, 2);
         AddAutoRow(moreLayout, limitSystem);
-        var limitAlso = MakeLabel("Also included with Pro: Voice Routines, System alerts, command profiles & backup, Smart local actions, screenshots by voice, window control by voice, and brightness by voice.", 9.25F, FontStyle.Regular);
+        var limitAlso = MakeLabel("Also included with Pro: Voice Routines, System alerts, command profiles & backup, App actions, screenshots by voice, window control by voice, and brightness by voice.", 9.25F, FontStyle.Regular);
         limitAlso.AutoSize = true;
         limitAlso.MaximumSize = new Size(620, 0);
         limitAlso.Margin = new Padding(0, 2, 0, 6);
@@ -257,7 +257,7 @@ internal sealed partial class MainForm
         RelayoutProPage();
         if (ProEntitlement.IsPro)
         {
-            ShowBalloon("Pro is unlocked on this PC. Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, Smart local actions, screenshots, window control and brightness by voice are now available.");
+            ShowBalloon("Pro is unlocked on this PC. Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots, window control and brightness by voice are now available.");
         }
         else
         {
@@ -323,7 +323,7 @@ internal sealed partial class MainForm
         {
             _proStatusLabel.Text = "Pro is unlocked";
             _proStatusLabel.ForeColor = _palette.Success;
-            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, Smart local actions, screenshots by voice, window control by voice and brightness by voice are available.";
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots by voice, window control by voice and brightness by voice are available.";
             _proDetailLabel.ForeColor = _palette.TextSecondary;
         }
         else if (!checkedNow)
@@ -337,7 +337,7 @@ internal sealed partial class MainForm
         {
             _proStatusLabel.Text = "Free edition";
             _proStatusLabel.ForeColor = _palette.Accent;
-            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, Smart local actions, screenshots by voice, window control by voice and brightness by voice are Pro features.";
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, App actions, screenshots by voice, window control by voice and brightness by voice are Pro features.";
             _proDetailLabel.ForeColor = ProEntitlement.CheckFailed ? _palette.Warning : _palette.TextSecondary;
         }
 
@@ -497,7 +497,8 @@ internal sealed partial class MainForm
         if (IsDisposed || _exitRequested || _shutdownStarted) return;
         try
         {
-            if (_tray is not null && _tray.Visible)
+            // 0.44: the Pro system-alert balloon follows the same Show tray notification popups setting.
+            if (_tray is not null && _tray.Visible && TrayNotificationsAllowed("pro-alert"))
                 _tray.ShowBalloonTip(6000, alert.Title, alert.Message, ToolTipIcon.Warning);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
