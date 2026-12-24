@@ -20,6 +20,9 @@ public sealed class AppSettings
     public string Theme { get; set; } = "System";
     // 0.34 System page view preference ("Detailed" default or "Basic"); persisted in app-settings.json.
     public string SystemViewMode { get; set; } = SystemViewSettings.Detailed;
+    // 0.40 Free-tier System Detailed view previews used (0..2, in total for a free profile). Persisted so the limit
+    // survives a restart: a missing key in old settings loads as 0, and values above 2 clamp to exhausted.
+    public int SystemDetailedPreviewUses { get; set; } = 0;
     // Custom accent theme: canonical #RRGGBB strings, a gradient flag and the base palette ("Dark" or "Light").
     public string CustomAccentColor { get; set; } = ThemeColor.DefaultAccentHex;
     public string CustomAccentGradientColor { get; set; } = ThemeColor.DefaultGradientEndHex;
@@ -130,6 +133,7 @@ public static class SettingsStore
     {
         settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
         settings.SystemViewMode = SystemViewSettings.Normalize(settings.SystemViewMode);
+        settings.SystemDetailedPreviewUses = FreeTierPolicy.NormalizeDetailedPreviewUses(settings.SystemDetailedPreviewUses);
         settings.CustomAccentColor = ThemeColor.NormalizeHex(settings.CustomAccentColor, ThemeColor.DefaultAccentHex);
         settings.CustomAccentGradientColor = ThemeColor.NormalizeHex(settings.CustomAccentGradientColor, ThemeColor.DefaultGradientEndHex);
         settings.CustomThemeBase = ThemeCatalog.NormalizeCustomBase(settings.CustomThemeBase);

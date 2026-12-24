@@ -154,6 +154,7 @@ $form.Add_Shown({ try { $form.Activate() } catch { } })
     $env:HEX_E2E_CLI_LOG = (Join-Path $root "cli.jsonl")
     $env:HEXVOICE_E2E_QUIET = "1"
     $env:HEXVOICE_E2E_SKIP_LOADING = "1"
+    $env:HEXVOICE_E2E_PRO = "1"  # this harness asserts four history entries, not the free 2-entry preview
     $env:HEXVOICE_E2E_RUNNING_APPS = $runningAppsJson
     $env:HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN = "1"
     $shotDir = Join-Path $root "screenshots"

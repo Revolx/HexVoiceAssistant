@@ -29,7 +29,7 @@ internal sealed partial class MainForm
         var edition = new CardPanel { Height = 260, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         edition.AccessibleName = "Hex Voice Assistant Pro";
         var editionLayout = NewCardLayout(edition);
-        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro adds three power features for people who use Hex every day.");
+        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro removes the free limits and adds routines, alerts, profiles and backup.");
         _proStatusLabel = MakeLabel("Checking your licence...", 14F, FontStyle.Bold, "accent");
         _proStatusLabel.AutoSize = true;
         _proStatusLabel.MaximumSize = new Size(620, 0);
@@ -41,7 +41,7 @@ internal sealed partial class MainForm
         _proDetailLabel.Margin = new Padding(0, 0, 0, 2);
         AddAutoRow(editionLayout, _proDetailLabel);
         AddAutoRow(editionLayout, MakeButtonRow(_proUnlockButton, _proRefreshButton));
-        _proPurchaseNote = MakeLabel("Unlock Pro is a one-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro stays unlocked for this Microsoft account.", 8.75F, FontStyle.Regular, "muted");
+        _proPurchaseNote = MakeLabel("Unlock Pro is a one-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro follows your Microsoft Store account - there is no separate Hex account.", 8.75F, FontStyle.Regular, "muted");
         _proPurchaseNote.AutoSize = true;
         _proPurchaseNote.MaximumSize = new Size(620, 0);
         _proPurchaseNote.Margin = new Padding(0, 2, 0, 0);
@@ -50,7 +50,39 @@ internal sealed partial class MainForm
         _proRefreshButton.Click += async (_, _) => await RefreshProLicenceAsync();
         page.Controls.Add(edition);
 
-        // 2. Voice Routines.
+        // 2. 0.40 free vs Pro limits summary + account copy. The card auto-fits its wrapped labels at every width.
+        var more = new CardPanel { Height = 240, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        more.AccessibleName = "More with Pro";
+        var moreLayout = NewCardLayout(more);
+        AddCardTitle(moreLayout, "More with Pro", "Free covers the essentials. Pro removes the limits and adds the power tools.");
+        var limitApplications = MakeLabel("Applications: up to 50 on Free \u2014 unlimited with Pro.", 9.25F, FontStyle.Regular);
+        limitApplications.AutoSize = true;
+        limitApplications.MaximumSize = new Size(620, 0);
+        limitApplications.Margin = new Padding(0, 2, 0, 2);
+        AddAutoRow(moreLayout, limitApplications);
+        var limitHistory = MakeLabel("Activity history: the 2 most recent commands on Free \u2014 up to 5 on Pro.", 9.25F, FontStyle.Regular);
+        limitHistory.AutoSize = true;
+        limitHistory.MaximumSize = new Size(620, 0);
+        limitHistory.Margin = new Padding(0, 2, 0, 2);
+        AddAutoRow(moreLayout, limitHistory);
+        var limitSystem = MakeLabel("System Detailed view: 2 free previews \u2014 unlimited with Pro.", 9.25F, FontStyle.Regular);
+        limitSystem.AutoSize = true;
+        limitSystem.MaximumSize = new Size(620, 0);
+        limitSystem.Margin = new Padding(0, 2, 0, 2);
+        AddAutoRow(moreLayout, limitSystem);
+        var limitAlso = MakeLabel("Also included with Pro: Voice Routines, System alerts, and command profiles & backup.", 9.25F, FontStyle.Regular);
+        limitAlso.AutoSize = true;
+        limitAlso.MaximumSize = new Size(620, 0);
+        limitAlso.Margin = new Padding(0, 2, 0, 6);
+        AddAutoRow(moreLayout, limitAlso);
+        var accountNote = MakeLabel("No separate Hex account: Pro follows your Microsoft Store account. Your routines, alerts, profiles, history and settings stay on this PC.", 8.75F, FontStyle.Regular, "muted");
+        accountNote.AutoSize = true;
+        accountNote.MaximumSize = new Size(620, 0);
+        accountNote.Margin = new Padding(0, 4, 0, 0);
+        AddAutoRow(moreLayout, accountNote);
+        page.Controls.Add(more);
+
+        // 3. Voice Routines.
         var routines = new CardPanel { Height = 190, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         routines.AccessibleName = "Voice Routines";
         var routinesLayout = NewCardLayout(routines);
@@ -64,7 +96,7 @@ internal sealed partial class MainForm
         _proRoutinesButton.Click += (_, _) => OpenProRoutines();
         page.Controls.Add(routines);
 
-        // 3. System alerts.
+        // 4. System alerts.
         var alerts = new CardPanel { Height = 190, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         alerts.AccessibleName = "System alerts";
         var alertsLayout = NewCardLayout(alerts);
@@ -78,7 +110,7 @@ internal sealed partial class MainForm
         _proAlertsButton.Click += (_, _) => OpenProAlerts();
         page.Controls.Add(alerts);
 
-        // 4. Command profiles + backup.
+        // 5. Command profiles + backup.
         var profiles = new CardPanel { Height = 190, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         profiles.AccessibleName = "Command profiles and backup";
         var profilesLayout = NewCardLayout(profiles);
@@ -168,6 +200,11 @@ internal sealed partial class MainForm
         SyncProAlertMonitor();
         RefreshProUi();
         RelayoutProPage();
+        // 0.40: free-tier limits must re-render immediately when the entitlement changes (history preview, the
+        // Commands application note and the System Detailed view label/fallback).
+        RefreshHistoryUi();
+        RefreshCommandsLimitUi();
+        RefreshSystemLimitUi();
     }
 
     private async Task RefreshProLicenceAsync()
@@ -201,7 +238,7 @@ internal sealed partial class MainForm
             {
                 RefreshProUi();
                 RelayoutProPage();
-                ShowBalloon("Pro is unlocked. Voice Routines, System alerts and command profiles are now available.");
+                ShowBalloon("Pro is unlocked. Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts and command profiles are now available.");
                 return;
             }
             RefreshProUi();
@@ -236,7 +273,7 @@ internal sealed partial class MainForm
         {
             _proStatusLabel.Text = "Pro is unlocked";
             _proStatusLabel.ForeColor = _palette.Success;
-            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Voice Routines, System alerts and command profiles are available.";
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts and command profiles are available.";
             _proDetailLabel.ForeColor = _palette.TextSecondary;
         }
         else if (!checkedNow)
@@ -250,7 +287,7 @@ internal sealed partial class MainForm
         {
             _proStatusLabel.Text = "Free edition";
             _proStatusLabel.ForeColor = _palette.Accent;
-            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Voice Routines, System alerts and command profiles are Pro features.";
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts and command profiles are Pro features.";
             _proDetailLabel.ForeColor = ProEntitlement.CheckFailed ? _palette.Warning : _palette.TextSecondary;
         }
 
@@ -261,7 +298,7 @@ internal sealed partial class MainForm
         _proRefreshButton.Enabled = !_proPurchaseBusy;
         _proPurchaseNote.Visible = !pro;
         _proPurchaseNote.Text = store
-            ? "One-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro stays unlocked for this Microsoft account."
+            ? "One-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro follows your Microsoft Store account - there is no separate Hex account."
             : "Pro is available in the Microsoft Store version of Hex Voice Assistant. The direct download edition stays free.";
 
         _proRoutinesButton.Enabled = pro;

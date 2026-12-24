@@ -6,11 +6,13 @@ namespace HexVoiceAssistant;
 internal sealed partial class MainForm
 {
     private const int MaxHistoryEntries = 20;
-    private const int VisibleHistoryEntries = 5;
     private readonly List<VoiceCommandHistoryEntry> _commandHistory = new();
     private TableLayoutPanel? _historyRows;
     private Label? _historyEmpty;
     private ModernButton? _clearHistoryButton;
+    // 0.40 free preview: the in-card note plus a See Pro link, shown only when free and older entries are hidden.
+    private TableLayoutPanel? _historyUpsell;
+    private Label? _historyUpsellLabel;
 
     private void BuildHistoryCard(ModernScrollPage page)
     {
@@ -47,9 +49,26 @@ internal sealed partial class MainForm
         _historyEmpty.Margin = new Padding(0, 4, 0, 4);
         AddAutoRow(layout, _historyEmpty);
 
+        _historyUpsell = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 8), Padding = new Padding(0), Visible = false };
+        _historyUpsell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _historyUpsell.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _historyUpsell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _historyUpsellLabel = MakeLabel(string.Empty, 8.75F, FontStyle.Bold, "accent");
+        _historyUpsellLabel.AutoSize = true;
+        _historyUpsellLabel.MaximumSize = new Size(560, 0);
+        _historyUpsellLabel.Margin = new Padding(0, 4, 12, 0);
+        _historyUpsell.Controls.Add(_historyUpsellLabel, 0, 0);
+        var historySeePro = new ModernButton { Text = "See Pro", Kind = ButtonKind.Link, Size = new Size(90, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 0, 0) };
+        historySeePro.AccessibleName = "See Pro";
+        historySeePro.AccessibleDescription = "Open the Pro page to unlock your full activity history.";
+        historySeePro.Click += (_, _) => ShowPage("Pro");
+        _historyUpsell.Controls.Add(historySeePro, 1, 0);
+        AddAutoRow(layout, _historyUpsell);
+
         _historyRows = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0) };
         _historyRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddAutoRow(layout, _historyRows);
+        SeedHistoryForTest();
         page.Controls.Add(card);
         RefreshHistoryUi();
     }
@@ -82,7 +101,13 @@ internal sealed partial class MainForm
 
             _historyEmpty.Visible = _commandHistory.Count == 0;
             _clearHistoryButton.Enabled = _commandHistory.Count > 0;
-            var shown = _commandHistory.Take(VisibleHistoryEntries).ToList();
+            // 0.40: free shows the 2 most recent commands and offers Pro; Pro shows up to 5. The full 20-entry
+            // in-memory list is kept either way, so unlocking Pro never loses entries.
+            var isPro = ProEntitlement.IsPro;
+            var showUpsell = FreeTierPolicy.ShouldShowHistoryUpsell(_commandHistory.Count, isPro);
+            if (_historyUpsell is not null) _historyUpsell.Visible = showUpsell;
+            if (_historyUpsellLabel is not null) _historyUpsellLabel.Text = showUpsell ? FreeTierPolicy.HistoryPreviewNote(_commandHistory.Count) : string.Empty;
+            var shown = _commandHistory.Take(FreeTierPolicy.VisibleHistoryCount(_commandHistory.Count, isPro)).ToList();
             for (var i = 0; i < shown.Count; i++)
             {
                 if (i > 0) AddHistoryDivider();
@@ -165,5 +190,29 @@ internal sealed partial class MainForm
         var singleLine = value.Replace("\r", " ").Replace("\n", " ").Trim();
         if (singleLine.Length <= maxLength) return singleLine;
         return maxLength > 3 ? singleLine[..(maxLength - 3)] + "..." : singleLine[..maxLength];
+    }
+
+    /// <summary>
+    /// Test-only seam: HEXVOICE_E2E_HISTORY_SEED=N preloads N synthetic entries into the in-memory list (newest
+    /// first) so a UI harness can exercise the free 2-entry preview and the Pro 5-entry view without driving voice
+    /// commands. The history stays in memory only; nothing is written to disk.
+    /// </summary>
+    private void SeedHistoryForTest()
+    {
+        var raw = Environment.GetEnvironmentVariable("HEXVOICE_E2E_HISTORY_SEED");
+        if (string.IsNullOrWhiteSpace(raw) || !int.TryParse(raw, out var count)) return;
+        count = Math.Clamp(count, 0, MaxHistoryEntries);
+        if (count == 0) return;
+        var now = DateTimeOffset.Now;
+        for (var i = count; i >= 1; i--)
+        {
+            _commandHistory.Add(new VoiceCommandHistoryEntry(
+                now.AddSeconds(-(count - i)),
+                "Hands-free",
+                "seeded command " + i,
+                "Seeded result " + i,
+                Success: true));
+        }
+        AppLog.Info("E2E_HISTORY_SEEDED count=" + count);
     }
 }
