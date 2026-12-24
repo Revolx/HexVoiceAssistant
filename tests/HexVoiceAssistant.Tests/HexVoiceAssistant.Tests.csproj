@@ -23,6 +23,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Short TTS command fixtures for the real in-process Whisper tests (not shipped with the app). -->
+    <Content Include="Speech\Fixtures\*.wav" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\HexVoiceAssistant\HexVoiceAssistant.csproj" />
     <ProjectReference Include="..\HexCliStub\HexCliStub.csproj" />
   </ItemGroup>

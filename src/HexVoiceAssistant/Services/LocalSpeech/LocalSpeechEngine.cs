@@ -135,6 +135,7 @@ public sealed class LocalPushToTalkSession : IAsyncDisposable
         }
         catch (Exception ex)
         {
+            Interlocked.Exchange(ref _started, 0); // a failed open may be retried with Start()
             AppLog.Error("SPEECH_PTT_MIC_OPEN_FAILED: " + ex.GetType().Name + ": " + ex.Message);
             throw new InvalidOperationException("Could not open the microphone: " + ex.Message, ex);
         }
@@ -193,6 +194,13 @@ public sealed class LocalPushToTalkSession : IAsyncDisposable
     /// </summary>
     public Task<string?> StopAndTranscribeAsync(CancellationToken ct = default)
     {
+        lock (_gate)
+        {
+            if (_transcribeTask is not null) return _transcribeTask;
+        }
+        // A stop before Start is a usage error: return a faulted task without caching it, so a later Start + stop works.
+        if (Volatile.Read(ref _started) == 0 && Volatile.Read(ref _cancelled) == 0)
+            return Task.FromException<string?>(new InvalidOperationException("Start() must be called before StopAndTranscribeAsync()."));
         lock (_gate) return _transcribeTask ??= StopAndTranscribeCoreAsync(ct);
     }
 
