@@ -650,7 +650,7 @@ See [Updates and What's new](UPDATES.md) for the full update model, asset and ve
 
 Settings are saved for the current Windows user. They survive updates and reinstalls unless you remove user data during uninstall.
 
-**Settings navigation (0.44.0).** The top of **Settings** has a **Jump to** bar with buttons for **Shortcuts**, **Listening**, **Screenshots**, **App actions**, **Sounds & notifications**, **Application** and **Advanced**; choosing one scrolls straight to that section. A **Back to top** button at the bottom returns you to the top. All controls remain on the same page; the jump bar follows the page order and every existing control keeps its name and behaviour.
+**Settings navigation (0.44.0).** The top of **Settings** has a **Jump to** bar with buttons for **Shortcuts**, **Listening**, **Screenshots**, **Application**, **App actions**, **Sounds & notifications** and **Advanced**; choosing one scrolls straight to that section. A **Back to top** button at the bottom returns you to the top. All controls remain on the same page; the jump bar follows the page order and every existing control keeps its name and behaviour.
 
 **Settings groups (0.35.0).** The Settings page now has clear section headings: **SHORTCUTS** (Push-to-talk shortcut) → **LISTENING** (Microphone, Silence grace, Floating bubble) → **SCREENSHOTS** (Screenshot tool, Ask what to capture) → **APPLICATION** (Startup & behavior, then Advanced). All controls keep their names and behaviour; **Get ShareX** appears next to the tool pills when ShareX is not detected and opens its GitHub download page (never changes the tool).
 
