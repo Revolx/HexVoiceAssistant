@@ -45,6 +45,9 @@ public sealed class AppSettings
     public string? HandsFreeConsentVersion { get; set; }
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
     public bool CompactVolumeBubble { get; set; } = false;
+    // 0.42 Smart local actions (beta): opt-in on-device intent parser for allowlisted app-setting voice changes.
+    // Default OFF so the normal voice command path is completely unchanged until the user turns it on in Settings.
+    public bool SmartActionsEnabled { get; set; } = false;
     public string FloatingBubblePosition { get; set; } = OverlayPosition.Default;
     // 0.33 Screenshots settings: "Built-in" (default) or "ShareX" for immediate/delayed built-in screenshot commands;
     // the ask-what-to-capture prompt applies to the Built-in tool only (default on).

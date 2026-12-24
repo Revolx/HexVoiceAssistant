@@ -69,6 +69,8 @@ internal sealed partial class MainForm : Form
 
     private readonly List<ThemeCard> _themeCards = new();
     private ThemeCard? _customThemeCard;
+    // 0.42: observable current-theme caption under the gallery (also what the smart-actions UI read-back check uses).
+    private Label? _currentThemeLabel;
     private ColorSwatchButton _primarySwatch = null!;
     private ColorSwatchButton _gradientSwatch = null!;
     private Label _gradientEndLabel = null!;
@@ -1982,6 +1984,9 @@ internal sealed partial class MainForm : Form
     private void BuildAppearancePage()
     {
         var page = CreatePage("Appearance");
+        _currentThemeLabel = MakeLabel("Current theme: " + ThemeCatalog.NormalizeName(_settings.Theme), 9.5F, FontStyle.Bold);
+        _currentThemeLabel.Margin = new Padding(0, 0, 0, 10);
+        page.Controls.Add(_currentThemeLabel);
         var grid = new TableLayoutPanel { ColumnCount = 4, RowCount = 2, Height = 264, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(0) };
         for (var column = 0; column < 4; column++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
         for (var row = 0; row < 2; row++) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
@@ -2352,6 +2357,10 @@ internal sealed partial class MainForm : Form
         page.Controls.Add(BuildScreenshotSettingsCard());
         page.Controls.Add(MakeSettingsSectionLabel("APPLICATION"));
         page.Controls.Add(behavior);
+
+        // 0.42 Smart local actions (beta): default-off, on-device intent parser, allowlisted settings only.
+        page.Controls.Add(MakeSettingsSectionLabel("SMART ACTIONS"));
+        page.Controls.Add(BuildSmartActionsCard());
 
         var advanced = new CardPanel { Height = 214, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         var advancedLayout = NewCardLayout(advanced);
@@ -2802,6 +2811,8 @@ case "Updates":
     {
         foreach (var card in _themeCards)
             card.IsSelected = string.Equals(card.ThemeName, _settings.Theme, StringComparison.OrdinalIgnoreCase);
+        if (_currentThemeLabel is not null)
+            _currentThemeLabel.Text = "Current theme: " + ThemeCatalog.NormalizeName(_settings.Theme);
     }
 
     private void ApplyTheme()
