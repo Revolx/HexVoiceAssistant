@@ -256,7 +256,7 @@ public class SystemHardwareDetailsTests
         Assert.Contains("BIOS may be out of date (~2.4 years old)", text);
         Assert.Contains("2. Open the MSI support page: https://www.msi.com/support", text);
         Assert.Contains("5. Follow the vendor's update instructions exactly", text);
-        Assert.Contains(SystemHardwareDetails.BiosManualNote, text);
+        Assert.Contains(SystemHardwareDetails.CurrentBiosManualNote, text);
     }
 
     [Fact]

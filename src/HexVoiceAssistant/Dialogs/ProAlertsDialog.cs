@@ -178,8 +178,11 @@ public sealed class ProAlertsDialog : Form
         _enableToggle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _enableToggle.Margin = new Padding(0);
         _enableToggle.ApplyTheme(palette, palette.CardBackground);
+        var legacyHex = SpeechEnginePolicy.UsesLegacyHex;
         var enableNote = MakeLabel(
-            "Hex checks this PC locally and notifies you when a threshold is crossed. Nothing leaves your PC.",
+            legacyHex
+                ? "Hex checks this PC locally and notifies you when a threshold is crossed. Nothing leaves your PC."
+                : AppInfo.Name + " checks this PC locally and notifies you when a threshold is crossed. Nothing leaves your PC.",
             9F, FontStyle.Regular, palette.TextSecondary, palette.CardBackground, 540);
         enableNote.Margin = new Padding(0, 4, 0, 0);
         enableLayout.Controls.Add(enableLabel, 0, 0);
@@ -191,7 +194,7 @@ public sealed class ProAlertsDialog : Form
 
         // Plain-language explanation (kept to the exact 'Alerts appear as tray notifications...' wording).
         var explanation = MakeLabel(
-            "Alerts appear as tray notifications while " + AppInfo.Name + " is running. Hex checks CPU and memory usage and free space on your fixed drives about every 5 seconds. A condition can alert again after the cooldown, and re-arms once it has recovered.",
+            "Alerts appear as tray notifications while " + AppInfo.Name + " is running. " + (legacyHex ? "Hex checks" : "It checks") + " CPU and memory usage and free space on your fixed drives about every 5 seconds. A condition can alert again after the cooldown, and re-arms once it has recovered.",
             9F, FontStyle.Regular, palette.TextSecondary, palette.WindowBackground, 604);
         explanation.Margin = new Padding(0, 0, 0, 12);
         AddRow(root, explanation);

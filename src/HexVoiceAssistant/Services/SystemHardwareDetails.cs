@@ -186,6 +186,9 @@ internal static class SystemHardwareDetails
     public const string CpuChipsetNote = "CPU and chipset drivers come via Windows Update or your motherboard vendor; microcode updates arrive through BIOS or Windows updates.";
     public const string DriverUpdateNote = "Windows Update is the nearest automatic route for driver updates. Some GPUs need the vendor app (NVIDIA App, AMD Software: Adrenalin Edition, Intel Driver & Support Assistant); the vendor links above lead to the latest drivers.";
     public const string BiosManualNote = "BIOS updates are manual and vendor-specific; Hex can't flash a BIOS or install drivers for you. No automatic BIOS update is attempted.";
+    public const string BiosManualNoteLocal = "BIOS updates are manual and vendor-specific; Hex Voice Assistant can't flash a BIOS or install drivers for you. No automatic BIOS update is attempted.";
+    /// <summary>Mode-aware BIOS note: local mode names the product, the legacy Hex path keeps its wording.</summary>
+    public static string CurrentBiosManualNote => SpeechEnginePolicy.UsesLegacyHex ? BiosManualNote : BiosManualNoteLocal;
 
     private static readonly Regex BiosDateRegex = new(@"\((\d{1,2})/(\d{1,2})/(\d{4})\)", RegexOptions.Compiled);
 
@@ -266,7 +269,7 @@ internal static class SystemHardwareDetails
         };
         lines.AddRange(BuildBiosSteps(motherboard, vendor));
         lines.Add(string.Empty);
-        lines.Add(BiosManualNote);
+        lines.Add(CurrentBiosManualNote);
         return string.Join("\n", lines) + "\n";
     }
 }

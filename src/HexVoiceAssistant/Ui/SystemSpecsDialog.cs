@@ -337,7 +337,7 @@ internal static class SystemSpecsDialog
         var biosDate = SystemHardwareDetails.ParseBiosReleaseDate(snapshot.Bios);
         builder.Append('\n').Append("BIOS update").Append('\n');
         builder.Append("  ").Append(SystemHardwareDetails.BuildBiosAgeNote(biosDate, capturedAt)).Append('\n');
-        builder.Append("  ").Append(SystemHardwareDetails.BiosManualNote).Append('\n');
+        builder.Append("  ").Append(SystemHardwareDetails.CurrentBiosManualNote).Append('\n');
         builder.Append('\n').Append("Manual BIOS update steps").Append('\n');
         var board = SystemSpecsLinks.BoardVendorFor(snapshot.Motherboard);
         foreach (var step in SystemHardwareDetails.BuildBiosSteps(snapshot.Motherboard, board))
@@ -851,7 +851,7 @@ internal static class SystemSpecsDialog
                 var biosNote = SystemHardwareDetails.BuildBiosAgeNote(_biosDate, _capturedAtLocal);
                 var biosOld = SystemHardwareDetails.IsBiosProbablyOutOfDate(SystemHardwareDetails.BiosAgeYears(_biosDate, _capturedAtLocal));
                 driverCard.AddNote(biosNote, biosOld ? palette.Warning : palette.TextSecondary, biosOld ? 9.5F : 8.75F, biosOld, new Padding(0, 6, 0, 2));
-                driverCard.AddNote(SystemHardwareDetails.BiosManualNote, palette.TextSecondary, 8.75F, false, new Padding(0, 2, 0, 2));
+                driverCard.AddNote(SystemHardwareDetails.CurrentBiosManualNote, palette.TextSecondary, 8.75F, false, new Padding(0, 2, 0, 2));
                 driverCard.AddNote("Manual BIOS update steps", palette.TextPrimary, 9.25F, true, new Padding(0, 10, 0, 2));
                 var stepNumber = 0;
                 foreach (var step in SystemHardwareDetails.BuildBiosSteps(snapshot.Motherboard, _boardVendor))
