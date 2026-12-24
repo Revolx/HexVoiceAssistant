@@ -314,6 +314,21 @@ public class SystemVoiceInfoServiceTests
     }
 
     [Fact]
+    public async Task Drives_MentionsSsdOrHddOnlyWhenDetectable()
+    {
+        var drives = new[]
+        {
+            new DriveSnapshot("C:", "Windows", "Fixed", true, true, 42 * GiB, 500 * GiB, "SSD"),
+            new DriveSnapshot("D:", "Data", "Fixed", false, true, 2 * TiB, 4 * TiB, "HDD"),
+            new DriveSnapshot("F:", "Public", "Network", false, true, 10 * GiB, 20 * GiB, "Unknown"),
+        };
+        var result = await SnapshotProbe(Snap(drives: drives)).Service.ReadAsync(SystemVoiceInfoKind.Drives);
+        Assert.True(result.Success);
+        Assert.Equal("3 drives: 2.1 TB free of 4.5 TB total. C: SSD 42 GB free of 500 GB; D: HDD 2 TB free of 4 TB; F: 10 GB free of 20 GB.", result.Message);
+        Assert.DoesNotContain("F: Unknown", result.Message);
+    }
+
+    [Fact]
     public async Task Drives_SingleDrive_AndUnavailable()
     {
         var one = await SnapshotProbe(Snap(drives: new[] { new DriveSnapshot("C:", "Windows", "SSD", true, true, 42 * GiB, 500 * GiB) })).Service.ReadAsync(SystemVoiceInfoKind.Drives);

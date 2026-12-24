@@ -6,6 +6,9 @@ namespace HexVoiceAssistant;
 /// Pure formatting for the System page: every method takes explicit values so edge cases (no battery, no network,
 /// unavailable drive, zero totals) are unit-testable without touching the real machine.
 /// </summary>
+/// <summary>0.46 Processes sort modes: By CPU, By Memory, By Graphics (per-process GPU), and fixed alphabetical by name.</summary>
+public enum SystemProcessSortMode { Cpu, Memory, Graphics, Name }
+
 public static class SystemMetrics
 {
     /// <summary>Formats a byte count with binary units, for example "14.1 GB", "512 MB" or "1.5 TB" (one decimal).</summary>
@@ -342,6 +345,46 @@ public static class SystemMetrics
     public static string FormatProcessMemory(long workingSetBytes) => FormatBytes(Math.Max(0, workingSetBytes));
 
     /// <summary>
+    /// GPU usage for one process (0..100, one decimal, already summed across engines by the provider). Null, NaN or
+    /// negative means unavailable and renders as an em dash. Values above 100 clamp to 100 for display.
+    /// </summary>
+    public static string FormatProcessGpu(double? percent)
+    {
+        if (percent is null || double.IsNaN(percent.Value) || percent.Value < 0) return "—";
+        var clamped = Math.Min(100.0, percent.Value);
+        return clamped.ToString("0.0", CultureInfo.InvariantCulture) + "%";
+    }
+
+    /// <summary>GPU memory for one process in the page's binary units ("512 MB"), or an em dash when unavailable.</summary>
+    public static string FormatProcessGpuMemory(long? bytes) =>
+        bytes is null || bytes.Value < 0 ? "—" : FormatBytes(bytes.Value);
+
+    /// <summary>
+    /// The visible GPU cell: GPU usage when available, else GPU memory (fallback), else "—" when the PC exposes no
+    /// per-process GPU counters. The screen-reader name always says which metric is shown.
+    /// </summary>
+    public static string FormatProcessGpuCell(ProcessSnapshot process)
+    {
+        // 0.46: the visible cell carries the metric ("12.3% GPU" / "512 MB GPU") so it is unmistakable in the row
+        // and for screen readers without a dynamic AccessibleName (which would churn the UIA tree every tick).
+        if (process.GpuPercent.HasValue) return FormatProcessGpu(process.GpuPercent) + " GPU";
+        if (process.GpuMemoryBytes.HasValue) return FormatProcessGpuMemory(process.GpuMemoryBytes) + " GPU";
+        return "—";
+    }
+
+    /// <summary>Accessible name for a GPU cell: "GPU usage 12.3%", "GPU memory 512 MB" or "GPU usage unavailable".</summary>
+    public static string ProcessGpuAccessibleName(ProcessSnapshot process)
+    {
+        if (process.GpuPercent.HasValue) return "GPU usage " + FormatProcessGpu(process.GpuPercent);
+        if (process.GpuMemoryBytes.HasValue) return "GPU memory " + FormatProcessGpuMemory(process.GpuMemoryBytes);
+        return "GPU usage unavailable";
+    }
+
+    /// <summary>True when at least one row carries a GPU usage or GPU memory reading.</summary>
+    public static bool HasProcessGpuData(IReadOnlyList<ProcessSnapshot>? processes) =>
+        processes is not null && processes.Any(p => p.GpuPercent.HasValue || p.GpuMemoryBytes.HasValue);
+
+    /// <summary>
     /// "avg 15% · min 4% · max 38% · last 23 s" for a rolling graph history; "Collecting samples..." when empty.
     /// <paramref name="secondsPerSample"/> defaults to 1 (1 Hz); the 2 Hz dashboard passes 0.5 so 120 samples still
     /// read "last 60 s".
@@ -413,19 +456,51 @@ public static class SystemMetrics
         return result;
     }
 
-    /// <summary>Sorts by CPU or memory (descending, stable tie-breakers) and takes at most <paramref name="take"/> rows.</summary>
-    public static IReadOnlyList<ProcessSnapshot> RankProcesses(IReadOnlyList<ProcessSnapshot>? processes, bool byMemory, int take)
+    /// <summary>Sorts by CPU or memory (descending) and takes at most <paramref name="take"/> rows; kept for callers/tests.</summary>
+    public static IReadOnlyList<ProcessSnapshot> RankProcesses(IReadOnlyList<ProcessSnapshot>? processes, bool byMemory, int take) =>
+        RankProcesses(processes, byMemory ? SystemProcessSortMode.Memory : SystemProcessSortMode.Cpu, take);
+
+    /// <summary>
+    /// 0.46 Processes ranking. By CPU / By Memory are descending with stable tie-breakers (working set/CPU, then PID).
+    /// By Graphics uses per-process GPU usage first, then GPU memory, then CPU; when no row has any GPU reading it falls
+    /// back to the By CPU order so the button still does something useful. Fixed by name is a case-insensitive
+    /// alphabetical order by process name (PID tie-break) that does not depend on fluctuating values, so rows stay in
+    /// the same position while their values update in place.
+    /// </summary>
+    public static IReadOnlyList<ProcessSnapshot> RankProcesses(IReadOnlyList<ProcessSnapshot>? processes, SystemProcessSortMode mode, int take)
     {
         if (processes is null || processes.Count == 0 || take <= 0) return Array.Empty<ProcessSnapshot>();
-        IEnumerable<ProcessSnapshot> ordered = byMemory
-            ? processes.OrderByDescending(p => p.WorkingSetBytes).ThenByDescending(p => p.CpuPercent).ThenBy(p => p.Pid)
-            : processes.OrderByDescending(p => p.CpuPercent).ThenByDescending(p => p.WorkingSetBytes).ThenBy(p => p.Pid);
+        List<ProcessSnapshot> ordered;
+        switch (mode)
+        {
+            case SystemProcessSortMode.Name:
+                ordered = processes.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Pid).ToList();
+                break;
+            case SystemProcessSortMode.Memory:
+                ordered = processes.OrderByDescending(p => p.WorkingSetBytes).ThenByDescending(p => p.CpuPercent).ThenBy(p => p.Pid).ToList();
+                break;
+            case SystemProcessSortMode.Graphics:
+                if (!HasProcessGpuData(processes)) return RankProcesses(processes, SystemProcessSortMode.Cpu, take);
+                ordered = processes.OrderByDescending(p => p.GpuPercent ?? -1.0)
+                    .ThenByDescending(p => p.GpuMemoryBytes ?? -1L)
+                    .ThenByDescending(p => p.CpuPercent)
+                    .ThenByDescending(p => p.WorkingSetBytes)
+                    .ThenBy(p => p.Pid).ToList();
+                break;
+            default:
+                ordered = processes.OrderByDescending(p => p.CpuPercent).ThenByDescending(p => p.WorkingSetBytes).ThenBy(p => p.Pid).ToList();
+                break;
+        }
         return ordered.Take(take).ToList();
     }
 
     /// <summary>Filter by query, then rank and take N - the Processes card's top-12-within-matches selection.</summary>
     public static IReadOnlyList<ProcessSnapshot> SelectTopProcesses(IReadOnlyList<ProcessSnapshot>? all, string? query, bool byMemory, int take) =>
         RankProcesses(FilterProcesses(all, query), byMemory, take);
+
+    /// <summary>Filter by query, then rank with an explicit 0.46 sort mode and take N.</summary>
+    public static IReadOnlyList<ProcessSnapshot> SelectTopProcesses(IReadOnlyList<ProcessSnapshot>? all, string? query, SystemProcessSortMode mode, int take) =>
+        RankProcesses(FilterProcesses(all, query), mode, take);
 
     /// <summary>Safe single-line process name for log lines: keeps letters/digits/._- only, capped at 60 chars.</summary>
     public static string SanitizeProcessName(string? name)

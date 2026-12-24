@@ -212,17 +212,21 @@ internal sealed class SystemDriveRow : Panel, IThemedControl
 {
     private static readonly Font NameFont = new("Segoe UI", 9.75F, FontStyle.Bold, GraphicsUnit.Point);
     private static readonly Font UsedFont = new("Segoe UI", 8.25F, FontStyle.Regular, GraphicsUnit.Point);
+    private static readonly Font MediaFont = new("Segoe UI", 8.25F, FontStyle.Bold, GraphicsUnit.Point);
     private static readonly Font PercentFont = new("Segoe UI", 10.5F, FontStyle.Bold, GraphicsUnit.Point);
     private static readonly Font GlyphFont = new("Segoe MDL2 Assets", 12.5F, FontStyle.Regular, GraphicsUnit.Point);
     private readonly ModernButton _nameButton;
     private readonly Label _usedLabel;
     private readonly Label _percentLabel;
+    // 0.46: SSD / HDD / Unknown media-type label shown next to the drive name.
+    private readonly Label _mediaLabel;
     private readonly SystemDriveBar _bar;
     private ThemePalette? _palette;
     private Color _surface = SystemColors.Control;
     private bool _hovered;
     private string _displayName = "Drive";
     private string _usedText = string.Empty;
+    private string _mediaText = string.Empty;
     private bool _initialized;
     private int _percent;
     private bool _danger;
@@ -246,14 +250,17 @@ internal sealed class SystemDriveRow : Panel, IThemedControl
         };
         _usedLabel = new Label { AutoSize = true, Font = UsedFont, UseMnemonic = false, Cursor = Cursors.Hand, Margin = new Padding(0) };
         _percentLabel = new Label { AutoSize = true, Font = PercentFont, UseMnemonic = false, Cursor = Cursors.Hand, Margin = new Padding(0) };
+        _mediaLabel = new Label { AutoSize = true, Font = MediaFont, UseMnemonic = false, Cursor = Cursors.Hand, Margin = new Padding(0) };
         _bar = new SystemDriveBar { Height = 20 };
         Controls.Add(_nameButton);
         Controls.Add(_usedLabel);
         Controls.Add(_percentLabel);
+        Controls.Add(_mediaLabel);
         Controls.Add(_bar);
         _nameButton.Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
         _usedLabel.Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
         _percentLabel.Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
+        _mediaLabel.Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
         _bar.Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
         Click += (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty);
         UpdateDrive(drive);
@@ -292,6 +299,8 @@ internal sealed class SystemDriveRow : Panel, IThemedControl
         _usedLabel.ForeColor = palette.TextSecondary;
         _percentLabel.BackColor = _surface;
         _percentLabel.ForeColor = _danger ? palette.Danger : palette.TextPrimary;
+        _mediaLabel.BackColor = _surface;
+        _mediaLabel.ForeColor = palette.TextSecondary;
         _bar.ApplyTheme(palette, _surface);
         Invalidate();
     }
@@ -307,10 +316,12 @@ internal sealed class SystemDriveRow : Panel, IThemedControl
         var display = SystemStorageActions.DisplayName(drive);
         var used = SystemStorageActions.UsedOfText(drive);
         var percent = SystemStorageActions.UsedPercent(drive);
+        var media = DriveMediaType.Normalize(drive.MediaType);
         var nameChanged = !_initialized || !string.Equals(display, _displayName, StringComparison.Ordinal);
         var usedChanged = !_initialized || !string.Equals(used, _usedText, StringComparison.Ordinal);
         var percentChanged = !_initialized || percent != _percent;
-        if (!nameChanged && !usedChanged && !percentChanged) return;
+        var mediaChanged = !_initialized || !string.Equals(media, _mediaText, StringComparison.Ordinal);
+        if (!nameChanged && !usedChanged && !percentChanged && !mediaChanged) return;
         _displayName = display;
         _usedText = used;
         _percent = percent;
@@ -323,11 +334,21 @@ internal sealed class SystemDriveRow : Panel, IThemedControl
             _nameButton.AccessibleDescription = "Open " + _displayName + " in File Explorer.";
         }
         if (usedChanged) _usedLabel.Text = _usedText;
-        if (percentChanged || usedChanged)
+        if (mediaChanged)
+        {
+            _mediaText = media;
+            _mediaLabel.Text = _mediaText;
+            _mediaLabel.AccessibleDescription = media == DriveMediaType.Unknown
+                ? "Drive type could not be detected."
+                : media == DriveMediaType.Ssd ? "This drive is an SSD." : "This drive is a hard disk drive (HDD).";
+            if (_palette is not null) _mediaLabel.ForeColor = _palette.TextSecondary;
+            PerformLayout();
+        }
+        if (percentChanged || usedChanged || mediaChanged)
         {
             _percentLabel.Text = _percent.ToString(CultureInfo.InvariantCulture) + "%";
             var letter = (drive.Name ?? string.Empty).Trim();
-            var detail = _displayName + (drive.IsSystem ? " (system drive)" : "") + " — " + _usedText + " (" + _percent + "% used). Opens in File Explorer.";
+            var detail = _displayName + (drive.IsSystem ? " (system drive)" : "") + " \u2014 " + _mediaText + " \u2014 " + _usedText + " (" + _percent + "% used). Opens in File Explorer.";
             _bar.SetValue(_percent, letter, detail);
             if (_palette is not null) _percentLabel.ForeColor = _danger ? _palette.Danger : _palette.TextPrimary;
             PerformLayout();
@@ -342,9 +363,13 @@ internal sealed class SystemDriveRow : Panel, IThemedControl
         if (w <= 0) return;
         var usedW = TextRenderer.MeasureText(_usedLabel.Text ?? string.Empty, _usedLabel.Font).Width;
         var pctW = TextRenderer.MeasureText(_percentLabel.Text ?? string.Empty, _percentLabel.Font).Width;
-        var nameWidth = Math.Min(250, Math.Max(96, TextRenderer.MeasureText(_displayName, NameFont).Width + 26));
-        var usedLeft = Math.Max(24 + nameWidth + 8, w - pctW - usedW - 14);
+        var nameWidth = Math.Min(230, Math.Max(96, TextRenderer.MeasureText(_displayName, NameFont).Width + 26));
+        var mediaW = TextRenderer.MeasureText(_mediaLabel.Text ?? string.Empty, MediaFont).Width;
+        var mediaLeft = 26 + nameWidth + 6;
         _nameButton.SetBounds(26, 0, nameWidth, 26);
+        _mediaLabel.Location = new Point(mediaLeft, 4);
+        // 0.46: the SSD/HDD/Unknown label sits right after the drive name; the used-of line starts after it.
+        var usedLeft = Math.Max(mediaLeft + mediaW + 10, w - pctW - usedW - 14);
         _usedLabel.Location = new Point(Math.Max(0, usedLeft), 5);
         _percentLabel.Location = new Point(Math.Max(0, w - pctW), 2);
         _bar.SetBounds(0, 29, Math.Max(1, w), 20);
