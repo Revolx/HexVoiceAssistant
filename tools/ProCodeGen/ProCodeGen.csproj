@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- net8.0-windows (no WinForms): shares the app's ProDeviceIdentity source, which reads the Windows
+         machine GUID and user SID. No app/UI assembly reference and no extra NuGet packages. -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <AssemblyName>ProCodeGen</AssemblyName>
+    <RootNamespace>ProCodeGen</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The UI harness redirects BaseIntermediateOutputPath/BaseOutputPath under tests/ui/.work. Exclude the
+         normal build folders explicitly so a previous local build's generated AssemblyInfo.cs is never picked up
+         by the default Compile glob when the intermediate path moves. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Pure code format/crypto plus the device-id derivation and the public key are shared verbatim with the app. -->
+    <Compile Include="..\..\src\HexVoiceAssistant\Services\ProLicensing\ProCodeCodec.cs" Link="Shared\ProCodeCodec.cs" />
+    <Compile Include="..\..\src\HexVoiceAssistant\Services\ProLicensing\ProDeviceIdentity.cs" Link="Shared\ProDeviceIdentity.cs" />
+    <Compile Include="..\..\src\HexVoiceAssistant\Services\ProLicensing\ProCodeKeys.cs" Link="Shared\ProCodeKeys.cs" />
+  </ItemGroup>
+</Project>
