@@ -22,6 +22,7 @@ internal sealed class HandsFreeRunner
     private readonly Action<string> _notify;
     private readonly Action<double>? _levelReport;
     private readonly Action<HandsFreeWakeDiagnostic>? _wakeDiagnostic;
+    private readonly bool _legacyHex;
 
     public HandsFreeRunner(
         HandsFreeOptions options,
@@ -30,7 +31,8 @@ internal sealed class HandsFreeRunner
         Func<string, CancellationToken, Task> execute,
         Action<string> notify,
         Action<double>? levelReport = null,
-        Action<HandsFreeWakeDiagnostic>? wakeDiagnostic = null)
+        Action<HandsFreeWakeDiagnostic>? wakeDiagnostic = null,
+        bool legacyHex = true)
     {
         _options = options;
         _client = client;
@@ -39,6 +41,7 @@ internal sealed class HandsFreeRunner
         _notify = notify;
         _levelReport = levelReport;
         _wakeDiagnostic = wakeDiagnostic;
+        _legacyHex = legacyHex;
     }
 
     /// <summary>Raises a transient, privacy-safe wake diagnostic (outcome + local time + wake phrase only).</summary>
@@ -54,7 +57,7 @@ internal sealed class HandsFreeRunner
             MaxUtterance: MaxUtterance);
 
     /// <summary>Preflight used by StartAsync so missing Hex/local-API/streaming support fails before listening starts.</summary>
-    public static async Task ProbeAsync(IHexDictationClient client, CancellationToken token)
+    public static async Task ProbeAsync(IHexDictationClient client, CancellationToken token, bool legacyHex = true)
     {
         HexApiCapabilities capabilities;
         try
@@ -63,7 +66,7 @@ internal sealed class HandsFreeRunner
         }
         catch (HexLocalApiException ex)
         {
-            throw new AssistantStartException(StartErrorMessage(ex), ex);
+            throw new AssistantStartException(StartErrorMessage(ex, legacyHex), ex);
         }
 
         if (!capabilities.ServiceCapture)
@@ -107,7 +110,7 @@ internal sealed class HandsFreeRunner
                 }
                 catch (HexLocalApiException ex)
                 {
-                    var message = started ? RuntimeErrorMessage(ex) : StartErrorMessage(ex);
+                    var message = started ? RuntimeErrorMessage(ex, _legacyHex) : StartErrorMessage(ex, _legacyHex);
                     AppLog.Error("HANDSFREE_ERROR: code=" + ex.Code);
                     _report(AssistantState.Error, message);
                     _notify(message);
@@ -115,7 +118,9 @@ internal sealed class HandsFreeRunner
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    var message = "Hands-free stopped unexpectedly. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page.";
+                    var message = _legacyHex
+                        ? "Hands-free stopped unexpectedly. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page."
+                        : "Hands-free stopped unexpectedly. Check the activity log, or switch to push-to-talk in the Hands-free page.";
                     AppLog.Error("HANDSFREE_ERROR: " + ex.GetType().Name);
                     _report(AssistantState.Error, message);
                     _notify(message);
@@ -235,7 +240,7 @@ internal sealed class HandsFreeRunner
                     }
                     catch (HexLocalApiException ex)
                     {
-                        ReportError(RuntimeErrorMessage(ex), "finish code=" + ex.Code);
+                        ReportError(RuntimeErrorMessage(ex, _legacyHex), "finish code=" + ex.Code);
                         return true;
                     }
 
@@ -324,7 +329,9 @@ internal sealed class HandsFreeRunner
 
             if (endedCode is not null)
             {
-                ReportError("Hex ended the hands-free capture unexpectedly. Start the assistant again, or switch to push-to-talk in the Hands-free page.", "session-ended code=" + endedCode);
+                ReportError(_legacyHex
+                    ? "Hex ended the hands-free capture unexpectedly. Start the assistant again, or switch to push-to-talk in the Hands-free page."
+                    : "The microphone stopped working or the capture ended unexpectedly. Start the assistant again, or switch to push-to-talk in the Hands-free page.", "session-ended code=" + endedCode);
                 return;
             }
 
@@ -337,7 +344,9 @@ internal sealed class HandsFreeRunner
                 && watchdogNow - voiceBoutStart > PartialWatchdog
                 && lastPartialProgressAt < voiceBoutStart)
             {
-                ReportError("Live text is not available for the current Hex speech model. Hands-free needs a streaming model such as Parakeet Unified English on a supported GPU. Switch to push-to-talk in the Hands-free page, or choose a streaming model in Hex.", "no-partials");
+                ReportError(_legacyHex
+                    ? "Live text is not available for the current Hex speech model. Hands-free needs a streaming model such as Parakeet Unified English on a supported GPU. Switch to push-to-talk in the Hands-free page, or choose a streaming model in Hex."
+                    : "Live captions are not keeping up with the local speech engine. Switch to push-to-talk in the Hands-free page, or start the assistant again.", "no-partials");
                 return;
             }
 
@@ -367,29 +376,51 @@ internal sealed class HandsFreeRunner
         }
     }
 
-    public static string StartErrorMessage(HexLocalApiException ex) => ex.Code switch
-    {
-        "discovery-not-found" or "network-error" or "timeout" or "request-timeout" =>
-            "Hands-free needs Hex 3.9.0 or later running on Windows. Start Hex and try again, or switch to push-to-talk in the Hands-free page.",
-        "unsupported-api-version" or "discovery-invalid" or "discovery-unreadable" =>
-            "Hands-free needs Hex 3.9.0 or later. Update Hex, or switch to push-to-talk in the Hands-free page.",
-        "service-capture-unavailable" =>
-            "The Hex listener did not answer. Start Hex and try again, or switch to push-to-talk in the Hands-free page.",
-        "service-capture-busy" or "dictation-busy" =>
-            "Hex is busy recording. Finish that capture and try again, or switch to push-to-talk in the Hands-free page.",
-        _ => "Hands-free could not start. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page.",
-    };
+    public static string StartErrorMessage(HexLocalApiException ex, bool legacyHex = true) => legacyHex
+        ? ex.Code switch
+        {
+            "discovery-not-found" or "network-error" or "timeout" or "request-timeout" =>
+                "Hands-free needs Hex 3.9.0 or later running on Windows. Start Hex and try again, or switch to push-to-talk in the Hands-free page.",
+            "unsupported-api-version" or "discovery-invalid" or "discovery-unreadable" =>
+                "Hands-free needs Hex 3.9.0 or later. Update Hex, or switch to push-to-talk in the Hands-free page.",
+            "service-capture-unavailable" =>
+                "The Hex listener did not answer. Start Hex and try again, or switch to push-to-talk in the Hands-free page.",
+            "service-capture-busy" or "dictation-busy" =>
+                "Hex is busy recording. Finish that capture and try again, or switch to push-to-talk in the Hands-free page.",
+            _ => "Hands-free could not start. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page.",
+        }
+        : ex.Code switch
+        {
+            "microphone-unavailable" or "microphone-lost" =>
+                "The microphone could not be opened. Check that it is connected and allowed, then start the assistant again, or switch to push-to-talk in the Hands-free page.",
+            "transcription-failed" =>
+                "The local speech model could not transcribe. Check the activity log, then start the assistant again.",
+            "e2e-script-invalid" =>
+                "Scripted hands-free speech is misconfigured. Check the test script and try again.",
+            _ => "Hands-free could not start. Check the activity log, or switch to push-to-talk in the Hands-free page.",
+        };
 
-    public static string RuntimeErrorMessage(HexLocalApiException ex) => ex.Code switch
-    {
-        "microphone-lost" or "microphone-unavailable" =>
-            "Hex could not use the microphone. Check that it is connected and allowed, then start the assistant again.",
-        "service-capture-busy" or "dictation-busy" =>
-            "Hex is busy recording. Finish that capture and start the assistant again, or switch to push-to-talk in the Hands-free page.",
-        "timeout" or "gateway-timeout" or "dictation-timeout" or "request-timeout" =>
-            "Hex did not respond in time. Start the assistant again, or switch to push-to-talk in the Hands-free page.",
-        _ => "Hands-free stopped unexpectedly. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page.",
-    };
+    public static string RuntimeErrorMessage(HexLocalApiException ex, bool legacyHex = true) => legacyHex
+        ? ex.Code switch
+        {
+            "microphone-lost" or "microphone-unavailable" =>
+                "Hex could not use the microphone. Check that it is connected and allowed, then start the assistant again.",
+            "service-capture-busy" or "dictation-busy" =>
+                "Hex is busy recording. Finish that capture and start the assistant again, or switch to push-to-talk in the Hands-free page.",
+            "timeout" or "gateway-timeout" or "dictation-timeout" or "request-timeout" =>
+                "Hex did not respond in time. Start the assistant again, or switch to push-to-talk in the Hands-free page.",
+            _ => "Hands-free stopped unexpectedly. Check Hex and the activity log, or switch to push-to-talk in the Hands-free page.",
+        }
+        : ex.Code switch
+        {
+            "microphone-lost" or "microphone-unavailable" =>
+                "The microphone stopped working. Check that it is connected and allowed, then start the assistant again.",
+            "transcription-failed" =>
+                "The local speech model could not transcribe. Start the assistant again, or switch to push-to-talk in the Hands-free page.",
+            "timeout" or "gateway-timeout" or "dictation-timeout" or "request-timeout" =>
+                "The local speech engine did not respond in time. Start the assistant again, or switch to push-to-talk in the Hands-free page.",
+            _ => "Hands-free stopped unexpectedly. Check the activity log, or switch to push-to-talk in the Hands-free page.",
+        };
 
     private static string Shorten(string value, int maxLength)
     {

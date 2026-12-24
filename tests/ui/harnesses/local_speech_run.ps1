@@ -1,0 +1,385 @@
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName WindowsBase -ErrorAction SilentlyContinue
+Add-Type -TypeDefinition @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class LocalSpeechWinFind {
+    public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    public static IntPtr FindWindow(int processId, string title) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
+        return found;
+    }
+}
+"@
+. (Join-Path (Split-Path -Parent $PSScriptRoot) "support\common.ps1")
+
+$Exe = $UiApp
+$FakeHex = $UiFakeHex
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$base = Join-Path $UiRunRoot ("local-speech-" + $stamp)
+New-Item -ItemType Directory -Force -Path $base | Out-Null
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$times = [string][char]0x00D7
+$results = New-Object System.Collections.ArrayList
+function Check([string]$name, [bool]$cond, $detail = "") {
+    [void]$results.Add(@{ n=$name; ok=$cond; d=$detail })
+    Write-Host (("PASS " + $name) + $(if ($cond) { "" } else { " :: " + $detail }))
+}
+function Read-Text([string]$p) { if (Test-Path -LiteralPath $p) { return [System.IO.File]::ReadAllText($p) } else { return "" } }
+function Read-Json([string]$p) { if (-not (Test-Path -LiteralPath $p)) { return $null }; try { return (Get-Content -Raw -LiteralPath $p | ConvertFrom-Json) } catch { return $null } }
+function Read-Jsonl([string]$p) {
+    $out = @()
+    if (-not (Test-Path -LiteralPath $p)) { return $out }
+    foreach ($line in Get-Content -LiteralPath $p) { $t = $line.Trim(); if ($t) { try { $out += ($t | ConvertFrom-Json) } catch { } } }
+    return $out
+}
+
+# Clear every test override that could leak between cases, then opt into quiet isolated UI mode.
+$allTestVars = @(
+    "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_SPEECH_ENGINE",
+    "HEX_E2E_CLI_LOG", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE", "HEX_E2E_DEVICES",
+    "HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT", "HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT", "HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO",
+    "HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_TEST_DEVICE", "HEXVOICE_MIC_TEST_FAKE_SECONDS",
+    "HEXVOICE_MIC_LEVEL_FAKE", "HEXVOICE_UPDATE_FEED_URL", "HEXVOICE_E2E_PRO", "HEXVOICE_E2E_HISTORY_SEED",
+    "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOW_TRAY_MENU",
+    "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_E2E_STORE_MODE", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN",
+    "HEXVOICE_E2E_DRIVER_CHECK_FAKE", "HEXVOICE_E2E_SYSTEM_TICKS", "HEXVOICE_E2E_OPEN_URL_DRY_RUN", "HEXVOICE_E2E_ALERTS_DRY_RUN"
+)
+function Clear-TestEnvironment {
+    foreach ($name in $allTestVars) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
+    $env:HEXVOICE_E2E_QUIET = "1"
+    $env:HEXVOICE_E2E_SKIP_LOADING = "1"
+}
+function Base-Settings([hashtable]$extra = @{}) {
+    $s = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="2.0.0"; AcceptedLicenseFingerprint="901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500 }
+    foreach ($k in $extra.Keys) { $s[$k] = $extra[$k] }
+    return $s
+}
+function New-Case([string]$name, [hashtable]$settings, [hashtable]$extraEnv) {
+    Clear-TestEnvironment
+    $root = Join-Path $base $name
+    $data = Join-Path $root "data"
+    New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu") | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
+    $env:HEXVOICE_DATA_ROOT = $data
+    $env:HEXVOICE_INSTALL_ROOT = Join-Path $root "install"
+    $env:HEXVOICE_DESKTOP_DIR = Join-Path $root "desktop"
+    $env:HEXVOICE_STARTUP_DIR = Join-Path $root "startup"
+    $env:HEXVOICE_START_MENU_DIR = Join-Path $root "startmenu"
+    foreach ($k in $extraEnv.Keys) { Set-Item -Path ("Env:" + $k) -Value ([string]$extraEnv[$k]) }
+    return @{ Root = $root; Data = $data; Log = (Join-Path $data "logs\activity.log") }
+}
+function Start-App { return (Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru) }
+function Stop-App($proc) {
+    if ($proc -and -not $proc.HasExited) {
+        try {
+            $mh = [LocalSpeechWinFind]::FindWindow([int]$proc.Id, "Hex Voice Assistant")
+            if ($mh -ne [IntPtr]::Zero) { [LocalSpeechWinFind]::PostMessage($mh, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
+            if (-not $proc.WaitForExit(7000)) { $proc.Kill(); $proc.WaitForExit(3000) | Out-Null }
+        } catch { }
+    }
+}
+function Wait-Window([int]$procId, [string]$title, [int]$seconds = 20) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { $h = [LocalSpeechWinFind]::FindWindow($procId, $title); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 150 }
+    return [IntPtr]::Zero
+}
+function Get-Names($window) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $parts = @()
+    for ($i = 0; $i -lt $all.Count; $i++) { $n = $all[$i].Current.Name; if ($n) { $parts += $n } }
+    return $parts
+}
+function Get-NamesText($window) { return ((Get-Names $window) -join " || ") }
+function Wait-NamesText($window, [string]$pattern, [int]$seconds = 15) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { try { $t = Get-NamesText $window; if ($t -like $pattern) { return $t } } catch { }; Start-Sleep -Milliseconds 200 }
+    return $null
+}
+function Wait-Log([string]$logPath, [string]$pattern, [int]$seconds = 30) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { $t = Read-Text $logPath; if ($t -like $pattern) { return $t }; Start-Sleep -Milliseconds 200 }
+    return $null
+}
+function Find-ByName($window, [string]$name) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) { $c = $all[$i]; if (-not $c.Current.IsOffscreen) { return $c } }
+    if ($all.Count -gt 0) { return $all[0] }
+    return $null
+}
+function Find-ControlByTypeAndName($ui, [string]$controlType, [string]$name) {
+    $c1 = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $c2 = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::$controlType)
+    $both = New-Object System.Windows.Automation.AndCondition($c1, $c2)
+    $els = $ui.FindAll([System.Windows.Automation.TreeScope]::Descendants, $both)
+    if ($els.Count -gt 0) { return $els.Item(0) }
+    return $null
+}
+function Find-ComboBox($ui, [string]$name) { return (Find-ControlByTypeAndName $ui "ComboBox" $name) }
+function Find-Button($ui, [string]$name) { return (Find-ControlByTypeAndName $ui "Button" $name) }
+function Find-CheckBox($ui, [string]$name) { return (Find-ControlByTypeAndName $ui "CheckBox" $name) }
+function Selected-Mic($ui) {
+    $combo = Find-ComboBox $ui "Microphone source"
+    if (-not $combo) { return $null }
+    try { $sel = $combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection(); if ($sel -and $sel.Length -gt 0 -and $sel[0].Current.Name) { return $sel[0].Current.Name } } catch { }
+    try { $v = $combo.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if ($v) { return $v } } catch { }
+    return $null
+}
+function Select-Mic($ui, [string]$label) {
+    $combo = Find-ComboBox $ui "Microphone source"
+    if (-not $combo) { throw "Microphone combo not found" }
+    $comboHwnd = [IntPtr]$combo.Current.NativeWindowHandle
+    if ($comboHwnd -eq [IntPtr]::Zero) { throw "Microphone combo has no native handle" }
+    # Message-based selection (CB_SETCURSEL + CBN_SELCHANGE): no focus change, unlike UIA Expand/Select.
+    $idx = [UiTestNative]::ComboSelect($comboHwnd, $label)
+    if ($idx -lt 0) { throw ("List item not found: " + $label) }
+    Start-Sleep -Milliseconds 500
+}
+function Open-Settings($ui) {
+    $nav = Find-ByName $ui "Settings"
+    if (-not $nav) { throw "Settings nav not found" }
+    Invoke-UiControl $nav
+    Start-Sleep -Milliseconds 800
+}
+
+$hfScriptPath = Join-Path $base "hands-free-script.json"
+$hfScriptJson = '{"final":"hey computer what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"hey computer"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"hey computer what is 12 times 8"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]}'
+[System.IO.File]::WriteAllText($hfScriptPath, $hfScriptJson, $utf8)
+$fakeMics = "mic-usb|Studio USB Mic;mic-headset|Headset Mic"
+
+try {
+    # ------------------------------------------------------------------ 1) local hands-free (scripted, no mic/model)
+    $hf = New-Case "local-handsfree" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $hfScriptPath
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $env:HEX_E2E_CLI_LOG = Join-Path $hf.Root "cli.jsonl"
+    $env:HEX_E2E_SETTINGS_STATE = Join-Path $hf.Root "hex-state.json"
+    $env:HEXVOICE_HEX_API_CONFIG = Join-Path $hf.Root "discovery-should-not-be-used.json"
+    $p = $null
+    try {
+        $p = Start-App
+        $log = Wait-Log $hf.Log "*CALCULATOR ok=true*" 45
+        $p.Refresh()
+        $log = Read-Text $hf.Log
+        Check "local hands-free: app stayed running" (-not $p.HasExited) $(if ($p.HasExited) { "exit=" + $p.ExitCode } else { "" })
+        Check "local hands-free: engine resolved to the bundled local engine" ($log -like "*SPEECH_ENGINE_STARTING:*engine=local*") $log
+        Check "local hands-free: scripted wake opened a hands-free run" ($log -like "*HANDSFREE_STARTED*") $log
+        Check "local hands-free: scripted wake + command executed (CALCULATOR ok)" ($log -like "*CALCULATOR ok=true*") $log
+        Check "local hands-free: finished with wake=yes and result=ok" ($log -like "*HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok*") $log
+        Check "local hands-free: no HEARD log in hands-free mode" ($log -notlike "*HEARD:*") $log
+        Check "local hands-free: no Hex CLI/API path, needs-Hex copy or Hex HUD/shortcut logs" (-not ($log -match "Hex CLI|Hex status|HEX_|Check Hex|needs Hex|Hex could not|Hex did not|Hex ended|HUD_|Hex is busy|Hex transcription|Hex returned")) $log
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 15
+        Check "local hands-free: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            $historySeen = Wait-NamesText $ui ("*Heard: what is 12 times 8. 12 " + $times + " 8 = 96.*") 12
+            Check "local hands-free: Home history shows the executed scripted command" ($null -ne $historySeen) ((Get-Names $ui) -join " | ")
+            $namesText = Get-NamesText $ui
+            Check "local hands-free: UI returns to listening and waiting for the wake phrase" ($namesText -like "*Assistant listening*" -and $namesText -like "*Microphone on - say*") $namesText
+        }
+        Check "local hands-free: no Hex CLI log was written" (-not (Test-Path -LiteralPath (Join-Path $hf.Root "cli.jsonl")))
+        Check "local hands-free: no Hex local-API discovery file was touched" (-not (Test-Path -LiteralPath (Join-Path $hf.Root "discovery-should-not-be-used.json")))
+    }
+    finally { Stop-App $p }
+
+    # ------------------------------------------------------------------ 2) local push-to-talk (scripted transcript + auto chord)
+    $ptt = New-Case "local-ptt" (Base-Settings @{ StartAssistantOnLaunch=$true }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT = "what is 12 times 8"
+        HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO = "1"
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $env:HEX_E2E_CLI_LOG = Join-Path $ptt.Root "cli.jsonl"
+    $env:HEX_E2E_SETTINGS_STATE = Join-Path $ptt.Root "hex-state.json"
+    $env:HEXVOICE_HEX_API_CONFIG = Join-Path $ptt.Root "discovery-should-not-be-used.json"
+    $p = $null
+    try {
+        $p = Start-App
+        $log = Wait-Log $ptt.Log "*CALCULATOR ok=true*" 45
+        $p.Refresh()
+        $log = Read-Text $ptt.Log
+        Check "local push-to-talk: app stayed running" (-not $p.HasExited) $(if ($p.HasExited) { "exit=" + $p.ExitCode } else { "" })
+        Check "local push-to-talk: engine resolved to the bundled local engine" ($log -like "*SPEECH_ENGINE_STARTING:*engine=local*") $log
+        Check "local push-to-talk: local recording started (DICTATION_START preserved)" ($log -like "*DICTATION_START*") $log
+        Check "local push-to-talk: scripted transcript was heard (HEARD preserved)" ($log -like "*HEARD: what is 12 times 8*") $log
+        Check "local push-to-talk: scripted transcript executed (CALCULATOR ok)" ($log -like "*CALCULATOR ok=true*") $log
+        Check "local push-to-talk: no real microphone/model was opened (scripted seam)" (-not ($log -match "SPEECH_MODEL_LOADED|SPEECH_PTT_MIC_OPEN_FAILED|SPEECH_PTT_TRANSCRIBE_FAILED")) $log
+        Check "local push-to-talk: no Hex CLI/API path or Hex transcription copy" (-not ($log -match "Hex CLI|Hex status|HEX_|Hex could|Hex couldn|Hex transcription|Hex did not|Hex returned|HUD_|HEX_HOTKEY")) $log
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 15
+        Check "local push-to-talk: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            $historySeen = Wait-NamesText $ui ("*Heard: what is 12 times 8. 12 " + $times + " 8 = 96.*") 12
+            Check "local push-to-talk: Home history shows the heard transcript and result" ($null -ne $historySeen) ((Get-Names $ui) -join " | ")
+            $namesText = Get-NamesText $ui
+            Check "local push-to-talk: UI shows listening and the PTT hint" ($namesText -like "*Assistant listening*" -and $namesText -like "*Hold Ctrl + Alt to talk*") $namesText
+        }
+        Check "local push-to-talk: no Hex CLI log was written" (-not (Test-Path -LiteralPath (Join-Path $ptt.Root "cli.jsonl")))
+    }
+    finally { Stop-App $p }
+
+    # ------------------------------------------------------------------ 3) local Settings UI: own mic picker, no Hex card, local consent copy
+    $uiCase = New-Case "local-ui" (Base-Settings @{ SpeechMicrophoneDevice = "mic-usb" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+        HEXVOICE_E2E_SPEECH_ENGINE = "local"
+        HEXVOICE_HEX_PATH = $FakeHex
+    }
+    $env:HEX_E2E_CLI_LOG = Join-Path $uiCase.Root "cli.jsonl"
+    $env:HEX_E2E_SETTINGS_STATE = Join-Path $uiCase.Root "hex-state.json"
+    $p = $null
+    try {
+        $p = Start-App
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "local UI: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            Start-Sleep -Milliseconds 600
+            Open-Settings $ui
+            $statusSeen = Wait-NamesText $ui "*The built-in local speech engine uses Studio USB Mic for push-to-talk and hands-free*" 15
+            Check "local UI: microphone card loads the own local catalog and saved endpoint" ($null -ne $statusSeen) ((Get-Names $ui) -join " | ")
+            $combo = Find-ComboBox $ui "Microphone source"
+            Check "local UI: microphone source combo exists" ($null -ne $combo)
+            $selected = Selected-Mic $ui
+            Check "local UI: saved local microphone is preselected" ($selected -eq "Studio USB Mic") ("selected=" + $selected)
+            $namesText = Get-NamesText $ui
+            Check "local UI: Hex dictation shortcut card is gone" (-not ($namesText -like "*Hex dictation shortcut*") -and -not ($namesText -like "*Change Hex shortcut*") -and -not ($namesText -like "*Current Hex shortcut*") -and -not ($namesText -like "*Hex's own shortcut*")) $namesText
+            Check "local UI: microphone card does not claim Hex is the source" ($namesText -notlike "*Hex is using*" -and $namesText -notlike "*Loading microphones from Hex*") $namesText
+            if ($combo) {
+                Select-Mic $ui "Headset Mic"
+                $saved = $false
+                $d = (Get-Date).AddSeconds(10)
+                while ((Get-Date) -lt $d) { $s = Read-Json (Join-Path $uiCase.Data "app-settings.json"); if ($s -and $s.SpeechMicrophoneDevice -eq "mic-headset") { $saved = $true; break }; Start-Sleep -Milliseconds 150 }
+                Check "local UI: selecting a mic persists SpeechMicrophoneDevice (WASAPI endpoint id)" $saved ((Read-Json (Join-Path $uiCase.Data "app-settings.json")) | ConvertTo-Json -Compress)
+                $applied = Wait-NamesText $ui "*Microphone set to Headset Mic for the built-in local speech engine*" 10
+                Check "local UI: UI confirms the applied local microphone" ($null -ne $applied) ((Get-Names $ui) -join " | ")
+                $selected2 = Selected-Mic $ui
+                Check "local UI: combo shows the new local microphone" ($selected2 -eq "Headset Mic") ("selected=" + $selected2)
+                $refresh = Find-Button $ui "Refresh"
+                if ($refresh) { Invoke-UiControl $refresh }
+                Start-Sleep -Milliseconds 1400
+                $selected3 = Selected-Mic $ui
+                Check "local UI: Refresh keeps the selected local microphone" ($selected3 -eq "Headset Mic") ("selected=" + $selected3)
+                $rs = Read-Json (Join-Path $uiCase.Data "app-settings.json")
+                Check "local UI: local microphone choice stays persisted after Refresh" ($rs -and $rs.SpeechMicrophoneDevice -eq "mic-headset")
+            }
+            Check "local UI: no Hex CLI was invoked while Settings was shown (fake Hex log absent)" (-not (Test-Path -LiteralPath (Join-Path $uiCase.Root "cli.jsonl")))
+            $uiLog = Read-Text $uiCase.Log
+            Check "local UI: Settings wrote no Hex read/sync/guard log lines" (-not ($uiLog -match "HEX_|Hex CLI|Hex status|HUD_|SPEECH_ENGINE_STARTING")) $uiLog
+
+            # Consent / privacy copy in local mode.
+            $nav = Find-ByName $ui "Hands-free"
+            if ($nav) { Invoke-UiControl $nav }
+            Start-Sleep -Milliseconds 800
+            $infoBtn = Find-Button $ui "How hands-free handles audio"
+            Check "local UI: privacy info button exists" ($null -ne $infoBtn)
+            if ($infoBtn) { Invoke-UiControl $infoBtn }
+            $infoH = Wait-Window $p.Id "How hands-free handles audio - Hex Voice Assistant" 8
+            Check "local UI: audio explanation dialog opens" ($infoH -ne [IntPtr]::Zero)
+            if ($infoH -ne [IntPtr]::Zero) {
+                $infoUi = [System.Windows.Automation.AutomationElement]::FromHandle($infoH)
+                Start-Sleep -Milliseconds 500
+                $infoText = (Get-Names $infoUi) -join " || "
+                Check "local consent: audio is processed locally by this app with a bundled on-device engine" ($infoText -like "*Audio is processed locally by this app*" -and $infoText -like "*bundled, on-device speech engine*") $infoText
+                Check "local consent: partials and finals come from bundled models, nothing to the cloud" ($infoText -like "*bundled tiny model*" -and $infoText -like "*bundled base model*" -and $infoText -like "*never sends audio to the cloud*") $infoText
+                Check "local consent: no Hex-as-provider, Hex shortcut or Hex HUD copy" (-not ($infoText -match "processed locally by Hex|Hex handles microphone|Hex ignores its own dictation|shows its recording HUD|Hex keeps its own local logs|Hex audio settings")) $infoText
+                $close = Find-Button $infoUi "Close"
+                if ($close) { Invoke-UiControl $close }
+                Start-Sleep -Milliseconds 600
+            }
+            $mode = Find-CheckBox $ui "Hands-free mode (wake phrase required)"
+            Check "local UI: Hands-free mode toggle exists" ($null -ne $mode)
+            if ($mode) {
+                Toggle-UiCheckbox $mode
+                $consentH = Wait-Window $p.Id "Turn on hands-free? - Hex Voice Assistant" 8
+                Check "local consent: enabling hands-free opens the consent dialog" ($consentH -ne [IntPtr]::Zero)
+                if ($consentH -ne [IntPtr]::Zero) {
+                    $consentUi = [System.Windows.Automation.AutomationElement]::FromHandle($consentH)
+                    Start-Sleep -Milliseconds 500
+                    $consentText = (Get-Names $consentUi) -join " || "
+                    Check "local consent dialog: local engine copy (no Hex provider)" ($consentText -like "*Audio is processed locally by this app*" -and $consentText -like "*bundled, on-device speech engine*") $consentText
+                    Check "local consent dialog: no Hex-as-provider or Hex shortcut/HUD copy" (-not ($consentText -match "processed locally by Hex|Hex handles microphone|Hex ignores its own dictation|shows its recording HUD|Hex keeps its own local logs")) $consentText
+                    $cancel = Find-Button $consentUi "Cancel"
+                    if ($cancel) { Invoke-UiControl $cancel }
+                    Start-Sleep -Milliseconds 700
+                }
+                $after = Read-Json (Join-Path $uiCase.Data "app-settings.json")
+                Check "local consent: cancelling leaves hands-free off and consent unset" ($after -and $after.ActivationMode -eq "PushToTalk" -and -not $after.HandsFreeConsentVersion) ($after | ConvertTo-Json -Compress)
+            }
+            Check "local UI: still no Hex CLI log after all Settings/consent interactions" (-not (Test-Path -LiteralPath (Join-Path $uiCase.Root "cli.jsonl")))
+            $uiLog2 = Read-Text $uiCase.Log
+            Check "local UI: no Hex read/sync/guard logs after all Settings/consent interactions" (-not ($uiLog2 -match "HEX_|Hex CLI|Hex status|HUD_")) $uiLog2
+        }
+    }
+    finally { Stop-App $p }
+
+    # ------------------------------------------------------------------ 4) local mode with a saved endpoint that is no longer present
+    $miss = New-Case "local-missing-mic" (Base-Settings @{ SpeechMicrophoneDevice = "mic-gone" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    $p = $null
+    try {
+        $p = Start-App
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "local missing mic: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            Start-Sleep -Milliseconds 600
+            Open-Settings $ui
+            $statusSeen = Wait-NamesText $ui "*The built-in local speech engine uses Unavailable microphone for push-to-talk and hands-free*" 15
+            Check "local missing mic: saved-but-missing endpoint is reported as unavailable" ($null -ne $statusSeen) ((Get-Names $ui) -join " | ")
+            $selected = Selected-Mic $ui
+            Check "local missing mic: missing endpoint stays selected (no silent switch)" ($selected -eq "Unavailable microphone (not currently detected)") ("selected=" + $selected)
+            Check "local missing mic: app stays running after showing the unavailable endpoint" (-not $p.HasExited)
+            Check "local missing mic: no Hex CLI was invoked" (-not (Test-Path -LiteralPath (Join-Path $miss.Root "cli.jsonl")))
+        }
+    }
+    finally { Stop-App $p }
+
+    # ------------------------------------------------------------------ 5) legacy Hex path still works when HEXVOICE_HEX_PATH is set
+    $legacy = New-Case "legacy-hex" (Base-Settings @{ StartAssistantOnLaunch=$true }) @{
+        HEXVOICE_HEX_PATH = $FakeHex
+    }
+    $env:HEX_E2E_CLI_LOG = Join-Path $legacy.Root "cli.jsonl"
+    $env:HEX_E2E_SETTINGS_STATE = Join-Path $legacy.Root "hex-state.json"
+    $p = $null
+    try {
+        $p = Start-App
+        $log = Wait-Log $legacy.Log "*Assistant started. Push-to-talk*" 35
+        $p.Refresh()
+        $log = Read-Text $legacy.Log
+        Check "legacy Hex: app started with the legacy Hex path when HEXVOICE_HEX_PATH is set" ($log -like "*Assistant started. Push-to-talk*") $log
+        Check "legacy Hex: Hex status was checked (Hex status OK)" ($log -like "*Hex status OK.*") $log
+        Check "legacy Hex: the local speech engine was not started" ($log -notlike "*SPEECH_ENGINE_STARTING*") $log
+        $cli = Read-Jsonl (Join-Path $legacy.Root "cli.jsonl")
+        Check "legacy Hex: fake Hex CLI was called for status" (@($cli | Where-Object { ($_.args -join " ") -match "status" }).Count -gt 0) ($cli | ConvertTo-Json -Compress)
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 15
+        Check "legacy Hex: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            Start-Sleep -Milliseconds 600
+            Open-Settings $ui
+            $cardSeen = Wait-NamesText $ui "*Hex dictation shortcut*" 12
+            Check "legacy Hex: Hex dictation shortcut card is still shown" ($null -ne $cardSeen) ((Get-Names $ui) -join " | ")
+            $namesText = Get-NamesText $ui
+            Check "legacy Hex: local-only mic copy is not shown" ($namesText -notlike "*The built-in local speech engine uses*") $namesText
+        }
+    }
+    finally { Stop-App $p }
+}
+catch { Check "local speech harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
+finally {
+    $bad = @($results | Where-Object { -not $_.ok })
+    Write-Host ("RESULT " + ($results.Count - $bad.Count) + "/" + $results.Count + " passed; base=" + $base)
+    foreach ($x in $bad) { Write-Host ("FAILED: " + $x.n + " :: " + $x.d) }
+    if ($bad.Count -gt 0) { exit 1 }
+}

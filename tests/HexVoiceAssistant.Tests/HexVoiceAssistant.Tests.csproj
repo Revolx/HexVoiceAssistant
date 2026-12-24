@@ -9,6 +9,8 @@
     <IsTestProject>true</IsTestProject>
     <AssemblyName>HexVoiceAssistant.Tests</AssemblyName>
     <RootNamespace>HexVoiceAssistant.Tests</RootNamespace>
+    <!-- Same net8 + Whisper.net 1.9.6 transitive warning as the app project; see its csproj comment. -->
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +20,11 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Short TTS command fixtures for the real in-process Whisper tests (not shipped with the app). -->
+    <Content Include="Speech\Fixtures\*.wav" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

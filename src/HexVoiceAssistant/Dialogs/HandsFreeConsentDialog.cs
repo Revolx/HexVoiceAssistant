@@ -59,16 +59,32 @@ internal sealed class HandsFreeConsentDialog : Form
 
         var body = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 0, Dock = DockStyle.Fill, Margin = new Padding(0), Padding = new Padding(0), BackColor = palette.CardBackground };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var legacyHex = SpeechEnginePolicy.UsesLegacyHex;
         AddSection(body, palette, "Microphone stays open", "While hands-free is on and the assistant is running, the microphone stays open between commands. Stop the assistant at any time to close it.");
-        AddSection(body, palette, "Audio is processed locally by Hex", "Hex handles microphone capture and transcription locally on this PC, including speech before the wake phrase. This app checks the live transcript for the wake phrase and does not send audio to the cloud.");
+        if (legacyHex)
+        {
+            AddSection(body, palette, "Audio is processed locally by Hex", "Hex handles microphone capture and transcription locally on this PC, including speech before the wake phrase. This app checks the live transcript for the wake phrase and does not send audio to the cloud.");
+        }
+        else
+        {
+            AddSection(body, palette, "Audio is processed locally by this app", "Hex Voice Assistant captures and transcribes your voice on this PC with its own bundled, on-device speech engine, including speech before the wake phrase. Live partial transcripts come from a bundled tiny model and the final command from a bundled base model. This app checks the live transcript for the wake phrase and never sends audio to the cloud.");
+        }
         AddSection(body, palette, "Commands need your wake phrase", "Commands run only after \"" + wakePhrase + "\" is heard at the beginning of an utterance. Live captions appear only after the wake phrase; other speech is not treated as a command.");
         var graceText = HandsFreeSettings.FormatSilenceGrace(silenceGraceMilliseconds);
         var ending = string.IsNullOrWhiteSpace(stopPhrase)
             ? "Pause for " + graceText + " to finish the current command."
             : "Say \"" + stopPhrase + "\" or pause for " + graceText + " to finish the current command.";
         AddSection(body, palette, "Ending a command", ending + " The microphone stays open for the next wake phrase. Use Stop assistant or the tray menu to close the mic.");
-        AddSection(body, palette, "Your data", "In hands-free mode, this app discards pre-wake text and does not save transcripts. Its activity log records only metadata and executed action names. Hex keeps its own local logs and settings.");
-        AddSection(body, palette, "While hands-free is capturing", "Hex ignores its own dictation shortcut and CLI start/stop commands for that capture, and shows its recording HUD. Hex audio settings such as while-dictating behavior still apply.");
+        if (legacyHex)
+        {
+            AddSection(body, palette, "Your data", "In hands-free mode, this app discards pre-wake text and does not save transcripts. Its activity log records only metadata and executed action names. Hex keeps its own local logs and settings.");
+            AddSection(body, palette, "While hands-free is capturing", "Hex ignores its own dictation shortcut and CLI start/stop commands for that capture, and shows its recording HUD. Hex audio settings such as while-dictating behavior still apply.");
+        }
+        else
+        {
+            AddSection(body, palette, "Your data", "In hands-free mode, this app discards pre-wake text and does not save transcripts or audio. Its activity log records only metadata and executed action names. The bundled speech models run entirely on this PC; nothing leaves your PC.");
+            AddSection(body, palette, "While hands-free is capturing", "The bundled on-device speech engine keeps the microphone open and transcribes only on this PC. It adds no recording HUD or separate popup: this app's own speech bubble is the only on-screen status. No other app's dictation shortcut, settings or overlays are changed.");
+        }
         root.Controls.Add(body, 0, 1);
 
         // Informational mode is a plain explanation with a single Close button. Enabling hands-free belongs to

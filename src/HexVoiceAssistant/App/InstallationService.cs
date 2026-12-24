@@ -216,7 +216,9 @@ public static class InstallationService
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
             key.SetValue("URLInfoAbout", AppInfo.RepositoryUrl, RegistryValueKind.String);
-            key.SetValue("Comments", "Wake-phrase voice commands for Windows. Works with Hex.", RegistryValueKind.String);
+            key.SetValue("Comments", SpeechEnginePolicy.UsesLegacyHex
+                ? "Wake-phrase voice commands for Windows. Works with Hex."
+                : "Wake-phrase voice commands for Windows with built-in on-device speech.", RegistryValueKind.String);
             AppLog.Info("INSTALLED_APPS_REGISTERED: version=" + AppInfo.VersionText);
             return null;
         }

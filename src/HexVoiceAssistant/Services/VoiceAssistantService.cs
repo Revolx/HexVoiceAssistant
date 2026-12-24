@@ -32,11 +32,22 @@ public sealed class VoiceAssistantService : IDisposable
     private static readonly TimeSpan DictationStopTimeout = TimeSpan.FromSeconds(180);
     private static readonly TimeSpan CancelTimeout = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// Test-only: with the local scripted push-to-talk text (HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT) set, simulate one
+    /// push-to-talk chord press/release so the local recording → transcription → command pipeline can be exercised
+    /// without injecting global keyboard input. Inert unless set to "1".
+    /// </summary>
+    internal const string LocalPttAutoVariable = "HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO";
+
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly object _stateGate = new();
     private CancellationTokenSource? _runCts;
     private Task? _runTask;
     private HexCli? _hex;
+    private SpeechEngineMode _engineMode = SpeechEngineMode.Local;
+    private LocalSpeechRuntime? _localRuntime;
+    private LocalSpeechEngine? _localSpeech;
+    private LocalPushToTalkSession? _pttSession;
     private AppCatalog? _catalog;
     private ConfigFileChangeTracker? _configTracker;
     private HexShortcutGuard? _shortcutGuard;
@@ -89,19 +100,33 @@ public sealed class VoiceAssistantService : IDisposable
             if (_disposed) throw new ObjectDisposedException(nameof(VoiceAssistantService));
             if (State is not AssistantState.Stopped and not AssistantState.Error) return;
 
+            var mode = SpeechEnginePolicy.Resolve();
+            _engineMode = mode;
+            var legacyHex = mode == SpeechEngineMode.Hex;
+
             await CleanStaleRunAsync().ConfigureAwait(false);
-            await HexIndicatorGuard.RestoreLeftoverAsync().ConfigureAwait(false);
+            if (legacyHex) await HexIndicatorGuard.RestoreLeftoverAsync().ConfigureAwait(false);
 
             var cts = new CancellationTokenSource();
             _runCts = cts;
             var token = cts.Token;
             try
             {
-                SetState(AssistantState.Starting, "Checking Hex CLI...");
-                _hex = HexCli.Locate() ?? throw new AssistantStartException(
-                    "Hex CLI was not found. Install Hex and make sure hex.com is at %APPDATA%\\hex\\bin\\hex.com or on PATH.");
-                await EnsureHexReadyAsync(token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
+                if (legacyHex)
+                {
+                    SetState(AssistantState.Starting, "Checking Hex CLI...");
+                    _hex = HexCli.Locate() ?? throw new AssistantStartException(
+                        "Hex CLI was not found. Install Hex and make sure hex.com is at %APPDATA%\\hex\\bin\\hex.com or on PATH.");
+                    await EnsureHexReadyAsync(token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                }
+                else
+                {
+                    _hex = null;
+                    SetState(AssistantState.Starting, "Starting speech engine...");
+                    await PrepareLocalSpeechAsync(token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                }
 
                 SetState(AssistantState.Starting, "Loading command mappings...");
                 _catalog = ConfigStore.LoadCatalog();
@@ -115,9 +140,12 @@ public sealed class VoiceAssistantService : IDisposable
                     if (!HandsFreeSettings.IsConsentCurrent(settings))
                         throw new AssistantStartException("Hands-free needs consent. Open the Hands-free page to review and enable it.");
 
-                    using (var probeClient = new HexLocalApiClient())
+                    if (legacyHex)
                     {
-                        await HandsFreeRunner.ProbeAsync(probeClient, token).ConfigureAwait(false);
+                        using (var probeClient = new HexLocalApiClient())
+                        {
+                            await HandsFreeRunner.ProbeAsync(probeClient, token).ConfigureAwait(false);
+                        }
                     }
 
                     var options = HandsFreeRunner.OptionsFromSettings(settings);
@@ -130,25 +158,29 @@ public sealed class VoiceAssistantService : IDisposable
                     {
                         throw new AssistantStartException("The wake phrase and stop phrase must be different. Update them on the Hands-free page.");
                     }
-                    // Hide Hex's own dictation HUD while we listen hands-free: the on-screen bubble is the single
-                    // status surface, and Hex's HUD would otherwise appear as a second popup (with the Hex logo).
-                    var hexCliForHud = _hex;
-                    if (hexCliForHud is not null) await _hudGuard.HideAsync(hexCliForHud, token).ConfigureAwait(false);
+                    if (legacyHex)
+                    {
+                        // Hide Hex's own dictation HUD while we listen hands-free: the on-screen bubble is the single
+                        // status surface, and Hex's HUD would otherwise appear as a second popup (with the Hex logo).
+                        var hexCliForHud = _hex;
+                        if (hexCliForHud is not null) await _hudGuard.HideAsync(hexCliForHud, token).ConfigureAwait(false);
 
-                    // Real hands-free runs watch Hex's own dictation shortcut so it keeps working while our
-                    // local-API service session would otherwise make Hex ignore it (see RunHandsFreeAsync).
-                    // Quiet/fake-Hex environments never install the global hook.
-                    _hexShortcutListener = await TryCreateHandsFreeShortcutListenerAsync(token).ConfigureAwait(false);
+                        // Real hands-free runs watch Hex's own dictation shortcut so it keeps working while our
+                        // local-API service session would otherwise make Hex ignore it (see RunHandsFreeAsync).
+                        // Quiet/fake-Hex environments never install the global hook.
+                        _hexShortcutListener = await TryCreateHandsFreeShortcutListenerAsync(token).ConfigureAwait(false);
+                    }
                     _handsFreeRun = true;
                     SetState(AssistantState.Starting, "Starting hands-free...");
                     _runTask = Task.Run(() => RunHandsFreeAsync(options, token), CancellationToken.None);
-                    _ = RestoreHudWhenRunEndsAsync(_runTask);
+                    if (legacyHex) _ = RestoreHudWhenRunEndsAsync(_runTask);
                     AppLog.Info("Hands-free mode starting. Wake phrase configured in settings.");
                 }
                 else
                 {
                     _handsFreeRun = false;
-                    await PreparePushToTalkShortcutsAsync(token).ConfigureAwait(false);
+                    if (legacyHex) await PreparePushToTalkShortcutsAsync(token).ConfigureAwait(false);
+                    else PrepareLocalPushToTalk();
                     _runTask = Task.Run(() => PollLoopAsync(token), CancellationToken.None);
                     SetState(AssistantState.Listening, "Listening - hold " + _pushToTalkChord.Display + " to speak.");
                     AppLog.Info("Assistant started. Push-to-talk: hold " + _pushToTalkChord.Display + ".");
@@ -159,9 +191,12 @@ public sealed class VoiceAssistantService : IDisposable
                 _runTask = null;
                 _runCts = null;
                 _handsFreeRun = false;
-                DisposeHexShortcutListener();
-                await _hudGuard.RestoreAsync().ConfigureAwait(false);
-                await RestoreShortcutsAsync().ConfigureAwait(false);
+                if (legacyHex)
+                {
+                    DisposeHexShortcutListener();
+                    await _hudGuard.RestoreAsync().ConfigureAwait(false);
+                    await RestoreShortcutsAsync().ConfigureAwait(false);
+                }
                 cts.Dispose();
                 SetState(AssistantState.Stopped, "Assistant stopped.");
             }
@@ -170,9 +205,12 @@ public sealed class VoiceAssistantService : IDisposable
                 _runTask = null;
                 _runCts = null;
                 _handsFreeRun = false;
-                DisposeHexShortcutListener();
-                await _hudGuard.RestoreAsync().ConfigureAwait(false);
-                await RestoreShortcutsAsync().ConfigureAwait(false);
+                if (legacyHex)
+                {
+                    DisposeHexShortcutListener();
+                    await _hudGuard.RestoreAsync().ConfigureAwait(false);
+                    await RestoreShortcutsAsync().ConfigureAwait(false);
+                }
                 cts.Dispose();
                 var message = ex switch
                 {
@@ -221,12 +259,15 @@ public sealed class VoiceAssistantService : IDisposable
                 catch (Exception ex) { AppLog.Error("LISTENER_SHUTDOWN_ERROR: " + ex.Message); }
             }
 
-            DisposeHexShortcutListener();
+            if (_engineMode == SpeechEngineMode.Hex) DisposeHexShortcutListener();
             _recording = false;
             if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
             _handsFreeRun = false;
-            await _hudGuard.RestoreAsync().ConfigureAwait(false);
-            await RestoreShortcutsAsync().ConfigureAwait(false);
+            if (_engineMode == SpeechEngineMode.Hex)
+            {
+                await _hudGuard.RestoreAsync().ConfigureAwait(false);
+                await RestoreShortcutsAsync().ConfigureAwait(false);
+            }
             _runCts?.Dispose();
             _runCts = null;
             SetState(AssistantState.Stopped, "Assistant stopped.");
@@ -246,11 +287,13 @@ public sealed class VoiceAssistantService : IDisposable
         _timers.Dispose();
         try { _runCts?.Cancel(); }
         catch (ObjectDisposedException) { }
+        try { _runTask?.Wait(TimeSpan.FromSeconds(2)); } catch (Exception) { }
         _runCts?.Dispose();
         _runCts = null;
         StopPushToTalkLevelMonitor();
         DisposeHexShortcutListener();
         try { _hudGuard.RestoreAsync().GetAwaiter().GetResult(); } catch (Exception) { }
+        DisposeLocalSpeech();
         _lifecycle.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -271,12 +314,15 @@ public sealed class VoiceAssistantService : IDisposable
         _runTask = null;
         _runCts?.Dispose();
         _runCts = null;
-        DisposeHexShortcutListener();
+        if (_engineMode == SpeechEngineMode.Hex) DisposeHexShortcutListener();
         _recording = false;
         if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
         _handsFreeRun = false;
-        await _hudGuard.RestoreAsync().ConfigureAwait(false);
-        await RestoreShortcutsAsync().ConfigureAwait(false);
+        if (_engineMode == SpeechEngineMode.Hex)
+        {
+            await _hudGuard.RestoreAsync().ConfigureAwait(false);
+            await RestoreShortcutsAsync().ConfigureAwait(false);
+        }
     }
 
     private async Task RestoreHudWhenRunEndsAsync(Task runTask)
@@ -360,6 +406,11 @@ public sealed class VoiceAssistantService : IDisposable
     /// </summary>
     private async Task RunHandsFreeAsync(HandsFreeOptions options, CancellationToken token)
     {
+        if (_engineMode != SpeechEngineMode.Hex)
+        {
+            await RunLocalHandsFreeAsync(options, token).ConfigureAwait(false);
+            return;
+        }
         try
         {
             while (!token.IsCancellationRequested)
@@ -375,7 +426,8 @@ public sealed class VoiceAssistantService : IDisposable
                     (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
                     Notify,
                     ReportInputLevel,
-                    diagnostic => WakeDiagnostic?.Invoke(diagnostic));
+                    diagnostic => WakeDiagnostic?.Invoke(diagnostic),
+                    legacyHex: true);
                 var runnerTask = Task.Run(() => runner.RunAsync(cycleToken), CancellationToken.None);
                 try
                 {
@@ -429,6 +481,33 @@ public sealed class VoiceAssistantService : IDisposable
         finally
         {
             DisposeHexShortcutListener();
+        }
+    }
+
+    /// <summary>
+    /// Bundled local hands-free loop: the same HandsFreeRunner/HandsFreePolicy as the legacy path, driven by
+    /// <see cref="LocalDictationClient"/> (bundled Whisper + own microphone capture). There is no Hex local API,
+    /// no Hex HUD and no Hex dictation-shortcut handoff to watch: one runner session owns the run until stop.
+    /// </summary>
+    private async Task RunLocalHandsFreeAsync(HandsFreeOptions options, CancellationToken token)
+    {
+        var runtime = _localRuntime;
+        var client = new LocalDictationClient(LocalSpeechOptions.FromEnvironment(), runtime);
+        var runner = new HandsFreeRunner(
+            options,
+            client,
+            SetState,
+            (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
+            Notify,
+            ReportInputLevel,
+            diagnostic => WakeDiagnostic?.Invoke(diagnostic),
+            legacyHex: false);
+        try
+        {
+            await Task.Run(() => runner.RunAsync(token), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
         }
     }
 
@@ -523,6 +602,75 @@ public sealed class VoiceAssistantService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Creates the bundled local speech runtime (shared by push-to-talk and hands-free) and preflights the bundled
+    /// Whisper model(s) for the selected mode. Scripted test seams skip model extraction entirely.
+    /// </summary>
+    private async Task PrepareLocalSpeechAsync(CancellationToken token)
+    {
+        var options = LocalSpeechOptions.FromEnvironment();
+        var handsFree = HandsFreeSettings.IsOpenMic(SettingsStore.Load());
+        var scripted = handsFree ? options.ScriptedHandsFreeScript is not null : options.ScriptedPushToTalkText is not null;
+        if (!scripted)
+        {
+            try
+            {
+                await SpeechModels.EnsureAsync(SpeechModelKind.BaseEnglish, token).ConfigureAwait(false);
+                if (handsFree) await SpeechModels.EnsureAsync(SpeechModelKind.TinyEnglish, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is not AssistantStartException)
+            {
+                AppLog.Error("SPEECH_MODEL_PREPARE_FAILED: " + ex.GetType().Name + ": " + ex.Message);
+                throw new AssistantStartException(
+                    "The bundled speech model could not be prepared. " + Shorten(ex.Message, 200) + " Reinstall or update Hex Voice Assistant and try again.", ex);
+            }
+        }
+        if (_localRuntime is null) _localRuntime = new LocalSpeechRuntime(options);
+        if (_localSpeech is null) _localSpeech = new LocalSpeechEngine(options, _localRuntime);
+        AppLog.Info("SPEECH_ENGINE_STARTING: " + SpeechEnginePolicy.Describe(SpeechEngineMode.Local) +
+            "; scriptedPtt=" + (options.ScriptedPushToTalkText is not null ? "true" : "false") +
+            "; scriptedHandsFree=" + (options.ScriptedHandsFreeScript is not null ? "true" : "false"));
+    }
+
+    /// <summary>Local push-to-talk has no Hex shortcut guard; only the level-bubble microphone is resolved here.</summary>
+    private void PrepareLocalPushToTalk()
+    {
+        try
+        {
+            var devices = SpeechMicrophones.List();
+            var selected = SpeechMicrophones.Find(SpeechMicrophones.LoadSelectedDeviceId(), devices);
+            // MicrophoneLevelMonitor matches Windows Multimedia input names, so pass the friendly name, not the endpoint id.
+            _pttMicrophoneDevice = selected?.Name;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PTT_MIC_READ_FAILED: " + ex.Message);
+            _pttMicrophoneDevice = null;
+        }
+        AppLog.Info("LOCAL_SPEECH_PTT_READY: microphone=" + (string.IsNullOrEmpty(_pttMicrophoneDevice) ? "system-default" : "selected"));
+    }
+
+    private void DisposeLocalSpeech()
+    {
+        var ptt = _pttSession;
+        _pttSession = null;
+        if (ptt is not null)
+        {
+            try { ptt.CancelAsync().GetAwaiter().GetResult(); } catch (Exception) { }
+            try { ptt.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch (Exception) { }
+        }
+        var speech = _localSpeech;
+        _localSpeech = null;
+        try { speech?.Dispose(); } catch (Exception) { }
+        var runtime = _localRuntime;
+        _localRuntime = null;
+        try { runtime?.Dispose(); } catch (Exception) { }
+    }
+
     private async Task EnsureHexReadyAsync(CancellationToken token)
     {
         var hex = _hex ?? throw new AssistantStartException("Hex CLI was not found.");
@@ -551,11 +699,26 @@ public sealed class VoiceAssistantService : IDisposable
     {
         var wasChordHeld = false;
         var chord = _pushToTalkChord;
+        var scriptedPtt = _engineMode == SpeechEngineMode.Local
+            && _localSpeech?.Options.ScriptedPushToTalkText is not null
+            && string.Equals(Environment.GetEnvironmentVariable(LocalPttAutoVariable), "1", StringComparison.Ordinal);
+        var scriptedPressAt = scriptedPtt ? Environment.TickCount64 + 400 : long.MaxValue;
+        var scriptedReleaseAt = long.MaxValue;
         try
         {
             while (!token.IsCancellationRequested)
             {
-                var chordHeld = chord.IsHeld(IsVirtualKeyDown);
+                bool chordHeld;
+                if (scriptedPtt)
+                {
+                    var now = Environment.TickCount64;
+                    if (scriptedReleaseAt == long.MaxValue && now >= scriptedPressAt) scriptedReleaseAt = now + 600;
+                    chordHeld = scriptedReleaseAt != long.MaxValue && now < scriptedReleaseAt;
+                }
+                else
+                {
+                    chordHeld = chord.IsHeld(IsVirtualKeyDown);
+                }
                 if (chordHeld && !wasChordHeld && !_recording)
                 {
                     await TryStartRecordingAsync(token).ConfigureAwait(false);
@@ -585,6 +748,11 @@ public sealed class VoiceAssistantService : IDisposable
 
     private async Task TryStartRecordingAsync(CancellationToken token)
     {
+        if (_engineMode == SpeechEngineMode.Local)
+        {
+            await TryStartLocalRecordingAsync(token).ConfigureAwait(false);
+            return;
+        }
         try
         {
             var hex = _hex ?? throw new InvalidOperationException("Hex CLI is not available.");
@@ -619,11 +787,51 @@ public sealed class VoiceAssistantService : IDisposable
         }
     }
 
+    /// <summary>Starts a bundled local push-to-talk recording (microphone opened by the local speech engine).</summary>
+    private async Task TryStartLocalRecordingAsync(CancellationToken token)
+    {
+        LocalPushToTalkSession? session = null;
+        try
+        {
+            var speech = _localSpeech ?? throw new InvalidOperationException("The local speech engine is not ready. Start the assistant again.");
+            session = speech.StartPushToTalk();
+            if (token.IsCancellationRequested)
+            {
+                await session.CancelAsync().ConfigureAwait(false);
+                await session.DisposeAsync().ConfigureAwait(false);
+                return;
+            }
+            _pttSession = session;
+            _recording = true;
+            StartPushToTalkLevelMonitor();
+            SetState(AssistantState.Recording, "Recording - release " + _pushToTalkChord.ReleaseSubject + " to transcribe.");
+            AppLog.Info("DICTATION_START");
+            PlayTone();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            if (session is not null) { try { await session.DisposeAsync().ConfigureAwait(false); } catch (Exception) { } }
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (session is not null) { try { await session.DisposeAsync().ConfigureAwait(false); } catch (Exception) { } }
+            AppLog.Error("DICTATION_START_FAILED: " + ex.Message);
+            SetState(AssistantState.Listening, "Could not start recording. " + Shorten(ex.Message, 160));
+            Notify("Couldn't start recording. " + Shorten(ex.Message, 140));
+        }
+    }
+
     private async Task StopRecordingAndProcessAsync(CancellationToken token)
     {
         _recording = false;
         StopPushToTalkLevelMonitor();
         SetState(AssistantState.Transcribing, "Transcribing...");
+        if (_engineMode == SpeechEngineMode.Local)
+        {
+            await StopLocalRecordingAndProcessAsync(token).ConfigureAwait(false);
+            return;
+        }
 
         HexRunResult result;
         try
@@ -674,6 +882,65 @@ public sealed class VoiceAssistantService : IDisposable
             return;
         }
 
+        await RunPushToTalkTranscriptAsync(transcript, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Stops the local push-to-talk session, transcribes with the bundled model and runs the command.</summary>
+    private async Task StopLocalRecordingAndProcessAsync(CancellationToken token)
+    {
+        var session = _pttSession;
+        _pttSession = null;
+        if (session is null)
+        {
+            AppLog.Warn("TRANSCRIPTION_FAILED: no active push-to-talk session");
+            SetState(AssistantState.Listening, "No recording is in progress. Hold " + _pushToTalkChord.Display + " and speak.");
+            return;
+        }
+
+        string? transcript;
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeoutCts.CancelAfter(DictationStopTimeout);
+            transcript = await session.StopAndTranscribeAsync(timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            AppLog.Error("TRANSCRIPTION_FAILED: timed out");
+            SetState(AssistantState.Listening, "Transcription timed out.");
+            Notify("Transcription timed out.");
+            return;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("TRANSCRIPTION_FAILED: " + ex.Message);
+            SetState(AssistantState.Listening, "Local transcription failed. " + Shorten(ex.Message, 160));
+            Notify("Couldn't transcribe that. " + Shorten(ex.Message, 140));
+            return;
+        }
+        finally
+        {
+            try { await session.DisposeAsync().ConfigureAwait(false); } catch (Exception) { }
+        }
+
+        if (token.IsCancellationRequested) return;
+        if (string.IsNullOrWhiteSpace(transcript))
+        {
+            AppLog.Info("NO_SPEECH");
+            SetState(AssistantState.Listening, "No speech detected - hold " + _pushToTalkChord.Display + " and speak a little longer.");
+            return;
+        }
+
+        await RunPushToTalkTranscriptAsync(transcript, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Shared push-to-talk tail: logs HEARD, executes the transcript and returns to listening.</summary>
+    private async Task RunPushToTalkTranscriptAsync(string transcript, CancellationToken token)
+    {
         AppLog.Info("HEARD: " + transcript);
         SetState(AssistantState.Processing, "Command: " + Shorten(transcript, 160));
         try
@@ -1477,6 +1744,25 @@ public sealed class VoiceAssistantService : IDisposable
     private async Task CancelDictationAsync()
     {
         StopPushToTalkLevelMonitor();
+        if (_engineMode == SpeechEngineMode.Local)
+        {
+            var ptt = _pttSession;
+            _pttSession = null;
+            if (ptt is null) return;
+            try
+            {
+                await ptt.CancelAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Could not cancel the local recording: " + ex.Message);
+            }
+            finally
+            {
+                try { await ptt.DisposeAsync().ConfigureAwait(false); } catch (Exception) { }
+            }
+            return;
+        }
         if (_hex is null) return;
         try
         {

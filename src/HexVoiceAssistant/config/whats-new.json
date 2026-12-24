@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.41.0",
+      "title": "Own local speech engine: no Hex install required",
+      "changes": [
+        "Bundled local speech: no Hex install or sign-in",
+        "Push-to-talk and Hands-free run in-app",
+        "Own microphone picker and local models",
+        "Hex removed from requirements and notices",
+        "Bug fixes and polish"
+      ]
+    },
+    {
       "version": "0.40.0",
       "title": "Smoother loading, clearer free-vs-Pro limits and a new license",
       "changes": [

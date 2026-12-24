@@ -134,5 +134,42 @@
       "system_process_dry_run": 7,
       "system_page": 216
     }
+  },
+  "release041": {
+    "version": "0.41.0",
+    "state": "Implementation merged in root 0.41 worktree; tests green; MSIX built locally, not uploaded/submitted",
+    "features": [
+      "bundled local speech engine (Whisper.net 1.9.6 / whisper.cpp + OpenAI Whisper tiny.en-q5_1 + base.en-q5_1 models, NAudio 2.2.1)",
+      "push-to-talk and hands-free run in-app, no Hex install/sign-in/CLI/local API/cloud",
+      "own microphone catalog and AppSettings.SpeechMicrophoneDevice",
+      "legacy Hex path only behind test/opt-in HEXVOICE_HEX_PATH / HEXVOICE_E2E_SPEECH_ENGINE",
+      "UI/docs/notices rewritten for local speech; Hex not a 0.41 third-party component"
+    ],
+    "tests": {
+      "unit": 3793,
+      "local_speech_run": 60,
+      "whats_new_run": 12,
+      "state_run": 22,
+      "legacy_ui_run": 91,
+      "legacy_audio_info_run": 27,
+      "legacy_microphone_run": 49,
+      "legacy_hotkey_guard_run": 132,
+      "legacy_quiet_polish_run": 36
+    },
+    "license": "Hex Voice Assistant License 2.0.0 (unchanged); bundled components MIT (Whisper.net, whisper.cpp, OpenAI Whisper weights, NAudio)",
+    "requirements": {
+      "voice": "Windows 11 x64; VC++ 2015–2022 x64; AVX/AVX2/FMA/F16C",
+      "manifestMinOs": "10.0.19041 (Win10 2004) — voice not supported on Win10 in 0.41; documented limitation"
+    },
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.41.0-x64.msix",
+      "bytes": 156170892,
+      "sha256": "a7ef886493529d1c84137e427af5905bb12a25e4b90330c4ec453b4840d051a9",
+      "version": "0.41.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "builtAtLocal": "2026-12-24T15:14:00+13:00",
+      "status": "built locally, not uploaded"
+    }
   }
 }

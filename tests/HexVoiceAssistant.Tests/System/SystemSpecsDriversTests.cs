@@ -60,7 +60,7 @@ public class SystemSpecsDriversTests
             "CPU / chipset drivers: CPU and chipset drivers come via Windows Update or your motherboard vendor; microcode updates arrive through BIOS or Windows updates.",
             "BIOS age: ~2.4 years old (released 10 July 2024)",
             "BIOS may be out of date (~2.4 years old)",
-            "BIOS updates are manual and vendor-specific; Hex can't flash a BIOS or install drivers for you. No automatic BIOS update is attempted.",
+            SystemHardwareDetails.CurrentBiosManualNote,
             "1. Confirm your exact motherboard model: Micro-Star International Co., Ltd. · MPG Z590 GAMING EDGE WIFI (MS-7D07).",
             "2. Open the MSI support page: https://www.msi.com/support",
             "3. Download the latest BIOS for this model and read its release notes.",
