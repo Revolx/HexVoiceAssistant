@@ -41,7 +41,14 @@ The 0.40 Store update (the first package to submit after 0.38 is published) adds
 
 ## 0.47 update — verb-tolerant commands, Spotify song search, 1.25 s pause and a WhatPulse-style tray flyout
 
-__LISTING047__
+The 0.47 Store update makes commands more forgiving: **“opens Spotify”** (and similar verb forms/small leading slips) now opens Spotify, while app names and targets are left untouched. **Spotify song search** arrives — “on Spotify play Christmas jingles”, “play Christmas jingles on Spotify”, “on Spotify search for …” open Spotify search results for the song/artist; this is search-only (pick the result in Spotify; the desktop URI cannot auto-play an arbitrary text match). The default **silence grace is now 1.25 s** (old 500 ms default profiles migrate once). The native tray menu becomes a **WhatPulse-style themed tray flyout**: brand + live status pill, ASSISTANT/MODE/EDITION/COMMANDS tiles, quick actions (Open highlighted, Start/Stop, Commands…, Settings…, Check for updates, Exit) and a footer gear/refresh/version/close. Tray Commands…/Settings… now restore reliably (actions run after the flyout closes; previously they could leave the window hidden/behind, looking like the app closed).
+
+**Main listing changes (0.47):**
+- Add to **Talk to your PC**: “Say it naturally — ‘opens Spotify’ works, not just ‘open Spotify’. Ask ‘on Spotify play Christmas jingles’ to open Spotify search for that song.” Be clear that Spotify search is search-only and you choose the result; do not promise auto-play.
+- Add to **Good to know / Settings**: “The default pause before a command finishes is 1.25 s (adjust in Settings → Silence grace). Click the tray icon for a modern quick panel: status, stats, start/stop, Commands, Settings and updates.”
+- **Feature bullets (20 max):** replaced “Detailed and simplified Basic System views” with “Natural voice commands and Spotify song search”, “Built-in calculator, Google/YouTube search and Windows tools” with “WhatPulse-style tray flyout with quick actions”, and updated the hands-free bullet to mention the 1.25 s default. Count stays 20; detailed System views, calculator and web search remain in the long description. (Bundled local speech/optional Hex, badge/history and scheduled routines bullets are current from 0.46.)
+- **What's new in this version (0.47):** “Say ‘opens Spotify’ and other natural verb forms; ask ‘on Spotify play Christmas jingles’ to search Spotify for a song (search-only — pick the result). The default pause before a command ends is now 1.25 s. Click the tray icon for a new WhatPulse-style quick panel with stats, actions and updates; tray Commands/Settings now open reliably. Also bug fixes and polish.”
+- **Certification notes:** verb tolerance only leading word; Spotify fixed spotify:search URI, escaped, search-only, no auto-play, no query logs, dry-run seam; tray flyout UI-only with deferred actions/catch-log (no crash was logged in the reported Commands case — old menu timing could hide/behind window); silence-grace default 1.25 s with one-time old-default migration; no new network/permissions/third-party; 0.44–0.46 hardening unchanged.
 
 ## 0.46 update — scheduled routines and actions, Pro custom colours, steadier Processes and a microphone fix
 
@@ -182,10 +189,10 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 
 - Push-to-talk and optional Hands-free voice commands
 - Bundled local speech; optional Hex engine if installed
-- Hands-free live captions, wake/stop phrases and silence grace
+- Hands-free live captions, wake/stop phrases and 1.25 s default silence grace
 - Open and control apps by voice (window control is Pro)
 - Media, volume, power and timer controls (brightness is Pro)
-- Built-in calculator, Google/YouTube search and Windows tools
+- WhatPulse-style tray flyout with quick actions
 - Live System dashboard with CPU, memory, GPU and disk graphs
 - Per-core CPU heat grid for all 16 logical processors
 - Live CPU speed, model, cores, base clock and heat legend
@@ -196,7 +203,7 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 - BIOS age warning with manual update steps and vendor links
 - Screenshot prompt, all-monitors, clipboard and ShareX (Pro)
 - Seven free themes; custom colours and gradients are Pro
-- Detailed and simplified Basic System views
+- Natural voice commands and Spotify song search
 - Scheduled routines and an action picker (Pro)
 - PRO badge and Pro history: 20 recent or Unlimited
 - App actions (beta) — open an app and say what to change (Pro)
