@@ -13,7 +13,7 @@ Use the values below in Partner Center. Screenshots and the 300×300 logo are ge
 - **Privacy policy:** https://github.com/Revolx/HexVoiceAssistant/blob/main/docs/PRIVACY.md
 - **Licence terms:** https://github.com/Revolx/HexVoiceAssistant/blob/main/LICENSE
 - **Age rating:** IARC questionnaire — no violence, sex, gambling, drug, language, online interaction or user-generated content; likely 3+ / Everyone. The app controls local apps by voice and stores local logs; no separate Hex account, no ads, and only the optional Microsoft Store Pro purchase.
-- **System requirements:** Windows 10 version 2004 (build 19041) or later, or Windows 11; x64. Hex installed and signed in for voice features. Optional Hands-free: Hex 3.9+ with the local API and a GGUF streaming model (not bundled). A working microphone for voice input.
+- **System requirements:** Windows 11, x64 (64-bit); a 64-bit x86 CPU with AVX, AVX2, FMA and F16C; Microsoft Visual C++ 2015–2022 x64 Redistributable; a working microphone for voice input. No Hex app, CLI, sign-in or account is required — the local speech engine and English models (~92 MB) are bundled and run entirely on this PC.
 
 ## 0.40 update — free-tier limits, licence 2.0.0 and copy fixes
 
@@ -39,6 +39,28 @@ The 0.40 Store update (the first package to submit after 0.38 is published) adds
 
 **Pro add-on certification notes (0.40):** Pro is a durable one-time Microsoft Store add-on (HexVoiceAssistantPro, Store ID 9MTRVT81M9J5, US$9.99 base) that follows the buyer’s Microsoft Store account. No separate account or sign-in exists. Free tier: Basic System view, 2 Detailed System previews, 2 recent history entries, 50 applications. Pro: unlimited applications/history/Detailed System view plus Voice Routines, System alerts, command profiles & backup. Payment/tax/refunds are handled by Microsoft Store. The app never sees card details. Do not claim a free trial or subscription. The 0.40 package embeds Hex Voice Assistant License 2.0.0 and ships THIRD_PARTY_NOTICES.md (Hex is a separate MIT-licensed app, not bundled; not affiliated).
 
+## 0.41 update — local speech, no Hex install required
+
+The 0.41 Store update replaces the separately installed Hex app with the app's own **bundled local speech engine** (Whisper.net/whisper.cpp with OpenAI Whisper `tiny.en` and `base.en` models). Speech is recognised on this PC only; no Hex app, CLI, sign-in, local API or cloud service is needed. **Use this copy for the next Store submission; the 0.40 and 0.39 sections below are kept for history.**
+
+**Main listing changes (0.41):**
+- **System requirements** → "Windows 11, x64 (64-bit); a 64-bit x86 CPU with AVX, AVX2, FMA and F16C; Microsoft Visual C++ 2015–2022 x64 Redistributable; a working microphone for voice input. No Hex app, CLI, sign-in or account is required — the local speech engine and English models (~92 MB) are bundled."
+- Add to the **Talk to your PC** paragraph: "Speech is recognised entirely on this PC by the app's bundled local engine — no Hex app, sign-in or internet connection is needed."
+- In **Made to fit your desktop**, replace "a Hex logo in the page header" with "the app's own microphone mark in the page header".
+- Replace the **Good to know** paragraph with:
+
+  > **Good to know.** Speech is recognised on your PC by the app's own bundled local engine (Whisper.net/whisper.cpp with OpenAI Whisper models) — no separate app, sign-in, local API or cloud service. Voice input requires 64-bit Windows 11, a CPU with AVX/AVX2/FMA/F16C and the Microsoft Visual C++ 2015–2022 x64 Redistributable. The bundled models (~92 MB) load locally on first use, and no audio leaves your PC. In this Microsoft Store edition updates come from the Microsoft Store (use Check Store updates); Start with Windows and the custom uninstaller are not available in the Store build yet, and updates are handled by the Store. The direct-download edition on GitHub keeps those tools.
+
+- Replace the **Privacy** paragraph with:
+
+  > **Privacy.** Speech is processed locally by the app's bundled speech engine. Audio never leaves your PC and no account is created. Screenshots and system readings stay on your PC. See the privacy policy for the exact data flow.
+
+- **Feature bullets:** add **Fully local speech — no Hex install, sign-in or internet needed** and **Hands-free live captions, wake/stop phrases and silence grace** (20 bullets in total).
+- **What's new in this version (0.41):** Speech now runs entirely on your PC with a bundled local engine — no Hex app, sign-in or internet needed. Includes Hands-free live captions, wake/stop phrases and silence grace; the microphone is used only while listening and audio never leaves the device. Voice requires 64-bit Windows 11 with an AVX/AVX2 CPU and the Microsoft Visual C++ 2015–2022 x64 Redistributable.
+- **Certification notes:** use the updated *Notes for certification* section below (no external speech dependency; local-CPU transcription; no Hex sign-in or test account). The Pro add-on description and price are unchanged.
+- **Screenshots:** refresh any Settings/Hands-free screenshots that still show Hex-specific controls or text; the app now has its own microphone list and no Hex shortcut controls.
+
+**Pro add-on certification notes (0.41):** unchanged in substance — Pro is a durable one-time Microsoft Store add-on that follows the buyer's Microsoft Store account, with no separate account or sign-in. The 0.41 package embeds Hex Voice Assistant License 2.0.0 and ships THIRD_PARTY_NOTICES.md (bundled local speech: Whisper.net/whisper.cpp, OpenAI Whisper models and NAudio — all MIT; no Hex app or Hex component is required or bundled; not affiliated with Hex).
 ## 0.39 update — Hex Voice Assistant Pro
 
 The 0.39 Store update adds a free-tier-compatible **Pro** upgrade: **Voice Routines**, **System alerts**, and **command profiles & backup**, bought as a one-time **Hex Voice Assistant Pro** durable add-on (base price **US$9.99**, local prices set by the Store). The core app stays free; existing features are not removed.
@@ -68,7 +90,7 @@ Voice commands for Windows apps, media, power, screenshots and more — plus a l
 
 Hex Voice Assistant is a Windows voice-command assistant and live System dashboard in one app.
 
-**Talk to your PC.** Hold Ctrl + Alt and speak, or turn on optional Hands-free with a wake phrase. Open and switch apps, control media and volume, lock or sleep the PC, snap and centre windows, adjust monitor brightness, take screenshots, set timers, do calculator sums, run web searches, open Windows tools and settings, or ask about your PC — CPU, GPU, memory, drives, motherboard and more. Add your own commands with the Commands page; there is no JSON to edit.
+**Talk to your PC.** Hold Ctrl + Alt and speak, or turn on optional Hands-free with a wake phrase. Speech is recognised entirely on this PC by the app's bundled local engine — no Hex app, sign-in or internet connection is needed. Open and switch apps, control media and volume, lock or sleep the PC, snap and centre windows, adjust monitor brightness, take screenshots, set timers, do calculator sums, run web searches, open Windows tools and settings, or ask about your PC — CPU, GPU, memory, drives, motherboard and more. Add your own commands with the Commands page; there is no JSON to edit.
 
 **See what the PC is doing.** The System page shows CPU, memory, GPU and disk activity as clear KPI tiles and smooth live graphs, with all 16 logical processors as a per-core heat grid. Check the CPU model, cores, base clock and current speed; review memory, GPU and disk; filter processes by CPU or memory and end a task with confirmation; open any drive from the Windows-style Storage card; and read timers and quick actions at a glance. A Basic view keeps only the essentials.
 
@@ -76,15 +98,17 @@ Hex Voice Assistant is a Windows voice-command assistant and live System dashboa
 
 **Screenshots your way.** Take a screenshot and choose a screen, all monitors, ShareX (if installed) or cancel; optionally copy to the clipboard instead of saving. Use Settings to pick Built-in or ShareX and whether to ask first.
 
-**Made to fit your desktop.** Seven themes plus a custom colour gradient, a Hex logo in the page header, tray support, global hotkeys and a compact floating bubble. Settings are saved per Windows user. All voice commands and System readings are processed locally. No telemetry, no ads, no account.
+**Made to fit your desktop.** Seven themes plus a custom colour gradient, the app's own microphone mark in the page header, tray support, global hotkeys and a compact floating bubble. Settings are saved per Windows user. Speech is transcribed locally on this PC by the app's bundled engine, and System readings are local too. No telemetry, no ads, no account.
 
-**Good to know.** Voice features require the separate Hex app (https://anoma.ly/hex) installed and signed in; it is not included. Hands-free needs Hex 3.9+ with its local API and a GGUF model. In this Microsoft Store edition updates come from the Microsoft Store (use Check Store updates); Start with Windows and the custom uninstaller are not available in the Store build yet, and updates are handled by the Store. The direct-download edition on GitHub keeps those tools.
+**Good to know.** Speech is recognised on your PC by the app's own bundled local engine (Whisper.net/whisper.cpp with OpenAI Whisper models) — no separate app, sign-in, local API or cloud service. Voice input requires 64-bit Windows 11, a CPU with AVX/AVX2/FMA/F16C and the Microsoft Visual C++ 2015–2022 x64 Redistributable. The bundled models (~92 MB) load locally on first use, and no audio leaves your PC. In this Microsoft Store edition updates come from the Microsoft Store (use Check Store updates); Start with Windows and the custom uninstaller are not available in the Store build yet, and updates are handled by the Store. The direct-download edition on GitHub keeps those tools.
 
-**Privacy.** Speech is handled locally by Hex. Screenshots and system readings stay on your PC. See the privacy policy for the exact data flow.
+**Privacy.** Speech is processed locally by the app's bundled speech engine. Audio never leaves your PC and no account is created. Screenshots and system readings stay on your PC. See the privacy policy for the exact data flow.
 
 ## Feature bullets (up to 20)
 
 - Push-to-talk and optional Hands-free voice commands
+- Fully local speech — no Hex install, sign-in or internet needed
+- Hands-free live captions, wake/stop phrases and silence grace
 - Open and control apps and windows by voice
 - Media, volume, power, brightness and timer controls
 - Built-in calculator, Google/YouTube search and Windows tools
@@ -129,17 +153,17 @@ Store logo 300×300: `store/listing-assets/StoreLogo-300.png`. (Package tile ass
 
 **What the app is.** Hex Voice Assistant is a full-trust Win32 desktop app (WinForms, .NET 8, packaged as MSIX) that turns speech into local app/window/media/power/volume/brightness/screenshot commands and displays local system performance and hardware information. It is not a background service, does not run at startup in this Store build, and does not include ads, purchases, telemetry or an account.
 
-**Why full trust is required.** `runFullTrust` is needed to: register the global push-to-talk hotkey (Ctrl + Alt by default) and optionally hand off to the separately installed Hex dictation shortcut; enumerate installed Start Menu apps and visible windows to open/switch/focus/minimize/close them on the user’s spoken command; read local performance counters/registry/SMBIOS for the System page and specs; and take a screenshot only when the user asks (through the prompt or a screenshot command). Nothing is automated without a user voice command or a click in the app.
+**Why full trust is required.** `runFullTrust` is needed to: register and poll the global push-to-talk hotkey (Ctrl + Alt by default); enumerate installed Start Menu apps and visible windows to open/switch/focus/minimize/close them on the user’s spoken command; read local performance counters/registry/SMBIOS for the System page and specs; and take a screenshot only when the user asks (through the prompt or a screenshot command). Nothing is automated without a user voice command or a click in the app.
 
-**External dependency (not bundled).** Voice recognition uses the separately installed **Hex** app at `%APPDATA%\hex\bin\hex.com` (https://anoma.ly/hex). Reviewers without Hex can still launch the app, open the System page, Settings, Appearance, Updates, The System specs dialog and browse the UI; voice features report a clear “Hex not found / Hex not ready” message. Hands-free additionally needs Hex 3.9+ with its local API and a GGUF model. No Hex account or data is included in the package.
+**No external speech dependency (0.41).** Speech recognition is built in: the app bundles a local speech engine (Whisper.net/whisper.cpp with OpenAI Whisper English models and NAudio) and transcribes on this PC's CPU. Reviewers do not need Hex, any other app, an account or an internet connection for voice; the models (~92 MB) are bundled in the package and extracted locally on first use. Voice needs 64-bit Windows 11, a CPU with AVX/AVX2/FMA/F16C and the Microsoft Visual C++ 2015–2022 x64 Redistributable; if the local speech engine cannot start, the app reports a clear error in the app and tray. No Hex account or data is included in the package.
 
-**Network.** The Store build makes **no GitHub update requests** (the in-app GitHub updater is disabled when packaged; Check Store updates opens the Microsoft Store downloads/updates page; the Store handles updates). Voice commands run locally through the Hex app on localhost. Web search opens the user’s browser only when the user asks; System specs vendor/Windows Update links open only on explicit click. No telemetry is sent to the developer.
+**Network.** The Store build makes **no GitHub update requests** (the in-app GitHub updater is disabled when packaged; Check Store updates opens the Microsoft Store downloads/updates page; the Store handles updates). Speech is transcribed locally on the CPU inside the app; transcription makes no network requests. Web search opens the user’s browser only when the user asks; System specs vendor/Windows Update links open only on explicit click. No telemetry is sent to the developer.
 
-**Privacy / microphone.** Microphone access is used only while push-to-talk is held or Hands-free is enabled and consented. Audio is handled by the local Hex app; no transcript is uploaded by this app. Screenshots and System readings stay local. See the privacy policy link above.
+**Privacy / microphone.** Microphone access is used only while push-to-talk is held or Hands-free is enabled and consented. Audio is processed locally by the app's bundled speech engine and is not written to disk or uploaded; no transcript is uploaded by this app. Screenshots and System readings stay local. See the privacy policy link above.
 
 **Installer / updates.** MSIX installs per user, no admin required. The Store build hides the custom installer/uninstaller and the Start with Windows option; the Microsoft Store handles install, updates and uninstall. First launch shows the app’s licence consent, then opens the main window. Latest version: 0.38.0.
 
-**Test notes.** No sign-in/test account is needed. The default window is 1080×760; System, Settings, Updates, Appearance and the System specs dialog are accessible with mouse/keyboard only. The default assistant mode is push-to-talk; Hands-free is opt-in on its page. Global hotkeys are Ctrl+Alt and may conflict with other apps; they are configurable. The app writes only local user data and logs under `%LOCALAPPDATA%\HexVoiceAssistant` (possibly virtualised by Windows for the packaged app).
+**Test notes.** No sign-in/test account is needed; voice works without Hex installed or signed in (first use loads the bundled speech models from the app). The default window is 1080×760; System, Settings, Updates, Appearance and the System specs dialog are accessible with mouse/keyboard only. The default assistant mode is push-to-talk; Hands-free is opt-in on its page. Global hotkeys are Ctrl+Alt and may conflict with other apps; they are configurable. The app writes only local user data and logs under `%LOCALAPPDATA%\HexVoiceAssistant` (possibly virtualised by Windows for the packaged app).
 
 **Screenshots and assets** show the real app; no simulated or misleading content. The app is free, has no in-app purchases and no third-party advertising.
 
