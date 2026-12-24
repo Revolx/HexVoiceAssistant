@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.42.0**.
+Current version: **0.43.0**.
 
 ## How speech is handled at a glance
 
@@ -106,9 +106,17 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **What stays in memory.** Captured audio is held in memory for transcription and dropped; wake-phrase checks, live partial captions and post-wake/final text are in memory only. Hands-free text (pre-wake, wake-only, unmatched, caption and final command) is not written to the activity log; the log keeps hands-free metadata and action names as before. Push-to-talk can still log the transcript (HEARD:), unchanged from earlier versions. No audio is written to disk, logged or uploaded.
 - **Legacy Hex path is test-only.** The old Hex integration remains only behind the test-only `HEXVOICE_HEX_PATH` seam for legacy harnesses. It is off in normal use and is not a user requirement; a normal 0.41 run never invokes Hex or connects to Hex's local API.
 
+## Pro redeem codes and accounts (0.43.0)
+
+- **Device ID:** the Pro redeem dialog shows a stable Device ID for this Windows user and PC. It is derived with SHA-256 from the Windows machine GUID, the Windows user SID and a fixed app salt (then encoded); raw hardware IDs are not displayed or sent anywhere. It identifies this install for code binding only. It is shown on screen and is not logged in full; logs use a short prefix/metadata.
+- **Redeem code and local licence:** the code you paste is verified **locally** with the public key embedded in the app (ECDSA P-256/SHA-256); no network request, no account and no telemetry. On success the code, its code id and redemption time are saved to `%LOCALAPPDATA%\HexVoiceAssistant\pro-license.json` in app data (HEXVOICE_DATA_ROOT respected). The licence is re-verified on refresh. Full codes are not written to the activity log; metadata (code id, outcome) may be logged. A code is bound to the Device ID and will not unlock another PC.
+- **Store Pro:** if you bought the add-on, the Store licence check is unchanged (Microsoft Store account; see your Store privacy terms). The app combines Store Pro and a valid local redeem licence.
+- **Owner/developer side:** the owner generator and its private key are **not** part of the app or this repository; the private key is kept outside the repo on the owner’s machine. Owners should not put codes or private keys in logs/issues. No code or device ID is sent to the owner automatically; you share the Device ID/code manually.
+- **No new collection:** redeem adds no telemetry, ad ID, account or cloud storage. The local entitlement and device ID remain on this PC. Removing app data removes the local licence.
+
 ## Smart local actions (0.42.0)
 
-Smart local actions is a beta, **off-by-default** Settings toggle. When it is on, a spoken instruction can change a small allowlisted set of settings. It does **not** add cloud processing, an account, a model download or telemetry: parsing happens in-process on this PC with fixed app/setting aliases and phrase rules.
+Smart local actions is a **Pro**, beta, **off-by-default** Settings toggle (free users see a Pro gate). When it is on, a spoken instruction can change a small allowlisted set of settings. It does **not** add cloud processing, an account, a model download or telemetry: parsing happens in-process on this PC with fixed app/setting aliases and phrase rules.
 
 - **What it reads:** the current value of the target setting — from this app’s own settings for Hex Voice Assistant, or from the controls of the running OP Auto Clicker window for OP Auto Clicker. It also reads the words you spoke through the existing local speech path (tiny.en/base.en).
 - **What it writes:** only the one allowlisted setting after you click **Apply change** in the confirmation dialog. Cancel changes nothing. The app’s own settings are saved to the existing app-settings.json; OP Auto Clicker’s edit/combo controls are changed through Win32 messages to that app’s own window (no keystrokes, no clicks, no Start/Stop). No other files are changed.
