@@ -577,7 +577,12 @@ internal sealed partial class MainForm
 
     private void ShowBalloon(string message)
     {
-        if (IsDisposed || _exitRequested || _shutdownStarted || _tray is null || !_tray.Visible) return;
+        if (IsDisposed || _exitRequested || _shutdownStarted) return;
+        // 0.44: "Show tray notification popups" off -> no balloon (and therefore no Windows notification sound).
+        // The setting gate is checked before the tray-visibility guard so the quiet harness (where the tray icon is
+        // deliberately hidden) can verify that popups are suppressed. Errors/dialogs never go through here.
+        if (!TrayNotificationsAllowed("general")) return;
+        if (_tray is null || !_tray.Visible) return;
         try
         {
             _tray.ShowBalloonTip(2200, AppInfo.Name, message, ToolTipIcon.Info);

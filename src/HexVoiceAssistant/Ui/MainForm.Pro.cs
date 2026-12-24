@@ -497,7 +497,8 @@ internal sealed partial class MainForm
         if (IsDisposed || _exitRequested || _shutdownStarted) return;
         try
         {
-            if (_tray is not null && _tray.Visible)
+            // 0.44: the Pro system-alert balloon follows the same Show tray notification popups setting.
+            if (_tray is not null && _tray.Visible && TrayNotificationsAllowed("pro-alert"))
                 _tray.ShowBalloonTip(6000, alert.Title, alert.Message, ToolTipIcon.Warning);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)

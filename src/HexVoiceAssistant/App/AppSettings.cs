@@ -62,6 +62,13 @@ public sealed class AppSettings
     // Stored by id (not display name) so renamed/duplicated devices keep the same selection; applies to
     // push-to-talk and hands-free. Read through SpeechMicrophones.LoadSelectedDeviceId().
     public string? SpeechMicrophoneDevice { get; set; }
+    // 0.44 Sounds & notifications: app cues and timer notification (on by default, Windows system sounds for
+    // "Default"; Soft/Chime are generated in memory; Custom plays a validated .wav path and falls back to Default).
+    // ShowTrayNotifications gates the system tray balloon popups (Windows supplies those popups' own sound).
+    public bool SoundsEnabled { get; set; } = true;
+    public string SoundStyle { get; set; } = SoundStyles.Default;
+    public string? CustomSoundPath { get; set; }
+    public bool ShowTrayNotifications { get; set; } = true;
     public string? LastRunVersion { get; set; }
 }
 
@@ -152,6 +159,8 @@ public static class SettingsStore
         settings.ScreenshotTool = ScreenshotSettings.NormalizeTool(settings.ScreenshotTool);
         settings.PushToTalkShortcut = HotkeyChord.Normalize(settings.PushToTalkShortcut);
         settings.SpeechMicrophoneDevice = SpeechMicrophones.NormalizeDeviceId(settings.SpeechMicrophoneDevice);
+        settings.SoundStyle = SoundStyles.Normalize(settings.SoundStyle);
+        settings.CustomSoundPath = string.IsNullOrWhiteSpace(settings.CustomSoundPath) ? null : settings.CustomSoundPath.Trim();
     }
 
 }

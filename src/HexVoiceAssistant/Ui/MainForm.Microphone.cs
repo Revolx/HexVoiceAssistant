@@ -67,7 +67,7 @@ internal sealed partial class MainForm
         _micSourceStatus = MakeLabel(LocalSpeechEngineMode ? "Loading microphones..." : "Loading microphones from Hex...", 8.75F, FontStyle.Regular, "muted");
         _micSourceStatus.AutoSize = false;
         _micSourceStatus.Dock = DockStyle.Fill;
-        _micSourceStatus.Height = 34;
+        _micSourceStatus.Height = 52;
         _micSourceStatus.Margin = new Padding(0, 0, 0, 6);
         AddAutoRow(layout, _micSourceStatus);
 
@@ -123,7 +123,7 @@ internal sealed partial class MainForm
                 _currentSpeechMic = SpeechMicrophones.LoadSelectedDeviceId();
                 _micLoaded = true;
                 PopulateMicrophoneCombo();
-                SetMicSourceStatus("The built-in local speech engine uses " + SpeechMicrophones.DisplayName(_currentSpeechMic, devices) + " for push-to-talk and hands-free. Changes apply to the next capture; stop the assistant first.", "muted");
+                SetMicSourceStatus("The built-in local speech engine uses " + SpeechMicrophones.DisplayName(_currentSpeechMic, devices) + " for push-to-talk and hands-free. You can change it while the assistant runs; changes apply to the next push-to-talk capture or hands-free session.", "muted");
             }
             else
             {
@@ -286,7 +286,9 @@ internal sealed partial class MainForm
                     _speechMicCatalog = devices.ToArray();
                     _currentSpeechMic = _settings.SpeechMicrophoneDevice;
                     PopulateMicrophoneCombo();
-                    SetMicSourceStatus("Microphone set to " + SpeechMicrophones.DisplayName(_currentSpeechMic, devices) + " for the built-in local speech engine. It applies to push-to-talk and hands-free; if a capture still uses the old source, stop and start the assistant.", "success");
+                    var appliedText = "Microphone set to " + SpeechMicrophones.DisplayName(_currentSpeechMic, devices) + " for the built-in local speech engine. It applies to the next push-to-talk capture and the next hands-free session.";
+                    if (_service.IsActive) appliedText += " If a capture is already open, restart the assistant or use push-to-talk.";
+                    SetMicSourceStatus(appliedText, "success");
                 }
             }
             catch (OperationCanceledException)
