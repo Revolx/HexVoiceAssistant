@@ -88,6 +88,9 @@ public static class AppPaths
 
     public static string ConfigPath => Path.Combine(DataRoot, "applications.json");
     public static string SettingsPath => Path.Combine(DataRoot, "app-settings.json");
+
+    /// <summary>Bundled Whisper models, lazily extracted from the embedded resources on first use (0.41 local speech).</summary>
+    public static string SpeechModelsDirectory => Path.Combine(DataRoot, "speech-models");
     public static string LogDirectory => Path.Combine(DataRoot, "logs");
     public static string ActivityLogPath => Path.Combine(LogDirectory, "activity.log");
 

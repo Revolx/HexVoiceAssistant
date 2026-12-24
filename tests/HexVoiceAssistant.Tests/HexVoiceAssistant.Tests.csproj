@@ -9,6 +9,8 @@
     <IsTestProject>true</IsTestProject>
     <AssemblyName>HexVoiceAssistant.Tests</AssemblyName>
     <RootNamespace>HexVoiceAssistant.Tests</RootNamespace>
+    <!-- Same net8 + Whisper.net 1.9.6 transitive warning as the app project; see its csproj comment. -->
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
   </PropertyGroup>
 
   <ItemGroup>
