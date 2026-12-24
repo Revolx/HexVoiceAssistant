@@ -993,6 +993,8 @@ public sealed class VoiceAssistantService : IDisposable
     {
         _recording = false;
         StopPushToTalkLevelMonitor();
+        // 0.44: pair the push-to-talk start cue with a stop cue (the saved Sounds setting decides the style).
+        PlayTone();
         SetState(AssistantState.Transcribing, "Transcribing...");
         if (_engineMode == SpeechEngineMode.Local)
         {
@@ -1687,15 +1689,9 @@ public sealed class VoiceAssistantService : IDisposable
         AppLog.Info("TIMER_FIRED seconds=" + seconds);
         Notify("Timer finished — " + label + " is up.");
         RecordTimerHistory("Timer", "Timer finished: " + label, true);
-        try
-        {
-            // Quiet harness runs can mute the notification sound; a missing/blocked sound device must never fail the timer.
-            if (string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_MUTE_TIMER_SOUND"), "1", StringComparison.Ordinal))
-                AppLog.Info("TIMER_SOUND muted=true");
-            else
-                SystemSounds.Exclamation.Play();
-        }
-        catch (Exception ex) { AppLog.Warn("TIMER_SOUND_FAILED: " + ex.Message); }
+        // 0.44: the saved Sounds settings pick the notification style. AppSounds never throws; it still honours
+        // HEXVOICE_E2E_MUTE_TIMER_SOUND=1 (logging TIMER_SOUND muted=true) and HEXVOICE_E2E_MUTE_SOUNDS=1.
+        AppSounds.PlayNotification();
     }
 
     /// <summary>Adds a timer-originated Home history entry (the expiry has no spoken transcript).</summary>
@@ -2105,7 +2101,7 @@ public sealed class VoiceAssistantService : IDisposable
 
     private static void PlayTone()
     {
-        try { SystemSounds.Asterisk.Play(); }
-        catch { /* Sounds are optional. */ }
+        // 0.44: saved Sounds settings (Default / Soft / Chime / Custom) for push-to-talk start and stop cues.
+        AppSounds.PlayCue();
     }
 }

@@ -546,7 +546,10 @@ internal sealed partial class MainForm
             _handsFreeToggle.Enabled = canEdit;
             _volumeBubbleToggle.Checked = _settings.CompactVolumeBubble;
             _volumeBubbleToggle.Enabled = !_maintenanceBusy && !_shutdownStarted;
-            var canEditMic = !active && !_maintenanceBusy && !_shutdownStarted && !_micLoading && !_micApplying && !_micTestRecording && !_micTestPlaying;
+            // 0.44: the local engine re-reads the saved endpoint when the next push-to-talk capture or hands-free
+            // session starts, so the source picker and Refresh stay usable while the assistant runs. The legacy Hex
+            // path still requires the assistant to be stopped because Hex owns the microphone configuration.
+            var canEditMic = (!active || LocalSpeechEngineMode) && !_maintenanceBusy && !_shutdownStarted && !_micLoading && !_micApplying && !_micTestRecording && !_micTestPlaying;
             _micSourceCombo.Enabled = canEditMic;
             _micRefreshButton.Enabled = canEditMic;
             _micTestButton.Enabled = !active && !_maintenanceBusy && !_shutdownStarted && !_micLoading && !_micApplying && !_micTestPlaying;
