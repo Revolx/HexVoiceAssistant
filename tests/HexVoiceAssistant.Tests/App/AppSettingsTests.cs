@@ -51,6 +51,49 @@ public class AppSettingsTests
         Assert.Equal(500, settings.SilenceGraceMilliseconds);
         Assert.Null(settings.HandsFreeConsentVersion);
         Assert.Null(settings.HandsFreeConsentAcceptedAtUtc);
+        // 0.46: the speech engine setting defaults to the bundled local engine.
+        Assert.Equal("local", settings.SpeechEngine);
+    }
+
+    [Fact]
+    public void SpeechEngine_DefaultsToLocal_AndRoundTripsHexThroughTheSpeechEngineKey()
+    {
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, SettingsFileName);
+
+            SettingsStore.Save(new AppSettings { SpeechEngine = "hex" });
+            var json = File.ReadAllText(path);
+            Assert.Contains("\"SpeechEngine\": \"hex\"", json, StringComparison.Ordinal);
+            Assert.Equal("hex", SettingsStore.Load().SpeechEngine);
+
+            SettingsStore.Save(new AppSettings { SpeechEngine = "  HEX " });
+            Assert.Equal("hex", SettingsStore.Load().SpeechEngine);
+
+            SettingsStore.Save(new AppSettings { SpeechEngine = "nonsense" });
+            Assert.Equal("local", SettingsStore.Load().SpeechEngine);
+            Assert.Contains("\"SpeechEngine\": \"local\"", File.ReadAllText(path), StringComparison.Ordinal);
+
+            SettingsStore.Save(new AppSettings { SpeechEngine = "local" });
+            Assert.Equal("local", SettingsStore.Load().SpeechEngine);
+        });
+    }
+
+    [Fact]
+    public void SpeechEngine_MissingNullOrUnknownInOldSettings_LoadsAsLocal()
+    {
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, SettingsFileName);
+            File.WriteAllText(path, LegacySettingsJson);
+            Assert.Equal("local", SettingsStore.Load().SpeechEngine);
+
+            File.WriteAllText(path, "{\"SpeechEngine\": null}");
+            Assert.Equal("local", SettingsStore.Load().SpeechEngine);
+
+            File.WriteAllText(path, "{\"SpeechEngine\": \"Hex\"}");
+            Assert.Equal("hex", SettingsStore.Load().SpeechEngine);
+        });
     }
 
     [Fact]

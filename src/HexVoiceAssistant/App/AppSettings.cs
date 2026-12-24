@@ -61,6 +61,10 @@ public sealed class AppSettings
     // must never be set to the same chord as push-to-talk. (0.23.0's SyncHexDictationShortcut is gone; old
     // JSON that still contains it is simply ignored on load.)
     public string PushToTalkShortcut { get; set; } = HotkeyChord.DefaultCanonical;
+    // 0.46 Speech engine preference: "local" (default: bundled local Whisper models) or "hex" (installed Hex app's
+    // local dictation / local API). Read once per app run through SpeechEnginePolicy (env/test overrides still win);
+    // the choice applies after the app restarts. "SpeechEngine" is the persisted JSON key.
+    public string SpeechEngine { get; set; } = SpeechEnginePolicy.DefaultPreferenceValue;
     // 0.41 local speech: stable WASAPI endpoint id of the chosen microphone, or null for the system default.
     // Stored by id (not display name) so renamed/duplicated devices keep the same selection; applies to
     // push-to-talk and hands-free. Read through SpeechMicrophones.LoadSelectedDeviceId().
@@ -162,6 +166,7 @@ public static class SettingsStore
         settings.FloatingBubblePosition = OverlayPosition.Normalize(settings.FloatingBubblePosition);
         settings.ScreenshotTool = ScreenshotSettings.NormalizeTool(settings.ScreenshotTool);
         settings.PushToTalkShortcut = HotkeyChord.Normalize(settings.PushToTalkShortcut);
+        settings.SpeechEngine = SpeechEnginePolicy.NormalizePreference(settings.SpeechEngine);
         settings.SpeechMicrophoneDevice = SpeechMicrophones.NormalizeDeviceId(settings.SpeechMicrophoneDevice);
         settings.SoundStyle = SoundStyles.Normalize(settings.SoundStyle);
         settings.CustomSoundPath = string.IsNullOrWhiteSpace(settings.CustomSoundPath) ? null : settings.CustomSoundPath.Trim();
