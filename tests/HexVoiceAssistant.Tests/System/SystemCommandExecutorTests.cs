@@ -1587,8 +1587,8 @@ public class SystemCommandExecutorTests
         await rig.RunAsync("take a screenshot");
         Assert.Equal(new[] { "launchShareX:C:\\Fake\\ShareX.exe" }, rig.Actions.Calls);
         Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", rig.Logs);
-        Assert.Contains("Opening ShareX...", rig.Notifications);
-        Assert.Equal(("Opening ShareX", true, (string?)null), rig.Records[^1]);
+        Assert.Contains(SystemCommandExecutor.ShareXOpenedMessage, rig.Notifications);
+        Assert.Equal(("Opened ShareX", true, (string?)null), rig.Records[^1]);
         Assert.DoesNotContain("SCREENSHOT_SAVED", rig.Logs);
     }
 
@@ -1607,6 +1607,73 @@ public class SystemCommandExecutorTests
         Assert.Contains("Screenshot cancelled.", rig.Notifications);
         Assert.Equal(("Screenshot cancelled", true, (string?)null), rig.Records[^1]);
         Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
+    }
+
+    // ----- 0.46: the ShareX hand-off must end in a terminal status/history entry, never a lingering "Opening ..." -----
+
+    [Fact]
+    public async Task ShareXHandoff_IsTerminalAndNeverLeavesOpeningAsLastStatusOrHistory()
+    {
+        var rig = new Rig
+        {
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => @"C:\Fake\ShareX.exe",
+            ScreenshotPrompt = _ => ScreenshotPromptChoice.ShareX,
+        }.Build();
+        await rig.RunAsync("take a screenshot");
+
+        Assert.Equal(new[] { "launchShareX:C:\\Fake\\ShareX.exe" }, rig.Actions.Calls);
+        Assert.Equal(("Opened ShareX", true, (string?)null), rig.Records[^1]);
+        Assert.Contains(SystemCommandExecutor.ShareXOpenedMessage, rig.Notifications);
+        Assert.DoesNotContain(rig.Notifications, n => n.Contains("Opening ShareX", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Records, r => r.Result.Contains("Opening", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ShareXThenPromptCancel_LastStatusAndHistoryAreCancelled_NoOpeningShareXLingers()
+    {
+        var promptChoices = new Queue<ScreenshotPromptChoice>(new[] { ScreenshotPromptChoice.ShareX, ScreenshotPromptChoice.Cancelled });
+        var rig = new Rig
+        {
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => @"C:\Fake\ShareX.exe",
+            ScreenshotPrompt = _ => promptChoices.Dequeue(),
+        }.Build();
+
+        await rig.RunAsync("take a screenshot");
+        Assert.Equal(("Opened ShareX", true, (string?)null), rig.Records[^1]);
+        Assert.Contains(SystemCommandExecutor.ShareXOpenedMessage, rig.Notifications);
+
+        // Cancelling the next screenshot prompt must replace the previous ShareX hand-off, and no "Opening ShareX..."
+        // wording may linger as the last status/history entry.
+        await rig.RunAsync("take a screenshot");
+        Assert.Equal(("Screenshot cancelled", true, (string?)null), rig.Records[^1]);
+        Assert.Contains("Screenshot cancelled.", rig.Notifications);
+        Assert.DoesNotContain(rig.Actions.Calls, c => c == "screenshot" || c == "screenshotAll" || c == "screenshotClipboard");
+        Assert.Equal(1, rig.Actions.Calls.Count(c => c == "launchShareX:C:\\Fake\\ShareX.exe"));
+        Assert.DoesNotContain(rig.Notifications, n => n.Contains("Opening ShareX", StringComparison.Ordinal));
+        Assert.True(rig.Notifications.LastIndexOf(SystemCommandExecutor.ShareXOpenedMessage) < rig.Notifications.LastIndexOf("Screenshot cancelled."));
+        Assert.Equal(0, rig.Logs.Count(l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task ShareXLaunchFailure_ReportsActualFailure_NoOpeningOrCancelledStatus()
+    {
+        var rig = new Rig
+        {
+            ScreenshotScreens = PromptScreens,
+            FindShareX = () => @"C:\Fake\ShareX.exe",
+            ScreenshotPrompt = _ => ScreenshotPromptChoice.ShareX,
+        }.Build();
+        rig.Actions.ShareXOk = false;
+        rig.Actions.ShareXError = "simulated launch failure";
+        await rig.RunAsync("take a screenshot");
+
+        Assert.Contains("I couldn't open ShareX.", rig.Notifications);
+        Assert.False(rig.Records[^1].Success);
+        Assert.Equal("ShareX screenshot failed", rig.Records[^1].Result);
+        Assert.DoesNotContain(rig.Notifications, n => n.Contains("Opening ShareX", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Records, r => r.Result.StartsWith("Opening", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1717,8 +1784,8 @@ public class SystemCommandExecutorTests
         Assert.Equal(0, promptCalls);
         Assert.Equal(new[] { "launchShareX:C:\\Fake\\ShareX.exe", "launchShareX:C:\\Fake\\ShareX.exe" }, rig.Actions.Calls);
         Assert.Equal(2, rig.Logs.Count(l => l == "SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe"));
-        Assert.Contains("Opening ShareX...", rig.Notifications);
-        Assert.Equal(("Opening ShareX", true, (string?)null), rig.Records[^1]);
+        Assert.Contains(SystemCommandExecutor.ShareXOpenedMessage, rig.Notifications);
+        Assert.Equal(("Opened ShareX", true, (string?)null), rig.Records[^1]);
         Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
 
         var missing = new Rig
@@ -1765,8 +1832,9 @@ public class SystemCommandExecutorTests
         Assert.Empty(dry.Actions.Calls);
         Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=sharexScreenshot", dry.Logs);
         Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", dry.Logs);
-        Assert.Contains("Opening ShareX...", dry.Notifications);
-        Assert.Equal(("Opening ShareX", true, (string?)null), dry.Records[^1]);
+        Assert.Contains(SystemCommandExecutor.ShareXPlannedMessage, dry.Notifications);
+        Assert.Equal(("ShareX screenshot planned", true, (string?)null), dry.Records[^1]);
+        Assert.DoesNotContain("Opening ShareX", string.Join(" | ", dry.Notifications));
 
         var missing = new Rig
         {
@@ -1837,8 +1905,8 @@ public class SystemCommandExecutorTests
         Assert.Equal(3, rig.Actions.Calls.Count(c => c == "launchShareX:C:\\Fake\\ShareX.exe"));
         Assert.DoesNotContain("screenshot", rig.Actions.Calls);
         Assert.Equal(3, rig.Logs.Count(l => l == "SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe"));
-        Assert.Contains("Opening ShareX...", rig.Notifications);
-        Assert.Equal(("Opening ShareX", true, (string?)null), rig.Records[^1]);
+        Assert.Contains(SystemCommandExecutor.ShareXOpenedMessage, rig.Notifications);
+        Assert.Equal(("Opened ShareX", true, (string?)null), rig.Records[^1]);
         Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
         Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SYSTEM_ACTION_FAILED", StringComparison.Ordinal));
     }
@@ -1881,8 +1949,9 @@ public class SystemCommandExecutorTests
         Assert.Empty(dry.Actions.Calls);
         Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=sharexScreenshot", dry.Logs);
         Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", dry.Logs);
-        Assert.Contains("Opening ShareX...", dry.Notifications);
-        Assert.Equal(("Opening ShareX", true, (string?)null), dry.Records[^1]);
+        Assert.Contains(SystemCommandExecutor.ShareXPlannedMessage, dry.Notifications);
+        Assert.Equal(("ShareX screenshot planned", true, (string?)null), dry.Records[^1]);
+        Assert.DoesNotContain("Opening ShareX", string.Join(" | ", dry.Notifications));
         Assert.DoesNotContain("SCREENSHOT_DRY_RUN", dry.Logs);
         Assert.DoesNotContain("SCREENSHOT_SAVED", dry.Logs);
 
@@ -1931,8 +2000,8 @@ public class SystemCommandExecutorTests
             Assert.Contains("launchShareX:C:\\Fake\\ShareX.exe", rig.Actions.Calls);
             Assert.Contains("SCREENSHOT_TIMER_FIRED seconds=1", rig.Logs);
             Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", rig.Logs);
-            Assert.Contains("Opening ShareX...", rig.Notifications);
-            Assert.Equal(("Opening ShareX", true, (string?)null), rig.Records[^1]);
+            Assert.Contains(SystemCommandExecutor.ShareXOpenedMessage, rig.Notifications);
+            Assert.Equal(("Opened ShareX", true, (string?)null), rig.Records[^1]);
             Assert.DoesNotContain("screenshot", rig.Actions.Calls); // never a built-in capture
             Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SCREENSHOT_SAVED", StringComparison.Ordinal));
             Assert.False(ScreenshotScheduler.HasPending);
