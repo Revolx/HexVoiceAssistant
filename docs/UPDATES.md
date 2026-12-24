@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.46.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.47.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -131,7 +131,7 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.46.0, 0.45.0, 0.44.0, 0.43.0, 0.42.0, 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.46.0 release notes](#0460-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.47.0, 0.46.0, 0.45.0, 0.44.0, 0.43.0, 0.42.0, 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.47.0 release notes](#0470-release-notes).
 
 ### How the app decides what to show
 
@@ -152,9 +152,16 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.47.0 release notes
+
+**0.47.0 — current release**
+
+__UPDATES047__
+
+
 ## 0.46.0 release notes
 
-**0.46.0 — current release**
+**0.46.0 — previous release**
 
 - **Scheduled Voice Routines (Pro, 0.46.0).** Each routine can now have a schedule set in **Manage routines → Add/Edit routine**: **Schedule** = **Off**, **Once** (date + time) or **Daily** (time), using local wall-clock time to the minute. Trigger phrases are optional when a schedule is set; a routine needs at least one trigger phrase or a schedule. Scheduled routines run automatically **while Hex Voice Assistant is open** using an in-app timer (no Windows Task Scheduler entry, service or background process) and run even when the assistant is not listening. A missed occurrence catches up once on the next tick; a **Once** occurrence is recorded so it cannot re-run (including after restart); **Daily** runs once per local day. Retiming/creating a Daily time already past today starts tomorrow; editing a completed/past Once does not re-run it (retime to the future to run again). The occurrence key (lastRunKey) is persisted with the routine. Schedules run only while Pro is unlocked; confirmations a task requires (sleep/restart/shut down) still appear. Metadata logs ROUTINE_SCHEDULE_FIRED/DONE/FAILED; routine lists show “Schedule: …” and count scheduled routines on the Pro page.
 - **Build routines from actions — open an application, or a bunch more tasks (Pro, 0.46.0).** The routine editor has **Add action** (appends a step; up to 15). The **Add action** picker offers **Open application** (choose one of your configured Commands apps; inserts launch <app name> and is tested to resolve the exact configured entry, even for Notepad/Settings/Sleep/custom targets), **Common tasks** (56 presets across Power, Media, Volume, Folders, Tools, Settings, Screenshots, Windows, Display and System — lock, sleep, sign out, restart/shut down, media, volume/mute, folders, Task Manager/tools, Windows settings pages, screenshots, window arrange/show desktop, brightness, empty Recycle Bin, etc.), or **Custom command** (free text, structurally validated). Each preset is verified against the existing built-in parsers; typed steps are preserved; **Add action** refuses at 15 steps; Cancel changes nothing. Steps still execute in order through the normal command pipeline; routines cannot call routines. Only configured Commands apps are offered (no arbitrary exe browsing).
