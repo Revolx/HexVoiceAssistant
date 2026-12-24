@@ -55,12 +55,11 @@ public class HandsFreePolicyWakeToleranceTests
     }
 
     [Theory]
+    // Longer words that merely start with the wake ("heypcopen", "heypcbrave") must not wake. One extra
+    // letter ("heypcx", "heypco", "hey pcx", "hey p cx") is a fuzzy near miss and is covered by
+    // HandsFreePolicyWakeRobustnessTests.
     [InlineData("heypcopen brave")]
-    [InlineData("heypcx open brave")]
-    [InlineData("heypco open brave")]
     [InlineData("heypcbrave")]
-    [InlineData("hey p cx open brave")]
-    [InlineData("hey pcx open brave")]
     [InlineData("hey p copen brave")]
     public void OnPartial_LongerWordAfterCompactWake_DoesNotWake(string transcript)
     {
@@ -175,10 +174,9 @@ public class HandsFreePolicyWakeToleranceTests
     }
 
     [Theory]
+    // One-letter near misses ("heypcx", "hey p cx") and the lead-in form ("hello heypc") are accepted by the
+    // fuzzy / lead-in rules; longer merged words and a delayed wake after unrelated speech stay no-wake.
     [InlineData("heypcopen brave")]
-    [InlineData("heypcx open brave")]
-    [InlineData("hey p cx open brave")]
-    [InlineData("hello heypc open brave")]
     [InlineData("ambient hey p c open brave")]
     public void ExtractFinal_LongerOrDelayedCompactWake_IsNoWake(string transcript)
     {

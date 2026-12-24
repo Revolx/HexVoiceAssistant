@@ -267,7 +267,7 @@ public sealed class VoiceAssistantService : IDisposable
 
             if (_engineMode == SpeechEngineMode.Hex) DisposeHexShortcutListener();
             _recording = false;
-            if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
+            if (ShouldCancelDictationOnStop(_engineMode, _handsFreeRun)) await CancelDictationAsync().ConfigureAwait(false);
             _handsFreeRun = false;
             if (_engineMode == SpeechEngineMode.Hex)
             {
@@ -322,7 +322,7 @@ public sealed class VoiceAssistantService : IDisposable
         _runCts = null;
         if (_engineMode == SpeechEngineMode.Hex) DisposeHexShortcutListener();
         _recording = false;
-        if (!_handsFreeRun) await CancelDictationAsync().ConfigureAwait(false);
+        if (ShouldCancelDictationOnStop(_engineMode, _handsFreeRun)) await CancelDictationAsync().ConfigureAwait(false);
         _handsFreeRun = false;
         if (_engineMode == SpeechEngineMode.Hex)
         {
@@ -493,28 +493,181 @@ public sealed class VoiceAssistantService : IDisposable
     /// <summary>
     /// Bundled local hands-free loop: the same HandsFreeRunner/HandsFreePolicy as the legacy path, driven by
     /// <see cref="LocalDictationClient"/> (bundled Whisper + own microphone capture). There is no Hex local API,
-    /// no Hex HUD and no Hex dictation-shortcut handoff to watch: one runner session owns the run until stop.
+    /// no Hex HUD and no Hex dictation-shortcut handoff to watch. Unlike the legacy path, the configured
+    /// push-to-talk chord keeps working while local hands-free is listening: a chord press in the wake-idle
+    /// (Listening) state cancels the hands-free session so the microphone is released, runs the normal local
+    /// push-to-talk flow (record, release, transcribe, execute) and then restarts hands-free listening.
+    /// A chord pressed while a wake capture or command is in flight is not acted on until the state is
+    /// Listening again, so two microphone captures never overlap.
     /// </summary>
     private async Task RunLocalHandsFreeAsync(HandsFreeOptions options, CancellationToken token)
     {
-        var runtime = _localRuntime;
-        var client = new LocalDictationClient(LocalSpeechOptions.FromEnvironment(), runtime);
-        var runner = new HandsFreeRunner(
-            options,
-            client,
-            SetState,
-            (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
-            Notify,
-            ReportInputLevel,
-            diagnostic => WakeDiagnostic?.Invoke(diagnostic),
-            legacyHex: false);
+        var speechOptions = LocalSpeechOptions.FromEnvironment();
+        ResolveLocalPttMicrophone();
+        AppLog.Info("LOCAL_HANDSFREE_PTT_READY: hold " + _pushToTalkChord.Display + " to speak.");
+        // One local client for the whole run, so a push-to-talk pause resumes with the next (scripted) session
+        // instead of starting the script over. The runner disposes the client it is handed, so each hands-free
+        // cycle gets a thin non-disposing view of this shared client.
+        var client = new LocalDictationClient(speechOptions, _localRuntime);
+        var sharedClient = new NonDisposingDictationClient(client);
+        var chord = _pushToTalkChord;
+        var trigger = new LocalHandsFreePttTrigger(
+            speechOptions.ScriptedPushToTalkText is not null
+                && string.Equals(Environment.GetEnvironmentVariable(LocalPttAutoVariable), "1", StringComparison.Ordinal));
         try
         {
-            await Task.Run(() => runner.RunAsync(token), CancellationToken.None).ConfigureAwait(false);
+            while (!token.IsCancellationRequested)
+            {
+                using var cycleCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var cycleToken = cycleCts.Token;
+                var runner = new HandsFreeRunner(
+                    options,
+                    sharedClient,
+                    SetState,
+                    (command, cancellationToken) => ExecuteTranscriptAsync(command, cancellationToken, handsFree: true),
+                    Notify,
+                    ReportInputLevel,
+                    diagnostic => WakeDiagnostic?.Invoke(diagnostic),
+                    legacyHex: false);
+                var runnerTask = Task.Run(() => runner.RunAsync(cycleToken), CancellationToken.None);
+                var pttRequested = false;
+                try
+                {
+                    // Watch the chord while hands-free listens. Only the wake-idle state may start push-to-talk:
+                    // a wake capture, transcription or command execution is never interrupted.
+                    while (!runnerTask.IsCompleted && !token.IsCancellationRequested)
+                    {
+                        if (trigger.ShouldTrigger(Environment.TickCount64, State, _recording, chord.IsHeld(IsVirtualKeyDown)))
+                        {
+                            pttRequested = true;
+                            break;
+                        }
+                        await Task.Delay(PollInterval, token).ConfigureAwait(false);
+                    }
+
+                    if (pttRequested)
+                    {
+                        // Pause hands-free: awaiting the cancelled runner releases the microphone (and any
+                        // in-flight partial) before the push-to-talk capture opens, so only one capture is live.
+                        AppLog.Info("HANDSFREE_PTT_PAUSED");
+                        cycleCts.Cancel();
+                        try { await runnerTask.ConfigureAwait(false); }
+                        catch (OperationCanceledException) { }
+                        if (token.IsCancellationRequested) break;
+
+                        await RunLocalPushToTalkGestureAsync(chord, trigger, token).ConfigureAwait(false);
+                        // Loop: a fresh runner restarts hands-free listening automatically.
+                        continue;
+                    }
+
+                    await runnerTask.ConfigureAwait(false);
+                    break;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
+                finally
+                {
+                    cycleCts.Cancel();
+                    try { await runnerTask.ConfigureAwait(false); }
+                    catch (Exception) { }
+                }
+            }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        finally
         {
+            try { client.Dispose(); } catch (Exception) { }
         }
+    }
+
+    /// <summary>
+    /// One push-to-talk gesture while local hands-free is paused: start the normal local recording, wait for
+    /// the chord release (or the scripted hold), then stop/transcribe/execute through the same helpers the
+    /// standalone push-to-talk loop uses - so tones, state, levels, DICTATION_START and HEARD are unchanged.
+    /// </summary>
+    private async Task RunLocalPushToTalkGestureAsync(HotkeyChord chord, LocalHandsFreePttTrigger trigger, CancellationToken token)
+    {
+        await TryStartLocalRecordingAsync(token).ConfigureAwait(false);
+        if (!_recording)
+        {
+            // The start failure was already reported. Wait out a real held chord so the hands-free loop does
+            // not treat the same hold as a fresh press.
+            if (!trigger.Scripted)
+            {
+                while (chord.IsHeld(IsVirtualKeyDown)) await Task.Delay(PollInterval, token).ConfigureAwait(false);
+            }
+            return;
+        }
+
+        if (trigger.Scripted)
+            await Task.Delay(trigger.HoldMilliseconds, token).ConfigureAwait(false);
+        else
+            while (chord.IsHeld(IsVirtualKeyDown)) await Task.Delay(PollInterval, token).ConfigureAwait(false);
+
+        await StopRecordingAndProcessAsync(token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Test seam / loop gate: push-to-talk may start from local hands-free only while wake-idle. The
+    /// Hands-free runner reports Listening while passive and Recording/Transcribing/Processing while a wake
+    /// capture or command is in flight.
+    /// </summary>
+    internal static bool CanStartHandsFreePushToTalk(AssistantState state, bool recording) =>
+        state == AssistantState.Listening && !recording;
+
+    /// <summary>
+    /// Push-to-talk chord trigger for local hands-free. A real chord is edge-independent (held while
+    /// wake-idle); the scripted seam (scripted PTT text + HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO=1) fires once
+    /// at/after its press time. It only ever fires while wake-idle.
+    /// </summary>
+    internal sealed class LocalHandsFreePttTrigger
+    {
+        private const int ScriptedPressDelayMilliseconds = 400;
+        private const int ScriptedHoldMilliseconds = 600;
+        private readonly bool _scripted;
+        private readonly long _pressAt;
+        private bool _fired;
+
+        public LocalHandsFreePttTrigger(bool scripted, long? nowMilliseconds = null)
+        {
+            _scripted = scripted;
+            _pressAt = scripted ? (nowMilliseconds ?? Environment.TickCount64) + ScriptedPressDelayMilliseconds : long.MaxValue;
+        }
+
+        public bool Scripted => _scripted;
+
+        public int HoldMilliseconds => ScriptedHoldMilliseconds;
+
+        public bool ShouldTrigger(long now, AssistantState state, bool recording, bool chordHeld)
+        {
+            if (!CanStartHandsFreePushToTalk(state, recording)) return false;
+            if (_scripted)
+            {
+                if (_fired || now < _pressAt) return false;
+                _fired = true;
+                return true;
+            }
+
+            return chordHeld;
+        }
+    }
+
+    /// <summary>
+    /// Non-owning <see cref="IHexDictationClient"/> view so a per-cycle HandsFreeRunner (which disposes its
+    /// client when its run ends) does not dispose the <see cref="LocalDictationClient"/> shared across a
+    /// hands-free / push-to-talk pause cycle.
+    /// </summary>
+    private sealed class NonDisposingDictationClient : IHexDictationClient
+    {
+        private readonly IHexDictationClient _inner;
+
+        public NonDisposingDictationClient(IHexDictationClient inner) => _inner = inner;
+
+        public Task<HexApiCapabilities> GetCapabilitiesAsync(CancellationToken ct) => _inner.GetCapabilitiesAsync(ct);
+
+        public Task<IHexDictationSession> StartDictationAsync(string source, CancellationToken ct) =>
+            _inner.StartDictationAsync(source, ct);
     }
 
     private async Task PreparePushToTalkShortcutsAsync(CancellationToken token)
@@ -642,14 +795,16 @@ public sealed class VoiceAssistantService : IDisposable
             "; scriptedHandsFree=" + (options.ScriptedHandsFreeScript is not null ? "true" : "false"));
     }
 
-    /// <summary>Local push-to-talk has no Hex shortcut guard; only the level-bubble microphone is resolved here.</summary>
-    private void PrepareLocalPushToTalk()
+    /// <summary>
+    /// Resolves the friendly microphone name used by the level bubble (windows Multimedia names, not endpoint
+    /// ids). Used by local push-to-talk and, now that the chord works there too, local hands-free.
+    /// </summary>
+    private void ResolveLocalPttMicrophone()
     {
         try
         {
             var devices = SpeechMicrophones.List();
             var selected = SpeechMicrophones.Find(SpeechMicrophones.LoadSelectedDeviceId(), devices);
-            // MicrophoneLevelMonitor matches Windows Multimedia input names, so pass the friendly name, not the endpoint id.
             _pttMicrophoneDevice = selected?.Name;
         }
         catch (Exception ex)
@@ -657,6 +812,12 @@ public sealed class VoiceAssistantService : IDisposable
             AppLog.Warn("PTT_MIC_READ_FAILED: " + ex.Message);
             _pttMicrophoneDevice = null;
         }
+    }
+
+    /// <summary>Local push-to-talk has no Hex shortcut guard; only the level-bubble microphone is resolved here.</summary>
+    private void PrepareLocalPushToTalk()
+    {
+        ResolveLocalPttMicrophone();
         AppLog.Info("LOCAL_SPEECH_PTT_READY: microphone=" + (string.IsNullOrEmpty(_pttMicrophoneDevice) ? "system-default" : "selected"));
     }
 
@@ -1826,6 +1987,14 @@ public sealed class VoiceAssistantService : IDisposable
             record(app.Name + " wasn't running", true, null);
         }
     }
+
+    /// <summary>
+    /// Whether stopping the run must cancel any in-flight dictation. Local hands-free can host a push-to-talk
+    /// capture started from the chord, so it must always cancel; legacy Hex hands-free cancels its own
+    /// service-capture session inside the runner and must not send an extra CLI dictation cancel.
+    /// </summary>
+    internal static bool ShouldCancelDictationOnStop(SpeechEngineMode mode, bool handsFreeRun) =>
+        mode == SpeechEngineMode.Local || !handsFreeRun;
 
     private async Task CancelDictationAsync()
     {

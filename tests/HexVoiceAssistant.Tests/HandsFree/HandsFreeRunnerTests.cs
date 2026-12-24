@@ -34,7 +34,9 @@ public class HandsFreeRunnerTests
         Assert.Equal(TimeSpan.FromMilliseconds(500), options.SilenceGrace);
         Assert.Equal("hey computer", options.WakePhrase);
         Assert.Equal("stop listening", options.StopPhrase);
-        Assert.Equal(TimeSpan.FromMilliseconds(1200), options.ResetGrace);
+        // Cold start: the first tiny partial can arrive after ~1.4 s of model load, so the passive reset
+        // grace was raised from 1.2 s to 2.5 s.
+        Assert.Equal(TimeSpan.FromMilliseconds(2500), options.ResetGrace);
         Assert.Equal(TimeSpan.FromSeconds(30), options.MaxUtterance);
     }
 
@@ -159,8 +161,11 @@ public class HandsFreeRunnerTests
 
         public Task Finished => _finished.Task;
 
-        public void EmitPartial(string stable, string tentative = "") =>
-            _events.Writer.TryWrite(new HexPartialEvent(stable, tentative));
+    public void EmitPartial(string stable, string tentative = "") =>
+        _events.Writer.TryWrite(new HexPartialEvent(stable, tentative));
+
+    public void EmitLevel(double rmsDb, double peakDb) =>
+        _events.Writer.TryWrite(new HexLevelEvent(rmsDb, peakDb));
 
         public Task<string> FinishAsync(CancellationToken ct)
         {
@@ -238,7 +243,7 @@ public class HandsFreeRunnerTests
             get { lock (_diagnostics) return _diagnostics.ToArray(); }
         }
 
-        public void Start(HandsFreeOptions options)
+        public void Start(HandsFreeOptions options, bool legacyHex = true)
         {
             _cts = new CancellationTokenSource();
             var runner = new HandsFreeRunner(
@@ -247,7 +252,8 @@ public class HandsFreeRunnerTests
                 (state, message) => { lock (_reports) _reports.Add((state, message)); },
                 (command, _) => { Recorder.Add(command); return Task.CompletedTask; },
                 _ => { },
-                wakeDiagnostic: diagnostic => { lock (_diagnostics) _diagnostics.Add(diagnostic); });
+                wakeDiagnostic: diagnostic => { lock (_diagnostics) _diagnostics.Add(diagnostic); },
+                legacyHex: legacyHex);
             _runTask = runner.RunAsync(_cts.Token);
         }
 
@@ -421,9 +427,10 @@ public class HandsFreeRunnerTests
     public async Task RunAsync_ShortWakeWordNearMiss_EmitsNoWakeDiagnostic_WithNoTranscript()
     {
         await using var scope = new RunnerScope();
-        // Wake phrase "rev": "ref ..." is a one-edit near miss of the first wake word.
-        var session = scope.Client.Enqueue("ref open spotify");
-        session.EmitPartial("ref open spotify");
+        // Wake phrase "rev": "ref ..." is now a one-edit wake variant (fuzzy wake), so use a near miss that
+        // still does not match: "revelation" just starts with the wake word but is not within tolerance.
+        var session = scope.Client.Enqueue("revelation open spotify");
+        session.EmitPartial("revelation open spotify");
         scope.Start(Options(wake: "rev"));
 
         await session.Cancelled.WaitAsync(Wait);
@@ -434,11 +441,11 @@ public class HandsFreeRunnerTests
         Assert.Equal("rev", diagnostic.WakePhrase);
         Assert.Contains("did not start with the wake phrase \"rev\"", diagnostic.Message);
         Assert.Matches(@"\(\d{2}:\d{2}:\d{2}\)$", diagnostic.Message);
-        Assert.DoesNotContain("ref open", diagnostic.Message);
+        Assert.DoesNotContain("revelation", diagnostic.Message);
         Assert.DoesNotContain("spotify", diagnostic.Message);
-        Assert.DoesNotContain("ref open spotify", scope.Log);
+        Assert.DoesNotContain("revelation open spotify", scope.Log);
         Assert.DoesNotContain("spotify", scope.Log);
-        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake", scope.Log);
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake; detail=mismatch", scope.Log);
     }
 
     [Fact]
@@ -565,5 +572,206 @@ public class HandsFreeRunnerTests
         Assert.Single(scope.Recorder.Commands);
         Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake", scope.Log);
         Assert.DoesNotContain("hello there", scope.Log);
+    }
+
+    // ------------------------------------------------------------------ local hands-free: base-final fallback & wake metadata
+
+    [Fact]
+    public async Task RunAsync_Local_FuzzyWakeFromLivePartial_ExecutesAndLogsMatchMetadata()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        session.EmitPartial("Red open example app");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Equal(1, session.FinishCount);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=yes; leadin=no", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_BASE_FINAL", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", scope.Log);
+        Assert.Equal(HandsFreeWakeDiagnosticKind.WakeHeard, Assert.Single(scope.Diagnostics).Kind);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_LeadInWakeFromLivePartial_ExecutesAndLogsMatchMetadata()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        session.EmitPartial("Hey rev open example app");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=yes", scope.Log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_BASE_FINAL", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_BaseFinalRescuesWakeMissedByTiny()
+    {
+        await using var scope = new RunnerScope();
+        // tiny partial heard only the command; the base final contains the fuzzy wake.
+        var session = scope.Client.Enqueue("Red, open example app");
+        session.EmitPartial("open example app");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Equal(1, session.FinishCount);
+        Assert.Equal(0, session.CancelCount);
+        var log = scope.Log;
+        Assert.Contains("HANDSFREE_BASE_FINAL: partials=seen", log);
+        Assert.Contains("WAKE_MATCH: source=base-final; fuzzy=yes; leadin=no", log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok", log);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", log);
+        Assert.Equal(HandsFreeWakeDiagnosticKind.WakeHeard, Assert.Single(scope.Diagnostics).Kind);
+        // Privacy: the pre-wake and final transcript text never reaches the activity log.
+        Assert.DoesNotContain("Red, open", log);
+        Assert.DoesNotContain("example app", log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_BaseFinalLeadInWake_ExecutesCommand()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("Hey Rev, open example app");
+        session.EmitPartial("open example app");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("WAKE_MATCH: source=base-final; fuzzy=no; leadin=yes", scope.Log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("example app", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_BaseFinalNoWake_DiscardsWithBaseNoWakeDetail()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("hello there open example app");
+        session.EmitPartial("hello there open example app");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        await session.Finished.WaitAsync(Wait);
+        await Task.Delay(200);
+
+        Assert.Equal(1, session.FinishCount);
+        Assert.Equal(0, session.CancelCount);
+        Assert.Empty(scope.Recorder.Commands);
+        var log = scope.Log;
+        Assert.Contains("HANDSFREE_BASE_FINAL: partials=seen", log);
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake", log);
+        Assert.DoesNotContain("HANDSFREE_FINISHED", log);
+        Assert.Empty(scope.Diagnostics); // unrelated ambient speech stays log-only
+        Assert.DoesNotContain("hello there", log);
+        Assert.DoesNotContain("example app", log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_BaseFinalNearMiss_DiscardsAndSurfacesNoWakeDiagnostic()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("revelation open spotify");
+        session.EmitPartial("revelation open spotify");
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        await session.Finished.WaitAsync(Wait);
+        await Task.Delay(200);
+
+        Assert.Equal(1, session.FinishCount);
+        Assert.Empty(scope.Recorder.Commands);
+        var diagnostic = Assert.Single(scope.Diagnostics);
+        Assert.Equal(HandsFreeWakeDiagnosticKind.NoWake, diagnostic.Kind);
+        Assert.DoesNotContain("revelation", diagnostic.Message);
+        Assert.DoesNotContain("spotify", diagnostic.Message);
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake", scope.Log);
+        Assert.DoesNotContain("revelation", scope.Log);
+        Assert.DoesNotContain("spotify", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_VoiceLevelsOnly_BaseFinalStillSalvagesWake()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("Rev open example app");
+        session.EmitLevel(-22, -8);
+        scope.Start(Options(wake: "rev"), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("HANDSFREE_BASE_FINAL: partials=none", scope.Log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("example app", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_BaseFinalWakeOnly_NextSessionStartsAwakeForTheCommand()
+    {
+        await using var scope = new RunnerScope();
+        var first = scope.Client.Enqueue("Rev.");
+        first.EmitPartial("hello there");
+        var second = scope.Client.Enqueue("open example app");
+        second.EmitPartial("open example app");
+        scope.Start(Options(wake: "rev", resetSeconds: 0.5), legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Equal(1, first.FinishCount);
+        Assert.Equal(1, second.FinishCount);
+        var log = scope.Log;
+        Assert.Contains("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=empty", log);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", log);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", log);
+        Assert.Equal(HandsFreeWakeDiagnosticKind.WakeHeard, Assert.Single(scope.Diagnostics).Kind);
+        Assert.DoesNotContain("Rev.", log);
+        Assert.DoesNotContain("example app", log);
+        // The primed second session reports the awake "Listening..." state, not passive wake-idle.
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Recording && r.Message == "Listening...");
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_FirstPartialAfterModelLoadDelay_IsNotDiscarded()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open example app");
+        session.EmitLevel(-25, -10);
+        scope.Start(Options(resetSeconds: 2.5), legacyHex: false);
+        await Task.Delay(900);
+        session.EmitPartial("hey pc open example app");
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open example app", command);
+        Assert.Contains("HANDSFREE_FINISHED: reason=silence; wake=yes; result=ok", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_BASE_FINAL", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_LegacyHex_DoesNotUseBaseFinalFallback()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("Red, open example app");
+        session.EmitPartial("open example app");
+        scope.Start(Options(wake: "rev")); // legacy Hex path (default)
+
+        await session.Cancelled.WaitAsync(Wait);
+        await Task.Delay(150);
+
+        Assert.Equal(0, session.FinishCount);
+        Assert.Equal(1, session.CancelCount);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake; detail=mismatch", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_BASE_FINAL", scope.Log);
     }
 }
