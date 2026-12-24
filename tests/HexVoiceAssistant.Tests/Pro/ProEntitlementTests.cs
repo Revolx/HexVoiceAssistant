@@ -76,6 +76,9 @@ public class ProEntitlementTests
     {
         var previous = Environment.GetEnvironmentVariable(ProEntitlement.EnvOverride);
         var previousStore = Environment.GetEnvironmentVariable("HEXVOICE_E2E_STORE_MODE");
+        // 0.43: the no-override path also reads a redeemed licence under AppPaths.DataRoot. Isolate the data root so a
+        // real redeemed pro-license.json on the developer's PC cannot turn this free-tier assertion into Pro.
+        using var dataRoot = new TempDataRoot();
         try
         {
             Environment.SetEnvironmentVariable(ProEntitlement.EnvOverride, null);

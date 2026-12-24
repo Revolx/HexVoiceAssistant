@@ -7,6 +7,7 @@ internal sealed partial class MainForm
 {
     private readonly ModernButton _proUnlockButton = new() { Text = "Unlock Pro", Kind = ButtonKind.Primary, Size = new Size(176, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proRefreshButton = new() { Text = "Refresh licence", Kind = ButtonKind.Link, Size = new Size(140, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
+    private readonly ModernButton _proRedeemButton = new() { Text = "Redeem a code", AccessibleName = "Redeem a code", Kind = ButtonKind.Secondary, Size = new Size(142, 40), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proRoutinesButton = new() { Text = "Manage routines...", Kind = ButtonKind.Secondary, Size = new Size(176, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proAlertsButton = new() { Text = "Configure alerts...", Kind = ButtonKind.Secondary, Size = new Size(176, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
     private readonly ModernButton _proProfilesButton = new() { Text = "Manage profiles && backups...", Kind = ButtonKind.Secondary, Size = new Size(226, 38), Margin = new Padding(0, 0, 8, 8), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
@@ -19,6 +20,7 @@ internal sealed partial class MainForm
     private SystemAlertMonitor? _alertsMonitor;
     private bool _proIntegrationStarted;
     private bool _proPurchaseBusy;
+    private bool _proRedeemDialogOpen;
     private bool _proMonitorStarted;
 
     private void BuildProPage()
@@ -29,7 +31,7 @@ internal sealed partial class MainForm
         var edition = new CardPanel { Height = 260, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         edition.AccessibleName = "Hex Voice Assistant Pro";
         var editionLayout = NewCardLayout(edition);
-        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro removes the free limits and adds routines, alerts, profiles and backup.");
+        AddCardTitle(editionLayout, "Hex Voice Assistant Pro", "The core app stays free. Pro removes the free limits and adds routines, alerts, profiles, backup, Smart local actions, screenshots by voice, window control and brightness by voice.");
         _proStatusLabel = MakeLabel("Checking your licence...", 14F, FontStyle.Bold, "accent");
         _proStatusLabel.AutoSize = true;
         _proStatusLabel.MaximumSize = new Size(620, 0);
@@ -40,13 +42,14 @@ internal sealed partial class MainForm
         _proDetailLabel.MaximumSize = new Size(620, 0);
         _proDetailLabel.Margin = new Padding(0, 0, 0, 2);
         AddAutoRow(editionLayout, _proDetailLabel);
-        AddAutoRow(editionLayout, MakeButtonRow(_proUnlockButton, _proRefreshButton));
-        _proPurchaseNote = MakeLabel("Unlock Pro is a one-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro follows your Microsoft Store account - there is no separate Hex account.", 8.75F, FontStyle.Regular, "muted");
+        AddAutoRow(editionLayout, MakeButtonRow(_proUnlockButton, _proRedeemButton, _proRefreshButton));
+        _proPurchaseNote = MakeLabel("Unlock Pro is a one-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro follows your Microsoft Store account - or redeem a Pro code to unlock Pro on this PC only. A code is not a purchase.", 8.75F, FontStyle.Regular, "muted");
         _proPurchaseNote.AutoSize = true;
         _proPurchaseNote.MaximumSize = new Size(620, 0);
         _proPurchaseNote.Margin = new Padding(0, 2, 0, 0);
         AddAutoRow(editionLayout, _proPurchaseNote);
         _proUnlockButton.Click += async (_, _) => await UnlockProAsync();
+        _proRedeemButton.Click += async (_, _) => await OpenProRedeemAsync();
         _proRefreshButton.Click += async (_, _) => await RefreshProLicenceAsync();
         page.Controls.Add(edition);
 
@@ -55,7 +58,7 @@ internal sealed partial class MainForm
         more.AccessibleName = "More with Pro";
         var moreLayout = NewCardLayout(more);
         AddCardTitle(moreLayout, "More with Pro", "Free covers the essentials. Pro removes the limits and adds the power tools.");
-        var limitApplications = MakeLabel("Applications: up to 50 on Free \u2014 unlimited with Pro.", 9.25F, FontStyle.Regular);
+        var limitApplications = MakeLabel("Applications: up to 20 on Free \u2014 unlimited with Pro.", 9.25F, FontStyle.Regular);
         limitApplications.AutoSize = true;
         limitApplications.MaximumSize = new Size(620, 0);
         limitApplications.Margin = new Padding(0, 2, 0, 2);
@@ -70,12 +73,12 @@ internal sealed partial class MainForm
         limitSystem.MaximumSize = new Size(620, 0);
         limitSystem.Margin = new Padding(0, 2, 0, 2);
         AddAutoRow(moreLayout, limitSystem);
-        var limitAlso = MakeLabel("Also included with Pro: Voice Routines, System alerts, and command profiles & backup.", 9.25F, FontStyle.Regular);
+        var limitAlso = MakeLabel("Also included with Pro: Voice Routines, System alerts, command profiles & backup, Smart local actions, screenshots by voice, window control by voice, and brightness by voice.", 9.25F, FontStyle.Regular);
         limitAlso.AutoSize = true;
         limitAlso.MaximumSize = new Size(620, 0);
         limitAlso.Margin = new Padding(0, 2, 0, 6);
         AddAutoRow(moreLayout, limitAlso);
-        var accountNote = MakeLabel("No separate Hex account: Pro follows your Microsoft Store account. Your routines, alerts, profiles, history and settings stay on this PC.", 8.75F, FontStyle.Regular, "muted");
+        var accountNote = MakeLabel("No separate Hex account: Pro follows your Microsoft Store account. A redeemed Pro code unlocks Pro on this PC only. Your routines, alerts, profiles, history and settings stay on this PC.", 8.75F, FontStyle.Regular, "muted");
         accountNote.AutoSize = true;
         accountNote.MaximumSize = new Size(620, 0);
         accountNote.Margin = new Padding(0, 4, 0, 0);
@@ -217,6 +220,53 @@ internal sealed partial class MainForm
         RelayoutProPage();
     }
 
+    /// <summary>
+    /// 0.43: shows the themed "Redeem a Pro code" dialog. On success the licence file has already been written and
+    /// re-verified by the dialog; refresh ProEntitlement so the page (and every gated feature) updates immediately.
+    /// </summary>
+    private async Task OpenProRedeemAsync()
+    {
+        if (_proRedeemDialogOpen || IsDisposed) return;
+        _proRedeemDialogOpen = true;
+        AppLog.Info("PRO_REDEEM_DIALOG_OPENED");
+        var redeemed = false;
+        try
+        {
+            using var dialog = new ProRedeemDialog(this, _palette);
+            dialog.ShowDialog(this);
+            redeemed = dialog.Redeemed;
+            AppLog.Info("PRO_REDEEM_DIALOG_CLOSED redeemed=" + (redeemed ? "true" : "false"));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("PRO_REDEEM_DIALOG_FAILED: " + ex.GetType().Name + ": " + ex.Message);
+            _proDetailLabel.Text = "Could not open the redeem dialog. Try again in a moment.";
+            _proDetailLabel.ForeColor = _palette.Warning;
+        }
+        finally
+        {
+            _proRedeemDialogOpen = false;
+        }
+
+        if (!redeemed) return;
+
+        try { await ProEntitlement.RefreshAsync(); }
+        catch (Exception ex) { AppLog.Warn("PRO_REFRESH_FAILED: " + ex.Message); }
+        SyncProAlertMonitor();
+        RefreshProUi();
+        RelayoutProPage();
+        if (ProEntitlement.IsPro)
+        {
+            ShowBalloon("Pro is unlocked on this PC. Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, Smart local actions, screenshots, window control and brightness by voice are now available.");
+        }
+        else
+        {
+            _proDetailLabel.Text = "The code was saved, but Pro could not be unlocked yet. Restart Hex Voice Assistant and try again.";
+            _proDetailLabel.ForeColor = _palette.Warning;
+            AppLog.Warn("PRO_REDEEM_REFRESH_NOT_PRO");
+        }
+    }
+
     private async Task UnlockProAsync()
     {
         if (_proPurchaseBusy) return;
@@ -273,21 +323,21 @@ internal sealed partial class MainForm
         {
             _proStatusLabel.Text = "Pro is unlocked";
             _proStatusLabel.ForeColor = _palette.Success;
-            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts and command profiles are available.";
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, Smart local actions, screenshots by voice, window control by voice and brightness by voice are available.";
             _proDetailLabel.ForeColor = _palette.TextSecondary;
         }
         else if (!checkedNow)
         {
             _proStatusLabel.Text = "Free edition";
             _proStatusLabel.ForeColor = _palette.Accent;
-            _proDetailLabel.Text = "Checking whether Pro is unlocked on this Microsoft account...";
+            _proDetailLabel.Text = "Checking whether Pro is unlocked on this PC...";
             _proDetailLabel.ForeColor = _palette.TextSecondary;
         }
         else
         {
             _proStatusLabel.Text = "Free edition";
             _proStatusLabel.ForeColor = _palette.Accent;
-            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts and command profiles are Pro features.";
+            _proDetailLabel.Text = ProEntitlement.Detail.Length > 0 ? ProEntitlement.Detail : "Unlimited applications, full history, the Detailed System view, Voice Routines, System alerts, command profiles, Smart local actions, screenshots by voice, window control by voice and brightness by voice are Pro features.";
             _proDetailLabel.ForeColor = ProEntitlement.CheckFailed ? _palette.Warning : _palette.TextSecondary;
         }
 
@@ -296,10 +346,13 @@ internal sealed partial class MainForm
         _proUnlockButton.Text = _proPurchaseBusy ? "Opening Microsoft Store..." : "Unlock Pro - " + ProEntitlement.DisplayPrice;
         _proRefreshButton.Visible = store && !pro;
         _proRefreshButton.Enabled = !_proPurchaseBusy;
+        // 0.43: redeem is the only route in the direct build and an alternative to buying in the Store build.
+        _proRedeemButton.Visible = !pro;
+        _proRedeemButton.Enabled = !_proPurchaseBusy;
         _proPurchaseNote.Visible = !pro;
         _proPurchaseNote.Text = store
-            ? "One-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro follows your Microsoft Store account - there is no separate Hex account."
-            : "Pro is available in the Microsoft Store version of Hex Voice Assistant. The direct download edition stays free.";
+            ? "Unlock Pro is a one-time purchase through the Microsoft Store. Prices are shown in your local currency by the Store; Microsoft handles payment, tax and refunds. Pro follows your Microsoft Store account - or redeem a Pro code to unlock Pro on this PC only. A code is not a purchase."
+            : "Pro is available in the Microsoft Store version of Hex Voice Assistant. The direct download edition can't buy it through the Store - redeem a Pro code to unlock Pro on this PC, or buy Pro in the Store version.";
 
         _proRoutinesButton.Enabled = pro;
         _proAlertsButton.Enabled = pro;

@@ -4,11 +4,15 @@ namespace HexVoiceAssistant;
 
 internal enum ProPurchaseOutcome { Succeeded, AlreadyOwned, Cancelled, NotAvailable, Failed }
 
+/// <summary>Pure entitlement decision (kept separate from the Store call and the file system so it is unit-testable).</summary>
+internal readonly record struct ProEntitlementDecision(bool IsPro, string Detail, bool CheckFailed, string Source);
+
 /// <summary>
-/// 0.39 Pro entitlement. The core app is free; "Hex Voice Assistant Pro" is a durable Microsoft Store
-/// add-on (Store ID 9MTRVT81M9J5, product ID HexVoiceAssistantPro). In the packaged Store build we read
-/// the Store add-on licence; the unpackaged/GitHub build cannot purchase it and stays on the free tier.
-/// HEXVOICE_E2E_PRO=1 / 0 is a test-only override used by the UI harness and unit tests.
+/// 0.39-0.43 Pro entitlement. The core app is free; "Hex Voice Assistant Pro" can be unlocked in two ways:
+/// (a) the durable Microsoft Store add-on (Store ID 9MTRVT81M9J5, product ID HexVoiceAssistantPro) in the packaged
+/// Store build, or (b) a signed, device-bound redeem code saved to pro-license.json on this PC (offline; works in
+/// both the direct download build and the Store build). Pro if either is valid. HEXVOICE_E2E_PRO=1 / 0 is a
+/// test-only override used by the UI harness and unit tests and always wins.
 /// </summary>
 internal static class ProEntitlement
 {
@@ -16,6 +20,15 @@ internal static class ProEntitlement
     internal const string AddOnProductId = "HexVoiceAssistantPro";
     internal const string EnvOverride = "HEXVOICE_E2E_PRO";
     internal const string DisplayPrice = "$9.99";
+
+    internal const string RedeemDetail = "Pro is unlocked on this PC by a redeemed code.";
+    internal const string StoreDetail = "Pro is unlocked on this Microsoft account.";
+    internal const string OverrideDetail = "Pro is unlocked (test override).";
+    internal const string DirectFreeDetail = "Pro is available in the Microsoft Store version of Hex Voice Assistant. Redeem a Pro code to unlock Pro on this PC.";
+    internal const string StoreFreeDetail = "Pro has not been purchased on this Microsoft account yet. Redeem a Pro code to unlock Pro on this PC.";
+    internal const string DirectInvalidDetail = "The saved Pro code on this PC isn't valid. Redeem a new code, or contact the owner.";
+    internal const string StoreInvalidDetail = "The saved Pro code on this PC isn't valid. Redeem a new code, or buy Pro in the Microsoft Store.";
+    internal const string StoreFailedDetail = "Could not check your Microsoft Store Pro licence yet. Try again in a moment.";
 
     private static readonly object Gate = new();
     private static bool _isPro;
@@ -31,7 +44,7 @@ internal static class ProEntitlement
         get { lock (Gate) { return _isPro; } }
     }
 
-    /// <summary>False for the direct/GitHub build: Pro can only be bought through the Store package.</summary>
+    /// <summary>True in the packaged Microsoft Store build. The direct/GitHub build can still unlock Pro with a redeemed code.</summary>
     public static bool IsStoreBuild => StoreMode.IsPackaged;
 
     public static bool HasChecked
@@ -68,6 +81,26 @@ internal static class ProEntitlement
         }
     }
 
+    /// <summary>
+    /// Pure combination of the two entitlement sources. Store ownership wins the detail when both are valid; a
+    /// failed Store check never hides a valid local redeemed licence; a missing/invalid licence never grants Pro.
+    /// </summary>
+    internal static ProEntitlementDecision DecideProState(bool storeBuild, bool storeOwned, bool storeCheckFailed, bool redeemValid, bool redeemInvalid)
+    {
+        if (!storeBuild)
+        {
+            if (redeemValid) return new ProEntitlementDecision(true, RedeemDetail, false, "redeem");
+            if (redeemInvalid) return new ProEntitlementDecision(false, DirectInvalidDetail, false, "none");
+            return new ProEntitlementDecision(false, DirectFreeDetail, false, "none");
+        }
+
+        if (storeOwned) return new ProEntitlementDecision(true, StoreDetail, false, "store");
+        if (redeemValid) return new ProEntitlementDecision(true, RedeemDetail, false, "redeem");
+        if (storeCheckFailed) return new ProEntitlementDecision(false, StoreFailedDetail, true, "store");
+        if (redeemInvalid) return new ProEntitlementDecision(false, StoreInvalidDetail, false, "none");
+        return new ProEntitlementDecision(false, StoreFreeDetail, false, "none");
+    }
+
     private static bool TrySet(bool value, string detail, bool failed = false)
     {
         bool changed;
@@ -87,31 +120,66 @@ internal static class ProEntitlement
     }
 
     /// <summary>
-    /// Refreshes the current entitlement. Safe for the unpackaged build (no Store call). Never throws;
-    /// a failed Store check leaves the user on the free tier and records a friendly detail.
+    /// Refreshes the current entitlement. Re-reads and re-verifies the local redeemed licence every time. Safe for the
+    /// unpackaged build (no Store call). Never throws; a failed Store check leaves a valid local licence in force and
+    /// otherwise falls back to the free tier with a friendly detail.
     /// </summary>
-    public static async Task RefreshAsync()
+    public static Task RefreshAsync() => RefreshCoreAsync(null);
+
+    /// <summary>Test seam: the same refresh with an explicit (temp / ephemeral-key) licence store.</summary>
+    internal static Task RefreshAsync(ProLicenseStore localLicenseStore)
+    {
+        ArgumentNullException.ThrowIfNull(localLicenseStore);
+        return RefreshCoreAsync(localLicenseStore);
+    }
+
+    private static async Task RefreshCoreAsync(ProLicenseStore? localLicenseStore)
     {
         var overridden = ResolveOverride(Environment.GetEnvironmentVariable(EnvOverride));
         if (overridden.HasValue)
         {
-            TrySet(overridden.Value, overridden.Value ? "Pro is unlocked (test override)." : "Pro is locked (test override).");
+            TrySet(overridden.Value, overridden.Value ? OverrideDetail : "Pro is locked (test override).");
+            AppLog.Info("PRO_STATUS source=override pro=" + (overridden.Value ? "true" : "false"));
             return;
         }
+
+        // (b) Local redeemed licence first: cheap, offline, and independent of the Store.
+        ProLicenseCheck license;
+        try
+        {
+            license = (localLicenseStore ?? new ProLicenseStore()).LoadValidated();
+        }
+        catch (Exception ex)
+        {
+            license = new ProLicenseCheck { State = ProLicenseState.Invalid, Reason = "unreadable", CodeStatus = ProCodeStatus.Malformed };
+            AppLog.Warn("PRO_LICENSE_FAILED: " + ex.GetType().Name + ": " + ex.Message);
+        }
+
+        var redeemValid = license.State == ProLicenseState.Valid;
+        var redeemInvalid = license.State == ProLicenseState.Invalid;
+        if (redeemValid)
+            AppLog.Info("PRO_LICENSE_VALID codeId=" + license.CodeId + " device=" + license.DeviceShort + " key=" + ProCodeKeys.FingerprintShort);
+        else if (redeemInvalid)
+            AppLog.Warn("PRO_LICENSE_INVALID reason=" + license.Reason + (license.CodeId.Length > 0 ? " codeId=" + license.CodeId : string.Empty) + (license.DeviceShort.Length > 0 ? " device=" + license.DeviceShort : string.Empty));
 
         if (!StoreMode.IsPackaged)
         {
-            TrySet(false, "Pro is available in the Microsoft Store version of Hex Voice Assistant.");
+            var direct = DecideProState(false, false, false, redeemValid, redeemInvalid);
+            TrySet(direct.IsPro, direct.Detail, direct.CheckFailed);
+            AppLog.Info("PRO_STATUS source=" + direct.Source + " pro=" + (direct.IsPro ? "true" : "false") + (redeemValid ? " codeId=" + license.CodeId : string.Empty));
             return;
         }
 
+        // (a) Store add-on entitlement, packaged builds only. A failure here must not drop a valid redeemed licence.
+        var storeOwned = false;
+        var storeFailed = false;
+        var storeInfo = string.Empty;
         try
         {
             var context = StoreContext.GetDefault();
-            var license = await context.GetAppLicenseAsync();
-            var owned = false;
+            var storeLicense = await context.GetAppLicenseAsync();
             var matched = string.Empty;
-            foreach (var pair in license.AddOnLicenses)
+            foreach (var pair in storeLicense.AddOnLicenses)
             {
                 var item = pair.Value;
                 if (item is null || !item.IsActive) continue;
@@ -119,19 +187,23 @@ internal static class ProEntitlement
                     string.Equals(item.InAppOfferToken, AddOnProductId, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(item.SkuStoreId, AddOnStoreId, StringComparison.OrdinalIgnoreCase))
                 {
-                    owned = true;
+                    storeOwned = true;
                     matched = string.IsNullOrEmpty(item.InAppOfferToken) ? pair.Key : item.InAppOfferToken!;
                     break;
                 }
             }
-            TrySet(owned, owned ? "Pro is unlocked on this Microsoft account." : "Pro has not been purchased on this Microsoft account yet.");
-            AppLog.Info("PRO_STATUS source=store pro=" + (owned ? "true" : "false") + " licenses=" + license.AddOnLicenses.Count + (matched.Length > 0 ? " matches=" + matched : string.Empty));
+            storeInfo = " licenses=" + storeLicense.AddOnLicenses.Count + (matched.Length > 0 ? " matches=" + matched : string.Empty);
         }
         catch (Exception ex)
         {
-            TrySet(false, "Could not check your Microsoft Store Pro licence yet. Try again in a moment.", failed: true);
-            AppLog.Warn("PRO_STATUS_FAILED: " + ex.GetType().Name + ": " + ex.Message);
+            storeFailed = true;
+            storeInfo = " storeError=" + ex.GetType().Name;
+            AppLog.Warn("PRO_STORE_CHECK_FAILED: " + ex.GetType().Name + ": " + ex.Message);
         }
+
+        var decision = DecideProState(true, storeOwned, storeFailed, redeemValid, redeemInvalid);
+        TrySet(decision.IsPro, decision.Detail, decision.CheckFailed);
+        AppLog.Info("PRO_STATUS source=" + decision.Source + " pro=" + (decision.IsPro ? "true" : "false") + " store=" + (storeOwned ? "owned" : (storeFailed ? "failed" : "not_owned")) + (redeemValid ? " redeem=true codeId=" + license.CodeId : string.Empty) + storeInfo);
     }
 
     /// <summary>Starts the Microsoft Store purchase dialog for the durable Pro add-on and refreshes entitlement.</summary>
