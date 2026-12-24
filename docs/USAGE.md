@@ -108,9 +108,9 @@ A **Microsoft Store edition** can be packaged and submitted as MSIX from the rep
 
 Other helper-only switches (for example --parent-pid, --no-launch, and --remove-data) are passed by the app itself and are not needed for normal use. In the packaged Microsoft Store build, `--portable` is treated as a normal launch and the update/uninstall helper modes are ignored (the Store manages those).
 
-## The seven pages
+## The eight pages
 
-The sidebar has seven pages and a footer with GitHub, License, and the current version.
+The sidebar has eight pages and a footer with GitHub, License, and the current version.
 
 | Page | What it is for |
 | --- | --- |
@@ -119,10 +119,35 @@ The sidebar has seven pages and a footer with GitHub, License, and the current v
 | **Hands-free** | Listening mode, wake and stop phrases, silence grace, consent, floating bubble and position, microphone source, and hear-yourself test. |
 | **Appearance** | Seven-theme gallery. Changes apply and save immediately. |
 | **Commands** | In-app editor for phrases, aliases, launch targets, and close processes, with search and installed-app picking. |
+| **Pro** | Free/Pro status, **Unlock Pro - $9.99** / **Refresh licence** (Microsoft Store build), free-vs-Pro limits, and the entry points for Voice Routines, System alerts and command profiles & backup. |
 | **Updates** | The single version card, automatic-check setting, download progress, Restart to update, and What's new. |
 | **Settings** | Startup and behavior toggles, **Open logs**, and **Advanced → Uninstall Hex Voice Assistant...**. |
 
 Uninstall is deliberately tucked into **Settings → Advanced**, not the main screen or tray.
+
+## Pro and the free-edition limits (0.40.0)
+
+The core app is free. **Hex Voice Assistant Pro** is an optional one-time Microsoft Store add-on (US$9.99 base; local prices are shown by the Store) that removes the free-edition limits and adds Voice Routines, System alerts, and command profiles & backup. **Pro can only be bought in the Microsoft Store build**; the direct/GitHub edition stays free and its Pro page explains where to get the Store version.
+
+| Free edition | Pro (one-time) |
+| --- | --- |
+| Core voice commands and the **Basic** System view (Live overview + CPU total graph + System specs) | Everything in Free |
+| Up to **50 applications** in Commands | **Unlimited applications** |
+| Recent voice commands: **2 most recent entries** (all up to 20 still kept in memory this session) | **Full history** (up to 5 visible entries) |
+| **2 Detailed System view previews** in total; after that System opens **Basic** | **Unlimited Detailed System views** — all System cards |
+| Voice Routines, System alerts and command profiles & backup are locked | All three unlocked |
+
+- **Voice Routines:** open **Pro → Manage routines…** to create a named routine with up to 10 trigger phrases and up to 15 ordered voice commands (for example: set volume to 30, open notepad, lock). Say a trigger phrase from push-to-talk or Hands-free; each step runs through the normal command pipeline in order. Routines cannot call other routines. Trigger matching is exact after normalising case, punctuation and spacing; routine triggers win over built-in/custom commands. Stored in `%LOCALAPPDATA%\HexVoiceAssistant\routines.json`.
+- **System alerts:** open **Pro → Configure alerts…** to enable tray notifications for high CPU, high memory and low free space on any fixed drive. Thresholds are 1–100%; cooldown 1–1440 minutes; alerts repeat only after the cooldown and re-arm after the reading recovers by 5 points. They run only while Hex Voice Assistant is open and Pro is unlocked. Stored in `alerts.json`.
+- **Command profiles & backup:** open **Pro → Manage profiles & backups…** to save the current Commands list as a named profile (up to 20), apply/delete profiles, and export or import a portable JSON backup containing commands, profiles, routines and alert settings (never app settings, licence acceptance, logs or personal secrets). Import asks for confirmation and keeps a safety copy under `backups/`.
+- **The application limit:** a free profile holds up to 50 applications in Commands. Adding a new command at the cap shows **Application limit reached** with **See Pro** / **Not now**; you can still edit or remove existing commands and restore defaults. A profile that already has more than 50 entries is kept (grandfathered) but cannot add more until Pro.
+- **The Detailed System preview:** each real visit to the System page while **Detailed** is selected uses one of 2 free previews (the header shows e.g. “Detailed view · free preview 1 of 2”). After the second, System falls back to **Basic** and saves that; choosing **Detailed** shows the Pro gate with **See Pro** / **Not now**. **Basic**, the System specs dialog and everything else on the System page remain free. Hidden startup prewarm does not spend a preview.
+- **History preview:** with more than 2 entries, the Home card shows “Free preview: showing the 2 most recent of N. Pro unlocks your full history.” with **See Pro**. Entries remain in memory (up to 20) so upgrading Pro shows them immediately; History still clears when the app exits.
+- **No separate accounts.** There is no Hex username, password, sign-up or cloud sync. Pro entitlement follows the **Microsoft Store account** that bought the add-on; the Store and Microsoft handle payment, tax, refunds and the purchase record. Routines, alerts, profiles, history and settings stay on this PC. Use **Pro → Refresh licence** if the status has not updated after a purchase.
+- **Purchasing:** the Store build calls the Microsoft Store in-app purchase API for the durable `HexVoiceAssistantPro` add-on (Store ID `9MTRVT81M9J5`). It is not a subscription and does not auto-renew. The app never sees card details.
+- **Licence change:** 0.40.0 ships **Hex Voice Assistant License 2.0.0** (commercial use allowed, competing use prohibited; Pro/Store terms included), replacing the Noncommercial 1.0.0 licence. Existing installs read and accept the new agreement once on next launch. See [LICENSING.md](LICENSING.md) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
+
 
 ## Home and push-to-talk
 

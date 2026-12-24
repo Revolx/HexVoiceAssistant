@@ -12,7 +12,7 @@ public class AppInfoTests
         Assert.True(Version.TryParse(AppInfo.VersionText, out var parsed), AppInfo.VersionText);
         Assert.Equal(new Version(0, 40, 0, 0), VersionUtil.Normalize(AppInfo.Version));
         Assert.Equal(new Version(0, 40, 0, 0), VersionUtil.Normalize(parsed!));
-        Assert.Matches(@"^0\.39\.0(?:\.0)?$", AppInfo.VersionText);
+        Assert.Matches(@"^0\.40\.0(?:\.0)?$", AppInfo.VersionText);
     }
 
     [Fact]
