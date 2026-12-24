@@ -178,7 +178,7 @@ internal static class Program
             try
             {
                 var installSettings = SettingsStore.Load();
-                var installPalette = ThemeCatalog.Resolve(installSettings);
+                var installPalette = ThemeCatalog.ResolveForTier(installSettings, ProEntitlement.IsPro);
     using var optionsDialog = new InstallOptionsDialog(installPalette, AppPaths.DefaultInstallDirectory);
                 if (optionsDialog.ShowDialog() != DialogResult.OK)
                 {
@@ -256,7 +256,7 @@ internal static class Program
         }
 
         var settings = SettingsStore.Load();
-        var palette = ThemeCatalog.Resolve(settings);
+        var palette = ThemeCatalog.ResolveForTier(settings, ProEntitlement.IsPro);
     using var dialog = new UninstallDialog(palette, installDirectory);
         if (dialog.ShowDialog() != DialogResult.OK) return 0;
 
@@ -295,7 +295,7 @@ internal static class Program
         var settings = SettingsStore.Load();
         if (LicenseText.IsAccepted(settings.AcceptedLicenseFingerprint)) return true;
 
-        var palette = ThemeCatalog.Resolve(settings);
+        var palette = ThemeCatalog.ResolveForTier(settings, ProEntitlement.IsPro);
         using var dialog = new LicenseConsentDialog(palette);
         if (dialog.ShowDialog() != DialogResult.OK)
         {

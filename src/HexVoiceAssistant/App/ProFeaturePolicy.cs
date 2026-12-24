@@ -16,12 +16,19 @@ internal static class ProFeaturePolicy
     public const string WindowControlFeatureLabel = "window control by voice";
     public const string BrightnessFeatureLabel = "brightness control by voice";
     public const string SmartActionsFeatureLabel = "app actions";
+    public const string CustomThemeFeatureLabel = "custom colour themes";
 
     /// <summary>Where a blocked user goes to unlock Pro (purchase or redeem a code).</summary>
     public const string ProPageHint = "Unlock Pro on the Pro page, or redeem a Pro code there.";
 
     /// <summary>Settings-card note shown while App actions is locked for a free user.</summary>
     public const string SmartActionsCardNote = "App actions is a Pro feature. Unlock Pro or redeem a Pro code on the Pro page.";
+
+    /// <summary>Appearance-card note shown while the Custom theme/colour editor is locked for a free user.</summary>
+    public const string CustomThemeCardNote = "Custom colours are a Pro feature. Unlock Pro or redeem a Pro code on the Pro page.";
+
+    /// <summary>Short Activity/log marker for a blocked Custom-theme attempt (never the word PRO_GATE, which is voice gates).</summary>
+    public const string CustomThemeGateLog = "THEME_GATE: custom colour themes require Pro";
 
     /// <summary>
     /// True when the built-in system command is Pro-only, with the plain-language feature label used in
@@ -76,4 +83,7 @@ internal static class ProFeaturePolicy
 
     /// <summary>Upsell for App actions when it is still enabled from an earlier Pro period but Pro has lapsed.</summary>
     public static string SmartActionsGateMessage => GateMessage(SmartActionsFeatureLabel);
+
+    /// <summary>Upsell used when a free user tries to select Custom or edit its colours.</summary>
+    public static string CustomThemeGateMessage => GateMessage(CustomThemeFeatureLabel);
 }
