@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.42.0",
+      "title": "Smart local actions: change supported settings by voice",
+      "changes": [
+        "Smart local actions (beta), off by default",
+        "Change Hex Voice Assistant settings by voice",
+        "Change OP Auto Clicker settings by voice",
+        "Local intent parser - no cloud or model download",
+        "Every change confirmed and verified"
+      ]
+    },
+    {
       "version": "0.41.0",
       "title": "Own local speech engine: no Hex install required",
       "changes": [
