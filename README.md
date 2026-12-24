@@ -31,14 +31,14 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 - A working microphone and Windows microphone permission.
 - A 64-bit x86 CPU with **AVX, AVX2, FMA and F16C**. The bundled CPU runtime has no no-AVX fallback; a CPU without these instructions cannot run speech in 0.41.
 - The **Microsoft Visual C++ 2015–2022 x64 Redistributable** (the speech runtime's native libraries need it; many PCs already have it).
-- **No Hex app, CLI, sign-in, local API or account is needed.** Speech is recognised entirely on this PC by the in-app bundled engine (Whisper.net/whisper.cpp CPU inference with the OpenAI Whisper `tiny.en` and `base.en` models). The models are embedded in the EXE (~92 MB) and loaded locally on first use; no audio leaves the machine and transcription makes no network requests.
+- **No Hex app, CLI, sign-in, local API or account is needed.** Speech is recognised entirely on this PC by the in-app bundled engine (Whisper.net/whisper.cpp CPU inference with the OpenAI Whisper `tiny.en` and `base.en` models). The models are embedded in the EXE (~92 MB), extracted and verified locally when you start the assistant, and run entirely on this PC; no audio leaves the machine and transcription makes no network requests.
 - No .NET runtime, admin rights or PowerShell needed to run. Network access is only for GitHub update checks/downloads (and when you use web search). No telemetry.
 
 ## Quick start
 
 1. Download **HexVoiceAssistant-0.40.0.exe** (or **HexVoiceAssistant.exe**) from [Releases](https://github.com/Revolx/HexVoiceAssistant/releases); verify SHA-256 against `SHA256SUMS.txt`.
 2. Run it and accept the licence. Keep the default `%LOCALAPPDATA%\Programs\HexVoiceAssistant` folder or choose another; it installs per-user with Desktop, Start Menu and Installed apps entries.
-3. Open **Home → Start assistant**. Hold **Ctrl + Alt** and speak, or enable **Hands-free** on its page (with consent) and say your wake phrase at the start of an utterance. The first time speech is used, the app extracts its bundled model files locally and loads the engine (expect a short delay once).
+3. Open **Home → Start assistant**. Hold **Ctrl + Alt** and speak, or enable **Hands-free** on its page (with consent) and say your wake phrase at the start of an utterance. The first time you start the assistant, it extracts and verifies its bundled model files locally (expect a short delay once); the speech runtime loads on the first transcription.
 4. Keep it current from **Updates → Check for updates**, or enable **Check for updates when this app opens**. **Restart to update** applies a staged update; exiting also installs it.
 
 > **SmartScreen:** v0.40.0 is unsigned, so a manual download may show **Windows protected your PC / Unknown publisher**. Verify the SHA-256, then **More info → Run anyway**. In-app updates avoid the browser prompt. See [Code signing](docs/CODE_SIGNING.md).
