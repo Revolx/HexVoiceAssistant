@@ -2636,7 +2636,7 @@ internal sealed partial class MainForm : Form
                         break;
                     case "Pro":
                         _pageTitle.Text = "Pro";
-                        _pageSubtitle.Text = "Unlock Voice Routines, System alerts and command profiles.";
+                        _pageSubtitle.Text = "Remove the free limits and unlock Routines, alerts and backups.";
                         RefreshProUi();
                         break;
 case "Updates":

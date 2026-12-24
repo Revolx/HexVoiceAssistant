@@ -90,5 +90,48 @@
     "userActionRequired": true,
     "url": "https://partner.microsoft.com/en-us/dashboard/payee/profiles/partner/manage",
     "assignmentUrl": "https://partner.microsoft.com/en-us/dashboard/payee/profiles/partner/assign"
+  },
+  "release040": {
+    "version": "0.40.0",
+    "state": "0.40.0 code merged in root; targeted harnesses green; MSIX built locally, not uploaded/submitted",
+    "features": [
+      "smoother startup loading (own-thread LoadingSplash)",
+      "free-tier limits: 50 apps, 2-entry history preview, 2 Detailed System previews; Pro unlimited",
+      "no separate accounts: Pro follows Microsoft Store account",
+      "Hex Voice Assistant License 2.0.0 (commercial use allowed, competing use prohibited) + THIRD_PARTY_NOTICES.md",
+      "System specs copy-button clipping fix"
+    ],
+    "license": {
+      "version": "2.0.0",
+      "fingerprint": "901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc",
+      "base": "PolyForm Shield License 1.0.0 + additional terms + Pro/Store terms"
+    },
+    "addOnListingUpdate": {
+      "description": "Unlock Voice Routines, System alerts, profiles, unlimited apps, full history and Detailed System view with a one-time Pro upgrade. Core voice commands stay free.",
+      "chars": 161,
+      "status": "Prepared in docs; Partner Center draft listing not yet updated"
+    },
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.40.0-x64.msix",
+      "bytes": 67588142,
+      "sha256": "b0c4a1c36b07f26b70cbf6ca90ea173f9acf752929a5bfe0962bf00951a4f027",
+      "version": "0.40.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "builtAtLocal": "2026-12-24T13:56:00+13:00",
+      "status": "built locally, not uploaded"
+    },
+    "tests": {
+      "unit": 3694,
+      "loading_smooth": 29,
+      "pro_limits": 95,
+      "pro_run": 45,
+      "quiet_polish": 36,
+      "whats_new": 12,
+      "system_specs": 50,
+      "store_mode": 29,
+      "system_process_dry_run": 7,
+      "system_page": 216
+    }
   }
 }

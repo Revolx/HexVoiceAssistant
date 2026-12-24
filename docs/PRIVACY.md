@@ -151,6 +151,14 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **Quick action screenshot:** follows the same screenshot settings/prompt and existing save/clipboard/ShareX paths as voice; `QUICK_ACTIONS_DRY_RUN` and test-only `HEXVOICE_E2E_QUICK_ACTION_SCREENSHOT_DRY_RUN`/`HEXVOICE_E2E_OPEN_URL_DRY_RUN`/`HEXVOICE_E2E_DRIVER_CHECK_FAKE` seams never open browsers, run WUA or capture files. Test paths are off by default.
 - **Graph motion:** local visual animation only (shared 30 fps timer while the System page is visible); no extra data reads or network. It stops on hide/minimize.
 
+## Free-tier limits, loading splash and License 2.0.0 (0.40.0)
+
+- **Free-tier counters are local.** The only new persisted value is `SystemDetailedPreviewUses` in `app-settings.json` (an integer 0–2 counting free Detailed System previews). History remains in memory only (`_commandHistory`, max 20 entries; free shows 2), and the application count is read from your existing `applications.json`. Nothing is uploaded and there is no new telemetry.
+- **No new account.** 0.40 adds no sign-up, password or backend. Pro remains tied to the Microsoft Store account that bought the add-on; Microsoft handles the purchase records, payment, tax and refunds. The app only reads the Store add-on licence.
+- **Loading splash.** The 0.40 startup splash is a local, click-through window painted by a short-lived thread from the same app icon/title/theme; it makes no network calls and reads no user data beyond the theme/palette and app icon already used by the main window.
+- **Licence acceptance.** The new Hex Voice Assistant License 2.0.0 changes the stored `AcceptedLicenseVersion`/`AcceptedLicenseFingerprint` (and `LicenseAcceptedAtUtc`) in `app-settings.json` after you agree. These remain local; the text is embedded in the app and no acceptance data is sent anywhere.
+- **Third-party notices.** `THIRD_PARTY_NOTICES.md` is a documentation file shipped with releases and the Store package; it adds no runtime processing. It records Hex's MIT license (Hex is a separate app, not bundled) and .NET runtime notices. See [LICENSING.md](LICENSING.md).
+
 ## Pro edition, licensing and backups (0.39.0)
 
 - **Pro purchase is handled by Microsoft Store.** The app calls StoreContext.GetAppLicenseAsync to read the HexVoiceAssistantPro add-on licence and RequestPurchaseAsync to open the Store purchase dialog. Hex Voice Assistant never sees card details, billing addresses or Microsoft account credentials; Microsoft processes payment, taxes and refunds. The add-on licence state is managed by the Store/Microsoft account, not by a developer server. **No separate Hex account is created.** Purchases are subject to the Pro / Store Terms in Part C of the [LICENSE](../LICENSE) and to Microsoft's [Standard Application License Terms](https://www.microsoft.com/en-us/servicesagreement#STANDARDAPPLICATIONLICENSETERMS); see [Licensing & compliance](LICENSING.md).

@@ -63,7 +63,7 @@ function New-Phase([string]$name,[int]$appCount,[int]$previewUses=-1,[string]$vi
     $phase = Join-Path $root $name
     $data = Join-Path $phase "data"
     New-Item -ItemType Directory -Force -Path $data, (Join-Path $phase "install"), (Join-Path $phase "desktop"), (Join-Path $phase "startup"), (Join-Path $phase "startmenu") | Out-Null
-    $settings = [ordered]@{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; SilenceGraceMilliseconds=750; LastRunVersion="0.39.0" }
+    $settings = [ordered]@{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="2.0.0"; AcceptedLicenseFingerprint="901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; SilenceGraceMilliseconds=750; LastRunVersion="0.39.0" }
     if ($previewUses -ge 0) { $settings["SystemDetailedPreviewUses"] = $previewUses }
     if ($viewMode) { $settings["SystemViewMode"] = $viewMode }
     [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
