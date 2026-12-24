@@ -243,13 +243,41 @@ public static class ThemeCatalog
     public const string CustomThemeName = "Custom";
     public const string DefaultCustomBase = "Dark";
 
+    /// <summary>0.46: the Custom theme (colour wheel, gradient, base) is a Pro appearance feature.</summary>
+    public static bool IsThemeAvailable(string? name, bool isPro) =>
+        isPro || !string.Equals(NormalizeName(name), CustomThemeName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Built-in theme shown while a saved Custom choice is locked behind Pro: its saved base (Dark/Light).</summary>
+    public static string FallbackThemeName(AppSettings? settings) =>
+        string.Equals(NormalizeCustomBase(settings?.CustomThemeBase), "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark";
+
+    /// <summary>
+    /// The theme the app should actually draw for the current entitlement: the requested theme for Pro or any built-in
+    /// choice, and the saved custom base's built-in fallback (Dark/Light) while a free user has Custom saved. The saved
+    /// Theme and custom colours are never mutated here, so unlocking Pro restores Custom exactly.
+    /// </summary>
+    public static string EffectiveThemeName(AppSettings? settings, bool isPro)
+    {
+        var requested = NormalizeName(settings?.Theme);
+        if (string.Equals(requested, CustomThemeName, StringComparison.OrdinalIgnoreCase) && !isPro) return FallbackThemeName(settings);
+        return requested;
+    }
+
+    /// <summary>Tier-aware palette: <see cref="Resolve(AppSettings)"/> with the free Custom fallback applied.</summary>
+    public static ThemePalette ResolveForTier(AppSettings settings, bool isPro) =>
+        Resolve(EffectiveThemeName(settings, isPro), SystemPrefersDark(), settings);
+
     /// <summary>Normalises the custom theme base selection to "Dark" or "Light" (anything else is Dark).</summary>
     public static string NormalizeCustomBase(string? baseName) =>
         string.Equals(baseName?.Trim(), "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark";
 
     public static ThemePalette Resolve(string? name, bool systemPrefersDark) => Resolve(name, systemPrefersDark, settings: null);
 
-    /// <summary>Resolves the theme stored in settings, including the user's custom accent colours/base.</summary>
+    /// <summary>
+    /// Resolves the requested theme stored in settings, including the user's custom accent colours/base. This is the
+    /// raw palette (used for the Custom tile preview and existing pure callers); user-facing theming should use
+    /// <see cref="ResolveForTier"/> so a free user with Custom saved gets the built-in fallback instead.
+    /// </summary>
     public static ThemePalette Resolve(AppSettings settings) => Resolve(settings.Theme, SystemPrefersDark(), settings);
 
     public static ThemePalette Resolve(string? name, bool systemPrefersDark, AppSettings? settings)

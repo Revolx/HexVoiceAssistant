@@ -79,6 +79,12 @@ internal sealed partial class MainForm : Form
     private ModernButton _applyCustomButton = null!;
     private Label _customStatus = null!;
     private bool _syncingCustomControls;
+    // 0.46: Custom colours are Pro. These labels explain the free fallback/lock, and See Pro opens the Pro page.
+    private Label? _customThemeFallbackNote;
+    private Label _customProNote = null!;
+    private ModernButton _customSeeProButton = null!;
+    private string _appliedEffectiveTheme = string.Empty;
+    private bool _appliedThemeIsPro;
     private readonly Dictionary<string, ModernScrollPage> _pages = new();
 
     private Panel _sidebar = null!;
@@ -250,7 +256,11 @@ internal sealed partial class MainForm : Form
         _settings = SettingsStore.Load();
         _pttChord = HotkeyChord.ParseOrDefault(_settings.PushToTalkShortcut);
         InitializeWhatsNew();
-        _palette = ThemeCatalog.Resolve(_settings);
+        // 0.46: entitlement is not checked yet at construction (Pro defaults false), so a saved Custom palette starts on
+        // its built-in base fallback until the startup licence refresh raises ProEntitlement.Changed -> re-apply.
+        _palette = ThemeCatalog.ResolveForTier(_settings, ProEntitlement.IsPro);
+        _appliedEffectiveTheme = ThemeCatalog.EffectiveThemeName(_settings, ProEntitlement.IsPro);
+        _appliedThemeIsPro = ProEntitlement.IsPro;
 
         try { AppPaths.EnsureDataDirectories(); }
         catch (Exception ex) { AppLog.Warn("DATA_DIRECTORY_FAILED: " + ex.Message); }
@@ -1986,9 +1996,16 @@ internal sealed partial class MainForm : Form
     private void BuildAppearancePage()
     {
         var page = CreatePage("Appearance");
-        _currentThemeLabel = MakeLabel("Current theme: " + ThemeCatalog.NormalizeName(_settings.Theme), 9.5F, FontStyle.Bold);
+        _currentThemeLabel = MakeLabel(CurrentThemeCaption(), 9.5F, FontStyle.Bold);
         _currentThemeLabel.Margin = new Padding(0, 0, 0, 10);
         page.Controls.Add(_currentThemeLabel);
+        // 0.46: shown only while a saved Custom theme is locked behind Pro (built-in fallback is on screen instead).
+        _customThemeFallbackNote = MakeLabel(string.Empty, 9F, FontStyle.Bold, "accent");
+        _customThemeFallbackNote.AutoSize = true;
+        _customThemeFallbackNote.MaximumSize = new Size(820, 0);
+        _customThemeFallbackNote.Margin = new Padding(0, 0, 0, 10);
+        _customThemeFallbackNote.Visible = false;
+        page.Controls.Add(_customThemeFallbackNote);
         var grid = new TableLayoutPanel { ColumnCount = 4, RowCount = 2, Height = 264, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(0) };
         for (var column = 0; column < 4; column++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
         for (var row = 0; row < 2; row++) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
@@ -2009,6 +2026,15 @@ internal sealed partial class MainForm : Form
         var customCard = new CardPanel { Padding = new Padding(24), Margin = new Padding(0, 0, 0, 12), AccessibleName = "Custom colours" };
         var customLayout = NewCardLayout(customCard);
         AddCardTitle(customLayout, "Custom colours", "Pick one accent colour, or blend two as a gradient. Changes save as you go.");
+        // 0.46: free-tier lock note + See Pro link (hidden for Pro). Placed above the disabled controls so the lock is
+        // the first thing a free user reads; every control below has an explicit AccessibleName, so the label cannot
+        // leak into their UIA names.
+        _customProNote = MakeLabel(ProFeaturePolicy.CustomThemeCardNote, 8.75F, FontStyle.Bold, "accent");
+        _customProNote.AutoSize = true;
+        _customProNote.MaximumSize = new Size(620, 0);
+        _customProNote.Margin = new Padding(0, 0, 0, 8);
+        _customProNote.Visible = false;
+        AddAutoRow(customLayout, _customProNote);
 
         var swatchRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 0, 12), Padding = new Padding(0) };
         var primaryLabel = MakeLabel("Primary colour", 9.25F, FontStyle.Bold);
@@ -2051,7 +2077,11 @@ internal sealed partial class MainForm : Form
         _customStatus.MaximumSize = new Size(420, 0);
         _customStatus.Margin = new Padding(0, 10, 0, 4);
         _customStatus.UseMnemonic = false;
+        _customSeeProButton = new ModernButton { Text = "See Pro", Kind = ButtonKind.Link, Size = new Size(90, 38), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 14, 4), AccessibleName = "See Pro", AccessibleDescription = "Open the Pro page to unlock custom colour themes." };
+        _customSeeProButton.Click += (_, _) => ShowPage("Pro");
+        _customSeeProButton.Visible = false;
         actionsRow.Controls.Add(_applyCustomButton);
+        actionsRow.Controls.Add(_customSeeProButton);
         actionsRow.Controls.Add(_customStatus);
         AddAutoRow(customLayout, actionsRow);
         page.Controls.Add(customCard);
@@ -2060,12 +2090,25 @@ internal sealed partial class MainForm : Form
         note.AutoSize = false;
         note.Height = 36;
         page.Controls.Add(note);
+        // First build: reflect the current entitlement right away (ApplyTheme runs again after layout).
+        UpdateThemeSelection();
+        UpdateCustomControls();
     }
 
     private bool IsCustomTheme => string.Equals(_settings.Theme, ThemeCatalog.CustomThemeName, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>0.46: Custom theme/colour editing is Pro-only. A free attempt logs THEME_GATE and opens the Pro page.</summary>
+    private bool EnsureCustomThemeAllowed()
+    {
+        if (ProEntitlement.IsPro) return true;
+        AppLog.Info(ProFeaturePolicy.CustomThemeGateLog);
+        ShowPage("Pro");
+        return false;
+    }
+
     private void ApplyCustomTheme()
     {
+        if (!EnsureCustomThemeAllowed()) return;
         _settings.Theme = ThemeCatalog.CustomThemeName;
         SaveSettings();
         ApplyTheme();
@@ -2073,6 +2116,7 @@ internal sealed partial class MainForm : Form
 
     private void EditCustomColor(bool gradientEnd)
     {
+        if (!EnsureCustomThemeAllowed()) return;
         if (gradientEnd && !_settings.CustomAccentGradient) return;
         var currentHex = gradientEnd ? _settings.CustomAccentGradientColor : _settings.CustomAccentColor;
         var fallbackHex = gradientEnd ? ThemeColor.DefaultGradientEndHex : ThemeColor.DefaultAccentHex;
@@ -2090,6 +2134,8 @@ internal sealed partial class MainForm : Form
     private void OnCustomOptionChanged(object? sender, EventArgs e)
     {
         if (_syncingCustomControls) return;
+        // A free user's toggles are disabled; never persist a change if anything flips them anyway.
+        if (!ProEntitlement.IsPro) { UpdateCustomControls(); return; }
         _settings.CustomAccentGradient = _gradientToggle.Checked;
         _settings.CustomThemeBase = _lightBaseToggle.Checked ? "Light" : "Dark";
         SaveSettings();
@@ -2104,6 +2150,9 @@ internal sealed partial class MainForm : Form
         _syncingCustomControls = true;
         try
         {
+            var isPro = ProEntitlement.IsPro;
+            var savedCustom = IsCustomTheme;
+            var fallbackName = ThemeCatalog.FallbackThemeName(_settings);
             var primaryHex = ThemeColor.NormalizeHex(_settings.CustomAccentColor, ThemeColor.DefaultAccentHex);
             var gradientHex = ThemeColor.NormalizeHex(_settings.CustomAccentGradientColor, ThemeColor.DefaultGradientEndHex);
             var gradientOn = _settings.CustomAccentGradient;
@@ -2124,20 +2173,46 @@ internal sealed partial class MainForm : Form
             _gradientSwatch.AccessibleDescription = gradientOn
                 ? "Second colour used when the gradient accent is on. Opens the colour picker."
                 : ColorSwatchButton.GradientOffDescription;
-            _gradientSwatch.Enabled = gradientOn;
+            _gradientSwatch.Enabled = isPro && gradientOn;
             _gradientEndLabel.Text = gradientOn ? "Gradient end" : "Gradient end (off)";
             _gradientEndLabel.ForeColor = gradientOn ? _palette.TextPrimary : _palette.DisabledText;
 
             _gradientToggle.Checked = gradientOn;
             _lightBaseToggle.Checked = string.Equals(baseName, "Light", StringComparison.OrdinalIgnoreCase);
 
-            var active = IsCustomTheme;
-            var mode = gradientOn ? "gradient " + primaryHex + " to " + gradientHex : "single colour " + primaryHex;
-            _customStatus.Text = active
-                ? "Active: " + baseName + " base, " + mode + "."
-                : "Not applied yet. Choose Apply custom theme to use these colours.";
-            _customStatus.ForeColor = active ? _palette.Accent : _palette.TextSecondary;
+            // 0.46: Custom is Pro. A free user still sees the saved values read-only (so nothing looks lost) but the
+            // colour wheel, gradient/base toggles and Apply are disabled; the lock note + See Pro link are shown.
+            _primarySwatch.Enabled = isPro;
+            _gradientToggle.Enabled = isPro;
+            _lightBaseToggle.Enabled = isPro;
+            _applyCustomButton.Enabled = isPro;
+            if (_customProNote is not null) _customProNote.Visible = !isPro;
+            if (_customSeeProButton is not null) _customSeeProButton.Visible = !isPro;
+            _customThemeCard?.SetLocked(!isPro);
 
+            if (!isPro)
+            {
+                _customStatus.Text = "Pro required. Built-in themes stay free; unlock Pro to use your own colours.";
+                _customStatus.ForeColor = _palette.TextSecondary;
+            }
+            else
+            {
+                var active = IsCustomTheme;
+                var mode = gradientOn ? "gradient " + primaryHex + " to " + gradientHex : "single colour " + primaryHex;
+                _customStatus.Text = active
+                    ? "Active: " + baseName + " base, " + mode + "."
+                    : "Not applied yet. Choose Apply custom theme to use these colours.";
+                _customStatus.ForeColor = active ? _palette.Accent : _palette.TextSecondary;
+            }
+
+            if (_customThemeFallbackNote is not null)
+            {
+                var suppressed = !isPro && savedCustom;
+                _customThemeFallbackNote.Text = suppressed
+                    ? "Saved Custom theme is a Pro feature. Showing " + fallbackName + " instead — your saved colours are kept and return when Pro is unlocked."
+                    : string.Empty;
+                _customThemeFallbackNote.Visible = suppressed;
+            }
             _customThemeCard?.SetCustomPreview(ThemeCatalog.ResolveCustom(_settings));
         }
         finally
@@ -2824,22 +2899,66 @@ case "Updates":
 
     private void SelectTheme(string themeName)
     {
-        _settings.Theme = ThemeCatalog.NormalizeName(themeName);
+        var normalized = ThemeCatalog.NormalizeName(themeName);
+        // 0.46: Custom is Pro-only. Keep the saved Theme untouched and take a free user to the Pro page upsell.
+        if (!ThemeCatalog.IsThemeAvailable(normalized, ProEntitlement.IsPro))
+        {
+            AppLog.Info(ProFeaturePolicy.CustomThemeGateLog);
+            ShowPage("Pro");
+            return;
+        }
+        _settings.Theme = normalized;
         SaveSettings();
         ApplyTheme();
     }
 
+    /// <summary>Caption under the Appearance gallery; names the built-in fallback while a saved Custom choice is locked.</summary>
+    private string CurrentThemeCaption()
+    {
+        var isPro = ProEntitlement.IsPro;
+        var effective = ThemeCatalog.EffectiveThemeName(_settings, isPro);
+        var savedCustom = IsCustomTheme;
+        return !isPro && savedCustom
+            ? "Current theme: " + effective + " (saved Custom is a Pro feature — showing the built-in fallback)"
+            : "Current theme: " + effective;
+    }
+
     private void UpdateThemeSelection()
     {
+        var isPro = ProEntitlement.IsPro;
         foreach (var card in _themeCards)
-            card.IsSelected = string.Equals(card.ThemeName, _settings.Theme, StringComparison.OrdinalIgnoreCase);
-        if (_currentThemeLabel is not null)
-            _currentThemeLabel.Text = "Current theme: " + ThemeCatalog.NormalizeName(_settings.Theme);
+            card.IsSelected = string.Equals(card.ThemeName, _settings.Theme, StringComparison.OrdinalIgnoreCase)
+                              && ThemeCatalog.IsThemeAvailable(card.ThemeName, isPro);
+        _customThemeCard?.SetLocked(!isPro);
+        if (_currentThemeLabel is not null) _currentThemeLabel.Text = CurrentThemeCaption();
+    }
+
+    /// <summary>
+    /// 0.46: called from OnProEntitlementChanged (startup licence refresh, redeem, purchase, lapse). Re-applies the theme
+    /// only when the effective palette or the Pro lock state changed; a saved Custom theme becomes active again as soon
+    /// as Pro is unlocked and falls back to its built-in base if Pro lapses (saved values stay untouched).
+    /// </summary>
+    private void RefreshThemeEntitlement()
+    {
+        if (IsDisposed || _currentThemeLabel is null) return;
+        var isPro = ProEntitlement.IsPro;
+        var effective = ThemeCatalog.EffectiveThemeName(_settings, isPro);
+        if (!string.Equals(effective, _appliedEffectiveTheme, StringComparison.OrdinalIgnoreCase) || _appliedThemeIsPro != isPro)
+            ApplyTheme();
+        else
+        {
+            UpdateThemeSelection();
+            UpdateCustomControls();
+        }
+        if (_interfaceReady) RelayoutCurrentPage();
     }
 
     private void ApplyTheme()
     {
-        _palette = ThemeCatalog.Resolve(_settings);
+        var isPro = ProEntitlement.IsPro;
+        _palette = ThemeCatalog.ResolveForTier(_settings, isPro);
+        _appliedEffectiveTheme = ThemeCatalog.EffectiveThemeName(_settings, isPro);
+        _appliedThemeIsPro = isPro;
         BackColor = _palette.WindowBackground;
         ForeColor = _palette.TextPrimary;
         ApplyTrayMenuTheme();
