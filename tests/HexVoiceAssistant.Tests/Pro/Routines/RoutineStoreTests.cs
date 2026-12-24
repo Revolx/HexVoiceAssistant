@@ -318,4 +318,127 @@ public class RoutineStoreTests
         Assert.InRange(final.Count, 1, 2);
         Assert.Empty(Directory.GetFiles(data.Root, "*.tmp"));
     }
+
+    [Fact]
+    public void SaveThenLoad_RoundTripsSchedulesLastRunKeysAndLegacyRoutines()
+    {
+        using var data = new RoutineTempData();
+        var routines = new[]
+        {
+            new VoiceRoutine("Morning", Array.Empty<string>(), new[] { "lock computer" }, RoutineSchedule.Daily(new TimeOnly(7, 30)) with { LastRunKey = "2026-12-24T07:30" }),
+            new VoiceRoutine("One-off", new[] { "one off" }, new[] { "show desktop" }, RoutineSchedule.Once(new DateOnly(2030, 1, 2), new TimeOnly(9, 5))),
+            RoutineFixtures.Focus(),
+        };
+        RoutineStore.Save(routines);
+
+        var loaded = RoutineStore.Load();
+        Assert.Equal(3, loaded.Count);
+        Assert.Equal("Morning", loaded[0].Name);
+        Assert.Empty(loaded[0].Phrases);
+        var morning = loaded[0].Schedule!;
+        Assert.Equal(RoutineScheduleKind.Daily, morning.Kind);
+        Assert.Equal(new TimeOnly(7, 30), morning.Time);
+        Assert.Null(morning.Date);
+        Assert.Equal("2026-12-24T07:30", morning.LastRunKey);
+
+        var oneOff = loaded[1].Schedule!;
+        Assert.Equal(RoutineScheduleKind.Once, oneOff.Kind);
+        Assert.Equal(new DateOnly(2030, 1, 2), oneOff.Date);
+        Assert.Equal(new TimeOnly(9, 5), oneOff.Time);
+        Assert.Null(oneOff.LastRunKey);
+        Assert.Equal(new[] { "one off" }, loaded[1].Phrases.ToArray());
+
+        Assert.Null(loaded[2].Schedule);
+        Assert.Equal(new[] { "focus mode", "deep work" }, loaded[2].Phrases.ToArray());
+    }
+
+    [Fact]
+    public void Save_WritesCompactScheduleJson_AndOmitsNullsForLegacyRows()
+    {
+        using var data = new RoutineTempData();
+        RoutineStore.Save(new[]
+        {
+            new VoiceRoutine("Morning", Array.Empty<string>(), new[] { "lock computer" }, RoutineSchedule.Daily(new TimeOnly(7, 30)) with { LastRunKey = "2026-12-24T07:30" }),
+            new VoiceRoutine("One-off", Array.Empty<string>(), new[] { "show desktop" }, RoutineSchedule.Once(new DateOnly(2030, 1, 2), new TimeOnly(9, 5))),
+            RoutineFixtures.Focus(),
+        });
+
+        var json = File.ReadAllText(data.FilePath);
+        Assert.Contains("\"schedule\": {", json);
+        Assert.DoesNotContain("\"date\": null", json);
+        using var document = JsonDocument.Parse(json);
+        var entries = document.RootElement.GetProperty("routines");
+
+        var daily = entries[0].GetProperty("schedule");
+        Assert.Equal("daily", daily.GetProperty("kind").GetString());
+        Assert.Equal("07:30", daily.GetProperty("time").GetString());
+        Assert.Equal("2026-12-24T07:30", daily.GetProperty("lastRunKey").GetString());
+        Assert.False(daily.TryGetProperty("date", out _), "a daily schedule should not write a date");
+
+        var once = entries[1].GetProperty("schedule");
+        Assert.Equal("once", once.GetProperty("kind").GetString());
+        Assert.Equal("2030-01-02", once.GetProperty("date").GetString());
+        Assert.Equal("09:05", once.GetProperty("time").GetString());
+        Assert.False(once.TryGetProperty("lastRunKey", out _), "a fresh once schedule should not write a lastRunKey");
+
+        Assert.False(entries[2].TryGetProperty("schedule", out _), "legacy/voice-only rows should not write a schedule");
+    }
+
+    [Fact]
+    public void Load_LegacyRoutineWithoutSchedule_HasNullSchedule()
+    {
+        using var data = new RoutineTempData();
+        Directory.CreateDirectory(data.Root);
+        File.WriteAllText(data.FilePath, "{\"schemaVersion\":1,\"routines\":[{\"name\":\"Focus mode\",\"phrases\":[\"focus mode\"],\"steps\":[\"lock computer\"]}]}");
+
+        var loaded = RoutineStore.Load();
+        Assert.Single(loaded);
+        Assert.Null(loaded[0].Schedule);
+        Assert.Equal(new[] { "focus mode" }, loaded[0].Phrases.ToArray());
+    }
+
+    [Fact]
+    public void Load_PastOnceSchedule_IsLoadableWithItsLastRunKey()
+    {
+        using var data = new RoutineTempData();
+        Directory.CreateDirectory(data.Root);
+        File.WriteAllText(data.FilePath, "{\"schemaVersion\":1,\"routines\":[{\"name\":\"Old one-off\",\"phrases\":[],\"steps\":[\"lock computer\"],\"schedule\":{\"kind\":\"once\",\"date\":\"2020-01-01\",\"time\":\"08:00\",\"lastRunKey\":\"2020-01-01T08:00\"}}]}");
+
+        var loaded = RoutineStore.Load();
+        Assert.Single(loaded);
+        Assert.Empty(loaded[0].Phrases);
+        var pastOnce = loaded[0].Schedule!;
+        Assert.Equal(RoutineScheduleKind.Once, pastOnce.Kind);
+        Assert.Equal(new DateOnly(2020, 1, 1), pastOnce.Date);
+        Assert.Equal("2020-01-01T08:00", pastOnce.LastRunKey);
+    }
+
+    [Theory]
+    [InlineData("{\"kind\":\"weekly\",\"time\":\"07:30\"}", "kind")]
+    [InlineData("{\"kind\":\"daily\",\"time\":\"7:30\"}", "HH:mm")]
+    [InlineData("{\"kind\":\"daily\",\"time\":\"25:99\"}", "HH:mm")]
+    [InlineData("{\"kind\":\"once\",\"time\":\"07:30\"}", "date")]
+    [InlineData("{\"kind\":\"once\",\"date\":\"2026-13-99\",\"time\":\"07:30\"}", "date")]
+    public void Load_InvalidSchedule_ThrowsFriendlyInvalidDataException(string scheduleJson, string expected)
+    {
+        using var data = new RoutineTempData();
+        Directory.CreateDirectory(data.Root);
+        var json = "{\"schemaVersion\":1,\"routines\":[{\"name\":\"Bad\",\"phrases\":[\"bad\"],\"steps\":[\"lock computer\"],\"schedule\":" + scheduleJson + "}]}";
+        File.WriteAllText(data.FilePath, json);
+
+        var error = Assert.Throws<InvalidDataException>(() => RoutineStore.Load());
+        Assert.Contains("routine 1 has an invalid schedule", error.Message);
+        Assert.Contains(expected, error.Message);
+        Assert.Contains("Reset the saved routines and try again", error.Message);
+    }
+
+    [Fact]
+    public void Save_InvalidSchedule_ThrowsArgumentExceptionWithoutWriting()
+    {
+        using var data = new RoutineTempData();
+        var invalid = new VoiceRoutine("Bad", new[] { "bad" }, new[] { "lock computer" }, new RoutineSchedule { Kind = RoutineScheduleKind.Once, Time = new TimeOnly(7, 30) });
+        var error = Assert.Throws<ArgumentException>(() => RoutineStore.Save(new[] { invalid }));
+        Assert.Contains("date", error.Message);
+        Assert.False(File.Exists(data.FilePath));
+    }
 }
