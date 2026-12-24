@@ -1,226 +1,171 @@
-# Hex Voice Assistant Noncommercial License 1.0.0
+# Hex Voice Assistant License 2.0.0
 
 Required Notice: Copyright (c) 2026 Revolx
 
-This is a source-available license, not an OSI-approved open-source license. It permits personal and other noncommercial use only, and adds the "No-Company and No-Sale" term below. Commercial use, and any use by or on behalf of a for-profit company or other commercial business, requires separate written permission from the copyright holder.
+Hex Voice Assistant is source-available software. This License is based on the PolyForm Shield License 1.0.0 (<https://polyformproject.org/licenses/shield/1.0.0>) and incorporates it with the project-specific terms below. It is not an OSI-approved open-source license.
 
-This license applies to the entire Hex Voice Assistant project, including its source code, tests, documentation, release assets, and all releases and distributions of the software.
-
-Commercial use, and any use by or on behalf of a for-profit company or other commercial business, requires separate written permission from the copyright holder. Contact the copyright holder to request permission.
+This License applies to the entire Hex Voice Assistant project, including its source code, tests, documentation, release assets, and all releases and distributions of the software.
 
 ## Summary (Non-Binding)
 
 > **This summary is not binding and is not part of the license.** It is a human-readable overview only, is subordinate to the license terms below, and does not modify, limit, or expand those terms or grant any rights. If this summary conflicts with the license terms, the license terms control.
 
-- **Individuals** may use, copy, modify, and share the software for their own personal, noncommercial purposes.
-- **No commercial use.** You may not use the software for any commercial purpose, sell or monetize it, or integrate it into a paid product or service for a commercial purpose.
-- **No company use.** You may not use the software if you are, or are acting for or on behalf of, a for-profit company, partnership, LLC, corporation, sole proprietorship operated commercially, or other commercial business. This includes internal, evaluation, testing, and other non-revenue use.
-- **No sale or paid distribution.** You may not sell, resell, sublicense, or distribute the software for a fee, or otherwise monetize it.
-- **Noncommercial organizations**, such as charities, educational institutions, public research organizations, public safety or health organizations, environmental protection organizations, and government institutions, may use the software for noncommercial purposes.
-- **Commercial permission.** Commercial use, and any use by or on behalf of a for-profit company or other commercial business, requires separate written permission from the copyright holder. Contact the copyright holder to request permission.
-- **Legal protections.** The license includes a copyright license, patent license, warranty disclaimer, limitation of liability, termination for breach, and a statement that no other rights are implied. See the license terms below.
+- **Commercial use is allowed.** You may use, copy, modify and share the software for any permitted purpose, including commercial use and use by or on behalf of a company or other organization. Separate written permission is not required for commercial use that complies with this License.
+- **Competing use is prohibited.** You may not use the software to provide a product that competes with the software or with a product the licensor (Revolx) or its affiliates provides using the software. This includes a paid or free voice-command or voice-dictation product built on or copied from the software.
+- **Forks are allowed for non-competing purposes.** You may change the software and distribute changes and new works for any permitted purpose, provided you keep the Required Notice and comply with the Notices section.
+- **The copyright holder may sell Pro.** Revolx may sell the optional Hex Voice Assistant Pro add-on and other products and services, including through the Microsoft Store. The Noncompete section limits users of the software, not the copyright holder.
+- **Pro is optional.** Pro is a one-time Microsoft Store add-on. Its purchase, entitlement and refunds follow the Microsoft Store and Microsoft account. Pro features are for the buyer's permitted use, and you may not circumvent entitlement. See the Pro / Store Terms below.
+- **Hex is a separate third-party app.** Hex is not bundled with this project and is not covered by this License. Hex Voice Assistant is not affiliated with, endorsed by or sponsored by Hex. "Hex" is a trademark of its owner and is not licensed by Hex's MIT license.
+- **Legal protections.** The license includes copyright and patent licenses, a warranty disclaimer, a limitation of liability, termination for breach, and a statement that no other rights are implied. See the license terms below.
 
 ## License Terms (Binding)
 
-The binding license terms begin below. The "No-Company and No-Sale" section limits the permitted purposes and the scope of the licenses granted above, and applies together with the rest of these terms. The Required Notice appears in the "Notices" section, and additional definitions appear at the end of the "Definitions" section.
+The binding terms of the Hex Voice Assistant License 2.0.0 are:
+
+1. the PolyForm Shield License 1.0.0, reproduced in Part A below;
+2. the Hex Voice Assistant Additional Terms in Part B below; and
+3. the Hex Voice Assistant Pro / Store Terms in Part C below.
+
+Parts B and C are additional terms and conditions of this License. The PolyForm Shield License 1.0.0 is reproduced unmodified for reference and incorporation. If a provision of Part B or Part C conflicts with the PolyForm Shield License 1.0.0, the conflicting provision of Part B or Part C controls to the extent of the conflict. If any provision is held unenforceable, the remaining provisions remain in effect.
+
+### Part A — PolyForm Shield License 1.0.0
+
+<https://polyformproject.org/licenses/shield/1.0.0>
 
 ## Acceptance
 
-In order to get any license under these terms, you must agree
-to them as both strict obligations and conditions to all
-your licenses.
+In order to get any license under these terms, you must agree to them as both strict obligations and conditions to all your licenses.
 
 ## Copyright License
 
-The licensor grants you a copyright license for the
-software to do everything you might do with the software
-that would otherwise infringe the licensor's copyright
-in it for any permitted purpose.  However, you may
-only distribute the software according to [Distribution
-License](#distribution-license) and make changes or new works
-based on the software according to [Changes and New Works
-License](#changes-and-new-works-license).
+The licensor grants you a copyright license for the software to do everything you might do with the software that would otherwise infringe the licensor's copyright in it for any permitted purpose.  However, you may only distribute the software according to [Distribution License](#distribution-license) and make changes or new works based on the software according to [Changes and New Works License](#changes-and-new-works-license).
 
 ## Distribution License
 
-The licensor grants you an additional copyright license
-to distribute copies of the software.  Your license
-to distribute covers distributing the software with
-changes and new works permitted by [Changes and New Works
-License](#changes-and-new-works-license).
+The licensor grants you an additional copyright license to distribute copies of the software.  Your license to distribute covers distributing the software with changes and new works permitted by [Changes and New Works License](#changes-and-new-works-license).
 
 ## Notices
 
-You must ensure that anyone who gets a copy of any part of
-the software from you also gets a copy of these terms or the
-URL for them above, as well as copies of any plain-text lines
-beginning with `Required Notice:` that the licensor provided
-with the software.  For example:
+You must ensure that anyone who gets a copy of any part of the software from you also gets a copy of these terms or the URL for them above, as well as copies of any plain-text lines beginning with `Required Notice:` that the licensor provided with the software.  For example:
 
 > Required Notice: Copyright Yoyodyne, Inc. (http://example.com)
 
-The licensor provides the following Required Notice with the software:
-
-Required Notice: Copyright (c) 2026 Revolx
-
 ## Changes and New Works License
 
-The licensor grants you an additional copyright license to
-make changes and new works based on the software for any
-permitted purpose.
+The licensor grants you an additional copyright license to make changes and new works based on the software for any permitted purpose.
 
 ## Patent License
 
-The licensor grants you a patent license for the software that
-covers patent claims the licensor can license, or becomes able
-to license, that you would infringe by using the software.
+The licensor grants you a patent license for the software that covers patent claims the licensor can license, or becomes able to license, that you would infringe by using the software.
 
-## Noncommercial Purposes
+## Noncompete
 
-Any noncommercial purpose is a permitted purpose.
+Any purpose is a permitted purpose, except for providing any product that competes with the software or any product the licensor or any of its affiliates provides using the software.
 
-## Personal Uses
+## Competition
 
-Personal use for research, experiment, and testing for
-the benefit of public knowledge, personal study, private
-entertainment, hobby projects, amateur pursuits, or religious
-observance, without any anticipated commercial application,
-is use for a permitted purpose.
+Goods and services compete even when they provide functionality through different kinds of interfaces or for different technical platforms.  Applications can compete with services, libraries with plugins, frameworks with development tools, and so on, even if they're written in different programming languages or for different computer architectures.  Goods and services compete even when provided free of charge.  If you market a product as a practical substitute for the software or another product, it definitely competes.
 
-## Noncommercial Organizations
+## New Products
 
-Use by any charitable organization, educational institution,
-public research organization, public safety or health
-organization, environmental protection organization,
-or government institution is use for a permitted purpose
-regardless of the source of funding or obligations resulting
-from the funding.
+If you are using the software to provide a product that does not compete, but the licensor or any of its affiliates brings your product into competition by providing a new version of the software or another product using the software, you may continue using versions of the software available under these terms beforehand to provide your competing product, but not any later versions.
 
-## No-Company and No-Sale
+## Discontinued Products
 
-This section is an additional term and condition of these terms and of
-every license granted to you under them.  It limits the permitted
-purposes and the scope of the licenses granted above.  Notwithstanding
-anything else in these terms, including the sections titled
-"Noncommercial Purposes", "Personal Uses", and "Noncommercial
-Organizations", none of the following is a permitted purpose, and no
-license under these terms includes the right to do any of the following:
+You may begin using the software to compete with a product or service that the licensor or any of its affiliates has stopped providing, unless the licensor includes a plain-text line beginning with `Licensor Line of Business:` with the software that mentions that line of business.  For example:
 
-1. **No commercial use.** You may not use the software for any
-   Commercial Purpose.
+> Licensor Line of Business: YoyodyneCMS Content Management System (http://example.com/cms)
 
-2. **No company or commercial business use.** You may not use, copy,
-   modify, distribute, or otherwise deal with the software if you are,
-   or if you are acting for or on behalf of, any for-profit company,
-   partnership, limited liability company (LLC), corporation, sole
-   proprietorship operated commercially, or other commercial business
-   or commercial enterprise (each, a "Commercial Business").  This
-   prohibition applies to all use by or on behalf of a Commercial
-   Business, including internal use, evaluation or testing use, and use
-   that does not directly generate revenue or profit.
+## Sales of Business
 
-3. **No sale, resale, sublicense, or paid distribution.** You may not
-   sell, resell, or sublicense the software or any copy, modification,
-   or new work based on the software.  You may not rent, lease, or
-   otherwise distribute the software or any such copy, modification, or
-   new work for any fee, charge, or other commercial consideration, and
-   you may not otherwise monetize the software or any copy, modification,
-   or new work based on it, or use it to make money.
-
-4. **No paid products or services.** You may not integrate the software
-   or any part of it into, or use it in connection with, any paid
-   product or paid service, or any product or service offered for a fee
-   or other commercial consideration, if that integration or use is for
-   a Commercial Purpose.
-
-5. **Written permission required.** Any commercial use, and any use by
-   or on behalf of a for-profit company or other Commercial Business,
-   requires separate written permission from the copyright holder.
-   Contact the copyright holder to request such permission.  No such
-   permission is granted unless the copyright holder gives it in
-   writing.
-
-A breach of this section is a violation of these terms and is subject to
-the Violations section.
-
-An individual's own personal, noncommercial use is permitted even if the
-individual is employed by, or provides services to, a Commercial
-Business, provided the use is not for or on behalf of that Commercial
-Business.
-
-Nothing in this section prohibits a noncommercial organization listed
-in the "Noncommercial Organizations" section from using the software
-for a noncommercial purpose, including where the organization receives
-funding from, or is subject to obligations resulting from funding
-provided by, a Commercial Business.  However, a noncommercial
-organization may not use the software on behalf of a Commercial
-Business, and paragraphs 3 and 5 apply to every user.
+If the licensor or any of its affiliates sells a line of business developing the software or using the software to provide a product, the buyer can also enforce [Noncompete](#noncompete) for that product.
 
 ## Fair Use
 
-You may have "fair use" rights for the software under the
-law. These terms do not limit them.
+You may have "fair use" rights for the software under the law. These terms do not limit them.
 
 ## No Other Rights
 
-These terms do not allow you to sublicense or transfer any of
-your licenses to anyone else, or prevent the licensor from
-granting licenses to anyone else.  These terms do not imply
-any other licenses.
+These terms do not allow you to sublicense or transfer any of your licenses to anyone else, or prevent the licensor from granting licenses to anyone else.  These terms do not imply any other licenses.
 
 ## Patent Defense
 
-If you make any written claim that the software infringes or
-contributes to infringement of any patent, your patent license
-for the software granted under these terms ends immediately. If
-your company makes such a claim, your patent license ends
-immediately for work on behalf of your company.
+If you make any written claim that the software infringes or contributes to infringement of any patent, your patent license for the software granted under these terms ends immediately. If your company makes such a claim, your patent license ends immediately for work on behalf of your company.
 
 ## Violations
 
-The first time you are notified in writing that you have
-violated any of these terms, or done anything with the software
-not covered by your licenses, your licenses can nonetheless
-continue if you come into full compliance with these terms,
-and take practical steps to correct past violations, within
-32 days of receiving notice.  Otherwise, all your licenses
-end immediately.
+The first time you are notified in writing that you have violated any of these terms, or done anything with the software not covered by your licenses, your licenses can nonetheless continue if you come into full compliance with these terms, and take practical steps to correct past violations, within 32 days of receiving notice.  Otherwise, all your licenses end immediately.
 
 ## No Liability
 
-***As far as the law allows, the software comes as is, without
-any warranty or condition, and the licensor will not be liable
-to you for any damages arising out of these terms or the use
-or nature of the software, under any kind of legal claim.***
+***As far as the law allows, the software comes as is, without any warranty or condition, and the licensor will not be liable to you for any damages arising out of these terms or the use or nature of the software, under any kind of legal claim.***
 
 ## Definitions
 
-The **licensor** is the individual or entity offering these
-terms, and the **software** is the software the licensor makes
-available under these terms.
+The **licensor** is the individual or entity offering these terms, and the **software** is the software the licensor makes available under these terms.
 
-**You** refers to the individual or entity agreeing to these
-terms.
+A **product** can be a good or service, or a combination of them.
 
-**Your company** is any legal entity, sole proprietorship,
-or other kind of organization that you work for, plus all
-organizations that have control over, are under the control of,
-or are under common control with that organization.  **Control**
-means ownership of substantially all the assets of an entity,
-or the power to direct its management and policies by vote,
-contract, or otherwise.  Control can be direct or indirect.
+**You** refers to the individual or entity agreeing to these terms.
 
-**Your licenses** are all the licenses granted to you for the
-software under these terms.
+**Your company** is any legal entity, sole proprietorship, or other kind of organization that you work for, plus all its affiliates.
 
-**Use** means anything you do with the software requiring one
-of your licenses.
+**Affiliates** means the other organizations than an organization has control over, is under the control of, or is under common control with.
 
-**A Commercial Business** is any for-profit company, partnership,
-limited liability company (LLC), corporation, sole proprietorship
-operated commercially, or other commercial business or commercial
-enterprise.
+**Control** means ownership of substantially all the assets of an entity, or the power to direct its management and policies by vote, contract, or otherwise.  Control can be direct or indirect.
 
-**A Commercial Purpose** is any purpose directed toward or intended to
-generate revenue, profit, or other commercial advantage, and includes
-any use by or on behalf of a Commercial Business.
+**Your licenses** are all the licenses granted to you for the software under these terms.
+
+**Use** means anything you do with the software requiring one of your licenses.
+
+### Part B — Hex Voice Assistant Additional Terms
+
+These terms are additional terms and conditions of this License and of every license granted to you under it.
+
+1. **Licensor; other licenses.** The licensor is Revolx, the copyright holder of Hex Voice Assistant. The licensor may grant licenses on other terms, including commercial terms, to anyone else.
+
+2. **Commercial use is permitted.** You may use, copy, modify and distribute the software for any permitted purpose, including commercial purposes and use by or on behalf of a company or other organization. Separate written permission from the copyright holder is not required for commercial use that complies with this License, including the Noncompete section of Part A.
+
+3. **Competing use is prohibited.** The Noncompete, Competition, New Products, Discontinued Products and Sales of Business sections of the PolyForm Shield License 1.0.0 apply to the software. In particular, you may not use the software to provide a product that competes with the software or with a product the licensor or its affiliates provides using the software. This includes a paid or free voice-command or voice-dictation app or service, or another substantially similar substitute, built on or copied from the software.
+
+4. **Forks and new works.** Subject to the Noncompete section, you may make changes and new works based on the software, and distribute them, for any permitted purpose, provided you comply with this License. This includes the Notices section and the Required Notice. Forks and modified versions must not be presented as the official Hex Voice Assistant app or an official release, and must not use the licensor's names or logos in a way that suggests endorsement or origin.
+
+5. **Copyright holder's own products.** The copyright holder may offer and sell Hex Voice Assistant Pro, Microsoft Store packages, and other products and services based on the software, and may distribute the software under other terms. The Noncompete section limits users of the software; it does not limit the copyright holder or its affiliates. You are not entitled to any revenue or share of revenue from such sales.
+
+6. **Source-available, not open source.** Hex Voice Assistant is source-available. This License is based on the PolyForm Shield License 1.0.0 but is not the standard PolyForm Shield license, and it is not an OSI-approved open-source license. It does not grant open-source rights except as expressly stated in its terms.
+
+7. **Hex is a separate third-party app.** Hex is an independent application provided by its own owner under its own license (MIT). It is not part of the Hex Voice Assistant project, is not bundled with it, and is not licensed under this License. Hex Voice Assistant is not affiliated with, endorsed by, or sponsored by Hex or its owner. The names, logos and trademarks of Hex and its owner remain their property and are not licensed by Hex's MIT license or by this License.
+
+8. **No trademark license for this project.** This License does not grant any right to use the "Hex Voice Assistant" name, logos or other marks of the licensor except for nominative reference to this project or as required to comply with the Notices section.
+
+### Part C — Hex Voice Assistant Pro / Store Terms
+
+These terms apply to the optional Hex Voice Assistant Pro add-on ("Pro"), to Pro features, and to purchases made through the Microsoft Store. They are additional terms and conditions of this License. They do not limit the rights granted under the PolyForm Shield License to use, copy, modify and distribute the software's source code for permitted (non-competing) purposes; they govern the Pro add-on, Pro features, entitlement and Store purchases.
+
+1. **Optional one-time add-on.** Pro is an optional add-on bought once through the Microsoft Store at the price the Store shows in your market (currently US$9.99 in the United States). The core app remains free. Pro unlocks the additional features identified in the app and in the Store listing. Buying Pro is not required to use the free edition.
+
+2. **Entitlement follows your Microsoft Store / Microsoft account.** A Pro purchase is tied to the Microsoft Store and the Microsoft account that bought it, and is available on devices where that account's Store entitlement is recognised. Entitlement is managed by the Microsoft Store, not by a Hex Voice Assistant account or developer server. No separate Hex account is created. If you do not have a valid entitlement, Pro features are not licensed to you.
+
+3. **Payment, tax and refunds.** Microsoft handles payment, billing, taxes and refunds for Microsoft Store purchases. Hex Voice Assistant never sees or processes card details or Microsoft account credentials, and the developer cannot issue Store refunds. Microsoft's own terms and policies apply to the purchase transaction.
+
+4. **Do not circumvent entitlement.** You may not circumvent, disable, spoof or bypass the Store entitlement checks or other technical measures used for Pro, or obtain, unlock or use Pro features without a valid entitlement, except with the copyright holder's prior written permission.
+
+5. **Pro features are for the buyer's permitted use.** Pro features are licensed, not sold, for the buyer's own permitted use under this License. Your Pro entitlement is personal to the Microsoft account that owns it: you may not sell, share, transfer, sublicense or resell the add-on or the entitlement. You may not resell, sublicense or redistribute a modified version of the software made to circumvent entitlement or to offer Pro access without a valid entitlement. Non-competing forks and modifications of the source code remain permitted under the Shield License; they must not misrepresent themselves as the official app or an official Pro add-on.
+
+6. **No guarantee of future features.** Pro is provided as it exists at the time of purchase. The copyright holder does not promise or guarantee that any future feature, update, version or platform will be included in Pro or will remain available. Nothing in this paragraph limits any rights you have under the law that cannot be excluded.
+
+7. **Microsoft Store terms may also apply.** Acquisitions through the Microsoft Store are also subject to Microsoft's Standard Application License Terms (<https://www.microsoft.com/en-us/servicesagreement#STANDARDAPPLICATIONLICENSETERMS>) and other terms that Microsoft applies to the Store. If Microsoft's terms conflict with these Pro terms, Microsoft's terms govern the Store's services and the acquisition itself; these Pro terms govern the license the copyright holder grants for Pro features.
+
+8. **Statutory rights.** Nothing in these Pro terms limits any right you have under applicable consumer law that cannot be waived or excluded.
+
+## Required Notice
+
+Required Notice: Copyright (c) 2026 Revolx
+
+## Third-Party Components
+
+Hex Voice Assistant is not affiliated with Hex. Hex is an independent third-party application, is not bundled with Hex Voice Assistant, and is licensed separately by its owner. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for Hex's MIT license, the .NET runtime and Windows SDK projection notices, and other third-party information.
+
+## Review Note
+
+This License is not legal advice. The copyright holder should have a qualified lawyer review this License, the Pro / Store Terms, and the associated compliance notes before relying on them or publishing the Store listing.

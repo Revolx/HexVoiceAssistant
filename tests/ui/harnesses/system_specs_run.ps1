@@ -48,11 +48,11 @@ $data = Join-Path $root "data"
 foreach ($dir in @($root, $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $OutDir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $settingsPath = Join-Path $data "app-settings.json"
-$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening" }
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="2.0.0"; AcceptedLicenseFingerprint="901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening" }
 [System.IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json), $utf8)
 $env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu"); $env:HEXVOICE_HEX_PATH=$UiFakeHex; $env:HEX_E2E_CLI_LOG=(Join-Path $root "cli.jsonl"); $env:HEX_E2E_MARKER=(Join-Path $root "marker.jsonl")
 foreach ($k in @("HEXVOICE_UPDATE_FEED_URL", "HEXVOICE_HEX_API_CONFIG", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SYSTEM_TICKS", "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN", "HEXVOICE_E2E_OPEN_DRIVE_DRY_RUN", "HEXVOICE_E2E_SYSTEM_PROCESS_DRY_RUN", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
-$env:HEXVOICE_E2E_QUIET="1"; $env:HEXVOICE_E2E_SKIP_LOADING="1"
+$env:HEXVOICE_E2E_QUIET="1"; $env:HEXVOICE_E2E_SKIP_LOADING="1"; $env:HEXVOICE_E2E_PRO="1"  # System specs coverage is not a free-preview test
 # 0.35 seams: fake Windows Update outcomes (one token per dialog open), allowlisted URL opens only log OPEN_URL_DRY_RUN.
 $env:HEXVOICE_E2E_DRIVER_CHECK_FAKE="slow,error,empty,sample"
 $env:HEXVOICE_E2E_OPEN_URL_DRY_RUN="1"

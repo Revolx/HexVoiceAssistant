@@ -65,7 +65,7 @@ internal sealed class LicenseDialog : Form
         };
         var subtitle = new Label
         {
-            Text = $"Hex Voice Assistant Noncommercial License {LicenseText.Version} · source-available, not open source",
+            Text = $"Hex Voice Assistant License {LicenseText.Version} · source-available, not open source · not affiliated with Hex",
             AutoSize = true,
             Font = new Font("Segoe UI", 9F),
             ForeColor = palette.TextSecondary,

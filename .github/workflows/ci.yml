@@ -132,18 +132,19 @@ jobs:
             Write-Host '::notice::EXE is unsigned (no code-signing secrets configured); SmartScreen may show Unknown publisher. See docs/CODE_SIGNING.md.'
           }
 
-      - name: Stage license and versioned download copy for release
+      - name: Stage license, third-party notices and versioned download copy for release
         shell: bash
         run: |
           set -euo pipefail
           cp LICENSE dist/LICENSE
+          cp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
           version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' src/HexVoiceAssistant/HexVoiceAssistant.csproj | head -n 1 | tr -d '[:space:]')
           if [ -z "$version" ]; then
             echo "::error::Could not read <Version> from src/HexVoiceAssistant/HexVoiceAssistant.csproj."
             exit 1
           fi
           cp dist/HexVoiceAssistant.exe "dist/HexVoiceAssistant-${version}.exe"
-          echo "Staged LICENSE and versioned download copy HexVoiceAssistant-${version}.exe for release assets."
+          echo "Staged LICENSE, THIRD_PARTY_NOTICES.md and versioned download copy HexVoiceAssistant-${version}.exe for release assets."
 
       - name: Generate SHA256SUMS.txt
         shell: bash
@@ -154,6 +155,8 @@ jobs:
           hash=$(sha256sum HexVoiceAssistant.exe | awk '{print $1}')
           printf '%s  %s\n' "$hash" "HexVoiceAssistant.exe" > SHA256SUMS.txt
           printf '%s  %s\n' "$hash" "HexVoiceAssistant-${version}.exe" >> SHA256SUMS.txt
+          notices_hash=$(sha256sum THIRD_PARTY_NOTICES.md | awk '{print $1}')
+          printf '%s  %s\n' "$notices_hash" "THIRD_PARTY_NOTICES.md" >> SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           echo "SHA256SUMS.txt:"
           cat SHA256SUMS.txt
@@ -167,6 +170,7 @@ jobs:
             dist/HexVoiceAssistant-*.exe
             dist/SHA256SUMS.txt
             dist/LICENSE
+            dist/THIRD_PARTY_NOTICES.md
           if-no-files-found: error
           retention-days: 7
 
@@ -219,12 +223,20 @@ jobs:
             exit 1
           fi
           echo "Release LICENSE matches the tracked LICENSE."
+          notices_hash=$(sha256sum THIRD_PARTY_NOTICES.md | awk '{print $1}')
+          asset_notices_hash=$(sha256sum release-assets/THIRD_PARTY_NOTICES.md | awk '{print $1}')
+          if [ "$notices_hash" != "$asset_notices_hash" ]; then
+            echo "::error::The release THIRD_PARTY_NOTICES.md asset does not match the tracked THIRD_PARTY_NOTICES.md."
+            exit 1
+          fi
+          echo "Release THIRD_PARTY_NOTICES.md matches the tracked THIRD_PARTY_NOTICES.md."
           version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' src/HexVoiceAssistant/HexVoiceAssistant.csproj | head -n 1 | tr -d '[:space:]')
           cd release-assets
           test -f HexVoiceAssistant.exe
           test -f "HexVoiceAssistant-${version}.exe"
           test -f SHA256SUMS.txt
           test -f LICENSE
+          test -f THIRD_PARTY_NOTICES.md
           sha256sum --check SHA256SUMS.txt
 
       - name: Verify code signature state
@@ -250,7 +262,7 @@ jobs:
         run: |
           set -euo pipefail
           version=$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' src/HexVoiceAssistant/HexVoiceAssistant.csproj | head -n 1 | tr -d '[:space:]')
-          assets=(release-assets/HexVoiceAssistant.exe "release-assets/HexVoiceAssistant-${version}.exe" release-assets/SHA256SUMS.txt release-assets/LICENSE)
+          assets=(release-assets/HexVoiceAssistant.exe "release-assets/HexVoiceAssistant-${version}.exe" release-assets/SHA256SUMS.txt release-assets/LICENSE release-assets/THIRD_PARTY_NOTICES.md)
           if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG_NAME already exists; replacing assets."
             gh release upload "$TAG_NAME" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
@@ -263,4 +275,4 @@ jobs:
               --latest \
               --verify-tag
           fi
-          echo "Release $TAG_NAME is ready with HexVoiceAssistant.exe, HexVoiceAssistant-${version}.exe (versioned download copy), SHA256SUMS.txt, and LICENSE."
+          echo "Release $TAG_NAME is ready with HexVoiceAssistant.exe, HexVoiceAssistant-${version}.exe (versioned download copy), SHA256SUMS.txt, LICENSE, and THIRD_PARTY_NOTICES.md."

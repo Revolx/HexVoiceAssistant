@@ -232,6 +232,7 @@ internal sealed partial class MainForm : Form
     private bool _suppressSettingEvents;
     private bool _trayHintShown;
     private LoadingView? _loadingView;
+    private LoadingSplash? _loadingSplash;
     private readonly Stopwatch _loadingClock = new();
     private bool _interfaceReady;
     // Startup only: the window and all children are composed off-screen while the loading view is showing and
@@ -305,21 +306,32 @@ internal sealed partial class MainForm : Form
     /// <summary>Builds the real workspace once the loading view has painted (or synchronously in tests/tray autostart).</summary>
     private void InitializeInterfaceCore()
     {
+        var initTiming = UiTiming.Enabled ? Stopwatch.StartNew() : null;
+        var stageTiming = UiTiming.Enabled ? Stopwatch.StartNew() : null;
         InstallInputActivityFilter();
+        LogLoadingStage("init-input-filter", stageTiming);
         BuildLayout();
+        LogLoadingStage("init-build-layout", stageTiming);
         _commandsSourceStamp = ReadCommandsSourceStamp();
         BuildTray();
+        LogLoadingStage("init-tray", stageTiming);
         WireEngineEvents();
+        LogLoadingStage("init-wire", stageTiming);
         ApplyTheme();
+        LogLoadingStage("init-theme", stageTiming);
 
         _currentState = _service.State;
         _statusLabel.Text = TitleForState(_currentState);
         UpdateControlStates(_currentState);
         ShowPage("Home");
+        LogLoadingStage("init-show-home", stageTiming);
         if (!StoreMode.IsPackaged && InstallationService.IsRunningInstalled())
             InstallationService.SyncStartWithWindows(_settings.StartWithWindows);
         _interfaceReady = true;
         InitializeProIntegration();
+        LogLoadingStage("init-pro", stageTiming);
+        if (initTiming is not null)
+            UiTiming.Log("loading-stage name=init-total ms=" + initTiming.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
 
         // Startup warm-up is deliberately delayed and idle-aware (see DeferPrelayoutAfterResize): the first Commands
         // warm is ~1.2 s, so it must not start while the freshly revealed window is still being used.
@@ -433,26 +445,74 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    /// <summary>
+    /// Starts the independent loading animation overlay (its own UI thread) over the main window's client area while the
+    /// main UI thread builds the workspace and prewarms the hidden pages. Those synchronous stages can block for many
+    /// seconds, which freezes the in-window loading timer; the overlay keeps the dots and indeterminate bar moving at
+    /// the 33 ms cadence until RevealBuiltInterface has painted the real workspace beneath it. The in-window
+    /// LoadingView stays in place as the accessible loading element and as a fallback if the overlay cannot start.
+    /// </summary>
+    private void StartLoadingSplash()
+    {
+        if (_loadingSplash is not null || _loadingView is null || IsDisposed || !IsHandleCreated || !Visible) return;
+        try
+        {
+            var origin = PointToScreen(Point.Empty);
+            var bounds = new Rectangle(origin.X, origin.Y, ClientSize.Width, ClientSize.Height);
+            _loadingSplash = LoadingSplash.TryStart(bounds, _palette, Handle);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("LOADING_SPLASH_FAILED: " + ex.Message);
+            _loadingSplash = null;
+        }
+        UiTiming.Log("loading-splash-start elapsed=" + _loadingClock.ElapsedMilliseconds + (_loadingSplash is null ? " available=0" : " available=1"));
+    }
+
+    private void StopLoadingSplash()
+    {
+        var splash = _loadingSplash;
+        if (splash is null) return;
+        _loadingSplash = null;
+        try { splash.Stop(); } catch { }
+        UiTiming.Log("loading-splash-closed elapsed=" + _loadingClock.ElapsedMilliseconds);
+    }
+
     private async Task BuildInterfaceWithLoadingAsync()
     {
         try
         {
+            // The main thread is about to block for the workspace build + page prewarm; let the independent overlay
+            // take over the animation first (a no-op fallback when it cannot start).
+            StartLoadingSplash();
             var hold = UiTestMode.LoadingHoldMs;
             var elapsed = _loadingClock.ElapsedMilliseconds;
             if (elapsed < hold) await Task.Delay((int)(hold - elapsed));
             if (IsDisposed) return;
+            UiTiming.Log("loading-hold-done elapsed=" + _loadingClock.ElapsedMilliseconds);
             MaybeCaptureUiForTest("loading");
+            UiTiming.Log("loading-init-start elapsed=" + _loadingClock.ElapsedMilliseconds);
             InitializeInterfaceCore();
+            UiTiming.Log("loading-init-done elapsed=" + _loadingClock.ElapsedMilliseconds);
             // Build/measure every hidden page once behind the loading view while it still covers the window: this fills
             // the per-width layout snapshot cache and the System snapshot before the reveal. Page switches then reuse the
             // built pages and cached layout, and no delayed prelayout sweep is left to block the freshly revealed UI.
+            UiTiming.Log("loading-prewarm-start elapsed=" + _loadingClock.ElapsedMilliseconds);
             PrewarmAllPagesForStartup();
+            UiTiming.Log("loading-prewarm-end elapsed=" + _loadingClock.ElapsedMilliseconds);
+            UiTiming.Log("loading-reveal-start elapsed=" + _loadingClock.ElapsedMilliseconds);
             RevealBuiltInterface();
+            UiTiming.Log("loading-reveal-done elapsed=" + _loadingClock.ElapsedMilliseconds);
+            // The workspace is already painted under the overlay (RedrawWindow UPDATENOW ran with the loading view
+            // removed), so closing the overlay now exposes the complete themed workspace in one step.
+            StopLoadingSplash();
             RunPostShowStartup();
+            UiTiming.Log("loading-postshow-done elapsed=" + _loadingClock.ElapsedMilliseconds);
         }
         catch (Exception ex)
         {
             AppLog.Error("STARTUP_UI_FAILED: " + ex);
+            StopLoadingSplash();
             RemoveLoadingView();
             if (!IsDisposed)
             {
@@ -501,6 +561,7 @@ internal sealed partial class MainForm : Form
 
     private void BuildLayout()
     {
+        var stageTiming = UiTiming.Enabled ? Stopwatch.StartNew() : null;
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -516,6 +577,7 @@ internal sealed partial class MainForm : Form
         Controls.Add(root);
 
         BuildSidebar();
+        LogLoadingStage("layout-sidebar", stageTiming);
         root.Controls.Add(_sidebar, 0, 0);
 
         var content = new TableLayoutPanel
@@ -547,6 +609,7 @@ internal sealed partial class MainForm : Form
         root.Controls.Add(content, 1, 0);
 
         BuildPages();
+        LogLoadingStage("layout-pages", stageTiming);
 
         // Custom themed page scrollbar; pages keep AutoScroll for wheel/keyboard scrolling while the native
         // non-client scrollbar is hidden.
@@ -620,14 +683,30 @@ internal sealed partial class MainForm : Form
 
     private void BuildPages()
     {
+        var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
         BuildHomePage();
+        LogLoadingStage("page-Home", timing);
         BuildSystemPage();
+        LogLoadingStage("page-System", timing);
         BuildHandsFreePage();
+        LogLoadingStage("page-Hands-free", timing);
         BuildAppearancePage();
+        LogLoadingStage("page-Appearance", timing);
         BuildCommandsPage();
+        LogLoadingStage("page-Commands", timing);
         BuildProPage();
+        LogLoadingStage("page-Pro", timing);
         BuildUpdatesPage();
+        LogLoadingStage("page-Updates", timing);
         BuildSettingsPage();
+        LogLoadingStage("page-Settings", timing);
+    }
+
+    private static void LogLoadingStage(string name, Stopwatch? stage)
+    {
+        if (stage is null || !UiTiming.Enabled) return;
+        UiTiming.Log("loading-stage name=" + name + " ms=" + stage.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+        stage.Restart();
     }
 
     private ModernScrollPage CreatePage(string name)
@@ -2557,7 +2636,7 @@ internal sealed partial class MainForm : Form
                         break;
                     case "Pro":
                         _pageTitle.Text = "Pro";
-                        _pageSubtitle.Text = "Unlock Voice Routines, System alerts and command profiles.";
+                        _pageSubtitle.Text = "Remove the free limits and unlock Routines, alerts and backups.";
                         RefreshProUi();
                         break;
 case "Updates":

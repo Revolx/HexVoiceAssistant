@@ -27,7 +27,7 @@ $shotDir = Join-Path $UiShots "pro"
 if (Test-Path $shotDir) { Remove-Item $shotDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $shotDir | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; SilenceGraceMilliseconds=750; LastRunVersion="0.39.0" }
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="2.0.0"; AcceptedLicenseFingerprint="901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; SilenceGraceMilliseconds=750; LastRunVersion="0.39.0" }
 [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
 [System.IO.File]::WriteAllText((Join-Path $root "hex-state.json"), '{"microphone":"Fake USB Microphone"}', $utf8)
 # Seed all three Pro feature stores. The low alert thresholds make the Pro monitor fire on its first tick.
@@ -83,6 +83,9 @@ try {
     $rbtn = Find-Button $win "Manage routines..."; $abtn = Find-Button $win "Configure alerts..."; $pbtn = Find-Button $win "Manage profiles & backups..."
     Check "free Pro feature buttons are present and disabled (Routines, alerts, profiles)" (($null -ne $rbtn) -and (-not $rbtn.Current.IsEnabled) -and ($null -ne $abtn) -and (-not $abtn.Current.IsEnabled) -and ($null -ne $pbtn) -and (-not $pbtn.Current.IsEnabled)) "buttons missing or enabled"
     Check "free Pro page lists all three locked summaries" (($null -ne (Find-TextContaining $win "Pro feature - unlock to create and run multi-step voice routines.")) -and ($null -ne (Find-TextContaining $win "Pro feature - unlock to configure CPU, memory and low-disk alerts.")) -and ($null -ne (Find-TextContaining $win "Pro feature - unlock to save command profiles and export or import backups."))) "locked copy missing"
+    Check "free Pro page shows the 0.40 More with Pro limits summary" (($null -ne (Find-TextContaining $win "Applications: up to 50 on Free")) -and ($null -ne (Find-TextContaining $win "Activity history: the 2 most recent commands on Free")) -and ($null -ne (Find-TextContaining $win "System Detailed view: 2 free previews")) -and ($null -ne (Find-TextContaining $win "Also included with Pro: Voice Routines, System alerts"))) "limits summary missing"
+    Check "Pro page edition copy no longer says three power features" (($null -eq (Find-TextContaining $win "three power features")) -and ($null -eq (Find-TextContaining $win "three Pro feature groups")) -and ($null -ne (Find-TextContaining $win "The core app stays free. Pro removes the free limits"))) "old or missing edition copy"
+    Check "Pro page explains there is no separate Hex account and data stays on this PC" (($null -ne (Find-TextContaining $win "No separate Hex account: Pro follows your Microsoft Store account.")) -and ($null -ne (Find-TextContaining $win "routines, alerts, profiles, history and settings stay on this PC."))) "account copy missing"
     Check "free Pro page is not unlocked" ($null -eq (Find-Text $win "Pro is unlocked")) "shows unlocked in free mode"
     Start-Sleep -Milliseconds 6800
     $freeLog = Read-Log
@@ -107,6 +110,8 @@ try {
     Check "Pro Routines summary reports the seeded routine" ($null -ne (Find-TextContaining $win "1 routine saved and ready to run by voice.")) "summary missing"
     Check "Pro Alerts summary reports the saved thresholds" ($null -ne (Find-TextContaining $win "Alerts are on - CPU 1%, memory 1%, disk free 99%, cooldown 1 min.")) "summary missing"
     Check "Pro profiles summary is active" ($null -ne (Find-TextContaining $win "Save, load and delete command profiles")) "summary missing"
+    Check "Pro page keeps the More with Pro limits summary and account copy when unlocked" (($null -ne (Find-TextContaining $win "Applications: up to 50 on Free")) -and ($null -ne (Find-TextContaining $win "System Detailed view: 2 free previews")) -and ($null -ne (Find-TextContaining $win "No separate Hex account: Pro follows your Microsoft Store account."))) "limits/account copy missing in Pro"
+    Check "Pro page still says Pro is unlocked and does not show the old three-features wording" (($null -ne (Find-Text $win "Pro is unlocked")) -and ($null -eq (Find-TextContaining $win "three power features"))) "status/copy mismatch"
 
     # Routines dialog.
     Click-Button $win "Manage routines..."

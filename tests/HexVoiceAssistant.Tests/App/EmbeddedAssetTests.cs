@@ -7,23 +7,30 @@ namespace HexVoiceAssistant.Tests;
 public class EmbeddedAssetTests
 {
     [Fact]
-    public void EmbeddedLicense_IsTheNoncommercialNoCompanyLicense()
+    public void EmbeddedLicense_IsThePolyFormShieldBasedCommercialLicense2()
     {
         var text = ReadResource("HexVoiceAssistant.LICENSE");
 
-        Assert.Contains("Hex Voice Assistant Noncommercial License 1.0.0", text);
+        Assert.StartsWith("# Hex Voice Assistant License 2.0.0", text);
         Assert.Contains("Required Notice: Copyright (c) 2026 Revolx", text);
-        Assert.Contains("No-Company and No-Sale", text);
-        Assert.Contains("No commercial use.", text);
-        Assert.Contains("No company or commercial business use.", text);
-        Assert.Contains("No sale, resale, sublicense, or paid distribution.", text);
+        Assert.Contains("PolyForm Shield License 1.0.0", text);
+        Assert.Contains("https://polyformproject.org/licenses/shield/1.0.0", text);
+        Assert.Contains("Noncompete", text);
+        Assert.Contains("Commercial use is permitted.", text);
+        Assert.Contains("Competing use is prohibited.", text);
+        Assert.Contains("Hex Voice Assistant Pro / Store Terms", text);
+        Assert.Contains("Do not circumvent entitlement.", text);
+        Assert.Contains("Microsoft handles payment, billing, taxes and refunds", text);
+        Assert.Contains("No separate Hex account is created.", text);
+        Assert.Contains("not affiliated with, endorsed by, or sponsored by Hex", text);
         Assert.Contains("No Liability", text);
-        Assert.Contains("source-available license, not an OSI-approved open-source license", text);
+        Assert.Contains("source-available", text);
+        Assert.Contains("not an OSI-approved open-source license", text);
         Assert.Contains("entire Hex Voice Assistant project, including its source code, tests, documentation, release assets", text);
-        Assert.DoesNotContain("MIT License", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Noncommercial License 1.0.0", text);
+        Assert.DoesNotContain("No-Company and No-Sale", text);
+        Assert.DoesNotContain("No commercial use.", text);
         Assert.DoesNotContain("Permission is hereby granted, free of charge", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("PolyForm", text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("polyformproject.org", text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

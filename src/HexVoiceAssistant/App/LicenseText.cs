@@ -44,10 +44,10 @@ internal static class LicenseText
             .Split('\n')
             .Select(line => line.Trim())
             .FirstOrDefault(line => line.StartsWith("# ", StringComparison.Ordinal));
-        if (heading is null) return "1.0.0";
+        if (heading is null) return "2.0.0";
 
         var match = Regex.Match(heading, @"License\s+([0-9]+(?:\.[0-9]+)*)");
-        return match.Success ? match.Groups[1].Value : "1.0.0";
+        return match.Success ? match.Groups[1].Value : "2.0.0";
     }
 
     private static string ComputeFingerprint(string raw)

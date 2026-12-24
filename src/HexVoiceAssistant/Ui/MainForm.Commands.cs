@@ -12,6 +12,9 @@ internal sealed partial class MainForm
     private readonly List<CommandRowPanel> _commandRowPanels = new();
     private Label _commandEmpty = null!;
     private Label _commandsStatus = null!;
+    // 0.40 free-tier cap note: "N of 50 applications used..." plus a See Pro link, shown only on the free tier.
+    private TableLayoutPanel _commandsLimitRow = null!;
+    private Label _commandsLimitNote = null!;
     private ModernSearchBox _commandFilterBox = null!;
     private ToolTip? _commandToolTip;
     private bool _commandsLoadFailed;
@@ -70,6 +73,22 @@ internal sealed partial class MainForm
         _commandsStatus.Height = 42;
         _commandsStatus.Margin = new Padding(0, 0, 0, 4);
         AddAutoRow(mappingsLayout, _commandsStatus);
+
+        _commandsLimitRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 6), Padding = new Padding(0), Visible = false };
+        _commandsLimitRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _commandsLimitRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _commandsLimitRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _commandsLimitNote = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+        _commandsLimitNote.AutoSize = true;
+        _commandsLimitNote.MaximumSize = new Size(560, 0);
+        _commandsLimitNote.Margin = new Padding(0, 4, 12, 0);
+        _commandsLimitRow.Controls.Add(_commandsLimitNote, 0, 0);
+        var commandsSeePro = new ModernButton { Text = "See Pro", Kind = ButtonKind.Link, Size = new Size(90, 28), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0) };
+        commandsSeePro.AccessibleName = "See Pro";
+        commandsSeePro.AccessibleDescription = "Open the Pro page to unlock unlimited applications.";
+        commandsSeePro.Click += (_, _) => ShowPage("Pro");
+        _commandsLimitRow.Controls.Add(commandsSeePro, 1, 0);
+        AddAutoRow(mappingsLayout, _commandsLimitRow);
 
         // Every (filtered) command lives directly in the card: no fixed-height viewport and no nested scrollbar.
         // AutoSize rows make the card grow with the command set; the page scrollbar handles the overflow.
@@ -168,6 +187,7 @@ internal sealed partial class MainForm
             _addCommandButton.Enabled = false;
             _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
             _commandMappings = Array.Empty<CommandMapping>();
+            RefreshCommandsLimitUi();
             RebuildCommandRows();
             _commandEmpty.Visible = false;
             SetCommandsStatus("Could not read your commands: " + ex.Message + " Use Restore defaults to recover the file.", "danger");
@@ -180,6 +200,7 @@ internal sealed partial class MainForm
         _addCommandButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _commandMappings = allMappings;
+        RefreshCommandsLimitUi();
         RebuildCommandRows();
         ApplyCommandFilter(status, tag ?? "muted");
         // Keep the external-change stamp in step with what is on screen so returning to the page does not
@@ -303,6 +324,22 @@ internal sealed partial class MainForm
         };
     }
 
+    /// <summary>Refreshes the free-tier application-limit note under the Commands status line (hidden for Pro, or
+    /// when the commands file could not be read). Called from RefreshCommandsList and on entitlement changes.</summary>
+    private void RefreshCommandsLimitUi()
+    {
+        if (IsDisposed || _commandsLimitNote is null || _commandsLimitRow is null) return;
+        if (ProEntitlement.IsPro || _commandsLoadFailed)
+        {
+            _commandsLimitRow.Visible = false;
+            return;
+        }
+        var count = _commandMappings.Count;
+        _commandsLimitNote.Text = FreeTierPolicy.ApplicationLimitSummary(count, false);
+        _commandsLimitNote.ForeColor = FreeTierPolicy.IsApplicationLimitReached(count, false) ? _palette.Warning : _palette.TextSecondary;
+        _commandsLimitRow.Visible = true;
+    }
+
     private IReadOnlyList<InstalledAppChoice> DiscoverInstalledAppsForEditor()
     {
         try { return InstalledAppSearch.Discover(); }
@@ -316,6 +353,39 @@ internal sealed partial class MainForm
     private void OpenCommandEditor(CommandMapping? existing)
     {
         if (IsDisposed || _maintenanceBusy || _shutdownStarted) return;
+        if (existing is null)
+        {
+            // 0.40 free cap: adding a new application/command beyond 50 needs Pro. Editing, removing and restoring
+            // defaults stay available, and an existing profile above 50 is grandfathered (kept as-is, no additions).
+            int count;
+            try
+            {
+                count = CommandMappings.List().Count;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                // Let the normal list refresh surface the unreadable-file error; never open the editor on bad data.
+                RefreshCommandsList();
+                return;
+            }
+            if (!FreeTierPolicy.CanAddApplication(count, ProEntitlement.IsPro))
+            {
+                AppLog.Info("FREE_APP_LIMIT_REACHED count=" + count + " limit=" + FreeTierPolicy.FreeApplicationLimit);
+                using var limitDialog = new ConfirmActionDialog(
+                    _palette,
+                    FreeTierPolicy.ApplicationLimitTitle,
+                    FreeTierPolicy.ApplicationLimitDialogMessage(count),
+                    FreeTierPolicy.SeeProText,
+                    danger: false,
+                    cancelText: FreeTierPolicy.NotNowText);
+                if (limitDialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    AppLog.Info("FREE_APP_LIMIT_SEE_PRO");
+                    ShowPage("Pro");
+                }
+                return;
+            }
+        }
         using var dialog = new CommandEditorDialog(_palette, existing, draft =>
         {
             try

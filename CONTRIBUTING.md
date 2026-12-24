@@ -40,7 +40,7 @@ On a first run with no saved acceptance, the app asks you to agree to the licens
 - UI changes should use the shared theme palettes and custom controls so all seven themes keep working. Add or update tests when you change theme resolution or settings behavior.
 - Keep controls keyboard-accessible and preserve the sidebar navigation, the Settings → Advanced location of Uninstall, and the first-run license agreement.
 - Add or update unit tests for behavior changes. For UI changes, include a short manual test description in the pull request.
-- Do not weaken the noncommercial license, the CLA, or the DCO requirement in the same pull request.
+- Do not weaken the source-available Hex Voice Assistant License 2.0.0, the CLA, or the DCO requirement in the same pull request.
 - Keep pull requests focused. Separate unrelated refactors from behavior changes where practical.
 
 ## Sign off your commits under the DCO
@@ -86,7 +86,7 @@ Merge commits are ignored by the DCO check; sign off the commits you author. Bot
 
 ## Accept the CLA
 
-Read the [Contributor License Agreement](CLA.md) before opening your pull request. It is a license that lets the maintainer use, distribute, and relicense your contributions; it is not a copyright assignment, and you keep copyright in your work. The project itself remains available to users under the [Hex Voice Assistant Noncommercial License 1.0.0](LICENSE), and the CLA allows the maintainer to use contributions under that license and other terms.
+Read the [Contributor License Agreement](CLA.md) before opening your pull request. It is a license that lets the maintainer use, distribute, and relicense your contributions; it is not a copyright assignment, and you keep copyright in your work. The project itself remains available to users under the [Hex Voice Assistant License 2.0.0](LICENSE) (source-available; commercial use allowed, competing use prohibited; see [Licensing & compliance](docs/LICENSING.md)), and the CLA allows the maintainer to use contributions under that license and other terms.
 
 Acceptance happens in the pull request description. The pull request template includes this line:
 

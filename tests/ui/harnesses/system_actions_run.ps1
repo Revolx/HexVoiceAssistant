@@ -150,8 +150,8 @@ try {
 
     $settings = @{
         Theme = "Dark"; MinimizeToTray = $false; StartAssistantOnLaunch = $true; CheckForUpdatesOnLaunch = $false; StartWithWindows = $false;
-        AcceptedLicenseVersion = "1.0.0";
-        AcceptedLicenseFingerprint = "4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1";
+        AcceptedLicenseVersion = "2.0.0";
+        AcceptedLicenseFingerprint = "901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc";
         LicenseAcceptedAtUtc = "2026-12-18T00:00:00+00:00";
         ActivationMode = "OpenMic"; WakePhrase = "hey pc"; StopPhrase = "stop listening"; SilenceGraceMilliseconds = 2000;
         HandsFreeConsentVersion = "1"; HandsFreeConsentAcceptedAtUtc = "2026-12-18T00:00:00+00:00"
@@ -171,6 +171,7 @@ try {
     $env:HEX_E2E_CLI_LOG = (Join-Path $root "cli.jsonl")
     $env:HEXVOICE_E2E_QUIET = "1"
     $env:HEXVOICE_E2E_SKIP_LOADING = "1"
+    $env:HEXVOICE_E2E_PRO = "1"  # history assertions cover many entries beyond the free 2-entry preview
     $env:HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN = "1"
     $env:HEXVOICE_E2E_RUNNING_APPS = $runningAppsJson
     $env:HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN = "1"
