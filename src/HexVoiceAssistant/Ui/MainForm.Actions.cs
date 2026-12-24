@@ -262,6 +262,7 @@ internal sealed partial class MainForm
 
     private async Task ChangeHexDictationShortcutAsync()
     {
+        if (!LegacyHexEngineMode) return;
         if (_pttShortcutBusy || _service.IsActive || _maintenanceBusy || _shutdownStarted) return;
         await RefreshHexDictationAsync();
         var currentText = _hexDictationKnown
@@ -282,6 +283,7 @@ internal sealed partial class MainForm
 
     private async Task SetHexDictationDefaultAsync()
     {
+        if (!LegacyHexEngineMode) return;
         if (_pttShortcutBusy || _service.IsActive || _maintenanceBusy || _shutdownStarted) return;
         var binding = HexShortcuts.DefaultDictationBinding;
         if (_pttChord.ConflictsWithHexBinding(binding))
@@ -298,6 +300,7 @@ internal sealed partial class MainForm
     /// </summary>
     private async Task WriteHexDictationAsync(string hexBinding)
     {
+        if (!LegacyHexEngineMode) return;
         _pttShortcutBusy = true;
         UpdatePushToTalkUi(_service.IsActive);
         SetHexDictationStatus("Updating Hex's dictation shortcut...", "muted");

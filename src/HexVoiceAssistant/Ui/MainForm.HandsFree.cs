@@ -235,7 +235,9 @@ internal sealed partial class MainForm
     {
         var graceCard = new CardPanel { Height = 156, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var graceLayout = NewCardLayout(graceCard);
-        AddCompactCardTitle(graceLayout, "Silence grace", "How long Hex waits after you stop speaking before it ends the command. Raise it if Hex cuts you off.");
+        AddCompactCardTitle(graceLayout, "Silence grace", LegacyHexEngineMode
+            ? "How long Hex waits after you stop speaking before it ends the command. Raise it if Hex cuts you off."
+            : "How long the local speech engine waits after you stop speaking before it ends the command. Raise it if it cuts you off.");
         _silenceGraceSlider.ValueChanged += OnSilenceGraceChanged;
         AddAutoRow(graceLayout, _silenceGraceSlider);
         return graceCard;
@@ -283,7 +285,9 @@ internal sealed partial class MainForm
             positionGrid.Controls.Add(button, index % 3, index / 3);
         }
         AddAutoRow(bubbleLayout, positionGrid);
-        var positionNote = MakeLabel("Hex's own recording HUD is hidden while hands-free waits; it comes back when you use Hex's own shortcut, and push-to-talk keeps it.", 8.25F, FontStyle.Regular, "muted");
+        var positionNote = MakeLabel(LegacyHexEngineMode
+            ? "Hex's own recording HUD is hidden while hands-free waits; it comes back when you use Hex's own shortcut, and push-to-talk keeps it."
+            : "The listening bar is the only on-screen overlay while hands-free waits; the built-in local speech engine adds no popup of its own.", 8.25F, FontStyle.Regular, "muted");
         positionNote.AutoSize = false;
         positionNote.Dock = DockStyle.Fill;
         positionNote.Height = 20;
@@ -622,7 +626,7 @@ internal sealed partial class MainForm
                         break;
                     case AssistantState.Transcribing:
                         micState = "Microphone off - transcribing";
-                        micDetail = "Hex is turning your speech into a command.";
+                        micDetail = LegacyHexEngineMode ? "Hex is turning your speech into a command." : "The local speech engine is turning your speech into a command.";
                         caption = "Transcribing...";
                         break;
                     case AssistantState.Processing:
@@ -632,8 +636,10 @@ internal sealed partial class MainForm
                         break;
                     case AssistantState.Error:
                         micState = "Microphone off";
-                        micDetail = string.IsNullOrWhiteSpace(_lastStatusMessage) ? "Hands-free stopped with an error. Check Hex, then start the assistant again." : _lastStatusMessage;
-                        caption = "Hands-free stopped. Check Hex or switch to push-to-talk.";
+                        micDetail = string.IsNullOrWhiteSpace(_lastStatusMessage)
+                            ? (LegacyHexEngineMode ? "Hands-free stopped with an error. Check Hex, then start the assistant again." : "Hands-free stopped with an error. Check the activity log, then start the assistant again.")
+                            : _lastStatusMessage;
+                        caption = LegacyHexEngineMode ? "Hands-free stopped. Check Hex or switch to push-to-talk." : "Hands-free stopped. Check the activity log or switch to push-to-talk.";
                         break;
                     case AssistantState.Starting:
                         micState = "Microphone off";
@@ -662,7 +668,9 @@ internal sealed partial class MainForm
             else if (state == AssistantState.Recording)
             {
                 micState = "Microphone on - push-to-talk";
-                micDetail = "Release " + _pttChord.ReleaseSubject + " to send; Hex handles transcription.";
+                micDetail = LegacyHexEngineMode
+                    ? "Release " + _pttChord.ReleaseSubject + " to send; Hex handles transcription."
+                    : "Release " + _pttChord.ReleaseSubject + " to send; the local speech engine handles transcription.";
                 caption = "Push-to-talk is active.";
             }
             else if (state == AssistantState.Error)
@@ -870,13 +878,16 @@ internal sealed partial class MainForm
         if (_portable) return "Sign-in start is available in the installed app.";
         if (_settings.StartWithWindows && _settings.StartAssistantOnLaunch)
         {
-            if (!modeSelected) return "At sign-in: Hex opens and the assistant starts with push-to-talk.";
-            if (!consented) return "At sign-in: Hex opens; hands-free waits for consent review.";
-            return "At sign-in: Hex opens and hands-free starts.";
+            if (!modeSelected) return "At sign-in: " + SignInAppName + " opens and the assistant starts with push-to-talk.";
+            if (!consented) return "At sign-in: " + SignInAppName + " opens; hands-free waits for consent review.";
+            return "At sign-in: " + SignInAppName + " opens and hands-free starts.";
         }
-        if (_settings.StartWithWindows) return "At sign-in: Hex opens; the assistant does not start.";
-        return "At sign-in: Hex does not start automatically.";
+        if (_settings.StartWithWindows) return "At sign-in: " + SignInAppName + " opens; the assistant does not start.";
+        return "At sign-in: " + SignInAppName + " does not start automatically.";
     }
+
+    /// <summary>"Hex" is only the legacy engine's name; local mode names the product ("Hex Voice Assistant").</summary>
+    private static string SignInAppName => LegacyHexEngineMode ? "Hex" : AppInfo.Name;
 
     /// <summary>
     /// Shows a transient, privacy-safe wake diagnostic (outcome + local time only; never pre-wake transcript text)
@@ -966,7 +977,9 @@ internal sealed partial class MainForm
             _homeHint.Tag = "accent";
             _homeHint.ForeColor = _palette.Accent;
             _howBody.Text = PushToTalkHowBody;
-            _howNote.Text = "Hex handles transcription. Only approved actions run.";
+            _howNote.Text = LegacyHexEngineMode
+                ? "Hex handles transcription. Only approved actions run."
+                : "The local speech engine transcribes on this PC. Only approved actions run.";
             return;
         }
 

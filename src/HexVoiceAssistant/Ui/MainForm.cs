@@ -252,7 +252,7 @@ internal sealed partial class MainForm : Form
 
         try { AppPaths.EnsureDataDirectories(); }
         catch (Exception ex) { AppLog.Warn("DATA_DIRECTORY_FAILED: " + ex.Message); }
-        if (!UiTestMode.Quiet) _ = HexIndicatorGuard.RestoreLeftoverAsync();
+        if (!UiTestMode.Quiet && LegacyHexEngineMode) _ = HexIndicatorGuard.RestoreLeftoverAsync();
 
         if (!_portable)
         {
@@ -1955,7 +1955,7 @@ internal sealed partial class MainForm : Form
         _howBody = MakeLabel(PushToTalkHowBody, 9.25F, FontStyle.Regular);
         _howBody.Margin = new Padding(0, 0, 0, 10);
         AddAutoRow(howLayout, _howBody);
-        _howNote = MakeLabel("Hex handles transcription. Only approved actions run.", 8.75F, FontStyle.Regular, "muted");
+        _howNote = MakeLabel(LegacyHexEngineMode ? "Hex handles transcription. Only approved actions run." : "The local speech engine transcribes on this PC. Only approved actions run.", 8.75F, FontStyle.Regular, "muted");
         _howNote.MaximumSize = new Size(300, 0);
         AddAutoRow(howLayout, _howNote);
 
@@ -2238,7 +2238,9 @@ internal sealed partial class MainForm : Form
         var shortcut = new CardPanel { Height = 560, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
         shortcut.AccessibleName = "Push-to-talk shortcut";
         var shortcutLayout = NewCardLayout(shortcut);
-        AddCardTitle(shortcutLayout, "Push-to-talk shortcut", "Choose the keys you hold to talk when Hands-free mode is off. Hex's own dictation shortcut is set separately below, so the two never share the same keys.");
+        AddCardTitle(shortcutLayout, "Push-to-talk shortcut", LegacyHexEngineMode
+            ? "Choose the keys you hold to talk when Hands-free mode is off. Hex's own dictation shortcut is set separately below, so the two never share the same keys."
+            : "Choose the keys you hold to talk when Hands-free mode is off. The built-in local speech engine records while you hold the keys and transcribes on this PC.");
 
         var chordRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 6), Padding = new Padding(0) };
         chordRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -2275,59 +2277,65 @@ internal sealed partial class MainForm : Form
         _pttNote.UseMnemonic = false;
         AddAutoRow(shortcutLayout, _pttNote);
 
-        // Hex's own dictation shortcut is a separate control. It is never set to the same chord as push-to-talk.
-        var hexHeading = MakeLabel("Hex dictation shortcut", 10.5F, FontStyle.Bold);
-        hexHeading.Margin = new Padding(0, 14, 0, 2);
-        AddAutoRow(shortcutLayout, hexHeading);
-        var hexBody = MakeLabel("Hex's own shortcut for dictating directly in Hex. It must differ from push-to-talk; the shortcut guard still temporarily moves conflicting Hex shortcuts aside while the assistant runs and restores them when you stop.", 8.75F, FontStyle.Regular, "muted");
-        hexBody.AutoSize = true;
-        hexBody.MaximumSize = new Size(620, 0);
-        hexBody.Margin = new Padding(0, 0, 0, 6);
-        AddAutoRow(shortcutLayout, hexBody);
+        if (LegacyHexEngineMode)
+        {
+            // Hex's own dictation shortcut is a separate control. It is never set to the same chord as push-to-talk.
+            var hexHeading = MakeLabel("Hex dictation shortcut", 10.5F, FontStyle.Bold);
+            hexHeading.Margin = new Padding(0, 14, 0, 2);
+            AddAutoRow(shortcutLayout, hexHeading);
+            var hexBody = MakeLabel("Hex's own shortcut for dictating directly in Hex. It must differ from push-to-talk; the shortcut guard still temporarily moves conflicting Hex shortcuts aside while the assistant runs and restores them when you stop.", 8.75F, FontStyle.Regular, "muted");
+            hexBody.AutoSize = true;
+            hexBody.MaximumSize = new Size(620, 0);
+            hexBody.Margin = new Padding(0, 0, 0, 6);
+            AddAutoRow(shortcutLayout, hexBody);
 
-        var hexRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 4), Padding = new Padding(0) };
-        hexRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        hexRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        hexRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var hexText = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 3, Margin = new Padding(0), Padding = new Padding(0), Anchor = AnchorStyles.Left | AnchorStyles.Top };
-        hexText.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        for (var i = 0; i < 3; i++) hexText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var hexCaption = MakeLabel("Current Hex shortcut", 8.75F, FontStyle.Regular, "muted");
-        _hexDictationValue = MakeLabel("Reading Hex...", 13F, FontStyle.Bold, "accent");
-        _hexDictationValue.Margin = new Padding(0, 1, 0, 0);
-        _hexDictationValue.AccessibleDescription = "Hex's current dictation shortcut.";
-        _hexDictationRaw = MakeLabel(string.Empty, 8.25F, FontStyle.Regular, "muted");
-        _hexDictationRaw.AutoSize = true;
-        _hexDictationRaw.MaximumSize = new Size(300, 0);
-        _hexDictationRaw.Margin = new Padding(0, 1, 0, 0);
-        hexText.Controls.Add(hexCaption, 0, 0);
-        hexText.Controls.Add(_hexDictationValue, 0, 1);
-        hexText.Controls.Add(_hexDictationRaw, 0, 2);
-        var hexButtons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Anchor = AnchorStyles.Right | AnchorStyles.Top, Margin = new Padding(12, 10, 0, 0), Padding = new Padding(0) };
-        hexButtons.Controls.Add(_hexDictationChangeButton);
-        hexButtons.Controls.Add(_hexDictationDefaultButton);
-        hexRow.Controls.Add(hexText, 0, 0);
-        hexRow.Controls.Add(hexButtons, 1, 0);
-        AddAutoRow(shortcutLayout, hexRow);
+            var hexRow = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 4), Padding = new Padding(0) };
+            hexRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            hexRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            hexRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var hexText = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 3, Margin = new Padding(0), Padding = new Padding(0), Anchor = AnchorStyles.Left | AnchorStyles.Top };
+            hexText.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (var i = 0; i < 3; i++) hexText.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var hexCaption = MakeLabel("Current Hex shortcut", 8.75F, FontStyle.Regular, "muted");
+            _hexDictationValue = MakeLabel("Reading Hex...", 13F, FontStyle.Bold, "accent");
+            _hexDictationValue.Margin = new Padding(0, 1, 0, 0);
+            _hexDictationValue.AccessibleDescription = "Hex's current dictation shortcut.";
+            _hexDictationRaw = MakeLabel(string.Empty, 8.25F, FontStyle.Regular, "muted");
+            _hexDictationRaw.AutoSize = true;
+            _hexDictationRaw.MaximumSize = new Size(300, 0);
+            _hexDictationRaw.Margin = new Padding(0, 1, 0, 0);
+            hexText.Controls.Add(hexCaption, 0, 0);
+            hexText.Controls.Add(_hexDictationValue, 0, 1);
+            hexText.Controls.Add(_hexDictationRaw, 0, 2);
+            var hexButtons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Anchor = AnchorStyles.Right | AnchorStyles.Top, Margin = new Padding(12, 10, 0, 0), Padding = new Padding(0) };
+            hexButtons.Controls.Add(_hexDictationChangeButton);
+            hexButtons.Controls.Add(_hexDictationDefaultButton);
+            hexRow.Controls.Add(hexText, 0, 0);
+            hexRow.Controls.Add(hexButtons, 1, 0);
+            AddAutoRow(shortcutLayout, hexRow);
 
-        _hexDictationStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
-        _hexDictationStatus.AutoSize = true;
-        _hexDictationStatus.MaximumSize = new Size(620, 0);
-        _hexDictationStatus.Margin = new Padding(0, 6, 0, 2);
-        _hexDictationStatus.UseMnemonic = false;
-        AddAutoRow(shortcutLayout, _hexDictationStatus);
+            _hexDictationStatus = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+            _hexDictationStatus.AutoSize = true;
+            _hexDictationStatus.MaximumSize = new Size(620, 0);
+            _hexDictationStatus.Margin = new Padding(0, 6, 0, 2);
+            _hexDictationStatus.UseMnemonic = false;
+            AddAutoRow(shortcutLayout, _hexDictationStatus);
 
-        _hexDictationNote = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
-        _hexDictationNote.AutoSize = true;
-        _hexDictationNote.MaximumSize = new Size(620, 0);
-        _hexDictationNote.Margin = new Padding(0, 0, 0, 0);
-        _hexDictationNote.UseMnemonic = false;
-        AddAutoRow(shortcutLayout, _hexDictationNote);
+            _hexDictationNote = MakeLabel(string.Empty, 8.75F, FontStyle.Regular, "muted");
+            _hexDictationNote.AutoSize = true;
+            _hexDictationNote.MaximumSize = new Size(620, 0);
+            _hexDictationNote.Margin = new Padding(0, 0, 0, 0);
+            _hexDictationNote.UseMnemonic = false;
+            AddAutoRow(shortcutLayout, _hexDictationNote);
+        }
 
         _pttChangeButton.Click += async (_, _) => await ChangePushToTalkShortcutAsync();
         _pttResetButton.Click += async (_, _) => await ResetPushToTalkShortcutAsync();
-        _hexDictationChangeButton.Click += async (_, _) => await ChangeHexDictationShortcutAsync();
-        _hexDictationDefaultButton.Click += async (_, _) => await SetHexDictationDefaultAsync();
+        if (LegacyHexEngineMode)
+        {
+            _hexDictationChangeButton.Click += async (_, _) => await ChangeHexDictationShortcutAsync();
+            _hexDictationDefaultButton.Click += async (_, _) => await SetHexDictationDefaultAsync();
+        }
         SetPushToTalkStatus(
             _pttChord.IsDefault ? "Using the default shortcut." : "Custom shortcut saved.",
             "muted");
@@ -2365,6 +2373,9 @@ internal sealed partial class MainForm : Form
 
     private string PushToTalkDisplay => _pttChord.Display;
 
+    /// <summary>True only when the legacy Hex speech engine was explicitly selected (HEXVOICE_HEX_PATH / engine=hex).</summary>
+    private static bool LegacyHexEngineMode => SpeechEnginePolicy.Resolve() == SpeechEngineMode.Hex;
+
     private string PushToTalkHoldHint => "Hold " + _pttChord.Display + " to talk.";
 
     private string PushToTalkHowBody
@@ -2387,8 +2398,11 @@ internal sealed partial class MainForm : Form
         _pttChordLabel.Text = _pttChord.Display;
         _pttChangeButton.Enabled = canEdit;
         _pttResetButton.Enabled = canEdit && !_pttChord.IsDefault;
-        _hexDictationChangeButton.Enabled = canEdit;
-        _hexDictationDefaultButton.Enabled = canEdit;
+        if (LegacyHexEngineMode)
+        {
+            _hexDictationChangeButton.Enabled = canEdit;
+            _hexDictationDefaultButton.Enabled = canEdit;
+        }
         if (_pttNote is not null)
         {
             _pttNote.Text = active
@@ -2477,6 +2491,8 @@ internal sealed partial class MainForm : Form
     /// <summary>Re-reads Hex's dictation_hotkey (coalesces concurrent reads; safe to fire from UI events).</summary>
     private async Task RefreshHexDictationAsync()
     {
+        // The Hex dictation shortcut card only exists in the opt-in legacy Hex mode. Local mode never runs Hex CLI.
+        if (!LegacyHexEngineMode) return;
         var pending = _hexDictationLoadTask;
         if (pending is { IsCompleted: false })
         {

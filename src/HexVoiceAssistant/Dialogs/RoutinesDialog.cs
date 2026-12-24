@@ -88,7 +88,7 @@ public sealed class RoutinesDialog : Form
         var title = RoutineDialogUi.MakeLabel(palette, "Voice Routines", 18F, FontStyle.Bold, palette.TextPrimary, 760);
         title.Name = "RoutinesTitle";
         title.Margin = new Padding(0, 0, 0, 2);
-        var subtitle = RoutineDialogUi.MakeLabel(palette, "Say a trigger phrase and Hex runs its steps in order. Each step is an existing voice command.", 9.25F, FontStyle.Regular, palette.TextSecondary, 760);
+        var subtitle = RoutineDialogUi.MakeLabel(palette, "Say a trigger phrase and " + (SpeechEnginePolicy.UsesLegacyHex ? "Hex" : AppInfo.Name) + " runs its steps in order. Each step is an existing voice command.", 9.25F, FontStyle.Regular, palette.TextSecondary, 760);
         subtitle.Name = "RoutinesSubtitle";
         header.Controls.Add(title, 0, 0);
         header.Controls.Add(subtitle, 0, 1);

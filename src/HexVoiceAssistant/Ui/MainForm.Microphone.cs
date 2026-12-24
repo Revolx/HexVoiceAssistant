@@ -10,6 +10,9 @@ internal sealed partial class MainForm
         public override string ToString() => Label;
     }
 
+    /// <summary>True for the bundled local speech engine (default); false only when the legacy Hex path is selected.</summary>
+    private static bool LocalSpeechEngineMode => SpeechEnginePolicy.Resolve() != SpeechEngineMode.Hex;
+
     private readonly ModernComboBox _micSourceCombo = new();
     private CardPanel? _microphoneCard;
     private readonly ModernButton _micRefreshButton = new() { Text = "Refresh", Kind = ButtonKind.Secondary, Size = new Size(104, 42), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point) };
@@ -29,6 +32,8 @@ internal sealed partial class MainForm
     private MicrophoneTestSession? _micTestSession;
     private int _micTestGeneration;
     private string? _currentHexMic;
+    private string? _currentSpeechMic;
+    private SpeechMicrophone[] _speechMicCatalog = Array.Empty<SpeechMicrophone>();
     private List<string> _micDevices = new();
     private CancellationTokenSource? _micTestCts;
 
@@ -37,7 +42,9 @@ internal sealed partial class MainForm
         var card = new CardPanel { Height = 330, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         _microphoneCard = card;
         var layout = NewCardLayout(card);
-        AddCompactCardTitle(layout, "Microphone", "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.");
+        AddCompactCardTitle(layout, "Microphone", LocalSpeechEngineMode
+            ? "Choose the microphone the built-in local speech engine uses for push-to-talk and hands-free, and hear yourself back to check it."
+            : "Choose the microphone Hex uses for push-to-talk and hands-free, and hear yourself back to check it.");
 
         var sourceLabel = MakeLabel("Microphone source", 9.25F, FontStyle.Bold);
         sourceLabel.Margin = new Padding(0, 2, 0, 3);
@@ -57,7 +64,7 @@ internal sealed partial class MainForm
         sourceRow.Controls.Add(_micRefreshButton, 1, 0);
         AddAutoRow(layout, sourceRow);
 
-        _micSourceStatus = MakeLabel("Loading microphones from Hex...", 8.75F, FontStyle.Regular, "muted");
+        _micSourceStatus = MakeLabel(LocalSpeechEngineMode ? "Loading microphones..." : "Loading microphones from Hex...", 8.75F, FontStyle.Regular, "muted");
         _micSourceStatus.AutoSize = false;
         _micSourceStatus.Dock = DockStyle.Fill;
         _micSourceStatus.Height = 34;
@@ -102,25 +109,39 @@ internal sealed partial class MainForm
         if (_micLoading || _micApplying || _micTestRecording || _micTestPlaying || IsDisposed) return;
         if (_micLoaded && !force) return;
         _micLoading = true;
-        SetMicSourceStatus("Reading Hex's microphones...", "muted");
+        SetMicSourceStatus(LocalSpeechEngineMode ? "Reading microphones..." : "Reading Hex's microphones...", "muted");
         if (_micRefreshButton is not null) _micRefreshButton.Enabled = false;
         RefreshHandsFreeUi();
         try
         {
-            var info = await HexMicrophone.ReadAsync(_lifetimeCts.Token);
-            if (IsDisposed) return;
-            _currentHexMic = info.ConfiguredDevice;
-            _micDevices = info.Devices.ToList();
-            _micLoaded = true;
-            PopulateMicrophoneCombo();
-            SetMicSourceStatus("Hex is using " + HexMicrophone.DisplayName(_currentHexMic) + " for both push-to-talk and hands-free. Changes apply to the next capture; stop the assistant first.", "muted");
+            if (LocalSpeechEngineMode)
+            {
+                // Own WASAPI catalog (or the test-only fake device list): no Hex CLI or Hex setting is read.
+                var devices = SpeechMicrophones.List();
+                if (IsDisposed) return;
+                _speechMicCatalog = devices.ToArray();
+                _currentSpeechMic = SpeechMicrophones.LoadSelectedDeviceId();
+                _micLoaded = true;
+                PopulateMicrophoneCombo();
+                SetMicSourceStatus("The built-in local speech engine uses " + SpeechMicrophones.DisplayName(_currentSpeechMic, devices) + " for push-to-talk and hands-free. Changes apply to the next capture; stop the assistant first.", "muted");
+            }
+            else
+            {
+                var info = await HexMicrophone.ReadAsync(_lifetimeCts.Token);
+                if (IsDisposed) return;
+                _currentHexMic = info.ConfiguredDevice;
+                _micDevices = info.Devices.ToList();
+                _micLoaded = true;
+                PopulateMicrophoneCombo();
+                SetMicSourceStatus("Hex is using " + HexMicrophone.DisplayName(_currentHexMic) + " for both push-to-talk and hands-free. Changes apply to the next capture; stop the assistant first.", "muted");
+            }
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception ex)
         {
-            if (!IsDisposed) SetMicSourceStatus("Could not read Hex's microphones: " + ShortenHistory(ex.Message, 180) + " Click Refresh to try again.", "danger");
+            if (!IsDisposed) SetMicSourceStatus((LocalSpeechEngineMode ? "Could not read microphones: " : "Could not read Hex's microphones: ") + ShortenHistory(ex.Message, 180) + " Click Refresh to try again.", "danger");
         }
         finally
         {
@@ -131,6 +152,11 @@ internal sealed partial class MainForm
 
     private void PopulateMicrophoneCombo()
     {
+        if (LocalSpeechEngineMode)
+        {
+            PopulateLocalMicrophoneCombo();
+            return;
+        }
         _micUiSyncing = true;
         try
         {
@@ -179,11 +205,60 @@ internal sealed partial class MainForm
         }
     }
 
+    /// <summary>Fills the source picker from the local WASAPI catalog (System default + endpoint ids, by friendly name).</summary>
+    private void PopulateLocalMicrophoneCombo()
+    {
+        _micUiSyncing = true;
+        try
+        {
+            var options = new List<MicrophoneOption> { new(null, SpeechMicrophones.DefaultLabel) };
+            foreach (var device in _speechMicCatalog) options.Add(new MicrophoneOption(device.Id, device.Name));
+            if (!string.IsNullOrEmpty(_currentSpeechMic) && !_speechMicCatalog.Any(device => string.Equals(device.Id, _currentSpeechMic, StringComparison.OrdinalIgnoreCase)))
+                options.Add(new MicrophoneOption(_currentSpeechMic, SpeechMicrophones.UnavailableLabel + " (not currently detected)"));
+            var selected = 0;
+            for (var i = 0; i < options.Count; i++)
+            {
+                if (SameMicrophone(options[i].Value, _currentSpeechMic)) { selected = i; break; }
+            }
+            var unchanged = _micSourceCombo.Items.Count == options.Count;
+            if (unchanged)
+            {
+                for (var i = 0; i < options.Count; i++)
+                {
+                    if (_micSourceCombo.Items[i] is not MicrophoneOption existing || !string.Equals(existing.Label, options[i].Label, StringComparison.Ordinal))
+                    {
+                        unchanged = false;
+                        break;
+                    }
+                }
+            }
+            if (!unchanged)
+            {
+                _micSourceCombo.BeginUpdate();
+                try
+                {
+                    _micSourceCombo.Items.Clear();
+                    _micSourceCombo.Items.AddRange(options.Cast<object>().ToArray());
+                }
+                finally
+                {
+                    _micSourceCombo.EndUpdate();
+                }
+            }
+            if (_micSourceCombo.SelectedIndex != selected) _micSourceCombo.SelectedIndex = selected;
+            _micSourceCombo.Invalidate();
+        }
+        finally
+        {
+            _micUiSyncing = false;
+        }
+    }
+
     private async void OnMicrophoneSelectedIndexChanged(object? sender, EventArgs e)
     {
         if (_micUiSyncing || _micLoading || _micApplying || _micTestRecording || _micTestPlaying || IsDisposed) return;
         if (_micSourceCombo.SelectedItem is not MicrophoneOption option) return;
-        if (SameMicrophone(option.Value, _currentHexMic)) return;
+        if (SameMicrophone(option.Value, LocalSpeechEngineMode ? _currentSpeechMic : _currentHexMic)) return;
         await ApplyMicrophoneAsync(option);
     }
 
@@ -191,6 +266,49 @@ internal sealed partial class MainForm
     {
         if (_micApplying || _micLoading || _micTestRecording || _micTestPlaying || IsDisposed) return;
         _micApplying = true;
+        if (LocalSpeechEngineMode)
+        {
+            var previousLocal = _currentSpeechMic;
+            SetMicSourceStatus("Applying " + option.Label + "...", "muted");
+            RefreshHandsFreeUi();
+            try
+            {
+                // Persist the stable WASAPI endpoint id (null = system default) in app-settings.json. The local
+                // speech engine reads this same setting for push-to-talk and hands-free; no Hex CLI/setting is touched.
+                _settings.SpeechMicrophoneDevice = SpeechMicrophones.NormalizeDeviceId(option.Value);
+                SaveSettings();
+                if (IsDisposed) return;
+                _currentSpeechMic = _settings.SpeechMicrophoneDevice;
+                AppLog.Info("MICROPHONE_SET: " + (option.Value ?? "system-default"));
+                var devices = SpeechMicrophones.List();
+                if (!IsDisposed)
+                {
+                    _speechMicCatalog = devices.ToArray();
+                    _currentSpeechMic = _settings.SpeechMicrophoneDevice;
+                    PopulateMicrophoneCombo();
+                    SetMicSourceStatus("Microphone set to " + SpeechMicrophones.DisplayName(_currentSpeechMic, devices) + " for the built-in local speech engine. It applies to push-to-talk and hands-free; if a capture still uses the old source, stop and start the assistant.", "success");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed)
+                {
+                    _currentSpeechMic = previousLocal;
+                    PopulateMicrophoneCombo();
+                    SetMicSourceStatus("Could not change the microphone: " + ShortenHistory(ex.Message, 200) + " Click Refresh to try again.", "danger");
+                }
+            }
+            finally
+            {
+                _micApplying = false;
+                if (!IsDisposed) RefreshHandsFreeUi();
+            }
+            return;
+        }
+
         var previous = _currentHexMic;
         SetMicSourceStatus("Applying " + option.Label + " in Hex...", "muted");
         RefreshHandsFreeUi();
@@ -246,7 +364,7 @@ internal sealed partial class MainForm
             return;
         }
         if (_micTestPlaying || _service.IsActive || _maintenanceBusy || _shutdownStarted || _micLoading || _micApplying) return;
-        var option = _micSourceCombo.SelectedItem as MicrophoneOption ?? new MicrophoneOption(null, HexMicrophone.DefaultLabel);
+        var option = _micSourceCombo.SelectedItem as MicrophoneOption ?? new MicrophoneOption(null, LocalSpeechEngineMode ? SpeechMicrophones.DefaultLabel : HexMicrophone.DefaultLabel);
         var stopCts = new CancellationTokenSource();
         _micTestCts = stopCts;
         var generation = ++_micTestGeneration;
@@ -260,7 +378,9 @@ internal sealed partial class MainForm
         _micTestMonitor.SetState(MicrophoneMonitorState.Idle);
         SetMicTestStatus("Starting the microphone test...", "muted");
         RefreshHandsFreeUi();
-        var session = new MicrophoneTestSession(option.Value, 5,
+        // The hear-yourself test uses Windows Multimedia device names; the local source picker stores WASAPI endpoint ids.
+        var testDevice = LocalSpeechEngineMode ? SpeechMicrophones.Find(option.Value, _speechMicCatalog)?.Name : option.Value;
+        var session = new MicrophoneTestSession(testDevice, 5,
             progress => PostToUi(() => { if (_micTestGeneration == generation) OnMicrophoneTestProgress(progress); }));
         _micTestSession = session;
         try

@@ -73,7 +73,7 @@ internal sealed class UninstallDialog : Form
 
         // Warning banner
         var banner = new Panel { AutoSize = true, Dock = DockStyle.Fill, BackColor = UiDrawing.Blend(palette.WindowBackground, palette.Danger, 0.18), Padding = new Padding(14, 10, 14, 10), Margin = new Padding(0, 4, 0, 12) };
-        var warningText = MakeLabel("This cannot be undone. Hex and your Windows files are not affected.", 9.25F, FontStyle.Bold, palette.Danger);
+        var warningText = MakeLabel("This cannot be undone. " + (SpeechEnginePolicy.UsesLegacyHex ? "Hex" : AppInfo.Name) + " and your Windows files are not affected.", 9.25F, FontStyle.Bold, palette.Danger);
         warningText.MaximumSize = new Size(570, 0);
         warningText.Dock = DockStyle.Fill;
         banner.Controls.Add(warningText);
@@ -85,7 +85,9 @@ internal sealed class UninstallDialog : Form
         AddRow(root, removes);
         AddRow(root, MakeLabel("\u2022  The app files in " + installDirectory, 8.75F, FontStyle.Regular, palette.TextPrimary, 590));
         AddRow(root, MakeLabel("\u2022  Desktop, Start Menu, and Startup shortcuts, and the Windows Installed apps entry", 8.75F, FontStyle.Regular, palette.TextPrimary, 590));
-        AddRow(root, MakeLabel("\u2022  Hex itself, your Hex settings/history, and your Windows files are not touched", 8.75F, FontStyle.Regular, palette.TextSecondary, 590));
+        AddRow(root, MakeLabel(SpeechEnginePolicy.UsesLegacyHex
+            ? "\u2022  Hex itself, your Hex settings/history, and your Windows files are not touched"
+            : "\u2022  Your Hex Voice Assistant settings and history are kept unless you choose Remove everything, and your Windows files are not touched", 8.75F, FontStyle.Regular, palette.TextSecondary, 590));
 
         // Remove-everything choice
         var choiceCard = new Panel { AutoSize = true, Dock = DockStyle.Fill, BackColor = palette.CardBackground, Padding = new Padding(14, 12, 14, 12), Margin = new Padding(0, 12, 0, 12) };
