@@ -30,8 +30,8 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $times = [string][char]0x00D7
 $dash = [string][char]0x2014
 $proCopy = "Pro feature " + $dash + " on-device intent parser; no cloud."
-$proNote = "Smart local actions is a Pro feature. Unlock Pro or redeem a Pro code on the Pro page."
-$dialogTitle = "Apply smart action? - Hex Voice Assistant"
+$proNote = "App actions is a Pro feature. Unlock Pro or redeem a Pro code on the Pro page."
+$dialogTitle = "Apply app action? - Hex Voice Assistant"
 $fakeOp = "click_interval_ms=200;random_offset_ms=40;repeat_count=1;cursor_x=0;cursor_y=0;mouse_button=Left;click_type=Single"
 $fakeMics = "mic-usb|Studio USB Mic;mic-headset|Headset Mic"
 
@@ -53,7 +53,7 @@ $allTestVars = @(
     "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOW_TRAY_MENU",
     "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_E2E_STORE_MODE", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN",
     "HEXVOICE_E2E_DRIVER_CHECK_FAKE", "HEXVOICE_E2E_SYSTEM_TICKS", "HEXVOICE_E2E_OPEN_URL_DRY_RUN", "HEXVOICE_E2E_ALERTS_DRY_RUN",
-    "HEXVOICE_E2E_SMART_OP_VALUES"
+    "HEXVOICE_E2E_SMART_OP_VALUES", "HEXVOICE_E2E_SMART_OP_CLOSED", "HEXVOICE_E2E_SMART_OP_LAUNCH"
 )
 function Clear-TestEnvironment {
     foreach ($name in $allTestVars) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
@@ -257,15 +257,18 @@ try {
         while ((Get-Date) -lt $d -and -not $ready) { $ready = ($null -ne (Find-Button $ui "Start assistant")); if (-not $ready) { Start-Sleep -Milliseconds 150 } }
         Check "own: home page is ready (Start assistant)" $ready
         [void](Go-Page $ui "Settings")
-        $cardSeen = Wait-NamesText $ui "*Smart local actions (beta)*" 12
+        $cardSeen = Wait-NamesText $ui "*App actions (beta)*" 12
         $names0 = Get-NamesText $ui
-        Check "own: Settings shows the Smart local actions (beta) card" ($null -ne $cardSeen)
-        Check "own: SMART ACTIONS section heading is present" ($names0 -like "*SMART ACTIONS*")
+        Check "own: Settings shows the App actions (beta) card" ($null -ne $cardSeen)
+        Check "own: APP ACTIONS section heading is present" ($names0 -like "*APP ACTIONS*")
         Check "own: card has the Pro/on-device copy" ($names0 -like ("*" + $proCopy + "*")) $proCopy
-        Check "own: card shows the OP Auto Clicker example" ($names0 -like "*in OP Auto Clicker change the millisecond to 300*")
+        Check "own: card shows the OP Auto Clicker example" ($names0 -like "*Open OP Auto Clicker and change the milliseconds to 300*")
+        Check "own: card shows the Hex Voice Assistant example" ($names0 -like "*Change the theme to Dark in Hex Voice Assistant*")
+        Check "own: card says it works with supported apps only" ($names0 -like "*Works with supported apps only*")
+        Check "own: toggle row reads 'Allow app actions'" ($names0 -like "*Allow app actions*")
         Check "own: card states off by default and every change is confirmed" ($names0 -like "*Off by default; every change is confirmed*")
         Check "own: a Pro user sees no Pro-lock note" (-not ($names0 -like ("*" + $proNote + "*"))) "free lock note shown for PRO=1"
-        $toggle = Find-CheckBox $ui "Smart local actions (beta)"
+        $toggle = Find-CheckBox $ui "App actions (beta)"
         Check "own: the smart actions toggle exists (accessible name)" ($null -ne $toggle)
         Check "own: toggle is OFF by default" ((Get-CheckState $toggle) -eq "Off") (Get-CheckState $toggle)
         $toggleEnabled = $false
@@ -279,7 +282,7 @@ try {
         $persisted = Wait-Settings $own.Data { param($s) $s.SmartActionsEnabled -eq $true } 10
         Check "own: enabling the toggle persists SmartActionsEnabled=true immediately" $persisted ((Read-Json (Join-Path $own.Data "app-settings.json")) | ConvertTo-Json -Compress)
         Check "own: enabling logs SMART_ACTIONS_ENABLED" ((Wait-Log $own.Log "*SMART_ACTIONS_ENABLED*" 8) -ne $null)
-        Check "own: toggle now reads On" ((Get-CheckState (Find-CheckBox $ui "Smart local actions (beta)")) -eq "On") (Get-CheckState (Find-CheckBox $ui "Smart local actions (beta)"))
+        Check "own: toggle now reads On" ((Get-CheckState (Find-CheckBox $ui "App actions (beta)")) -eq "On") (Get-CheckState (Find-CheckBox $ui "App actions (beta)"))
 
         [void](Go-Page $ui "Home")
         $startBtn = $null; $d = (Get-Date).AddSeconds(8)
@@ -291,7 +294,7 @@ try {
 
         # ----- dialog 1: theme Light, Cancel -> no change -----
         $dlg1 = Get-Dialog $p.Id 40
-        Check "own: first theme instruction opens the 'Apply smart action?' dialog" ($null -ne $dlg1) $dialogTitle
+        Check "own: first theme instruction opens the 'Apply app action?' dialog" ($null -ne $dlg1) $dialogTitle
         if ($null -eq $dlg1) { throw "expected smart action dialog 1" }
         $t1 = $dlg1.Text
         Check "own: dialog 1 states the app, setting, current and new value" ($t1 -like "*App: Hex Voice Assistant*" -and $t1 -like "*Setting: Theme*" -and $t1 -like "*Current: Dark*" -and $t1 -like "*New: Light*") $t1
@@ -391,11 +394,11 @@ try {
 
         # ----- dialog 1: click interval 200 -> 300, Apply -----
         $dlg1 = Get-Dialog $p.Id 45
-        Check "op: the millisecond instruction opens 'Apply smart action?'" ($null -ne $dlg1)
+        Check "op: the millisecond instruction opens 'Apply app action?'" ($null -ne $dlg1)
         if ($null -eq $dlg1) { throw "expected OP dialog 1" }
         $t1 = $dlg1.Text
         Check "op: dialog 1 states app, setting, current 200 ms and new 300 ms" ($t1 -like "*App: OP Auto Clicker*" -and $t1 -like "*Setting: Click interval (milliseconds)*" -and $t1 -like "*Current: 200 ms*" -and $t1 -like "*New: 300 ms*") $t1
-        Check "op: dialog 1 warns this changes a setting in another app and nothing is clicked or started" ($t1 -like "*This changes a setting in another app. Nothing is clicked or started.*") $t1
+        Check "op: dialog 1 warns this changes a setting in another app and nothing is clicked or started" ($t1 -like "*This changes a setting in another app. Nothing is clicked, and clicking is never started.*") $t1
         Check "op: dialog 1 has no 'Instruction said' line when the spoken from matches current" (-not ($t1 -like "*Instruction said*")) $t1
         Check "op: dialog 1 offers 'Apply change' and 'Cancel'" (($null -ne (Find-Button $dlg1.Ui "Apply change")) -and ($null -ne (Find-Button $dlg1.Ui "Cancel")))
         Press-Dialog $p.Id $dlg1 "Apply change"
@@ -448,11 +451,128 @@ try {
         Check "op: Home history reports the already-300 no-change result" ($null -ne $hist2) ((Get-Names $ui) -join " | ")
         $hist3 = Wait-NamesText $ui "*Set OP Auto Clicker Mouse button to Right (was Left).*" 10
         Check "op: Home history reports the applied mouse-button choice change" ($null -ne $hist3)
-        $hist4 = Wait-NamesText $ui "*Smart action cancelled*" 10
+        $hist4 = Wait-NamesText $ui "*App action cancelled*" 10
         Check "op: Home history reports the cancelled cursor-x action" ($null -ne $hist4)
         $hist5 = Wait-NamesText $ui "*OP Auto Clicker's Cursor X position is already 0.*" 10
         Check "op: Home history reports cursor-x already 0 (cancel wrote nothing)" ($null -ne $hist5)
         Check "op: app stayed running through the OP fake scenario" (-not $p.HasExited)
+    }
+    finally { Stop-App $p }
+
+    # =====================================================================================================
+    # CASE 2b - 0.44 "open APP and ..." phrasing through the fake OP seam (fake reports open, so no launch):
+    #           "Open OP Auto Clicker and change the milliseconds to 300." + "open Hex Voice Assistant and change
+    #           the theme to Light" + an unknown OP setting refusal (no launch, no dialog). PRO=1, enabled.
+    # =====================================================================================================
+    $openForm = New-Case "open-form-fake" (Base-Settings @{ SmartActionsEnabled=$true; StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_PRO = "1"
+        HEXVOICE_E2E_SMART_OP_VALUES = $fakeOp
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    Write-VoiceScript $openForm @(
+        "Open OP Auto Clicker and change the milliseconds to 300.",
+        "open Hex Voice Assistant and change the theme to Light",
+        "open OP Auto Clicker and change the start hotkey to F8"
+    )
+    $p = $null
+    try {
+        $p = Start-App
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "open-form: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -eq [IntPtr]::Zero) { throw "main window did not appear" }
+        $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+        Check "open-form: local hands-free started automatically" ((Wait-Log $openForm.Log "*HANDSFREE_STARTED*" 30) -ne $null)
+
+        # ----- dialog 1: "Open OP Auto Clicker and change the milliseconds to 300." -> 200 -> 300, Apply -----
+        $dlg1 = Get-Dialog $p.Id 45
+        Check "open-form: 'Open OP Auto Clicker and change the milliseconds to 300.' opens 'Apply app action?'" ($null -ne $dlg1) $dialogTitle
+        if ($null -eq $dlg1) { throw "expected OP open-form dialog" }
+        $t1 = $dlg1.Text
+        Check "open-form: dialog 1 states OP Auto Clicker, Click interval, 200 ms -> 300 ms" ($t1 -like "*App: OP Auto Clicker*" -and $t1 -like "*Setting: Click interval (milliseconds)*" -and $t1 -like "*Current: 200 ms*" -and $t1 -like "*New: 300 ms*") $t1
+        Check "open-form: dialog 1 still carries the other-app warning" ($t1 -like "*This changes a setting in another app. Nothing is clicked, and clicking is never started.*") $t1
+        Press-Dialog $p.Id $dlg1 "Apply change"
+        Check "open-form: apply logs SMART_ACTION_APPLIED click_interval_ms 200->300" (Wait-LogCount $openForm.Log "SMART_ACTION_APPLIED app=op_auto_clicker setting=click_interval_ms from=200 to=300" 1 15)
+
+        # ----- dialog 2: "open Hex Voice Assistant and change the theme to Light" -> Dark -> Light, Apply -----
+        $dlg2 = Get-Dialog $p.Id 40
+        Check "open-form: 'open Hex Voice Assistant and change the theme to Light' opens the dialog" ($null -ne $dlg2)
+        if ($null -eq $dlg2) { throw "expected Hex open-form dialog" }
+        $t2 = $dlg2.Text
+        Check "open-form: dialog 2 states Hex Voice Assistant, Theme, Dark -> Light" ($t2 -like "*App: Hex Voice Assistant*" -and $t2 -like "*Setting: Theme*" -and $t2 -like "*Current: Dark*" -and $t2 -like "*New: Light*") $t2
+        Press-Dialog $p.Id $dlg2 "Apply change"
+        Check "open-form: apply logs SMART_ACTION_APPLIED theme Dark->Light" (Wait-LogCount $openForm.Log "SMART_ACTION_APPLIED app=hex_voice_assistant setting=theme from=Dark to=Light" 1 15)
+
+        # ----- session 3: unknown OP setting via the open form is refused, no dialog, no fall-through -----
+        $ok3 = Wait-LogCount $openForm.Log "SMART_ACTION_FAILED app=op_auto_clicker reason=unknown-setting" 1 40
+        Check "open-form: unknown OP start hotkey is refused as unknown-setting" $ok3
+        Check "open-form: unknown OP setting opened no dialog" ([SmartActionsWin]::FindWindow([int]$p.Id, $dialogTitle) -eq [IntPtr]::Zero)
+        [void](Wait-LogCount $openForm.Log "HANDSFREE_FINISHED: reason=" 3 25)
+
+        $logOpen = Read-Text $openForm.Log
+        Check "open-form: two PARSED, two APPLIED, one FAILED, no UNMATCHED_HANDSFREE" (((Count-Log $openForm.Log "SMART_ACTION_PARSED app=") -eq 2) -and ((Count-Log $openForm.Log "SMART_ACTION_APPLIED app=") -eq 2) -and ((Count-Log $openForm.Log "SMART_ACTION_FAILED app=") -eq 1) -and (-not ($logOpen -like "*UNMATCHED_HANDSFREE*"))) $logOpen
+        Check "open-form: no real launch was needed with the fake reporting the app open" ((Count-Log $openForm.Log "SMART_ACTION_OPENING") -eq 0)
+        Check "open-form: SMART_ACTION logs carry metadata only" (Test-MetadataOnly $logOpen) $logOpen
+
+        [void](Go-Page $ui "Home")
+        $h1 = Wait-NamesText $ui "*Heard: Open OP Auto Clicker and change the milliseconds to 300*Set OP Auto Clicker Click interval (milliseconds) to 300 ms (was 200).*" 15
+        Check "open-form: Home history reports the applied OP open-form change" ($null -ne $h1) ((Get-Names $ui) -join " | ")
+        $h2 = Wait-NamesText $ui "*Heard: open Hex Voice Assistant and change the theme to Light*Theme set to Light.*" 10
+        Check "open-form: Home history reports the applied Hex open-form change" ($null -ne $h2)
+        Check "open-form: app stayed running" (-not $p.HasExited)
+    }
+    finally { Stop-App $p }
+
+    # =====================================================================================================
+    # CASE 2c - 0.44 launch-first: the fake OP is seeded CLOSED. An in-app phrase does NOT launch (clear refusal, no
+    #           dialog); "Open OP Auto Clicker and change the milliseconds to 300" uses the fake launch seam, the app
+    #           becomes readable, the dialog shows 200 -> 300 and Apply writes it. No real OP / Start Menu is touched.
+    # =====================================================================================================
+    $launch = New-Case "open-launch-fake" (Base-Settings @{ SmartActionsEnabled=$true; StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_PRO = "1"
+        HEXVOICE_E2E_SMART_OP_VALUES = $fakeOp
+        HEXVOICE_E2E_SMART_OP_CLOSED = "1"
+        HEXVOICE_E2E_SMART_OP_LAUNCH = "1"
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+    }
+    Write-VoiceScript $launch @(
+        "in OP Auto Clicker change the milliseconds to 300",
+        "Open OP Auto Clicker and change the milliseconds to 300"
+    )
+    $p = $null
+    try {
+        $p = Start-App
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "launch: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -eq [IntPtr]::Zero) { throw "main window did not appear" }
+        $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+        Check "launch: local hands-free started automatically" ((Wait-Log $launch.Log "*HANDSFREE_STARTED*" 30) -ne $null)
+
+        # ----- session 1: in-app phrase with the fake closed -> existing not-open refusal, no launch, no dialog -----
+        $refused = Wait-LogCount $launch.Log "SMART_ACTION_FAILED app=op_auto_clicker setting=click_interval_ms reason=read-failed" 1 40
+        Check "launch: in-app phrase on a closed OP is refused (read-failed)" $refused
+        Check "launch: the in-app phrase did not launch anything" ((Count-Log $launch.Log "SMART_ACTION_OPENING") -eq 0)
+        Check "launch: the in-app refusal opened no dialog" ([SmartActionsWin]::FindWindow([int]$p.Id, $dialogTitle) -eq [IntPtr]::Zero)
+
+        # ----- session 2: "Open OP Auto Clicker and change the milliseconds to 300" -> fake launch -> dialog -> apply -----
+        $dlg = Get-Dialog $p.Id 45
+        Check "launch: 'Open OP Auto Clicker and change the milliseconds to 300' opens the dialog after the fake launch" ($null -ne $dlg)
+        if ($null -eq $dlg) { throw "expected launch-first OP dialog" }
+        $t = $dlg.Text
+        Check "launch: dialog still shows the exact change (200 ms -> 300 ms)" ($t -like "*App: OP Auto Clicker*" -and $t -like "*Setting: Click interval (milliseconds)*" -and $t -like "*Current: 200 ms*" -and $t -like "*New: 300 ms*") $t
+        Press-Dialog $p.Id $dlg "Apply change"
+        Check "launch: apply logs SMART_ACTION_APPLIED click_interval_ms 200->300" (Wait-LogCount $launch.Log "SMART_ACTION_APPLIED app=op_auto_clicker setting=click_interval_ms from=200 to=300" 1 15)
+        [void](Wait-LogCount $launch.Log "HANDSFREE_FINISHED: reason=" 2 25)
+
+        $logL = Read-Text $launch.Log
+        Check "launch: exactly one OPENING and one OPENED were logged" (((Count-Log $launch.Log "SMART_ACTION_OPENING app=op_auto_clicker") -eq 1) -and ((Count-Log $launch.Log "SMART_ACTION_OPENED app=op_auto_clicker") -eq 1)) $logL
+        Check "launch: no OPEN_FAILED" ((Count-Log $launch.Log "SMART_ACTION_OPEN_FAILED") -eq 0)
+        Check "launch: two PARSED + one APPLIED + one FAILED, no UNMATCHED_HANDSFREE" (((Count-Log $launch.Log "SMART_ACTION_PARSED app=") -eq 2) -and ((Count-Log $launch.Log "SMART_ACTION_APPLIED app=") -eq 1) -and ((Count-Log $launch.Log "SMART_ACTION_FAILED app=") -eq 1) -and (-not ($logL -like "*UNMATCHED_HANDSFREE*"))) $logL
+        Check "launch: SMART_ACTION logs carry metadata only" (Test-MetadataOnly $logL) $logL
+
+        [void](Go-Page $ui "Home")
+        $h = Wait-NamesText $ui "*Heard: Open OP Auto Clicker and change the milliseconds to 300*Set OP Auto Clicker Click interval (milliseconds) to 300 ms (was 200).*" 15
+        Check "launch: Home history reports the launched-app change" ($null -ne $h) ((Get-Names $ui) -join " | ")
+        Check "launch: app stayed running" (-not $p.HasExited)
     }
     finally { Stop-App $p }
 
@@ -504,7 +624,7 @@ try {
 
         # PRO=1 history shows up to 5 entries: all three refusals + the calculator result.
         [void](Go-Page $ui "Home")
-        $rh1 = Wait-NamesText $ui "*Smart local actions can't change*" 15
+        $rh1 = Wait-NamesText $ui "*App actions can't change*" 15
         Check "refuse: Home history shows the helpful wake-phrase refusal wording" (($null -ne $rh1) -and ($rh1 -like "*wake phrase*Hex Voice Assistant*Supported settings are*")) ((Get-Names $ui) -join " | ")
         $rh2 = Wait-NamesText $ui ("*Heard: what is 12 times 8. 12 " + $times + " 8 = 96.*") 12
         Check "refuse: Home history shows the normal calculator command result" ($null -ne $rh2)
@@ -537,13 +657,13 @@ try {
         while ((Get-Date) -lt $d -and -not $ready) { $ready = ($null -ne (Find-Button $ui "Start assistant")); if (-not $ready) { Start-Sleep -Milliseconds 150 } }
         Check "free-gate: home page is ready" $ready
         [void](Go-Page $ui "Settings")
-        $cardSeen = Wait-NamesText $ui "*Smart local actions (beta)*" 12
-        Check "free-gate: Settings shows the Smart local actions (beta) card for a free user" ($null -ne $cardSeen)
+        $cardSeen = Wait-NamesText $ui "*App actions (beta)*" 12
+        Check "free-gate: Settings shows the App actions (beta) card for a free user" ($null -ne $cardSeen)
         $names1 = Get-NamesText $ui
         Check "free-gate: card shows the exact Pro-lock note" ($names1 -like ("*" + $proNote + "*")) $proNote
         Check "free-gate: card has the Pro copy and no longer says 'free for now'" (($names1 -like ("*" + $proCopy + "*")) -and (-not ($names1 -like "*free for now*")) -and (-not ($names1 -like "*free during beta*"))) "copy mismatch"
         Check "free-gate: card still says off by default and every change is confirmed" ($names1 -like "*Off by default; every change is confirmed*") "copy missing"
-        $toggle = Find-CheckBox $ui "Smart local actions (beta)"
+        $toggle = Find-CheckBox $ui "App actions (beta)"
         Check "free-gate: the smart actions toggle exists (accessible name)" ($null -ne $toggle)
         $toggleEnabled = $false
         if ($toggle) { try { $toggleEnabled = [bool]$toggle.Current.IsEnabled } catch { } }
@@ -558,7 +678,7 @@ try {
         $gate = Wait-LogCount $free.Log "PRO_GATE kind=SmartAction feature=smart_local_actions pro=false" 1 40
         Check "free-gate: the smart instruction logs PRO_GATE kind=SmartAction feature=smart_local_actions (once)" ($gate -and ((Count-Log $free.Log "PRO_GATE kind=SmartAction") -eq 1)) ((Read-Text $free.Log) -match "PRO_GATE[^\r\n]*")
         Check "free-gate: no smart action was parsed/applied/cancelled/refused" (((Count-Log $free.Log "SMART_ACTION_PARSED") -eq 0) -and ((Count-Log $free.Log "SMART_ACTION_APPLIED") -eq 0) -and ((Count-Log $free.Log "SMART_ACTION_CANCELLED") -eq 0) -and ((Count-Log $free.Log "SMART_ACTION_FAILED") -eq 0)) ((Read-Text $free.Log) -match "SMART_ACTION_[^\r\n]*")
-        Check "free-gate: no Apply smart action? dialog opened" ([SmartActionsWin]::FindWindow([int]$p.Id, $dialogTitle) -eq [IntPtr]::Zero)
+        Check "free-gate: no Apply app action? dialog opened" ([SmartActionsWin]::FindWindow([int]$p.Id, $dialogTitle) -eq [IntPtr]::Zero)
         $calcFree = Wait-Log $free.Log "*CALCULATOR ok=true*" 35
         Check "free-gate: a normal command still works for a free user (calculator)" ($null -ne $calcFree)
         [void](Wait-LogCount $free.Log "HANDSFREE_FINISHED: reason=" 2 25)
@@ -567,9 +687,9 @@ try {
         Check "free-gate: the blocked smart instruction leaves Theme Dark and SmartActionsEnabled=true" (($sFree.Theme -eq "Dark") -and ($sFree.SmartActionsEnabled -eq $true)) ((Read-Json (Join-Path $free.Data "app-settings.json")) | ConvertTo-Json -Compress)
         Check "free-gate: the blocked smart instruction did not fall through to UNMATCHED_HANDSFREE" (-not ((Read-Text $free.Log) -like "*UNMATCHED_HANDSFREE*")) ((Read-Text $free.Log) -match "UNMATCHED_HANDSFREE[^\r\n]*")
         [void](Go-Page $ui "Home")
-        $homeNames = Wait-NamesAll $ui @("*Heard: in Hex Voice Assistant change theme to Light. Pro feature: smart local actions*", ("*Heard: what is 12 times 8. 12 " + $times + " 8 = 96.*")) 18
+        $homeNames = Wait-NamesAll $ui @("*Heard: in Hex Voice Assistant change theme to Light. Pro feature: app actions*", ("*Heard: what is 12 times 8. 12 " + $times + " 8 = 96.*")) 18
         Check "free-gate: Home history shows the smart-action Pro upsell row and the calculator result" ($null -ne $homeNames) ((Get-Names $ui) -join " | ")
-        Check "free-gate: the upsell row carries the Pro feature result and the Pro page / redeem hint" (($null -ne $homeNames) -and ($homeNames -like "*Pro feature: smart local actions*Unlock Pro on the Pro page, or redeem a Pro code there.*")) $homeNames
+        Check "free-gate: the upsell row carries the Pro feature result and the Pro page / redeem hint" (($null -ne $homeNames) -and ($homeNames -like "*Pro feature: app actions*Unlock Pro on the Pro page, or redeem a Pro code there.*")) $homeNames
         Check "free-gate: no smart action was applied to the Theme setting" (($null -ne $homeNames) -and ($homeNames -notlike "*Theme set to Light*") -and ($sFree.Theme -eq "Dark")) $homeNames
         Check "free-gate: app stayed running" (-not $p.HasExited)
     }

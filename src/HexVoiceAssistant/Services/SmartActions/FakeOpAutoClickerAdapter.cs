@@ -11,6 +11,7 @@ public sealed class FakeOpAutoClickerAdapter : ISmartAppAdapter
     public const string DefaultSeed = "click_interval_ms=100;random_offset_ms=0;repeat_count=1;cursor_x=0;cursor_y=0;mouse_button=Left;click_type=Single";
 
     private readonly Dictionary<string, string> _values;
+    private bool _closed;
 
     public FakeOpAutoClickerAdapter(string? seed = null)
     {
@@ -18,6 +19,15 @@ public sealed class FakeOpAutoClickerAdapter : ISmartAppAdapter
     }
 
     public string AppId => SmartActionCatalog.OpAutoClickerAppId;
+
+    /// <summary>True unless the harness seeded this fake as closed (HEXVOICE_E2E_SMART_OP_CLOSED=1).</summary>
+    public bool IsRunning => !_closed;
+
+    /// <summary>Harness seam: pretends the app opens (used by the fake launch path) so the launch-first flow is testable.</summary>
+    public void MarkOpen() => _closed = false;
+
+    /// <summary>Harness seam: pretends the app is not open until a launch happens.</summary>
+    public void MarkClosed() => _closed = true;
 
     /// <summary>Parses an environment-style seed tolerantly: unknown keys/tokens and invalid values are ignored (defaults stay).</summary>
     public static FakeOpAutoClickerAdapter Parse(string? spec) => new(spec);
@@ -28,7 +38,8 @@ public sealed class FakeOpAutoClickerAdapter : ISmartAppAdapter
     public SmartSettingReadResult Read(string settingId)
     {
         var definition = SmartActionCatalog.GetSetting(AppId, settingId);
-        if (definition is null) return SmartSettingReadResult.Failure("That OP Auto Clicker setting isn't supported by smart local actions.");
+        if (definition is null) return SmartSettingReadResult.Failure("That OP Auto Clicker setting isn't supported by app actions.");
+        if (_closed) return SmartSettingReadResult.Failure(SmartActionLaunch.OpNotOpenMessage);
         if (!_values.TryGetValue(settingId, out var value))
             return SmartSettingReadResult.Failure("The OP Auto Clicker test seam has no value for " + definition.DisplayName + ".");
         return SmartSettingReadResult.Success(value);
@@ -37,9 +48,10 @@ public sealed class FakeOpAutoClickerAdapter : ISmartAppAdapter
     public SmartSettingApplyResult Apply(string settingId, string value)
     {
         var definition = SmartActionCatalog.GetSetting(AppId, settingId);
-        if (definition is null) return SmartSettingApplyResult.Failure("That OP Auto Clicker setting isn't supported by smart local actions.");
+        if (definition is null) return SmartSettingApplyResult.Failure("That OP Auto Clicker setting isn't supported by app actions.");
+        if (_closed) return SmartSettingApplyResult.Failure(SmartActionLaunch.OpNotOpenMessage);
         if (!SmartActionValues.IsValidCanonical(definition, value))
-            return SmartSettingApplyResult.Failure("Smart local actions won't write an invalid value for " + definition.DisplayName + ".");
+            return SmartSettingApplyResult.Failure("App actions won't write an invalid value for " + definition.DisplayName + ".");
         _values[settingId] = value;
         return SmartSettingApplyResult.Success();
     }

@@ -1212,7 +1212,7 @@ public sealed class VoiceAssistantService : IDisposable
             }
         }
 
-        // 0.43 Smart local actions (beta): opt-in (default off) AND Pro. A deterministic on-device intent parser
+        // 0.44 App actions (beta), formerly "Smart local actions": opt-in (default off) AND Pro. A deterministic on-device intent parser
         // recognises only explicit allowlisted app-setting instructions ("in OP Auto Clicker change the millisecond
         // from 200 to 300"). Anything else stays NotSmart and continues down the normal path, so "open notepad" and
         // every other existing command behave exactly as before while the toggle is off. When the persisted toggle
@@ -1236,7 +1236,7 @@ public sealed class VoiceAssistantService : IDisposable
                 {
                     var refusalReason = smart.Status == SmartParseStatus.UnknownSetting ? "unknown-setting" : "unsupported-value";
                     AppLog.Info("SMART_ACTION_FAILED app=" + (smart.AppId ?? "unknown") + " reason=" + refusalReason);
-                    var refusal = smart.Message ?? "Smart local actions can't do that.";
+                    var refusal = smart.Message ?? "App actions can't do that.";
                     Notify(refusal);
                     Record(refusal, false, refusalReason);
                     return;
@@ -1246,10 +1246,10 @@ public sealed class VoiceAssistantService : IDisposable
                 var smartHandler = SmartActionRequested;
                 if (smartHandler is null)
                 {
-                    const string unavailable = "Smart local actions aren't available right now.";
+                    const string unavailable = "App actions aren't available right now.";
                     AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=unavailable");
                     Notify(unavailable);
-                    Record(unavailable, false, "Smart action handler unavailable.");
+                    Record(unavailable, false, "App action handler unavailable.");
                     return;
                 }
 
@@ -1265,7 +1265,7 @@ public sealed class VoiceAssistantService : IDisposable
                 catch (Exception ex)
                 {
                     AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=handler-error " + ex.GetType().Name);
-                    const string failed = "Smart local actions couldn't finish that change.";
+                    const string failed = "App actions couldn't finish that change.";
                     Notify(failed);
                     Record(failed, false, ex.Message);
                     return;
@@ -1274,7 +1274,7 @@ public sealed class VoiceAssistantService : IDisposable
                 if (outcome is null)
                 {
                     AppLog.Warn("SMART_ACTION_FAILED app=" + smart.AppId + " setting=" + smart.SettingId + " reason=no-outcome");
-                    const string failed = "Smart local actions couldn't finish that change.";
+                    const string failed = "App actions couldn't finish that change.";
                     Notify(failed);
                     Record(failed, false, "No outcome was returned.");
                     return;
@@ -1283,7 +1283,7 @@ public sealed class VoiceAssistantService : IDisposable
                 if (outcome.Cancelled)
                 {
                     Notify(outcome.Message.Length > 0 ? outcome.Message : "Okay, cancelled.");
-                    Record("Smart action cancelled", true);
+                    Record("App action cancelled", true);
                     return;
                 }
 

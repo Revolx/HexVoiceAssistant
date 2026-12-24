@@ -14,23 +14,43 @@ public sealed class SmartParseResult
     public string? FromValue { get; init; }
     /// <summary>Helpful refusal text for UnknownSetting / UnsupportedValue (null for Parsed / NotSmart).</summary>
     public string? Message { get; init; }
+    /// <summary>
+    /// True when the instruction used the 0.44 "open &lt;app&gt; and ..." form (for example "open OP Auto Clicker and
+    /// change the milliseconds to 300"). Only then may the UI open a closed supported app before reading the setting.
+    /// </summary>
+    public bool OpensApp { get; init; }
 
     public SmartSettingDefinition? Setting => SmartActionCatalog.GetSetting(AppId, SettingId);
     public bool IsSmart => Status != SmartParseStatus.NotSmart;
 
     public static SmartParseResult NotSmart { get; } = new() { Status = SmartParseStatus.NotSmart };
+
+    /// <summary>Copy of this result flagged as coming from the "open APP and ..." form.</summary>
+    public SmartParseResult WithOpensApp() => new()
+    {
+        Status = Status,
+        AppId = AppId,
+        SettingId = SettingId,
+        Value = Value,
+        FromValue = FromValue,
+        Message = Message,
+        OpensApp = true,
+    };
 }
 
 /// <summary>
-/// Deterministic on-device intent parser for Smart local actions. It is NOT a language model: it recognises only
+/// Deterministic on-device intent parser for App actions (beta). It is NOT a language model: it recognises only
 /// explicit app-setting instructions in the allowlisted forms, e.g.
 ///   in OP Auto Clicker change the millisecond from 200 to 300
 ///   in Hex Voice Assistant change theme to Light
 ///   change theme in Hex Voice Assistant to Dark
 ///   turn off minimize to tray in this app
+///   open OP Auto Clicker and change the milliseconds to 300
+///   open Hex Voice Assistant then turn the theme to Light
 /// and returns <see cref="SmartParseStatus.NotSmart"/> for everything else so normal voice commands are untouched.
 /// A clearly addressed known app with an unsupported setting or bad value returns UnknownSetting / UnsupportedValue
 /// (with a helpful message) so the service can refuse without falling through to the app-launch fallback.
+/// A bare "open APP" (no setting change) or an unsupported app ("open notepad and ...") is always NotSmart.
 /// </summary>
 public static class SmartActionParser
 {
@@ -74,6 +94,18 @@ public static class SmartActionParser
         @"^(?<setting>.+?)\s+from\s+(?<old>.+)$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    // 0.44: "turn the click type to double" / "switch the mouse button to right" — the same setting -> value
+    // instruction as "set", for choice (or any other) settings. Only tried after the on/off toggle forms so
+    // "turn minimize to tray off" keeps its toggle meaning.
+    private static readonly Regex TurnToVerb = new(
+        @"^(?:turn|switch)\s+(?<setting>.+?)\s+to\s+(?<new>.+)$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // 0.44: "open <app> [and|then] <instruction>". The app alias is matched longest-first after the leading article.
+    private static readonly Regex OpenAppForm = new(
+        @"^open(?:\s+up)?\s+(?<rest>.+)$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private static readonly string[] LeadingArticles = { "the ", "my ", "a ", "an " };
     private static readonly string[] TrailingSettingWords = { " setting", " option", " preference" };
     private static readonly string[] LeadingValueWords = { "setting ", "option ", "value ", "preference " };
@@ -84,10 +116,19 @@ public static class SmartActionParser
         var text = SmartActionText.Normalize(transcript);
         if (text.Length == 0) return SmartParseResult.NotSmart;
 
-        if (!TryExtractApp(text, out var app, out var body)) return SmartParseResult.NotSmart;
+        if (!TryExtractApp(text, out var app, out var body, out var opensApp)) return SmartParseResult.NotSmart;
         body = SmartActionText.StripPoliteness(body.Trim());
         if (body.Length == 0) return SmartParseResult.NotSmart;
 
+        var result = ParseInstruction(app, body);
+        // The "open APP and ..." form only becomes a smart action when the instruction itself is smart (Parsed) or a
+        // known app's unsupported setting/value (UnknownSetting / UnsupportedValue). A bare "open OP Auto Clicker" or
+        // "open notepad and change ..." is NotSmart and is handled by the normal open / voice command flow.
+        return opensApp && result.Status != SmartParseStatus.NotSmart ? result.WithOpensApp() : result;
+    }
+
+    private static SmartParseResult ParseInstruction(SmartAppDefinition app, string body)
+    {
         var change = ChangeVerb.Match(body);
         if (change.Success) return ParseChange(app, change.Groups["rest"].Value.Trim());
 
@@ -100,15 +141,38 @@ public static class SmartActionParser
         var stateLast = ToggleStateLast.Match(body);
         if (stateLast.Success) return BuildToggle(app, stateLast.Groups["setting"].Value, stateLast.Groups["state"].Value == "on");
 
+        var turnTo = TurnToVerb.Match(body);
+        if (turnTo.Success)
+            return ParseChange(app, turnTo.Groups["setting"].Value.Trim() + " to " + turnTo.Groups["new"].Value.Trim());
+
         return SmartParseResult.NotSmart;
     }
 
     // ----- app extraction ---------------------------------------------------------------
 
-    private static bool TryExtractApp(string text, out SmartAppDefinition app, out string body)
+    private static bool TryExtractApp(string text, out SmartAppDefinition app, out string body, out bool opensApp)
     {
         app = null!;
         body = string.Empty;
+        opensApp = false;
+
+        // Form 0 (0.44): "open <app> [and|then] <instruction>", e.g. "open OP Auto Clicker and change the
+        // milliseconds to 300". A bare "open <app>" (no change) or "open <app> and <something else>" stays NotSmart
+        // so the normal open command / voice pipeline handles it. "open notepad and ..." never matches an allowlisted app.
+        var open = OpenAppForm.Match(text);
+        if (open.Success)
+        {
+            var rest = StripLeadingArticle(open.Groups["rest"].Value);
+            if (TryMatchApp(rest, out var found, out var remainder))
+            {
+                var after = StripOpenConnector(remainder);
+                if (after.Length == 0) return false; // "open OP Auto Clicker" is a normal open command
+                app = found;
+                body = after;
+                opensApp = true;
+                return true;
+            }
+        }
 
         // Form A: "in <app> <instruction>". The alias is consumed longest-first, so "hex voice assistant" wins over "hex".
         if (text.StartsWith("in ", StringComparison.Ordinal) || text.StartsWith("inside ", StringComparison.Ordinal))
@@ -143,6 +207,17 @@ public static class SmartActionParser
             return body.Length > 0;
         }
         return false;
+    }
+
+    /// <summary>Drops the spoken connector between "open APP" and the instruction ("and", "then", "and then", or nothing).</summary>
+    private static string StripOpenConnector(string remainder)
+    {
+        var trimmed = remainder.TrimStart();
+        foreach (var connector in new[] { "and then ", "then ", "and " })
+        {
+            if (trimmed.StartsWith(connector, StringComparison.Ordinal)) return trimmed.Substring(connector.Length).TrimStart();
+        }
+        return trimmed;
     }
 
     private static string StripLeadingArticle(string text)
@@ -380,7 +455,7 @@ public static class SmartActionParser
         {
             Status = SmartParseStatus.UnknownSetting,
             AppId = app.Id,
-            Message = "Smart local actions can't change \"" + shown + "\" in " + app.DisplayName +
+            Message = "App actions can't change \"" + shown + "\" in " + app.DisplayName +
                       ". Supported settings are: " + app.SupportedSettingsHint + ".",
         };
     }

@@ -405,6 +405,77 @@ public class SmartActionParserTests
         Assert.Contains("click interval", result.Message);
     }
 
+    // ----- 0.44 "open APP and ..." phrasing (parser only; launching a closed app is the UI's launch-first step) -----
+
+    [Theory]
+    [InlineData("Open OP Auto Clicker and change the milliseconds to 300.", "click_interval_ms", "300", null)]
+    [InlineData("open op auto clicker and change the millisecond from 200 to 300", "click_interval_ms", "300", "200")]
+    [InlineData("open OP Auto Clicker then set the mouse button to right", "mouse_button", "Right", null)]
+    [InlineData("Open OP Auto Clicker and turn the click type to double", "click_type", "Double", null)]
+    [InlineData("please open OP Auto Clicker and set the click interval to 300 ms", "click_interval_ms", "300", null)]
+    [InlineData("open the OP Auto Clicker app, change the repeat count to 5", "repeat_count", "5", null)]
+    [InlineData("could you open OP Auto Clicker and set the cursor x to 123 thanks", "cursor_x", "123", null)]
+    [InlineData("open up op autoclicker and change the click speed to 250", "click_interval_ms", "250", null)]
+    public void OpenApp_OpPhrases_Parse(string transcript, string settingId, string value, string? from)
+    {
+        Parsed(transcript, Op, settingId, value, from);
+        Assert.True(SmartActionParser.Parse(transcript).OpensApp);
+    }
+
+    [Theory]
+    [InlineData("open Hex Voice Assistant and change theme to Light", "theme", "Light")]
+    [InlineData("open hex voice assistant and turn off compact volume bubble", "compact_volume_bubble", "false")]
+    [InlineData("Open Hex Voice Assistant, change the silence grace to 1,000 ms.", "silence_grace_ms", "1000")]
+    [InlineData("open this app and change the theme to Dark", "theme", "Dark")]
+    [InlineData("open Hex Voice Assistant then turn the theme to Light", "theme", "Light")]
+    public void OpenApp_HexPhrases_Parse(string transcript, string settingId, string value)
+    {
+        Parsed(transcript, Hex, settingId, value);
+        Assert.True(SmartActionParser.Parse(transcript).OpensApp);
+    }
+
+    [Fact]
+    public void OpensApp_IsOnlySetForTheOpenAppForm()
+    {
+        Assert.False(SmartActionParser.Parse("in OP Auto Clicker change the millisecond to 300").OpensApp);
+        Assert.False(SmartActionParser.Parse("in Hex Voice Assistant change theme to Light").OpensApp);
+        Assert.False(SmartActionParser.Parse("change theme in Hex Voice Assistant to Dark").OpensApp);
+        Assert.False(SmartActionParser.Parse("turn on minimize to tray in this app").OpensApp);
+        Assert.False(SmartActionParser.Parse("open OP Auto Clicker").OpensApp);
+        Assert.False(SmartActionParser.Parse("open notepad and change the theme to Light").OpensApp);
+    }
+
+    [Fact]
+    public void OpenApp_KnownAppWithUnsupportedSettingOrValue_IsRefused()
+    {
+        var unknown = SmartActionParser.Parse("open OP Auto Clicker and change the start hotkey to F8");
+        Assert.Equal(SmartParseStatus.UnknownSetting, unknown.Status);
+        Assert.Equal(Op, unknown.AppId);
+        Assert.True(unknown.OpensApp);
+        Assert.Contains("App actions", unknown.Message);
+        Assert.Contains("Supported settings are", unknown.Message);
+
+        var bad = SmartActionParser.Parse("open OP Auto Clicker and change the milliseconds to 1000");
+        Assert.Equal(SmartParseStatus.UnsupportedValue, bad.Status);
+        Assert.Equal(Op, bad.AppId);
+        Assert.True(bad.OpensApp);
+
+        var hexUnknown = SmartActionParser.Parse("open Hex Voice Assistant and change the wake phrase to hey jarvis");
+        Assert.Equal(SmartParseStatus.UnknownSetting, hexUnknown.Status);
+        Assert.Equal(Hex, hexUnknown.AppId);
+        Assert.True(hexUnknown.OpensApp);
+    }
+
+    [Theory]
+    [InlineData("in OP Auto Clicker turn the click type to double", "click_type", "Double")]
+    [InlineData("in OP Auto Clicker switch the mouse button to right", "mouse_button", "Right")]
+    [InlineData("in Hex Voice Assistant turn the theme to Light", "theme", "Light")]
+    public void TurnTo_SettingValue_Forms(string transcript, string settingId, string value)
+    {
+        Parsed(transcript, transcript.Contains("Hex", StringComparison.Ordinal) ? Hex : Op, settingId, value);
+        Assert.False(SmartActionParser.Parse(transcript).OpensApp);
+    }
+
     // ----- NotSmart: unrecognised app, no app, or not a setting-change instruction -----
 
     [Theory]
@@ -424,6 +495,20 @@ public class SmartActionParserTests
     [InlineData("enable dark mode")]
     [InlineData("change the theme to dark")]
     [InlineData("open notepad in hex voice assistant")]
+    [InlineData("open OP Auto Clicker")]
+    [InlineData("open OP Auto Clicker.")]
+    [InlineData("open Hex Voice Assistant")]
+    [InlineData("open up OP Auto Clicker")]
+    [InlineData("open notepad and change the font size to 12")]
+    [InlineData("open notepad and change the theme to Light")]
+    [InlineData("open Firefox and change the homepage to google")]
+    [InlineData("open OP Auto Clicker and start clicking")]
+    [InlineData("open OP Auto Clicker and press start")]
+    [InlineData("open OP Auto Clicker and stop")]
+    [InlineData("open OP Auto Clicker and change")]
+    [InlineData("open OP Auto Clicker and turn on")]
+    [InlineData("open OP Auto Clicker and play music")]
+    [InlineData("open the app")]
     [InlineData("take a screenshot in hex voice assistant")]
     [InlineData("in hex voice assistant start listening")]
     [InlineData("in hex voice assistant stop listening")]
