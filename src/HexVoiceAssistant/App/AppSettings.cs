@@ -55,6 +55,10 @@ public sealed class AppSettings
     // must never be set to the same chord as push-to-talk. (0.23.0's SyncHexDictationShortcut is gone; old
     // JSON that still contains it is simply ignored on load.)
     public string PushToTalkShortcut { get; set; } = HotkeyChord.DefaultCanonical;
+    // 0.41 local speech: stable WASAPI endpoint id of the chosen microphone, or null for the system default.
+    // Stored by id (not display name) so renamed/duplicated devices keep the same selection; applies to
+    // push-to-talk and hands-free. Read through SpeechMicrophones.LoadSelectedDeviceId().
+    public string? SpeechMicrophoneDevice { get; set; }
     public string? LastRunVersion { get; set; }
 }
 
@@ -144,6 +148,7 @@ public static class SettingsStore
         settings.FloatingBubblePosition = OverlayPosition.Normalize(settings.FloatingBubblePosition);
         settings.ScreenshotTool = ScreenshotSettings.NormalizeTool(settings.ScreenshotTool);
         settings.PushToTalkShortcut = HotkeyChord.Normalize(settings.PushToTalkShortcut);
+        settings.SpeechMicrophoneDevice = SpeechMicrophones.NormalizeDeviceId(settings.SpeechMicrophoneDevice);
     }
 
 }

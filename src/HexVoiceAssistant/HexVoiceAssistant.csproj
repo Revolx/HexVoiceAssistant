@@ -21,11 +21,26 @@
     <DebugSymbols>false</DebugSymbols>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Whisper.net 1.9.6 has no net8 asset: NuGet picks its netstandard2.0 build, which references
+         Microsoft.Bcl.AsyncInterfaces 11.0.1 (its buildTransitive target warns for net8 as "untested").
+         The interop types are in-box on net8 and real in-process transcription is covered by unit tests. -->
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="config\applications.json" LogicalName="HexVoiceAssistant.config.applications.json" />
     <EmbeddedResource Include="config\whats-new.json" LogicalName="HexVoiceAssistant.config.whats-new.json" />
     <EmbeddedResource Include="..\..\LICENSE" LogicalName="HexVoiceAssistant.LICENSE" />
     <EmbeddedResource Include="..\..\docs\images\icon.png" LogicalName="HexVoiceAssistant.Assets.icon.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 0.41 local speech: fully on-device transcription (whisper.cpp bindings, CPU runtime) and audio capture. All MIT. -->
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Bundled English Whisper q5_1 models. Embedded so single-file publish stays one EXE with no download. -->
+    <EmbeddedResource Include="Speech\Models\ggml-tiny.en-q5_1.bin" LogicalName="HexVoiceAssistant.Speech.Models.ggml-tiny.en-q5_1.bin" />
+    <EmbeddedResource Include="Speech\Models\ggml-base.en-q5_1.bin" LogicalName="HexVoiceAssistant.Speech.Models.ggml-base.en-q5_1.bin" />
   </ItemGroup>
 </Project>
