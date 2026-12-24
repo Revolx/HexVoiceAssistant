@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.41.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.42.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
@@ -33,6 +33,15 @@ In 0.41, voice needs no Hex app, Hex CLI, sign-in or Hex local API — the old "
 - **Windows 10 / missing Visual C++ runtime.** Whisper.net's CPU runtime documents Windows 11 or Windows Server 2022 or newer and the **Microsoft Visual C++ 2015–2022 x64 Redistributable**. Windows 10 is not a supported voice configuration in 0.41; install the VC++ x64 redistributable from Microsoft if it is missing. Depending on where it fails, the app reports **The bundled speech model could not be prepared…** or **Local transcription failed**.
 - **"No speech detected" / nothing transcribed.** Check the selected microphone in **Settings → Microphone** (pick **System default** or another device), run **Hear yourself back**, and check Windows microphone privacy settings. Speak normally after the status shows Recording (push-to-talk) or after the wake phrase (Hands-free).
 - **Do not install Hex to fix a 0.41 speech error.** Hex is not used in a normal 0.41 run; the old Hex integration is only a test-only seam (`HEXVOICE_HEX_PATH`) for legacy harnesses.
+
+## Smart local actions (0.42.0)
+
+- **The toggle is off / nothing happens.** Settings → Smart local actions → **Smart local actions (beta)** is off by default; turn it on (free during beta). While off, smart instructions are not intercepted and go through normal commands. If the phrase matches nothing, check the exact app/setting wording and the allowlist in [Using Hex Voice Assistant](USAGE.md#smart-local-actions-beta-0420).
+- **OP Auto Clicker:** it must already be **open**; the app never starts it. If the message says it isn’t open, open OP Auto Clicker 4.0 and try again. Only the listed controls are supported; close any modal dialog inside OP Auto Clicker and keep its main window open.
+- **“Not a supported setting” / “unsupported value”.** The beta only supports the Hex Voice Assistant settings and OP Auto Clicker controls listed in USAGE. Ranges are enforced (for example click interval 0–999 ms, silence grace 250–10000 ms, mouse button Left/Right/Middle, click type Single/Double). Try a value inside the range, or change it in the app manually.
+- **The confirmation shows a different current value than “from …” said.** That is intentional: the dialog shows the value read from the app. If they differ, read it carefully and choose Cancel or Apply change. If the value is already at the target, no dialog appears — the app says it is already that value.
+- **Nothing changed after Apply change.** The app reads the value back and reports failures. For OP Auto Clicker, make sure no dialog has focus, then reopen it and retry; the previous value is restored where possible. For silence grace or update-check settings, remember some settings take effect at the next assistant start.
+- **What it can’t do.** It is an on-device intent parser (not an LLM) and does not change arbitrary apps, wake phrase, microphone, shortcuts, screenshot settings, files, or start/stop OP Auto Clicker. It never clicks or types. No cloud/model download is involved.
 
 ## Free limits, 0.40 loading and the new licence (0.40.0)
 

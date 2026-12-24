@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.41.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.42.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -97,7 +97,7 @@ Each release ships five assets:
 | LICENSE | The license text (Hex Voice Assistant License 2.0.0), which is also embedded in the EXE. The updater does not download it. |
 | THIRD_PARTY_NOTICES.md | Hex's MIT license text and copyright, .NET / Windows SDK notices, icon provenance and compliance caveats. The updater does not download it. |
 
-For v0.41.0 the direct-download assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.41.0.exe, SHA256SUMS.txt, LICENSE, and THIRD_PARTY_NOTICES.md. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.41.0.0** and ProductVersion **0.41.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
+For v0.42.0 the direct-download assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.42.0.exe, SHA256SUMS.txt, LICENSE, and THIRD_PARTY_NOTICES.md. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.42.0.0** and ProductVersion **0.42.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 
 **What the updater verifies:**
 
@@ -119,19 +119,19 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 
 ```json
 {
-  "version": "0.41.0",
-  "title": "Own local speech engine: no Hex install required",
+  "version": "0.42.0",
+  "title": "Smart local actions: change supported settings by voice",
   "changes": [
-    "Bundled local speech: no Hex install or sign-in",
-    "Push-to-talk and Hands-free run in-app",
-    "Own microphone picker and local models",
-    "Hex removed from requirements and notices",
-    "Bug fixes and polish"
+    "Smart local actions (beta), off by default",
+    "Change Hex Voice Assistant settings by voice",
+    "Change OP Auto Clicker settings by voice",
+    "Local intent parser - no cloud or model download",
+    "Every change confirmed and verified"
   ]
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.41.0 release notes](#0410-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.42.0, 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.42.0 release notes](#0420-release-notes).
 
 ### How the app decides what to show
 
@@ -152,9 +152,24 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.42.0 release notes
+
+**0.42.0 — current release**
+
+- **Smart local actions (beta) — change supported settings by voice, off by default.** Settings → Smart local actions has a new **Smart local actions (beta)** toggle (default OFF; free during the beta — it may move behind Pro later). When on, an ordinary spoken instruction such as “in OP Auto Clicker change the millisecond from 200 to 300” or “in Hex Voice Assistant change theme to Dark” changes an allowlisted setting. When off, the speech path is exactly as before; smart phrases are not intercepted.
+- **On-device intent parser, not an LLM.** This first release uses a deterministic local parser (no cloud, no model download, no account, no transcript sent anywhere): app aliases, setting aliases, phrase forms (in APP change SETTING from OLD to NEW; change/set SETTING to NEW in APP; turn on/off or enable/disable SETTING in APP; close variations; optional please/thanks and filler words), integer/boolean/choice values with range checks and ms units. It intentionally handles only two apps: **Hex Voice Assistant** and **OP Auto Clicker**. A generative local LLM can be an optional future increment; this release makes no claim to be one.
+- **Supported settings.** Hex Voice Assistant: **theme** (System/Light/Dark/Midnight/Ocean/Forest/Blossom), **silence grace** (250–10000 ms, 250 ms steps), **minimize to tray**, **start listening when this app opens**, **check for updates when this app opens**, **compact volume bubble** (applied to the real settings/UI controls and saved). OP Auto Clicker 4.0: **click interval milliseconds** (0–999; decimal aliases like “millisecond(s)”, “ms”, “click interval”), **random offset ms** (0–999), **repeat count** (1–999999), **cursor X/Y** (0–99999), **mouse button** (Left/Right/Middle), **click type** (Single/Double). It never starts/stops or records in OP Auto Clicker, clicks, types, runs shell commands, or changes anything not listed.
+- **Safe confirmation + read-back.** For a recognised instruction, the app reads the current value and shows a themed **Apply smart action?** dialog with the app, setting, current value, new value, and (for OP Auto Clicker) “This changes a setting in another app. Nothing is clicked or started.” **Apply change** writes it; **Cancel** changes nothing. If the value is already set, no dialog is shown — the app says it is already that value. If “from OLD” differs from the actual current value, the dialog says so while still offering the new value. After applying, the value is read back and reported; a mismatch/failure is reported and OP Auto Clicker is restored where possible. Confirmation and apply run on the UI thread.
+- **OP Auto Clicker adapter.** Uses its real window controls via Win32 child-window messages (EnumChildWindows/GetDlgCtrlID; edit ids 10 ms, 14 random offset, 25 repeat, 35 X, 37 Y; combo ids 19 mouse button [Left/Right/Middle], 21 click type [Single/Double]); reads with WM_GETTEXT, writes edits with WM_SETTEXT, picks combos with CB_SETCURSEL, verifies by reading back. No UIAutomation dependency in the app, no keystrokes, no Start/Stop. OP Auto Clicker must already be open; if not, the app says so and never starts it. Verified on the real local install: read/write of the millisecond field (301 then restored 300) and mouse-button selection (Right then restored Left). A test-only in-memory seam (HEXVOICE_E2E_SMART_OP_VALUES) lets the quiet harness exercise the flow without requiring OP Auto Clicker; it is inert unless set.
+- **Wiring.** New Services/SmartActions (catalog + parser + OP adapter/runner), new Ui/MainForm.SmartActions.cs (card/toggle, dispatcher, own-settings application, confirmation), a service callback similar to the system-action confirmation, and execution in VoiceAssistantService.ExecuteTranscriptAsync after routines and before built-in/system/parser/app fallback. Only SmartActionsEnabled (default false) gates it. Metadata-only logs: SMART_ACTION_PARSED app=… setting=…, SMART_ACTION_APPLIED app=… setting=… from=… to=…, SMART_ACTION_CANCELLED, SMART_ACTION_FAILED reason=… (raw transcripts are not added to new logs). Routine steps can be smart actions. Normal commands such as “open notepad”, “set volume to 30”, timers and screenshots are unchanged.
+- **Not a general app agent.** A generic “change any setting in any app” is not possible safely without per-app adapters; an unknown app falls through to the normal command flow, while a recognised app with an unsupported setting/value gets a clear refusal. No custom adapter editor, no LLM and no arbitrary UI automation in this beta. English-only phrasing; fixed value ranges; OP Auto Clicker must be open; some own settings (silence grace/update check) follow existing “next start” behaviour.
+- **Tests (0.42.0).** Unit **__UNIT__** (0.41: 3793; __NEW_TESTS__). New extended **smart_actions_run 96/96** covers default-off no-op, own-app theme/silence/bool changes through real dialogs (Cancel/Apply, settings + UI sync), OP Auto Clicker via the scripted seam (including the exact “millisecond from 200 to 300” phrasing), confirmation copy, and metadata logs. Existing local-speech/legacy checks rerun: __REGRESS__. The full harness suite was not rerun end-to-end on 0.42. Real OP Auto Clicker UI read/write verified manually on this PC (values restored).
+- **0.42 local Store package (built, not uploaded):** __MSIX__. Store blockers unchanged: v0.38.0 in certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted pending parent publication + payout/tax; 0.40/0.41 add-on/listing updates still pending. No income/proceeds claimed.
+
+
 ## 0.41.0 release notes
 
-**0.41.0 — current release**
+**0.41.0 — previous release**
 
 - **Bundled local speech — Hex is no longer required.** Voice input now runs entirely inside the app with a bundled Whisper.net 1.9.6 (whisper.cpp) engine, a self-owned audio path (NAudio 2.2.1) and bundled OpenAI Whisper ggml models: **ggml-tiny.en-q5_1 (32,166,155 bytes)** for fast live partials and **ggml-base.en-q5_1 (59,721,011 bytes)** for the final transcript. No Hex app, CLI, local API, sign-in, or cloud service is needed; audio never leaves the PC. Installers and the single EXE carry the engine/model data — the published EXE is **168,772,505 bytes** (one file, no extra downloads). On **Start assistant**, the app preflights/extracts the models (base.en, plus tiny.en for Hands-free) on a background task — never at app startup — into **%LOCALAPPDATA%\HexVoiceAssistant\speech-models** (HEXVOICE_DATA_ROOT respected), verifies size + SHA-256 before reuse, and refuses to start listening with a clear message if they cannot be prepared; the Whisper runtime itself loads on the first transcription. First-use extraction/load on the test PC (i7-11700K, 8 threads): tiny ~0.9 s cold / ~0.48 s warm; base ~2.4 s cold / ~1.04 s warm for a 1.7 s clip.
 - **Push-to-talk and Hands-free on the local engine.** Push-to-talk records from the selected own microphone and transcribes with base.en on release. Hands-free opens the mic and emits live levels (~20 Hz), live partial captions from tiny.en (~650 ms updates over up to a 12 s tail), and a base.en final transcript; the existing wake phrase, stop phrase, silence grace and max-utterance policy are unchanged. A shared LocalSpeechRuntime serialises Whisper inference so PTT and hands-free never run it concurrently. In Local mode the app no longer starts Hex, hides no Hex HUD, installs no Hex shortcut hand-off hook, checks no Hex shortcut guard, and no longer reads/writes Hex microphone settings.
