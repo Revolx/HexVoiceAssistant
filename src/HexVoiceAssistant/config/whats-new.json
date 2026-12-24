@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.44.0",
+      "title": "App actions, sound controls, easier Settings and stronger Pro",
+      "changes": [
+        "App actions (beta): open an app and say what to change",
+        "Choose, test or turn off app sounds; control tray popups",
+        "Jump-to navigation in Settings",
+        "Change the microphone while the assistant is running",
+        "Pro checks hardened: 20-app cap enforced, JSON edits cannot unlock"
+      ]
+    },
+    {
       "version": "0.43.0",
       "title": "Pro redeem codes, a fairer free limit and Hands-free fixes",
       "changes": [
