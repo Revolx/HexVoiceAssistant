@@ -255,5 +255,49 @@
       "status": "built locally, not uploaded"
     },
     "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
+  },
+  "release044": {
+    "version": "0.44.0",
+    "state": "Implementation merged in root 0.44 worktree; unit 4610 + merged-root harnesses green; MSIX built locally, not uploaded/submitted",
+    "features": [
+      "App actions (beta): renamed from Smart local actions; APP ACTIONS section; accepts \"Open OP Auto Clicker and change the milliseconds to 300\" plus existing in-app forms; launch-first opens a closed OP Auto Clicker via normal AppLauncher.TryOpenStartMenuApp, waits up to 5s; no clicking; confirmation \"Apply app action?\"",
+      "Sounds & notifications: Play sounds; Sound style Default/Soft/Chime/Custom WAV; Choose WAV… (validate .wav <=10MB, filename-only UI); Test sound; Show tray notification popups gates tray balloons/Pro alerts; AppSounds wiring for PTT start/stop cue and timer notification",
+      "Settings navigation: Jump-to bar (Shortcuts, Listening, Screenshots, App actions, Sounds & notifications, Application, Advanced) using AnimateScrollTo + Back to top; new SOUNDS & NOTIFICATIONS and ADVANCED eyebrows",
+      "Microphone picker enabled while local assistant runs (combo + Refresh; new choice applies next PTT capture / hands-free session; Hear yourself back still disabled while active; legacy Hex unchanged)",
+      "Hardening: E2eTestHooks MSBuild flag (default false) gates HEXVOICE_E2E_PRO to harness builds only; release/CI/Store ignore env override; unit tests use internal TestOverride seam",
+      "20-app free cap enforced at load/use: free sees/lists/matches only first 20 saved entries, extras preserved and only available with Pro; no usable grandfathering; Add blocked; deleting promotes next saved entry",
+      "Protected free-tier preview ledger: free-tier-state.dat checksummed under app data; effective = max(app-settings JSON, ledger); damaged = exhausted; JSON reset cannot grant extra previews",
+      "Pro-license.json trimmed to format/version/signed code; metadata/pro flags ignored; old files with extra metadata still verify; only signed device-bound code or Store entitlement unlocks",
+      "User-facing commands/profiles/alerts text no longer names local JSON paths (privacy data-location table + developer docs keep technical disclosure)",
+      "Existing features: local speech, Pro redeem codes, screenshots/window/brightness/App actions Pro gates, 2 history/2 Detailed previews, unlimited apps Pro"
+    ],
+    "tests": {
+      "unit": 4610,
+      "new_tests": 84,
+      "smart_actions_run": 152,
+      "settings_ux_run": 101,
+      "pro_limits_run": 106,
+      "pro_gates_run": 45,
+      "pro_run": 45,
+      "pro_redeem_run_with_key": 53,
+      "pro_redeem_run_no_key": 36,
+      "local_speech_run": 97,
+      "whats_new_run": 12,
+      "ux_branch_ui_run": 91,
+      "ux_branch_quiet_polish_run": 36
+    },
+    "securityNotes": [
+      "Offline checks are casual-edit barriers, not DRM: binary patching or deleting local state cannot be fully prevented; release ignores test env override; 20-cap enforced at runtime; preview ledger checksummed; only signed code trusted"
+    ],
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.44.0-x64.msix",
+      "bytes": 156027734,
+      "sha256": "5d3136a7abf024c58015cf015d6a2fda473c45bac812ce8819c8df5eeee93cb0",
+      "version": "0.44.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "status": "built locally, not uploaded; release ignores E2eTestHooks"
+    },
+    "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
   }
 }

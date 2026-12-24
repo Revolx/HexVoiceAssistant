@@ -66,8 +66,8 @@ The 0.43 Store update adds **Pro redeem codes**: a device-bound, offline code ca
 - **Feature bullets:** optionally replace “Global push-to-talk shortcut and tray support” with “Redeem a Pro code — device-bound, offline” (keep 20 bullets) so redeem codes are discoverable.
 - **What's new in this version (0.43):** “Pro redeem codes are here — unlock Pro with a device-bound code on the Pro page, or buy in the Store. The free edition now holds up to 20 applications. Screenshots by voice, window control, brightness and App actions are now Pro features. Push-to-talk now works while Hands-free is on, and wake-word matching is more tolerant of common lead-ins and close variants. Also bug fixes and polish.”
 - **Certification notes:** add that Pro can be unlocked by a local device-bound signed code or the Store add-on; a malformed/wrong-device code never unlocks; redeem requires no network/account. No new network or data collection; the local device ID is hash-derived and shown only in the redeem dialog. Gated voice features show a Pro upsell and do not act for free users. OP Auto Clicker/screenshot/window/brightness test notes from 0.42 still apply. Free limit 20; grandfathering existing profiles.
-- **Pro add-on description (max 200 chars, update draft):** “Unlock Voice Routines, alerts, profiles, unlimited apps, full history, Detailed System and smart actions with one-time Pro.” (126 characters). Price unchanged.
-- **Screenshots:** refresh Pro page (Redeem a code), Settings (20-app limit note / Smart actions Pro card) and Hands-free (if changed).
+- **Pro add-on description (max 200 chars, update draft):** “Unlock Voice Routines, alerts, profiles, unlimited apps, full history, Detailed System and app actions with one-time Pro.” (121 characters). Price unchanged.
+- **Screenshots:** refresh Pro page (Redeem a code), Settings (20-app limit note / App actions Pro card) and Hands-free (if changed).
 
 ## 0.42 update — App actions (beta), off by default
 
