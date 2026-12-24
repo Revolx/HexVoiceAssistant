@@ -23,6 +23,9 @@ public sealed class AppSettings
     // 0.40 Free-tier System Detailed view previews used (0..2, in total for a free profile). Persisted so the limit
     // survives a restart: a missing key in old settings loads as 0, and values above 2 clamp to exhausted.
     public int SystemDetailedPreviewUses { get; set; } = 0;
+    // 0.45 Pro activity history: "20" (default: the 20 most recent commands) or "Unlimited" (every command until the app
+    // exits; in memory only). Free always keeps the 2-entry preview. Missing/unknown values load as "20".
+    public string ProHistoryMode { get; set; } = FreeTierPolicy.ProHistoryRecentMode;
     // Custom accent theme: canonical #RRGGBB strings, a gradient flag and the base palette ("Dark" or "Light").
     public string CustomAccentColor { get; set; } = ThemeColor.DefaultAccentHex;
     public string CustomAccentGradientColor { get; set; } = ThemeColor.DefaultGradientEndHex;
@@ -148,6 +151,7 @@ public static class SettingsStore
         settings.Theme = ThemeCatalog.NormalizeName(settings.Theme);
         settings.SystemViewMode = SystemViewSettings.Normalize(settings.SystemViewMode);
         settings.SystemDetailedPreviewUses = FreeTierPolicy.NormalizeDetailedPreviewUses(settings.SystemDetailedPreviewUses);
+        settings.ProHistoryMode = FreeTierPolicy.NormalizeProHistoryMode(settings.ProHistoryMode);
         settings.CustomAccentColor = ThemeColor.NormalizeHex(settings.CustomAccentColor, ThemeColor.DefaultAccentHex);
         settings.CustomAccentGradientColor = ThemeColor.NormalizeHex(settings.CustomAccentGradientColor, ThemeColor.DefaultGradientEndHex);
         settings.CustomThemeBase = ThemeCatalog.NormalizeCustomBase(settings.CustomThemeBase);

@@ -106,6 +106,81 @@ public class FreeTierSettingsTests
         });
     }
 
+    // ----- 0.45 Pro activity-history mode setting -----
+
+    [Fact]
+    public void NewSettings_ProHistoryMode_DefaultsToTwentyRecent()
+    {
+        var settings = new AppSettings();
+        Assert.Equal("20", settings.ProHistoryMode);
+        Assert.Equal(FreeTierPolicy.ProHistoryRecentMode, settings.ProHistoryMode);
+    }
+
+    [Fact]
+    public void LegacySettings_WithoutProHistoryMode_LoadAsTwentyRecent()
+    {
+        WithTempDataRoot(root =>
+        {
+            File.WriteAllText(Path.Combine(root, FileName), "{\"Theme\":\"Dark\"}");
+            Assert.Equal("20", SettingsStore.Load().ProHistoryMode);
+        });
+    }
+
+    [Theory]
+    [InlineData("Unlimited", "Unlimited")]
+    [InlineData("unlimited", "Unlimited")]
+    [InlineData(" UNLIMITED ", "Unlimited")]
+    [InlineData("20", "20")]
+    [InlineData("5", "20")]
+    [InlineData("", "20")]
+    [InlineData(null, "20")]
+    [InlineData("true", "20")]
+    public void ProHistoryMode_NormalizesOnLoadAndSave(string? stored, string expected)
+    {
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, FileName);
+            File.WriteAllText(path, "{\"ProHistoryMode\":" + JsonSerializer.Serialize(stored) + "}");
+            var loaded = SettingsStore.Load();
+            Assert.Equal(expected, loaded.ProHistoryMode);
+            SettingsStore.Save(loaded);
+            Assert.Equal(expected, JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetProperty("ProHistoryMode").GetString());
+            Assert.Equal(expected, SettingsStore.Load().ProHistoryMode);
+        });
+    }
+
+    [Fact]
+    public void ProHistoryMode_RoundTripsUnlimitedAndTwenty()
+    {
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, FileName);
+            var settings = new AppSettings { ProHistoryMode = FreeTierPolicy.ProHistoryUnlimitedMode };
+            SettingsStore.Save(settings);
+            Assert.Equal("Unlimited", SettingsStore.Load().ProHistoryMode);
+            Assert.Equal("Unlimited", JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetProperty("ProHistoryMode").GetString());
+
+            settings.ProHistoryMode = FreeTierPolicy.ProHistoryRecentMode;
+            SettingsStore.Save(settings);
+            Assert.Equal("20", SettingsStore.Load().ProHistoryMode);
+            Assert.Equal("20", JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetProperty("ProHistoryMode").GetString());
+        });
+    }
+
+    [Fact]
+    public void ProHistoryMode_SurvivesAnUnrelatedSettingsSave_AndNoHistoryEntriesAreStored()
+    {
+        WithTempDataRoot(root =>
+        {
+            SettingsStore.Save(new AppSettings { ProHistoryMode = FreeTierPolicy.ProHistoryUnlimitedMode });
+            var s = SettingsStore.Load();
+            s.Theme = "Dark";
+            SettingsStore.Save(s);
+            Assert.Equal("Unlimited", SettingsStore.Load().ProHistoryMode);
+            Assert.DoesNotContain("seeded command", File.ReadAllText(Path.Combine(root, FileName)));
+        });
+    }
+
     private static void WithTempDataRoot(Action<string> test)
     {
         const string variable = "HEXVOICE_DATA_ROOT";

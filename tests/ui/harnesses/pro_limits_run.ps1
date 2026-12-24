@@ -47,6 +47,10 @@ function Wait-Condition([scriptblock]$cond,[int]$seconds=10) { $d=(Get-Date).Add
 function Find-ByName($window,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond) }
 function Find-Button($window,[string]$name) { $nc=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $tc=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.AndCondition($nc,$tc))) }
 function Find-Edit($window,[string]$name) { $nc=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $tc=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit); return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.AndCondition($nc,$tc))) }
+function Find-ControlByTypeAndName($ui,[string]$controlType,[string]$name) { $c1=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $c2=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::$controlType); $both=New-Object System.Windows.Automation.AndCondition($c1,$c2); $els=$ui.FindAll([System.Windows.Automation.TreeScope]::Descendants,$both); if($els.Count -gt 0){ return $els.Item(0) }; return $null }
+function Find-ComboBox($ui,[string]$name) { return (Find-ControlByTypeAndName $ui "ComboBox" $name) }
+function Selected-Combo($ui,[string]$name) { $combo=Find-ComboBox $ui $name; if(-not $combo){ return $null }; try { $sel=$combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection(); if($sel -and $sel.Length -gt 0 -and $sel[0].Current.Name){ return $sel[0].Current.Name } } catch {}; try { $v=$combo.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if($v){ return $v } } catch {}; return $null }
+function Select-Combo($ui,[string]$name,[string]$label) { $combo=Find-ComboBox $ui $name; if(-not $combo){ throw ("combo not found: " + $name) }; $h=[IntPtr]$combo.Current.NativeWindowHandle; if($h -eq [IntPtr]::Zero){ throw ("combo has no native handle: " + $name) }; $idx=[UiTestNative]::ComboSelect($h,$label); if($idx -lt 0){ throw ("list item not found: " + $label + " in " + $name) }; Start-Sleep -Milliseconds 650 }
 function Find-Text($window,[string]$text) { $nc=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$text); $tc=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.AndCondition($nc,$tc))) }
 function Find-TextContaining($window,[string]$text) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.Name -like ("*" + $text + "*")){ return $all[$i] } }; return $null }
 function Get-Texts($window) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); $o=@(); for($i=0;$i -lt $all.Count;$i++){ $o += $all[$i].Current.Name }; return $o }
@@ -543,28 +547,43 @@ try {
     Check "the Pro restart still shows the plain Detailed view label and keeps the counter at 2" (($null -ne (Find-Text $win "Detailed view")) -and ($null -eq (Find-TextContaining $win "free preview")) -and ([int](Read-Settings).SystemDetailedPreviewUses -eq 2)) ("uses=" + (Read-Settings).SystemDetailedPreviewUses)
     Stop-App
 
-    # ===== F: FREE history preview (2 of 6) + See Pro, then PRO history (5 of 6) =====
+    # ===== F (0.45): FREE preview unchanged (2 of 30); PRO history defaults to the 20 most recent, with a
+    #          Settings -> APPLICATION choice of "20 recent commands" or "Unlimited" (in memory until app exit) =====
     $f = New-Phase "history" 1
     Use-PhaseData $f
     $env:HEXVOICE_E2E_PRO = "0"
-    $env:HEXVOICE_E2E_HISTORY_SEED = "6"
+    $env:HEXVOICE_E2E_HISTORY_SEED = "30"
     [void](Start-App)
     $win = $script:win
-    $historyNote = "Free preview: showing the 2 most recent of 6. Pro unlocks your full history."
-    $freeHistReady = Wait-Condition { $null -ne (Find-Text $script:win "Heard: seeded command 6") } 15
-    Start-Sleep -Milliseconds 500
-    Check "free Home shows the 2 most recent seeded history entries" ($freeHistReady -and ($null -ne (Find-Text $win "Heard: seeded command 6")) -and ($null -ne (Find-Text $win "Heard: seeded command 5"))) "seeded history missing"
+    $historyNote = "Free preview: showing the 2 most recent of 30. Pro shows the 20 most recent, or Unlimited in Settings."
+    $freeHistReady = Wait-Condition { $null -ne (Find-Text $script:win "Heard: seeded command 30") } 15
+    Start-Sleep -Milliseconds 600
+    Check "free Home shows the 2 most recent seeded history entries (of 30)" ($freeHistReady -and ($null -ne (Find-Text $win "Heard: seeded command 30")) -and ($null -ne (Find-Text $win "Heard: seeded command 29"))) "seeded history missing"
     $heardFree = @((Get-Texts $win) | Where-Object { $_ -like "Heard: seeded command *" })
-    Check "free history renders exactly 2 of the 6 in-memory entries (the 2 most recent)" (($heardFree.Count -eq 2) -and ($heardFree -contains "Heard: seeded command 6") -and ($heardFree -contains "Heard: seeded command 5") -and -not ($heardFree -contains "Heard: seeded command 4")) ($heardFree -join " | ")
-    Check "free history hides older entries and results from the preview (no command 4 / result 4 text)" (($null -eq (Find-Text $win "Heard: seeded command 4")) -and ($null -eq (Find-TextContaining $win "Seeded result 4"))) "older entry shown"
-    Check "free history shows the clear in-card preview note with the total count" ($null -ne (Find-Text $win $historyNote)) ("note=" + $(if (Find-TextContaining $win "Free preview") { "partial" } else { "missing" }))
+    Check "0.45 free history still renders exactly 2 of the 30 in-memory entries (the 2 most recent)" (($heardFree.Count -eq 2) -and ($heardFree -contains "Heard: seeded command 30") -and ($heardFree -contains "Heard: seeded command 29") -and -not ($heardFree -contains "Heard: seeded command 28")) ($heardFree -join " | ")
+    Check "0.45 free history hides older entries and results from the preview (no command 11 / result 11 text)" (($null -eq (Find-Text $win "Heard: seeded command 11")) -and ($null -eq (Find-TextContaining $win "Seeded result 11"))) "older entry shown"
+    Check "0.45 free history shows the clear in-card preview note naming 2 of 30 and the Pro 20/Unlimited choice" ($null -ne (Find-Text $win $historyNote)) ("note=" + $(if (Find-TextContaining $win "Free preview") { "partial" } else { "missing" }))
     Check "free history note offers a See Pro link" ($null -ne (Find-Button $win "See Pro")) "See Pro link missing"
     Check "history is memory-only and never written into app-settings.json" ((Get-Content -Raw (Join-Path $script:data "app-settings.json")) -notmatch "seeded command") "history leaked into settings"
+    # Settings -> APPLICATION is present for free too: the Pro history choice is visible but disabled.
+    Click-Button $win "Settings"
+    Start-Sleep -Milliseconds 700
+    Click-Button $win "Jump to Application"
+    Start-Sleep -Milliseconds 900
+    $freeComboReady = Wait-Condition { $null -ne (Find-ComboBox $script:win "Pro history limit") } 15
+    Start-Sleep -Milliseconds 500
+    $freeCombo = Find-ComboBox $win "Pro history limit"
+    Check "0.45 Settings -> APPLICATION shows the Pro history limit combo to free users (disabled)" (($null -ne $freeCombo) -and (-not $freeCombo.Current.IsEnabled)) "combo missing or enabled"
+    Check "0.45 the free combo shows the default 20 recent commands" ((Selected-Combo $win "Pro history limit") -eq "20 recent commands") ("selected=" + (Selected-Combo $win "Pro history limit"))
+    Check "0.45 free helper says Pro can choose 20 recent or Unlimited while free keeps the 2-entry preview" ($null -ne (Find-TextContaining $win "Pro setting: unlock Pro to choose 20 recent commands or Unlimited. Free always shows the 2 most recent commands with an upsell.")) ((Get-Texts $win | Where-Object { $_ -like "*Pro setting*" }) -join " | ")
+    Click-Button $win "Home"
+    [void](Wait-Condition { $null -ne (Find-Text $script:win $historyNote) } 10)
     $seeProHist = Find-Button $win "See Pro"
     if ($seeProHist) {
         Invoke-UiControl $seeProHist
         $histProPage = Wait-Condition { $null -ne (Find-Text $script:win "More with Pro") } 10
         Check "See Pro in the history note opens the Pro page" $histProPage "Pro page not active"
+        Check "0.45 free Pro page limits row now says 20 recent on Pro or Unlimited in Settings" ($null -ne (Find-TextContaining $win "Activity history: the 2 most recent commands on Free")) "limits summary missing"
         Click-Button $win "Home"
         [void](Wait-Condition { $null -ne (Find-Text $script:win $historyNote) } 8)
         $heardBack = @((Get-Texts $win) | Where-Object { $_ -like "Heard: seeded command *" })
@@ -572,7 +591,7 @@ try {
     }
     Stop-App
 
-    # PRO restart with the same 6 seeded entries: the full 5-entry visible history, no upsell note.
+    # PRO restart with the same 30 seeded entries: 0.45 default is the 20 most recent (the old 5-entry cap is gone).
     $env:HEXVOICE_E2E_PRO = "1"
     [void](Start-App)
     $win = $script:win
@@ -581,13 +600,80 @@ try {
     Check "PRO=1 is recognised before the Pro history checks" $proReadyF "Pro not unlocked"
     Start-Sleep -Milliseconds 400
     Click-Button $win "Home"
-    $proHistReady = Wait-Condition { $null -ne (Find-Text $script:win "Heard: seeded command 6") } 12
-    Start-Sleep -Milliseconds 600
+    $proHistReady = Wait-Condition { $null -ne (Find-Text $script:win "Heard: seeded command 30") } 12
+    Start-Sleep -Milliseconds 700
     $heardPro = @((Get-Texts $win) | Where-Object { $_ -like "Heard: seeded command *" })
-    Check "Pro history shows up to the existing 5 visible entries (6 seeded -> 5 shown)" ($proHistReady -and ($heardPro.Count -eq 5) -and ($heardPro -contains "Heard: seeded command 6") -and ($heardPro -contains "Heard: seeded command 2") -and -not ($heardPro -contains "Heard: seeded command 1")) ($heardPro -join " | ")
+    Check "0.45 Pro history default shows the 20 most recent of 30 (commands 30..11, not the old 5)" (($heardPro.Count -eq 20) -and ($heardPro -contains "Heard: seeded command 30") -and ($heardPro -contains "Heard: seeded command 11") -and -not ($heardPro -contains "Heard: seeded command 10") -and -not ($heardPro -contains "Heard: seeded command 1")) ($heardPro -join " | ")
     Check "Pro history hides the free preview note and offers no See Pro upsell" (($null -eq (Find-Text $win $historyNote)) -and ($null -eq (Find-TextContaining $win "Free preview")) -and ($null -eq (Find-Button $win "See Pro"))) "free history note still visible for Pro"
     Check "Pro history keeps the in-memory-only contract (no seeded entry in settings)" ((Get-Content -Raw (Join-Path $script:data "app-settings.json")) -notmatch "seeded command") "history leaked into settings"
+    # Settings -> APPLICATION: the Pro combo exists, is enabled, defaults to 20 recent commands and explains itself.
+    Click-Button $win "Settings"
+    Start-Sleep -Milliseconds 700
+    Click-Button $win "Jump to Application"
+    Start-Sleep -Milliseconds 900
+    $proComboReady = Wait-Condition { $null -ne (Find-ComboBox $script:win "Pro history limit") } 15
+    Start-Sleep -Milliseconds 500
+    $proCombo = Find-ComboBox $win "Pro history limit"
+    Check "0.45 Pro Settings combo is enabled and defaults to 20 recent commands" (($null -ne $proCombo) -and $proCombo.Current.IsEnabled -and ((Selected-Combo $win "Pro history limit") -eq "20 recent commands")) ("selected=" + (Selected-Combo $win "Pro history limit") + " enabled=" + $(if ($proCombo) { $proCombo.Current.IsEnabled } else { "missing" }))
+    Check "0.45 Pro helper explains the current 20-recent mode and the Unlimited option" ($null -ne (Find-TextContaining $win "Showing the 20 most recent commands. Choose Unlimited to keep every command until the app exits (in memory only).")) ((Get-Texts $win | Where-Object { $_ -like "*Showing the 20*" }) -join " | ")
+    Check "0.45 Settings -> APPLICATION hosts the Pro history limit row" (($null -ne (Find-TextContaining $win "Pro history limit")) -and ($null -ne (Find-TextContaining $win "20 recent commands (default) shows the 20 most recent."))) "row copy missing"
+    # Choose Unlimited: persisted immediately, Home then shows all 30 retained entries.
+    Select-Combo $win "Pro history limit" "Unlimited"
+    $unlSaved = Wait-Condition { $s = Read-Settings; return ($null -ne $s) -and ($s.ProHistoryMode -eq "Unlimited") } 8
+    Check "0.45 choosing Unlimited persists ProHistoryMode=Unlimited immediately" $unlSaved ("mode=" + (Read-Settings).ProHistoryMode)
+    Check "0.45 the Unlimited choice is logged as PRO_HISTORY_SETTING mode=Unlimited" ((Read-Log) -match "PRO_HISTORY_SETTING: mode=Unlimited") ([regex]::Match((Read-Log), "PRO_HISTORY_SETTING[^\r\n]*").Value)
+    Check "0.45 Unlimited helper explains the in-memory safety-capped behaviour" ($null -ne (Find-TextContaining $win "Unlimited keeps every command from this session (up to 5,000), in memory only; it clears when the app exits.")) ((Get-Texts $win | Where-Object { $_ -like "*Unlimited keeps*" }) -join " | ")
+    Check "0.45 Unlimited helper is still memory-only and does not leak history into settings" ((Get-Content -Raw (Join-Path $script:data "app-settings.json")) -notmatch "seeded command") "history leaked into settings"
+    Click-Button $win "Home"
+    $unlShown = Wait-Condition { $null -ne (Find-Text $script:win "Heard: seeded command 1") } 15
+    Start-Sleep -Milliseconds 800
+    $heardUnl = @((Get-Texts $win) | Where-Object { $_ -like "Heard: seeded command *" })
+    Check "0.45 Unlimited shows all 30 retained entries immediately, including command 1" ($unlShown -and ($heardUnl.Count -eq 30) -and ($heardUnl -contains "Heard: seeded command 30") -and ($heardUnl -contains "Heard: seeded command 1")) ("count=" + $heardUnl.Count)
     Stop-App
+
+    # Restart: the saved Unlimited choice persists and is applied to the reseeded 30 entries.
+    $env:HEXVOICE_E2E_PRO = "1"
+    [void](Start-App)
+    $win = $script:win
+    Click-Button $win "Pro"
+    [void](Wait-Condition { $null -ne (Find-Text $script:win "Pro is unlocked") } 15)
+    Start-Sleep -Milliseconds 350
+    Click-Button $win "Home"
+    $unlRestartShown = Wait-Condition { $null -ne (Find-Text $script:win "Heard: seeded command 1") } 15
+    Start-Sleep -Milliseconds 800
+    $heardUnlRestart = @((Get-Texts $win) | Where-Object { $_ -like "Heard: seeded command *" })
+    Check "0.45 Unlimited persists across restart: all 30 seeded entries are shown again" ($unlRestartShown -and ($heardUnlRestart.Count -eq 30) -and ($heardUnlRestart -contains "Heard: seeded command 1")) ("count=" + $heardUnlRestart.Count)
+    Click-Button $win "Settings"
+    Start-Sleep -Milliseconds 700
+    Click-Button $win "Jump to Application"
+    Start-Sleep -Milliseconds 900
+    [void](Wait-Condition { $null -ne (Find-ComboBox $script:win "Pro history limit") } 15)
+    Start-Sleep -Milliseconds 500
+    Check "0.45 the saved Unlimited choice is selected in Settings after restart" ((Selected-Combo $win "Pro history limit") -eq "Unlimited") ("selected=" + (Selected-Combo $win "Pro history limit"))
+    # Switch back to 20 recent commands: persisted immediately and the retained list is trimmed to the newest 20.
+    Select-Combo $win "Pro history limit" "20 recent commands"
+    $twentySaved = Wait-Condition { $s = Read-Settings; return ($null -ne $s) -and ($s.ProHistoryMode -eq "20") } 8
+    Check "0.45 switching back to 20 recent commands persists ProHistoryMode=20 immediately" $twentySaved ("mode=" + (Read-Settings).ProHistoryMode)
+    Check "0.45 the 20-recent switch is logged as PRO_HISTORY_SETTING mode=20" ((Read-Log) -match "PRO_HISTORY_SETTING: mode=20") ([regex]::Match((Read-Log), "PRO_HISTORY_SETTING[^\r\n]*").Value)
+    Click-Button $win "Home"
+    Start-Sleep -Milliseconds 900
+    $heardBack20 = @((Get-Texts $win) | Where-Object { $_ -like "Heard: seeded command *" })
+    Check "0.45 switching back to 20 recent commands shows only the newest 20 immediately (30..11)" (($heardBack20.Count -eq 20) -and ($heardBack20 -contains "Heard: seeded command 30") -and ($heardBack20 -contains "Heard: seeded command 11") -and -not ($heardBack20 -contains "Heard: seeded command 10") -and -not ($heardBack20 -contains "Heard: seeded command 1")) ("count=" + $heardBack20.Count)
+    # Re-selecting Unlimited after that trim keeps the 20 retained entries; the dropped commands do not come back.
+    Click-Button $win "Settings"
+    Start-Sleep -Milliseconds 700
+    Click-Button $win "Jump to Application"
+    Start-Sleep -Milliseconds 900
+    [void](Wait-Condition { $null -ne (Find-ComboBox $script:win "Pro history limit") } 15)
+    Start-Sleep -Milliseconds 400
+    Select-Combo $win "Pro history limit" "Unlimited"
+    [void](Wait-Condition { $s = Read-Settings; return ($null -ne $s) -and ($s.ProHistoryMode -eq "Unlimited") } 8)
+    Click-Button $win "Home"
+    Start-Sleep -Milliseconds 900
+    $heardReUnl = @((Get-Texts $win) | Where-Object { $_ -like "Heard: seeded command *" })
+    Check "0.45 Unlimited after a trim keeps the 20 retained entries (dropped older commands do not return)" (($heardReUnl.Count -eq 20) -and ($heardReUnl -contains "Heard: seeded command 30") -and ($heardReUnl -contains "Heard: seeded command 11") -and -not ($heardReUnl -contains "Heard: seeded command 10")) ("count=" + $heardReUnl.Count)
+    Stop-App
+
     Remove-Item Env:HEXVOICE_E2E_HISTORY_SEED -ErrorAction SilentlyContinue
     Remove-Item Env:HEXVOICE_E2E_PRO -ErrorAction SilentlyContinue
 }

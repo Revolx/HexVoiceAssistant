@@ -3,7 +3,8 @@ namespace HexVoiceAssistant;
 /// <summary>
 /// 0.40 free-tier limits (0.43: the application cap was lowered from 50 to 20). One place for the rules behind the three free caps:
 ///   - Commands: a free profile can hold 20 applications; Pro is unlimited.
-///   - Activity (Home history): free shows the 2 most recent commands; Pro shows up to 5.
+///   - Activity (Home history): free shows the 2 most recent commands with an upsell; Pro shows the 20 most recent
+///     commands by default, or Unlimited (everything until the app exits, in memory) via the ProHistoryMode setting.
 ///   - System: free gets 2 Detailed view previews in total; Pro is unlimited.
 /// Everything here is pure (no disk, no UI, no entitlement lookup) so the rules can be unit tested;
 /// MainForm, the catalog loader and the command editor apply them. 0.44: the 20-application cap is enforced at
@@ -14,7 +15,15 @@ internal static class FreeTierPolicy
 {
     public const int FreeApplicationLimit = 20;
     public const int FreeHistoryPreviewCount = 2;
-    public const int ProHistoryVisibleCount = 5;
+    // 0.45: Pro history is a choice: the 20 most recent commands (default) or Unlimited for this session.
+    public const int ProHistoryDefaultCount = 20;
+    public const string ProHistoryRecentMode = "20";
+    public const string ProHistoryUnlimitedMode = "Unlimited";
+    /// <summary>Safety cap for Unlimited retention so a runaway session cannot grow without bound.</summary>
+    public const int ProHistoryUnlimitedSafetyCap = 5000;
+    /// <summary>Labels shown in the Settings combo (the stored value is ProHistoryRecentMode / ProHistoryUnlimitedMode).</summary>
+    public const string ProHistoryRecentOption = "20 recent commands";
+    public const string ProHistoryUnlimitedOption = "Unlimited";
     public const int FreeDetailedSystemPreviewLimit = 2;
 
     public const string ApplicationLimitTitle = "Application limit reached";
@@ -87,12 +96,35 @@ internal static class FreeTierPolicy
 
     // ----- Activity history -----
 
-    /// <summary>How many of the in-memory history entries are visible: 2 on free, up to 5 on Pro.</summary>
-    public static int VisibleHistoryCount(int totalEntries, bool isPro)
+    /// <summary>Normalizes a stored ProHistoryMode: only "Unlimited" (case-insensitive) is Unlimited; anything else is "20".</summary>
+    public static string NormalizeProHistoryMode(string? mode) =>
+        string.Equals((mode ?? string.Empty).Trim(), ProHistoryUnlimitedMode, StringComparison.OrdinalIgnoreCase)
+            ? ProHistoryUnlimitedMode
+            : ProHistoryRecentMode;
+
+    public static bool IsUnlimitedProHistory(string? mode) => NormalizeProHistoryMode(mode) == ProHistoryUnlimitedMode;
+
+    /// <summary>The combo label for a stored ProHistoryMode value (never throws; unknown modes show the default label).</summary>
+    public static string ProHistoryModeOption(string? mode) =>
+        IsUnlimitedProHistory(mode) ? ProHistoryUnlimitedOption : ProHistoryRecentOption;
+
+    /// <summary>
+    /// How many in-memory history entries are retained: 20 on free and in the default Pro mode; every entry up to the
+    /// safety cap when a Pro user chose Unlimited. Free retention stays 20 so unlocking Pro never loses entries.
+    /// </summary>
+    public static int HistoryRetentionLimit(bool isPro, string? proHistoryMode) =>
+        isPro && IsUnlimitedProHistory(proHistoryMode) ? ProHistoryUnlimitedSafetyCap : ProHistoryDefaultCount;
+
+    /// <summary>
+    /// How many of the in-memory history entries are visible: 2 on free (preview); on Pro, the 20 most recent by
+    /// default, or every retained entry when the ProHistoryMode setting is Unlimited.
+    /// </summary>
+    public static int VisibleHistoryCount(int totalEntries, bool isPro, string? proHistoryMode = null)
     {
         if (totalEntries <= 0) return 0;
-        var cap = isPro ? ProHistoryVisibleCount : FreeHistoryPreviewCount;
-        return Math.Min(totalEntries, cap);
+        if (!isPro) return Math.Min(totalEntries, FreeHistoryPreviewCount);
+        if (IsUnlimitedProHistory(proHistoryMode)) return Math.Min(totalEntries, ProHistoryUnlimitedSafetyCap);
+        return Math.Min(totalEntries, ProHistoryDefaultCount);
     }
 
     /// <summary>True when the free preview hides older entries; the in-card upsell note is shown only then.</summary>
@@ -101,7 +133,8 @@ internal static class FreeTierPolicy
 
     /// <summary>The in-card upsell note shown above the free history preview when older entries exist.</summary>
     public static string HistoryPreviewNote(int totalEntries) =>
-        "Free preview: showing the " + FreeHistoryPreviewCount + " most recent of " + Math.Max(totalEntries, 0) + ". Pro unlocks your full history.";
+        "Free preview: showing the " + FreeHistoryPreviewCount + " most recent of " + Math.Max(totalEntries, 0)
+        + ". Pro shows the " + ProHistoryDefaultCount + " most recent, or Unlimited in Settings.";
 
     // ----- System Detailed view previews -----
 
