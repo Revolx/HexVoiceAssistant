@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.40.0",
+      "title": "Smoother loading, clearer free-vs-Pro limits and a new license",
+      "changes": [
+        "Smoother startup loading",
+        "Free tier: 50 apps, short history and 2 Detailed System previews",
+        "Pro: unlimited apps, full history and Detailed System view",
+        "Fixed clipped copy buttons in System specs",
+        "New commercial-friendly license"
+      ]
+    },
+    {
       "version": "0.39.0",
       "title": "Hex Voice Assistant Pro: Voice Routines, alerts and backups",
       "changes": [

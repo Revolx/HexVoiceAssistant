@@ -32,6 +32,11 @@ internal static class SystemSpecsDialog
     internal const string ReadOnlyNote = "Read-only snapshot; values are shown here only and are never written to the activity log.";
     private const string FooterReadOnlyNote = "Read-only snapshot \u00B7 click any value to copy it \u00B7 values are never written to the activity log.";
     internal const string CopyHint = "Click to copy";
+    // A 34 px wide icon button gives the copy glyph room even at 125–150% text scaling; the old 26 px button
+    // left only a 6 px text area in ModernButton (10 px inset each side) and clipped the glyph to a half-drawn sliver.
+    internal const int RowCopyButtonWidth = 34;
+    internal const int RowCopyButtonHeight = 28;
+    internal const int RowCopyColumnWidth = 38;
 
     /// <summary>Shows the themed modal specs dialog. owner may be null (or a hidden/minimized form); in quiet harness mode the window is off-screen and non-activating like the other dialogs.</summary>
     public static void Show(IWin32Window? owner, ThemePalette palette, SystemPageSnapshot snapshot)
@@ -408,7 +413,7 @@ internal static class SystemSpecsDialog
             ColumnCount = 3;
             ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
             ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 30));
+            ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, RowCopyColumnWidth));
             RowCount = 0;
 
             // Heading: small accent glyph + section title (+ section title as a Text element for harnesses/readers).
@@ -492,7 +497,7 @@ internal static class SystemSpecsDialog
                 Text = CopyGlyph,
                 Font = CopyGlyphFont,
                 Kind = ButtonKind.Ghost,
-                Size = new Size(26, 24),
+                Size = new Size(RowCopyButtonWidth, RowCopyButtonHeight),
                 AccessibleName = AccessibleNameForRow(labelText, valueText),
                 AccessibleDescription = "Click to copy " + labelText + ": " + valueText,
                 TabStop = true,

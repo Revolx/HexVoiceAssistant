@@ -28,6 +28,9 @@ internal sealed class ModernButton : Button, IThemedControl
 
     public ButtonKind Kind { get; set; } = ButtonKind.Secondary;
 
+    /// <summary>Horizontal text inset used by the custom painter; narrow icon buttons use a 2 px inset so the glyph is never clipped.</summary>
+    internal static int TextInsetForWidth(int width) => width < 44 ? 2 : 10;
+
     public ModernButton()
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -170,7 +173,10 @@ internal sealed class ModernButton : Button, IThemedControl
             UiDrawing.DrawRounded(graphics, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), border.Value, Math.Max(0f, radius - 0.5f), 1f);
         }
 
-        var textBounds = new Rectangle(10, 0, Math.Max(0, Width - 20), Height);
+        // Compact icon buttons (e.g. the System specs row copy glyph) need a much smaller inset: 10 px each side
+        // left only 6 px of text area on a 26 px button, clipping the glyph into a half-drawn sliver.
+        var textInset = TextInsetForWidth(Width);
+        var textBounds = new Rectangle(textInset, 0, Math.Max(0, Width - (textInset * 2)), Height);
         TextRenderer.DrawText(
             graphics,
             Text,
