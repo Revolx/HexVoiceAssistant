@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.43.0**.
+Current version: **0.44.0**.
 
 ## How speech is handled at a glance
 
@@ -114,14 +114,25 @@ Checking for updates while the assistant is running uses the same read-only GitH
 - **Owner/developer side:** the owner generator and its private key are **not** part of the app or this repository; the private key is kept outside the repo on the owner’s machine. Owners should not put codes or private keys in logs/issues. No code or device ID is sent to the owner automatically; you share the Device ID/code manually.
 - **No new collection:** redeem adds no telemetry, ad ID, account or cloud storage. The local entitlement and device ID remain on this PC. Removing app data removes the local licence.
 
-## Smart local actions (0.42.0)
+## App actions (0.42.0; renamed 0.44.0)
 
-Smart local actions is a **Pro**, beta, **off-by-default** Settings toggle (free users see a Pro gate). When it is on, a spoken instruction can change a small allowlisted set of settings. It does **not** add cloud processing, an account, a model download or telemetry: parsing happens in-process on this PC with fixed app/setting aliases and phrase rules.
+App actions is a **Pro**, beta, **off-by-default** Settings toggle (free users see a Pro gate). When it is on, a spoken instruction can change a small allowlisted set of settings. It does **not** add cloud processing, an account, a model download or telemetry: parsing happens in-process on this PC with fixed app/setting aliases and phrase rules.
 
 - **What it reads:** the current value of the target setting — from this app’s own settings for Hex Voice Assistant, or from the controls of the running OP Auto Clicker window for OP Auto Clicker. It also reads the words you spoke through the existing local speech path (tiny.en/base.en).
-- **What it writes:** only the one allowlisted setting after you click **Apply change** in the confirmation dialog. Cancel changes nothing. The app’s own settings are saved to the existing app-settings.json; OP Auto Clicker’s edit/combo controls are changed through Win32 messages to that app’s own window (no keystrokes, no clicks, no Start/Stop). No other files are changed.
-- **What is logged:** metadata only — SMART_ACTION_PARSED app/setting, SMART_ACTION_APPLIED app/setting/from/to, SMART_ACTION_CANCELLED, SMART_ACTION_FAILED with a reason. Smart actions does not add the raw transcript to these new logs; the existing voice history/HEARD logging for all commands is unchanged. Confirmation dialogs show app, setting and values on screen.
-- **Not used:** no cloud, no network request, no AI account, no telemetry. The local intent parser is not a generative LLM and sends nothing anywhere. OP Auto Clicker is only read/written while it is already running and only after confirmation; the app never starts or automates it. Turning the toggle off restores the exact previous voice flow.
+- **What it writes:** only the one allowlisted setting after you click **Apply change** in the confirmation dialog. Cancel changes nothing. The app’s own settings are saved with your existing settings; OP Auto Clicker’s edit/combo controls are changed through Win32 messages to that app’s own window (no keystrokes, no clicks, no Start/Stop). No other files are changed.
+- **What is logged:** metadata only — SMART_ACTION_PARSED app/setting, SMART_ACTION_APPLIED app/setting/from/to, SMART_ACTION_CANCELLED, SMART_ACTION_FAILED with a reason, and open-request metadata (SMART_ACTION_OPENING/OPENED/OPEN_FAILED). App actions does not add the raw transcript to these new logs; the existing voice history/HEARD logging for all commands is unchanged. Confirmation dialogs show app, setting and values on screen.
+- **Not used:** no cloud, no network request, no AI account, no telemetry. The local intent parser is not a generative LLM and sends nothing anywhere. OP Auto Clicker is only read/written while running and only after confirmation. If the instruction explicitly says **“Open OP Auto Clicker and …”** while OP Auto Clicker is closed, the app may launch it with the normal app-launch path and wait briefly for its window before reading/confirming; it never starts clicking or automates input. Turning the toggle off restores the exact previous voice flow.
+
+## Sounds & notifications (0.44.0)
+
+The **Sounds & notifications** settings (Play sounds, Sound style, a chosen custom WAV, and Show tray notification popups) are saved with your other settings. A custom WAV is read only from the local file you pick, only to play the app’s own cue/timer sound; nothing is uploaded, sent or copied elsewhere. The UI shows only the file name. Choosing a missing/invalid file falls back to the default sound. Turning sounds or tray popups off stores the choice locally. Tray notification popups use Windows’ own notification sound and are shown only while **Show tray notification popups** is on.
+
+## Free/Pro enforcement and tier state (0.44.0)
+
+- **Commands limit:** the free 20-application cap is applied when the app loads and uses your Commands list. If more entries are present in the saved list, only the first 20 are shown and matched on free; the remaining saved entries are not used until Pro is unlocked. No new data is collected.
+- **Detailed preview counter:** the free Detailed-view preview count is stored in a small checksummed local state file (free-tier-state.dat in the app data root), mirrored with the counter in app-settings.json; the higher value wins. It contains only a version, the count and a checksum — no personal data. Editing the settings JSON alone cannot reset the count; a damaged state file is treated as exhausted. This is a casual-edit barrier, not cryptographic DRM; a determined local user can delete local state or patch the app.
+- **Pro licence file:** only the signed, device-bound code in the local Pro licence is trusted; other fields (if present) are informational. Editing or adding metadata does not unlock Pro. A valid Store entitlement or valid signed code is the only way to unlock in a shipped build.
+- **Test overrides:** release/Store builds ignore test-only environment overrides such as HEXVOICE_E2E_PRO; those are compiled only into the internal UI-harness build. No new collection or network calls are added by any tier check.
 
 ## System tools, info, timers and the System page (0.29.0)
 
