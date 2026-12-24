@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.46.0**.
+Current version: **0.47.0**.
 
 ## How speech is handled at a glance
 
@@ -59,6 +59,13 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 
 **Short wake phrases (0.45.0).** A single-word wake phrase of 3–4 letters also matches close recognizer spellings and one longer word that begins with the whole wake plus up to five letters — for example **rev** matches “review”, “reverse”, “revenue” and “Reverend”; **test** matches “testing”, “tested” and “testament”. This is designed to make short wake phrases more reliable, but it also makes them more likely to be triggered by ordinary speech. Choose a distinctive wake phrase (a two-word phrase works best); long words beyond wake + 5 letters and dropped-letter forms do not match. Repeated/retry wake tokens are stripped from the command, not logged.
+
+## Natural commands, Spotify search, tray flyout and pause default (0.47.0)
+
+- **Verb tolerance and Spotify search are local.** Verb canonicalisation runs in-process on the transcript (leading word only); nothing new is stored or sent. A Spotify search phrase is turned into the fixed Spotify desktop URI spotify:search:<URI-escaped query> and handed to Windows/Spotify; Spotify then opens its search results. The query is therefore shared with the Spotify app (and subject to Spotify’s own privacy terms/settings, including any online features), not with any Hex Voice Assistant server; the app itself makes no network request. The query is **not** written to the activity log (metadata only: SPOTIFY_SEARCH / dry-run / failure), the in-memory Home history keeps the heard phrase. Existing Play Spotify / Play <app> behaviour is unchanged.
+- **Tray flyout.** The custom tray flyout is drawn from local in-memory state (assistant state, mode, edition, recent-command count, update label, version) and the existing tray actions. No new data, files, network or telemetry. Opening it is local; it does not change what is logged beyond TRAY_ACTION/TRAY_ACTION_DONE/SHOW_FROM_TRAY/PAGE_SHOW metadata.
+- **Default pause migration.** The silence-grace default changes to 1.25 s; a one-time local settings migration moves profiles still on the old 500 ms default to 1250 ms (old 750 ms before 0.25 chains through too), logging SETTINGS_MIGRATED. Other chosen values are preserved. No new data.
+- **Commands/Settings from the tray.** Action deferral changes timing only; no new permissions/data. TRAY_ACTION_FAILED logs an exception type/message if a tray action fails.
 
 ## Running applications (open / switch / close)
 

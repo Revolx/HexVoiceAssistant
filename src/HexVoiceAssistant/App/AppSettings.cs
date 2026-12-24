@@ -42,8 +42,9 @@ public sealed class AppSettings
     public string WakePhrase { get; set; } = HandsFreeSettings.DefaultWakePhrase;
     public string StopPhrase { get; set; } = HandsFreeSettings.DefaultStopPhrase;
     // Auto-endpoint after speech stops (ms). The old "SilenceGraceSeconds" key is ignored on load on purpose:
-    // existing 3-10 s presets do not carry over. New installs default to 500 ms; SettingsStore migrates the
-    // 0.24.x default (750 ms) to 500 ms once, when LastRunVersion predates 0.25.0.
+    // existing 3-10 s presets do not carry over. New installs default to 1250 ms since 0.47.0 (500 ms in
+    // 0.25.0-0.46.x, 750 ms in 0.24.x); SettingsStore one-time migrations move the old defaults to the new one
+    // when LastRunVersion predates the change (0.24.x 750 -> 500 before 0.25.0; 500 -> 1250 before 0.47.0).
     public int SilenceGraceMilliseconds { get; set; } = HandsFreeSettings.DefaultSilenceGraceMilliseconds;
     public string? HandsFreeConsentVersion { get; set; }
     public DateTimeOffset? HandsFreeConsentAcceptedAtUtc { get; set; }
@@ -131,23 +132,43 @@ public static class SettingsStore
         }
     }
 
-    /// <summary>The first version whose new-install default for silence grace is 500 ms (0.24.x shipped 750 ms).</summary>
+    /// <summary>The first version whose new-install default for silence grace was 500 ms (0.24.x shipped 750 ms).</summary>
     internal static readonly Version SilenceGraceDefaultMigrationVersion = new(0, 25, 0, 0);
 
+    /// <summary>The first version whose new-install default for silence grace is 1250 ms (0.25-0.46 shipped 500 ms).</summary>
+    internal static readonly Version SilenceGraceDefault1250MigrationVersion = new(0, 47, 0, 0);
+
     /// <summary>
-    /// One-time migration for installs that predate 0.25.0: the old built-in default (750 ms) becomes the new
-    /// 500 ms default. Values the user changed (for example 500 or 7000 ms) are left untouched. A user who
-    /// deliberately picked 750 ms cannot be told apart from the old default and also moves to 500 ms.
-    /// Only runs when a previous LastRunVersion is present and older than 0.25.0, so fresh installs (which
-    /// already default to 500 ms), fixtures without a recorded version and already-migrated profiles are safe.
+    /// One-time migrations for the silence-grace default, chained oldest first:
+    /// 0.24.x built-in default 750 ms -> 500 ms for profiles older than 0.25.0, then the 0.25.0-0.46.x built-in
+    /// default 500 ms -> the 0.47.0 default 1250 ms for profiles older than 0.47.0. Only the old built-in
+    /// defaults move; any other configured value (for example 250, 750 on a 0.25+ profile, 1000 or 7000 ms) is
+    /// preserved. A user who deliberately picked an old default (750 ms before 0.25.0, or 500 ms before 0.47.0)
+    /// cannot be told apart from that default and moves too. A recorded LastRunVersion is required, so fresh
+    /// installs (already 1250 ms), fixtures without a version and already-migrated profiles are untouched. A 0.24
+    /// profile with the old 750 ms default chains through 500 ms to 1250 ms in one load.
     /// </summary>
     internal static bool MigrateSilenceGraceDefault(AppSettings settings)
     {
-        if (settings.SilenceGraceMilliseconds != HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds) return false;
         if (!VersionUtil.TryParseTag(settings.LastRunVersion, out var lastSeen)) return false;
-        if (VersionUtil.Normalize(lastSeen) >= SilenceGraceDefaultMigrationVersion) return false;
-        settings.SilenceGraceMilliseconds = HandsFreeSettings.DefaultSilenceGraceMilliseconds;
-        return true;
+        var version = VersionUtil.Normalize(lastSeen);
+        var changed = false;
+
+        if (version < SilenceGraceDefaultMigrationVersion
+            && settings.SilenceGraceMilliseconds == HandsFreeSettings.LegacyDefaultSilenceGraceMilliseconds)
+        {
+            settings.SilenceGraceMilliseconds = HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds;
+            changed = true;
+        }
+
+        if (version < SilenceGraceDefault1250MigrationVersion
+            && settings.SilenceGraceMilliseconds == HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds)
+        {
+            settings.SilenceGraceMilliseconds = HandsFreeSettings.DefaultSilenceGraceMilliseconds;
+            changed = true;
+        }
+
+        return changed;
     }
 
     private static void Normalize(AppSettings settings)

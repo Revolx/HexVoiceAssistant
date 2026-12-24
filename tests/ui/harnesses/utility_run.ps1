@@ -100,6 +100,18 @@ try {
             (New-Session "web-google" ($fan + "search Google for 7zip")),
             (New-Session "web-youtube" ($fan + "youtube lofi beats")),
             (New-Session "web-google-web" ($fan + "search the web for windows timer")),
+            # 0.47: leading-verb tolerance ("opens spotify", "googles ...", "works out ...") + Spotify text search.
+            # Spotify searches run through the dry-run seam (HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1), so the
+            # spotify:search: URI is never really opened.
+            (New-Session "opens-spotify" ($fan + "opens spotify")),
+            (New-Session "spotify-on-play" ($fan + "on spotify play christmas jingles")),
+            (New-Session "spotify-play-on" ($fan + "play silent night on spotify")),
+            (New-Session "spotify-by-artist" ($fan + "play jingle bells by mariah carey on spotify")),
+            (New-Session "spotify-play-prefix" ($fan + "Spotify play lofi beats")),
+            (New-Session "spotify-inflected" ($fan + "plays white christmas on spotify")),
+            (New-Session "spotify-empty-play" ($fan + "on spotify play")),
+            (New-Session "web-verb" ($fan + "googles firefox addons")),
+            (New-Session "calc-verb" ($fan + "works out 9 plus 3")),
             (New-Session "utility-final" ($fan + "what is 6 x 7"))
         )
         defaultSession = @{ levels = @(); partials = @(); finishTranscript = "" }
@@ -131,7 +143,16 @@ try {
     $env:HEXVOICE_E2E_SKIP_LOADING = "1"
     $env:HEXVOICE_E2E_PRO = "1"  # utility history assertions cover many entries beyond the free 2-entry preview
     $env:HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN = "1"
-    foreach ($k in @("HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_LEVEL_FAKE", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN", "HEXVOICE_E2E_MUTE_TIMER_SOUND")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
+    foreach ($k in @("HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_LEVEL_FAKE", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE", "HEXVOICE_E2E_RUNNING_APPS", "HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN", "HEXVOICE_E2E_MUTE_TIMER_SOUND", "HEXVOICE_E2E_SPOTIFY_SEARCH_DRY_RUN")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
+    # 0.47: running Spotify fixture so "opens spotify" resolves via the existing focus path (no real launch; focus dry-run).
+    $runningApps = @(
+        [ordered]@{
+            display = "Spotify"; process = "Spotify"; title = "Spotify"; exe = ""; hwnd = 0; pid = 424242;
+            description = "Spotify"; product = "Spotify"; 'class' = "SpotifyMainWindow"; visible = $true; width = 900; height = 600
+        }
+    )
+    $env:HEXVOICE_E2E_RUNNING_APPS = (ConvertTo-Json -InputObject @($runningApps) -Compress -Depth 6)
+    $env:HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN = "1"
 
     $serverArgs = @($UiFakeApi, "--discovery", $discovery, "--calls", $calls, "--events", $events, "--scenario", $scenarioPath)
     $server = Start-Process -FilePath $UiPython -ArgumentList $serverArgs -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverLog -RedirectStandardError $serverErr
@@ -160,7 +181,7 @@ try {
         if ($infoCount -ne $lastInfo) { $lastInfo = $infoCount; Start-Sleep -Milliseconds 400; Snapshot-Texts }
         $unmatchedCount = Count-Match $logtext "UNMATCHED_HANDSFREE"
         if ($unmatchedCount -ne $lastUnmatched) { $lastUnmatched = $unmatchedCount; Start-Sleep -Milliseconds 400; Snapshot-Texts }
-        if (($eventsText -match '"name": "utility-final"') -and ($calcCount -ge 7) -and ($webCount -ge 3) -and ($infoCount -ge 1) -and ($unmatchedCount -ge 1)) { break }
+        if (($eventsText -match '"name": "utility-final"') -and ($calcCount -ge 8) -and ($webCount -ge 4) -and ($infoCount -ge 1) -and ($unmatchedCount -ge 1)) { break }
         Start-Sleep -Milliseconds 120
     }
     Start-Sleep -Milliseconds 900
@@ -173,16 +194,27 @@ try {
     $calcAll = Count-Match $logtext "CALCULATOR ok="
     $webAll = Count-Match $logtext "WEB_SEARCH provider="
     $webDry = Count-Match $logtext "WEB_SEARCH provider=[a-z]+ dryRun=true"
+    $spotifyDry = Count-Match $logtext "SPOTIFY_SEARCH dryRun=true"
+    $spotifyFailed = Count-Match $logtext "SPOTIFY_SEARCH_FAILED"
+    $spotifyAny = Count-Match $logtext "SPOTIFY_SEARCH"
+    $emDash = [string][char]0x2014
 
     Check "app stayed running during the utility scenario" (-not $proc.HasExited) ("exit=" + $(if ($proc.HasExited) { $proc.ExitCode } else { "running" }))
-    Check "all 12 utility voice sessions ran through the fake API" ($dictations -ge 12 -and $eventsText -match '"name": "utility-final"') ("dictations=" + $dictations)
-    Check "calculator handled exactly 7 phrases: 6 successes and 1 failure" ($calcAll -eq 7 -and $calcOk -eq 6 -and $calcFail -eq 1) ("all=" + $calcAll + " ok=" + $calcOk + " fail=" + $calcFail)
+    Check "all 21 utility voice sessions ran through the fake API" ($dictations -ge 21 -and $eventsText -match '"name": "utility-final"') ("dictations=" + $dictations)
+    Check "calculator handled exactly 8 phrases: 7 successes and 1 failure" ($calcAll -eq 8 -and $calcOk -eq 7 -and $calcFail -eq 1) ("all=" + $calcAll + " ok=" + $calcOk + " fail=" + $calcFail)
     Check "div-by-zero logged CALCULATOR ok=false exactly once" ($calcFail -eq 1)
     Check "the non-math question 'what is 5' was not intercepted (one UNMATCHED_HANDSFREE)" ((Count-Match $logtext "UNMATCHED_HANDSFREE") -eq 1) ("unmatched=" + (Count-Match $logtext "UNMATCHED_HANDSFREE"))
     Check "the time readout still ran (SYSTEM_INFO kind=time)" (($logtext -match "SYSTEM_INFO kind=time") -and ($logtext -notmatch "SYSTEM_INFO_FAILED"))
-    Check "all three web searches used the dry-run seam (3 WEB_SEARCH lines, all dryRun=true, no browser)" ($webAll -eq 3 -and $webDry -eq 3) ("web=" + $webAll + " dry=" + $webDry)
-    Check "web dry-run logged Google twice and YouTube once" (((Count-Match $logtext "WEB_SEARCH provider=google dryRun=true") -eq 2) -and ((Count-Match $logtext "WEB_SEARCH provider=youtube dryRun=true") -eq 1)) ("google=" + (Count-Match $logtext "WEB_SEARCH provider=google dryRun=true") + " youtube=" + (Count-Match $logtext "WEB_SEARCH provider=youtube dryRun=true"))
+    Check "all four web searches used the dry-run seam (4 WEB_SEARCH lines, all dryRun=true, no browser)" ($webAll -eq 4 -and $webDry -eq 4) ("web=" + $webAll + " dry=" + $webDry)
+    Check "web dry-run logged Google three times and YouTube once" (((Count-Match $logtext "WEB_SEARCH provider=google dryRun=true") -eq 3) -and ((Count-Match $logtext "WEB_SEARCH provider=youtube dryRun=true") -eq 1)) ("google=" + (Count-Match $logtext "WEB_SEARCH provider=google dryRun=true") + " youtube=" + (Count-Match $logtext "WEB_SEARCH provider=youtube dryRun=true"))
     Check "no web search failure, command failure or generic error lines" ($logtext -notmatch "WEB_SEARCH_FAILED|COMMAND_FAILED|SYSTEM_INFO_FAILED|Something went wrong|UNHANDLED") ([regex]::Matches($logtext, "(?:WEB_SEARCH_FAILED|COMMAND_FAILED|SYSTEM_INFO_FAILED)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
+    # ----- 0.47 leading-verb tolerance + Spotify text search -----
+    Check "0.47 'opens spotify' focused the running Spotify fixture (leading verb 'opens' -> open; no launch, no Unmatched)" (($logtext -match "FOCUS_RUNNING Spotify") -and ($logtext -notmatch "APP_OPEN_FAILED") -and ($logtext -notmatch "OPEN Spotify") -and ((Count-Match $logtext "UNMATCHED_HANDSFREE") -eq 1)) ([regex]::Matches($logtext, "FOCUS_RUNNING[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
+    Check "0.47 all five Spotify text searches used the dry-run seam (5 SPOTIFY_SEARCH dryRun=true, none failed, no real URI launch)" (($spotifyDry -eq 5) -and ($spotifyFailed -eq 0) -and ($spotifyAny -eq 5)) ("dry=" + $spotifyDry + " failed=" + $spotifyFailed + " any=" + $spotifyAny)
+    Check "0.47 the Spotify log carries no query text (metadata only)" ($logtext -notmatch "christmas jingles|silent night|jingle bells|mariah carey|white christmas|lofi beats") ([regex]::Matches($logtext, "SPOTIFY_SEARCH[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 8)
+    Check "0.47 'on spotify play' with no query behaved like normal media play (dry-run mediaPlayPause, not a search)" (($logtext -match "SYSTEM_ACTION_DRY_RUN: action=mediaPlayPause") -and ($spotifyDry -eq 5)) ([regex]::Matches($logtext, "SYSTEM_ACTION_DRY_RUN[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 4)
+    Check "0.47 verb-tolerant web search 'googles firefox addons' was logged as a dry-run Google search" (($logtext -match "WEB_SEARCH provider=google dryRun=true") -and ($logtext -notmatch "firefox addons")) ([regex]::Matches($logtext, "WEB_SEARCH[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 8)
+    Check "0.47 verb-tolerant calculation 'works out 9 plus 3' ran (8 calculators, 7 ok)" ($calcAll -eq 8 -and $calcOk -eq 7) ("all=" + $calcAll + " ok=" + $calcOk)
     Check "calculator log carries only the ok flag (no expression or result)" ($logtext -notmatch "12 times 8|12 \* 8|20% of 80|3\.75|96\.|15 / 4|\(12 \+ 8\)|2\.5 \+ 1\.25") ([regex]::Matches($logtext, "CALCULATOR[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 8)
     Check "web search log carries only the provider (no query text)" ($logtext -notmatch "7zip|lofi|windows timer") ([regex]::Matches($logtext, "WEB_SEARCH[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 5)
 
@@ -199,6 +231,16 @@ try {
     Check "history shows the search-the-web dry-run" (Seen-Like "*Searching Google for windows timer*")
     Check "history shows the time readout, not a calculation" ((Seen-Like "*Heard: what time is it*") -and (Seen-Match "It's \d{1,2}:\d{2} (AM|PM)\."))
     Check "history shows 'what is 5' fell through untouched" ((Seen-Like "*Heard: what is 5*") -and (Seen-Like "*No matching command*"))
+    # ----- 0.47 leading-verb tolerance + Spotify text search (history is in memory; the log stayed metadata-only) -----
+    Check "history shows 'opens spotify' switched to the running Spotify window" (Seen-Like "*Switched to Spotify (running)*")
+    Check "history shows 'on spotify play christmas jingles' as an opened Spotify search" ((Seen-Like "*Heard: on spotify play christmas jingles*") -and (Seen-Like "*Opened Spotify search*"))
+    Check "history explains Spotify search is search-only (pick a result in Spotify)" (Seen-Like ("*search only " + $emDash + " pick a result in Spotify*"))
+    Check "history shows 'play silent night on spotify' was heard" (Seen-Like "*Heard: play silent night on spotify*")
+    Check "history shows 'play jingle bells by mariah carey on spotify' was heard" (Seen-Like "*Heard: play jingle bells by mariah carey on spotify*")
+    Check "history shows the verb-tolerant 'plays white christmas on spotify' search" ((Seen-Like "*Heard: plays white christmas on spotify*") -and (Seen-Like "*Opened Spotify search*"))
+    Check "history shows the empty-query 'on spotify play' fell back to normal media play (Play/pause)" (Seen-Like "*Play/pause*")
+    Check "history shows the verb-tolerant calculation 'works out 9 plus 3' = 12" (Seen-Like "*9 + 3 = 12*")
+    Check "history shows the verb-tolerant 'googles firefox addons' Google search" (Seen-Like "*Searching Google for firefox addons*")
 }
 catch { Check "utilities harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
 finally {

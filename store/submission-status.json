@@ -411,5 +411,55 @@
       "status": "built locally, not uploaded; release ignores E2eTestHooks"
     },
     "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
+  },
+  "release047": {
+    "version": "0.47.0",
+    "state": "Implementation merged in root 0.47 worktree; unit 4981 + merged-root harnesses pending final batch; MSIX built locally, not uploaded/submitted",
+    "features": [
+      "Verb-tolerant command matching: canonicalise leading command verb only (opens/opened/opening→open, closes, minimise/maximise, plays/played/playing, pauses, resumes, switches, focuses, launches, starts, goes/went, hides/hidden, locks, restarts, sets, turns, clears, takes/took/taken, mutes/unmutes, show/bring/fire/load/run/move/restore/snap/center/pin/unpin/skip/stop/cancel/abort/search/google/calculate/compute/work/change/increase/decrease/raise/lower/empty/hibernate/reboot/shut/sign/log/create/begin/remove/delete/check/capture); bounded one-edit typo (5+ letters; exclusions smart/clean/cause/power/parse/enter/about/chose/clone/flower/lover/tower/being/lunch/stitch/words/settings; 4-letter adjacent transposition only: opne/paly/stpo); trailing possessive dropped; app names/targets/queries after first word untouched; no fuzzy app names/reordering.",
+      "Spotify song search: on Spotify play <q>, Spotify play <q>, play <q> [by <artist>] on Spotify, on Spotify search [for] <q>, Spotify search <q>, search Spotify [for] <q>, search [for] <q> on Spotify, look up <q> on Spotify; generic/empty → ordinary media play; \"play Spotify\"/\"pause Spotify\"/\"open Spotify\" unchanged. Opens fixed spotify:search:<Uri.EscapeDataString(q)> URI (length cap 300); search-only honest copy \"Searching Spotify for <q>...\"; history \"Opened Spotify search\" detail \"search only — pick a result in Spotify\"; failure clear; metadata only SPOTIFY_SEARCH / dryRun / SPOTIFY_SEARCH_FAILED (query never logged); dry-run seam HEXVOICE_E2E_SPOTIFY_SEARCH_DRY_RUN=1 (+ existing URL/system-action dry-run). Free (not Pro-gated).",
+      "Default silence grace 500→1250 ms since 0.47.0; chained one-time migration: LastRunVersion <0.25 & 750→500; then <0.47 & 500→1250; preserves other values, 0.47+ explicit 500, missing/unparseable version; 0.24/750 chains to 1250; idempotent; SETTINGS_MIGRATED log; slider/copy 1.25 s; live profile 1250.",
+      "WhatPulse-style tray flyout replaces native ContextMenuStrip: 520x350 borderless rounded TopMost WS_EX_TOOLWINDOW theme-aware; header brand+status pill; ASSISTANT/MODE/EDITION/COMMANDS stat tiles; right actions Open highlighted/Start/Stop/Commands…/Settings…/Check for updates (Restart to update/Store)/Exit; footer gear/refresh/version/X; left/right tray click toggles, Esc/click-away closes, double-click restores, refresh re-reads state; accessible names; theme reapply.",
+      "Tray Commands/Settings fix: old native menu handlers ran ShowFromTray/ShowPage while menu closing → window could stay hidden/behind (no exception, process alive); 0.47 flyout raises action after hide then BeginInvoke ShowFromTray/ShowPage; logs TRAY_ACTION/TRAY_ACTION_DONE/TRAY_ACTION_FAILED/SHOW_FROM_TRAY/PAGE_SHOW; harness proves tray Commands & Settings from hidden state restore window/page with app running; sidebar Commands unchanged."
+    ],
+    "tests": {
+      "unit": 4981,
+      "new_tests": 189,
+      "mergedRoot": {
+        "tray_flyout_run": 28,
+        "settings_ux_run": 145
+      },
+      "pending": [
+        "utility_run",
+        "system_actions_run",
+        "whats_new_run",
+        "pro_run"
+      ],
+      "branch": {
+        "utility_run": 41,
+        "system_actions_run": 42,
+        "settings_ux_run": 145,
+        "tray_flyout_run": 28,
+        "unit_parse": 4950,
+        "unit_grace": 4818,
+        "unit_tray": 4797
+      }
+    },
+    "securityNotes": [
+      "Verb tolerance only leading word; app names/targets/queries untouched; no fuzzy app names/reordering.",
+      "Spotify search fixed scheme, Uri-escaped, length-capped 300, OS shell; search-only no auto-play claim; query never logged (metadata only); dry-run seam; query shared with Spotify (its privacy terms).",
+      "Tray flyout UI-only; deferred BeginInvoke actions + catch/log; quiet hooks off for real tray; old ContextMenuStrip removed.",
+      "Silence grace migration local/bounded (old defaults only, recorded LastRunVersion; other values kept; idempotent)."
+    ],
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.47.0-x64.msix",
+      "bytes": 156064553,
+      "sha256": "64c9e96f3dd9abb2e35a6802e9ff46c5a4b3aacdf9123068d74c4116354cf735",
+      "version": "0.47.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "status": "built locally, not uploaded; release ignores E2eTestHooks"
+    },
+    "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
   }
 }

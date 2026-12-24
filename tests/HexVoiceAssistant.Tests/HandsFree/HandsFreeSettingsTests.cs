@@ -15,8 +15,10 @@ public class HandsFreeSettingsTests
         Assert.Equal("stop listening", HandsFreeSettings.DefaultStopPhrase);
         Assert.Equal(250, HandsFreeSettings.MinSilenceGraceMilliseconds);
         Assert.Equal(10000, HandsFreeSettings.MaxSilenceGraceMilliseconds);
-        Assert.Equal(500, HandsFreeSettings.DefaultSilenceGraceMilliseconds);
-        Assert.Equal(750, HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds);
+        // 0.47.0 default 1250 ms; 0.25-0.46 default 500 ms; 0.24.x default 750 ms.
+        Assert.Equal(1250, HandsFreeSettings.DefaultSilenceGraceMilliseconds);
+        Assert.Equal(500, HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds);
+        Assert.Equal(750, HandsFreeSettings.LegacyDefaultSilenceGraceMilliseconds);
         Assert.Equal(250, HandsFreeSettings.SilenceGraceStepMilliseconds);
     }
 
@@ -93,12 +95,14 @@ public class HandsFreeSettingsTests
     }
 
     [Fact]
-    public void NormalizeSilenceGrace_DefaultIsTheAutomatic500Milliseconds()
+    public void NormalizeSilenceGrace_DefaultIsTheAutomatic1250Milliseconds()
     {
-        Assert.Equal(500, HandsFreeSettings.NormalizeSilenceGrace(HandsFreeSettings.DefaultSilenceGraceMilliseconds));
-        Assert.Equal(500, new AppSettings().SilenceGraceMilliseconds);
-        // 0.24.x shipped 750 ms as the default; that is the only value the 0.25.0 migration rewrites.
-        Assert.Equal(750, HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds);
+        Assert.Equal(1250, HandsFreeSettings.NormalizeSilenceGrace(HandsFreeSettings.DefaultSilenceGraceMilliseconds));
+        Assert.Equal(1250, new AppSettings().SilenceGraceMilliseconds);
+        Assert.Equal("1.25 s", HandsFreeSettings.FormatSilenceGrace(HandsFreeSettings.DefaultSilenceGraceMilliseconds));
+        // Old defaults: 500 ms (0.25.0-0.46.x) and 750 ms (0.24.x, migrated before 0.25.0).
+        Assert.Equal(500, HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds);
+        Assert.Equal(750, HandsFreeSettings.LegacyDefaultSilenceGraceMilliseconds);
     }
 
     [Theory]
@@ -134,6 +138,7 @@ public class HandsFreeSettingsTests
     [InlineData(500, "0.5 s")]
     [InlineData(750, "0.75 s")]
     [InlineData(1000, "1 s")]
+    [InlineData(1250, "1.25 s")]
     [InlineData(1500, "1.5 s")]
     [InlineData(7000, "7 s")]
     [InlineData(10000, "10 s")]

@@ -1394,6 +1394,24 @@ public sealed class VoiceAssistantService : IDisposable
             return;
         }
 
+        // 0.47 Spotify text search: "on Spotify play <q>", "play <q> on Spotify", "Spotify play <q>",
+        // "search Spotify for <q>", etc. Runs before the system-command parser so "play <q> on Spotify" is not
+        // treated as play-media-for-an-app called "<q> on spotify". "play Spotify" (no query / no "on") is NOT matched
+        // here and keeps the existing app-focus media behaviour below. Search only: the Spotify URI opens the results,
+        // it cannot auto-play one; the query is never logged (metadata-only SPOTIFY_SEARCH log; history is in memory).
+        // An empty or generic query ("on Spotify play", "play music on Spotify") behaves like ordinary media play.
+        if (SpotifySearchCommandParser.TryParse(transcript, out var spotifyCommand) && spotifyCommand is not null)
+        {
+            if (spotifyCommand.IsPlainMediaPlay)
+            {
+                await ExecuteSystemCommandAsync(new SystemCommand(SystemCommandKind.MediaPlayPause), token, Record).ConfigureAwait(false);
+                return;
+            }
+            var spotifySearch = new SpotifySearchService(Notify, Record);
+            spotifySearch.Execute(spotifyCommand);
+            return;
+        }
+
         if (SystemCommandParser.TryParse(transcript, out var systemCommand) && systemCommand is not null)
         {
             // 0.43 Pro-gated built-ins: screenshots, window control and brightness are Pro features. The gate runs

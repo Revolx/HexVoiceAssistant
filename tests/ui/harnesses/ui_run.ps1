@@ -217,9 +217,9 @@ try {
     Check "old 3-10 s grace preset buttons are gone" ($null -eq (Find-VisibleInvokable "7 seconds"))
     if ($graceSlider) {
         $graceRange = $graceSlider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
-        Check "slider defaults to the automatic 500 ms endpoint with a 250-10000 ms range" ($graceRange.Current.Value -eq 500 -and $graceRange.Current.Minimum -eq 250 -and $graceRange.Current.Maximum -eq 10000) ("value=" + $graceRange.Current.Value + " min=" + $graceRange.Current.Minimum + " max=" + $graceRange.Current.Maximum)
+        Check "slider defaults to the automatic 1250 ms endpoint with a 250-10000 ms range" ($graceRange.Current.Value -eq 1250 -and $graceRange.Current.Minimum -eq 250 -and $graceRange.Current.Maximum -eq 10000) ("value=" + $graceRange.Current.Value + " min=" + $graceRange.Current.Minimum + " max=" + $graceRange.Current.Maximum)
         Check "slider keyboard steps are 250 ms and 1 s" ($graceRange.Current.SmallChange -eq 250 -and $graceRange.Current.LargeChange -eq 1000) ("small=" + $graceRange.Current.SmallChange + " large=" + $graceRange.Current.LargeChange)
-        Check "slider shows the current value (0.5 s) and range hint (0.25 s - 10 s)" (($null -ne (Find-ByName "0.5 s")) -and ($null -ne (Find-ByName "0.25 s - 10 s")))
+        Check "slider shows the current value (1.25 s) and range hint (0.25 s - 10 s)" (($null -ne (Find-ByName "1.25 s")) -and ($null -ne (Find-ByName "0.25 s - 10 s")))
     }
 
     # Compact volume bubble toggle: off by default, saves immediately, and can be turned back off (now in Settings).

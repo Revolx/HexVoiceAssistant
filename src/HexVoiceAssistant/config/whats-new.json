@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.47.0",
+      "title": "Natural voice commands, Spotify song search, a longer default pause and a richer tray flyout",
+      "changes": [
+        "Verb-tolerant commands: “opens Spotify” now works",
+        "Spotify song search: “on Spotify play Christmas jingles”",
+        "Default silence pause is now 1.25 s",
+        "A new WhatPulse-style tray flyout",
+        "Reliable tray Commands/Settings navigation and fixes"
+      ]
+    },
+    {
       "version": "0.46.0",
       "title": "Scheduled routines, Pro custom colours, steadier Processes and a microphone picker fix",
       "changes": [

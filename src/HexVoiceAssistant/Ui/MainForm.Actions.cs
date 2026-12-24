@@ -114,10 +114,101 @@ internal sealed partial class MainForm
                 BringToFront();
                 NativeMethods.SetForegroundWindow(Handle);
             }
+            AppLog.Info("SHOW_FROM_TRAY: wasHidden=" + wasHidden + "; before=" + before + "; after=" + WindowState + "; visible=" + Visible + "; quiet=" + quiet);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
             AppLog.Warn("SHOW_FROM_TRAY_FAILED: " + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 0.47 tray flyout actions. Page/open actions run on a fresh message-loop turn AFTER the flyout has hidden: the
+    /// old native ToolStripItem handlers called ShowFromTray()/ShowPage() synchronously while the menu was closing,
+    /// so the closing popup could undo activation and leave the window hidden or behind (process alive, no UI
+    /// exception, Commands looked like it closed the app). Failures are logged as TRAY_ACTION_FAILED and never
+    /// propagate out of the tray handler.
+    /// </summary>
+    private void OnTrayFlyoutActionRequested(string action)
+    {
+        AppLog.Info("TRAY_ACTION: action=" + action + "; page=" + _currentPageName);
+        switch (action)
+        {
+            case "close":
+                return;
+            case "refresh":
+                RefreshTrayFlyoutState();
+                return;
+            case "open":
+                DeferTrayAction(action, () => { ShowFromTray(); LogTrayActionDone(action, _currentPageName); });
+                return;
+            case "commands":
+                DeferTrayAction(action, () => { ShowFromTray(); ShowPage("Commands"); LogTrayActionDone(action, "Commands"); });
+                return;
+            case "settings":
+                DeferTrayAction(action, () => { ShowFromTray(); ShowPage("Settings"); LogTrayActionDone(action, "Settings"); });
+                return;
+            case "start":
+                DeferTrayAsyncAction(action, () => StartAssistantAsync());
+                return;
+            case "stop":
+                DeferTrayAsyncAction(action, () => StopAssistantAsync());
+                return;
+            case "update":
+                DeferTrayAsyncAction(action, () => CheckForUpdatesAsync());
+                return;
+            case "exit":
+                DeferTrayAction(action, () => { LogTrayActionDone(action, _currentPageName); ExitApplication(); });
+                return;
+            default:
+                AppLog.Warn("TRAY_ACTION_UNKNOWN: action=" + action);
+                return;
+        }
+    }
+
+    private void LogTrayActionDone(string action, string page)
+    {
+        AppLog.Info("TRAY_ACTION_DONE: action=" + action + "; page=" + page + "; visible=" + Visible + "; state=" + WindowState);
+    }
+
+    /// <summary>Runs a tray action after the flyout click/close messages finish, catching and logging any failure.</summary>
+    private void DeferTrayAction(string action, Action work)
+    {
+        try
+        {
+            if (IsDisposed || _shutdownStarted) return;
+            if (!IsHandleCreated)
+            {
+                work();
+                return;
+            }
+            BeginInvoke(new Action(() =>
+            {
+                try { work(); }
+                catch (Exception ex) { AppLog.Warn("TRAY_ACTION_FAILED: action=" + action + "; " + ex.GetType().Name + ": " + ex.Message); }
+            }));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            AppLog.Warn("TRAY_ACTION_DEFER_FAILED: action=" + action + "; " + ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private void DeferTrayAsyncAction(string action, Func<Task> work)
+    {
+        DeferTrayAction(action, () => { _ = RunTrayAsyncActionAsync(action, work); });
+    }
+
+    private async Task RunTrayAsyncActionAsync(string action, Func<Task> work)
+    {
+        try
+        {
+            await work();
+            LogTrayActionDone(action, _currentPageName);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("TRAY_ACTION_FAILED: action=" + action + "; " + ex.GetType().Name + ": " + ex.Message);
         }
     }
 
@@ -486,13 +577,17 @@ internal sealed partial class MainForm
         {
             // Store builds never show Restart to update / Downloading... — Store owns downloading and installing.
             _checkUpdatesButton.Text = StoreMode.UpdatesButtonText;
-            _trayUpdateItem.Text = StoreMode.UpdatesButtonText;
+            _trayUpdateText = StoreMode.UpdatesButtonText;
         }
         else
         {
             _checkUpdatesButton.Text = _pendingUpdatePath is not null ? "Restart to update" : updateDownloading ? "Downloading..." : "Check for updates";
-            _trayUpdateItem.Text = _pendingUpdatePath is not null ? "Restart to update" : "Check for updates";
+            _trayUpdateText = _pendingUpdatePath is not null ? "Restart to update" : "Check for updates";
         }
+        // 0.47: the custom flyout reads the same booleans/label as the main controls (no ToolStripItems any more).
+        _trayCanStart = canStart;
+        _trayCanStop = canStop;
+        _trayCanCheckUpdates = canCheckUpdates;
         _startButton.Enabled = canStart;
         _stopButton.Enabled = canStop;
         _checkUpdatesButton.Enabled = canCheckUpdates;
@@ -500,9 +595,6 @@ internal sealed partial class MainForm
         _addCommandButton.Enabled = !_commandsLoadFailed && !_maintenanceBusy && !_shutdownStarted;
         _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _openLogsButton.Enabled = !_shutdownStarted;
-        _trayStartItem.Enabled = canStart;
-        _trayStopItem.Enabled = canStop;
-        _trayUpdateItem.Enabled = canCheckUpdates;
         _startWithWindowsToggle.Enabled = !store && installed && canChangeSettings;
         _updateOnLaunchToggle.Enabled = !store && installed && canChangeSettings;
         _minimizeToggle.Enabled = canChangeSettings;
@@ -511,6 +603,7 @@ internal sealed partial class MainForm
         UpdateMaintenanceHints(active);
         UpdateStatusColor();
         RefreshHandsFreeUi();
+        RefreshTrayFlyoutIfOpen();
     }
 
     private void UpdateMaintenanceHints(bool active)
@@ -658,6 +751,7 @@ internal sealed partial class MainForm
 
     private void ExitApplication()
     {
+        HideTrayFlyout();
         _exitRequested = true;
         Close();
     }
@@ -781,6 +875,7 @@ internal sealed partial class MainForm
         try { _lifetimeCts.Cancel(); }
         catch (ObjectDisposedException) { }
         if (_tray is not null) _tray.Visible = false;
+        HideTrayFlyout();
         _startButton.Enabled = false;
         _stopButton.Enabled = false;
         _checkUpdatesButton.Enabled = false;
@@ -797,9 +892,10 @@ internal sealed partial class MainForm
         _wakePhraseBox.Enabled = false;
         _stopPhraseBox.Enabled = false;
         _silenceGraceSlider.Enabled = false;
-        _trayStartItem.Enabled = false;
-        _trayStopItem.Enabled = false;
-        _trayUpdateItem.Enabled = false;
+        _trayCanStart = false;
+        _trayCanStop = false;
+        _trayCanCheckUpdates = false;
+        RefreshTrayFlyoutIfOpen();
 
         try
         {
@@ -856,7 +952,8 @@ internal sealed partial class MainForm
                     _tray.Visible = false;
                     _tray.Dispose();
                 }
-                _trayMenu?.Dispose();
+                _trayFlyout?.Dispose();
+                _trayFlyout = null;
             }
             catch
             {
