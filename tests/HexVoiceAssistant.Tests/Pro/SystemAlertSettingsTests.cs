@@ -165,9 +165,10 @@ public sealed class SystemAlertSettingsTests
 
         var error = Assert.Throws<InvalidDataException>(() => new AlertSettingsStore(path).Load());
 
-        Assert.Contains("alerts settings file", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("alerts.json", error.Message);
-        Assert.Contains("Delete alerts.json", error.Message);
+        Assert.Contains("saved alert settings", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("alerts.json", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Delete alerts.json", error.Message);
+        Assert.Contains("Reset the alert settings to the defaults", error.Message);
         Assert.DoesNotContain("   at ", error.Message);
     }
 

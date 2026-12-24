@@ -52,7 +52,7 @@ internal sealed class ProLicenseStore
 
     private const string UnreadableMessage = "The saved Pro licence on this PC could not be read. You can redeem a new code.";
     private const string InvalidFileMessage = "The saved Pro licence on this PC isn't valid. Redeem a new code, or contact the owner.";
-    private const string SaveFailedMessage = "Could not save the Pro licence on this PC. Check that the Hex Voice Assistant data folder is writable and try again.";
+    private const string SaveFailedMessage = "Could not save the Pro licence on this PC. Check that the app can save settings on this PC and try again.";
 
     private readonly string _path;
     private readonly Func<string> _deviceId;
@@ -170,7 +170,7 @@ internal sealed class ProLicenseStore
         string json;
         try
         {
-            json = BuildDocument(canonical, validation, redeemedAt);
+            json = BuildDocument(canonical);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException)
         {
@@ -188,7 +188,8 @@ internal sealed class ProLicenseStore
             return new ProRedeemResult { Outcome = ProRedeemOutcome.SaveFailed, Message = SaveFailedMessage, Validation = validation };
         }
 
-        AppLog.Info("PRO_REDEEM_ACCEPTED codeId=" + validation.CodeId + " device=" + validation.DeviceShort + " key=" + ProCodeKeys.FingerprintShort);
+        AppLog.Info("PRO_REDEEM_ACCEPTED codeId=" + validation.CodeId + " device=" + validation.DeviceShort + " key=" + ProCodeKeys.FingerprintShort
+            + " at=" + redeemedAt.ToString("O", CultureInfo.InvariantCulture));
         return new ProRedeemResult { Outcome = ProRedeemOutcome.Redeemed, Message = validation.Message, Validation = validation };
     }
 
@@ -198,19 +199,18 @@ internal sealed class ProLicenseStore
         return ProCodeCodec.Verify(code, _deviceId(), _publicKey ?? owned!);
     }
 
-    private string BuildDocument(string canonicalCode, ProCodeValidation validation, DateTime redeemedAtUtc)
+    /// <summary>
+    /// 0.44: the saved file holds only what is re-verified: format, version and the signed code. Decorations such as
+    /// codeId, deviceId, keyFingerprint, issuedOn, note or a "pro" flag are neither written nor trusted; hand-adding
+    /// them (or editing metadata) never unlocks Pro - only the signed, device-bound code does.
+    /// </summary>
+    private static string BuildDocument(string canonicalCode)
     {
         var document = new Dictionary<string, object?>
         {
             ["format"] = FileFormat,
             ["version"] = FileVersion,
             ["code"] = canonicalCode,
-            ["codeId"] = validation.CodeId,
-            ["deviceId"] = _deviceId(),
-            ["keyFingerprint"] = ProCodeKeys.FingerprintShort,
-            ["issuedOn"] = validation.IssuedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            ["redeemedAtUtc"] = redeemedAtUtc.ToString("O", CultureInfo.InvariantCulture),
-            ["note"] = "Redeemed Pro code for this PC. Verified offline on every launch; do not edit - changes make the licence invalid.",
         };
         return JsonSerializer.Serialize(document, new JsonSerializerOptions { WriteIndented = true });
     }

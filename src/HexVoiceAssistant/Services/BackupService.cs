@@ -303,8 +303,8 @@ public static class BackupService
                 var message = "Could not import the backup: " + ex.Message;
                 message += rollbackError is null
                     ? " Your previous settings were restored."
-                    : " Some files could not be restored automatically (" + rollbackError + ")" +
-                      (safetyDirectory is null ? "." : ". A safety copy of your previous files is at " + safetyDirectory + ".");
+                    : " Some saved data could not be restored automatically (" + rollbackError + ")" +
+                      (safetyDirectory is null ? "." : ". A safety copy of your previous files was made in the backups folder.");
                 throw new InvalidDataException(message, ex);
             }
 
@@ -331,7 +331,7 @@ public static class BackupService
         var appVersion = AppInfo.VersionText;
 
         ConfigStore.EnsureDefaultConfig();
-        var applicationsText = ReadTextFile(ApplicationsPath, "applications.json");
+        var applicationsText = ReadTextFile(ApplicationsPath, "commands");
         AppConfig applicationsConfig;
         try
         {
@@ -341,15 +341,15 @@ public static class BackupService
         }
         catch (InvalidDataException ex)
         {
-            throw new InvalidDataException("Cannot export the backup: applications.json is not valid: " + ex.Message, ex);
+            throw new InvalidDataException("Cannot export the backup: your saved commands are not valid: " + ex.Message, ex);
         }
         catch (Exception ex) when (ex is NullReferenceException or ArgumentException or JsonException or NotSupportedException or InvalidOperationException)
         {
-            throw new InvalidDataException("Cannot export the backup: applications.json is not valid: " + ex.Message, ex);
+            throw new InvalidDataException("Cannot export the backup: your saved commands are not valid: " + ex.Message, ex);
         }
 
         var applicationsNode = JsonSerializer.SerializeToNode(applicationsConfig, WriteOptions);
-        if (applicationsNode is null) throw new InvalidDataException("Cannot export the backup: applications.json is empty.");
+        if (applicationsNode is null) throw new InvalidDataException("Cannot export the backup: your saved commands are empty.");
 
         JsonNode? profilesNode = null;
         var profileCount = 0;
@@ -357,24 +357,24 @@ public static class BackupService
         if (File.Exists(ProfilesPath))
         {
             includesProfiles = true;
-            var profilesText = ReadTextFile(ProfilesPath, "command-profiles.json");
+            var profilesText = ReadTextFile(ProfilesPath, "saved profiles");
             try
             {
                 profileCount = CommandProfileStore.ParseProfilesJson(profilesText, validateSnapshots: true).Count;
-                profilesNode = ParseJsonNode(profilesText, "command-profiles.json");
+                profilesNode = ParseJsonNode(profilesText, "saved profiles");
             }
             catch (InvalidDataException ex)
             {
-                throw new InvalidDataException("Cannot export the backup: command-profiles.json is not valid: " + ex.Message, ex);
+                throw new InvalidDataException("Cannot export the backup: your saved profiles are not valid: " + ex.Message, ex);
             }
-            if (profilesNode is null) throw new InvalidDataException("Cannot export the backup: command-profiles.json is empty.");
+            if (profilesNode is null) throw new InvalidDataException("Cannot export the backup: your saved profiles are empty.");
         }
 
         JsonNode? routinesNode = null;
         var includesRoutines = false;
         if (File.Exists(RoutinesPath))
         {
-            try { routinesNode = ReadOptionalJsonNode(RoutinesPath, "routines.json"); }
+            try { routinesNode = ReadOptionalJsonNode(RoutinesPath, "saved routines"); }
             catch (InvalidDataException ex) { throw new InvalidDataException("Cannot export the backup: " + ex.Message, ex); }
             includesRoutines = true;
         }
@@ -383,7 +383,7 @@ public static class BackupService
         var includesAlerts = false;
         if (File.Exists(AlertsPath))
         {
-            try { alertsNode = ReadOptionalJsonNode(AlertsPath, "alerts.json"); }
+            try { alertsNode = ReadOptionalJsonNode(AlertsPath, "alert settings"); }
             catch (InvalidDataException ex) { throw new InvalidDataException("Cannot export the backup: " + ex.Message, ex); }
             includesAlerts = true;
         }
@@ -415,7 +415,7 @@ public static class BackupService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            throw new InvalidDataException($"Could not read {label}: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not read your {label}: {ex.Message}", ex);
         }
     }
 
@@ -427,7 +427,7 @@ public static class BackupService
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException($"{label} is not valid JSON: {ex.Message}", ex);
+            throw new InvalidDataException($"Your {label} are not valid JSON: {ex.Message}", ex);
         }
     }
 
@@ -435,7 +435,7 @@ public static class BackupService
     {
         var text = ReadTextFile(path, label);
         var node = ParseJsonNode(text, label);
-        if (node is null) throw new InvalidDataException($"{label} is empty.");
+        if (node is null) throw new InvalidDataException($"Your {label} are empty.");
         return node;
     }
 
@@ -472,7 +472,7 @@ public static class BackupService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            throw new InvalidDataException($"Could not read the existing {Path.GetFileName(path)} before importing, so nothing was changed: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not read your existing saved data before importing, so nothing was changed: {ex.Message}", ex);
         }
     }
 
@@ -518,7 +518,7 @@ public static class BackupService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException)
             {
-                errors.Add(Path.GetFileName(path) + ": " + ex.Message);
+                errors.Add(DataLabel(path) + ": " + ex.Message);
             }
         }
         return errors.Count == 0 ? null : string.Join("; ", errors);
@@ -537,7 +537,7 @@ public static class BackupService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             try { if (File.Exists(temp)) File.Delete(temp); } catch { }
-            throw new InvalidDataException($"Could not write {path}: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not save {DataLabel(path)}: {ex.Message}", ex);
         }
     }
 
@@ -552,8 +552,18 @@ public static class BackupService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             try { if (File.Exists(temp)) File.Delete(temp); } catch { }
-            throw new InvalidDataException($"Could not restore {path}: {ex.Message}", ex);
+            throw new InvalidDataException($"Could not restore {DataLabel(path)}: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>Plain user-facing name for one of the customisation files (0.44: never show local file names or paths).</summary>
+    private static string DataLabel(string path)
+    {
+        if (AppPaths.PathEquals(path, ApplicationsPath)) return "your commands";
+        if (AppPaths.PathEquals(path, ProfilesPath)) return "your saved profiles";
+        if (AppPaths.PathEquals(path, RoutinesPath)) return "your saved routines";
+        if (AppPaths.PathEquals(path, AlertsPath)) return "your alert settings";
+        return "your saved data";
     }
 
     private sealed record BackupBuild(

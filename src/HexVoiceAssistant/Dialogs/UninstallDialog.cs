@@ -7,7 +7,6 @@ namespace HexVoiceAssistant;
 internal sealed class UninstallDialog : Form
 {
     private readonly ThemePalette _palette;
-    private readonly string _dataRoot;
     private readonly ToggleSwitch _removeToggle = new();
     private readonly Label _choiceNote;
     private readonly ModernButton _cancelButton;
@@ -15,10 +14,9 @@ internal sealed class UninstallDialog : Form
 
     public bool RemoveEverything { get; private set; }
 
-    public UninstallDialog(ThemePalette palette, string installDirectory, string dataRoot)
+    public UninstallDialog(ThemePalette palette, string installDirectory)
     {
         _palette = palette;
-        _dataRoot = dataRoot;
         Text = "Uninstall " + AppInfo.Name;
         Icon = BrandAssets.LoadAppIcon() ?? SystemIcons.Application;
         Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
@@ -138,7 +136,7 @@ internal sealed class UninstallDialog : Form
         }
         else
         {
-            _choiceNote.Text = "Off: only the app is removed. Your settings, command mappings, and logs stay in " + _dataRoot + ".";
+            _choiceNote.Text = "Off: only the app is removed. Your settings, command mappings, and logs stay on this PC.";
             _choiceNote.ForeColor = _palette.TextSecondary;
         }
     }

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using HexVoiceAssistant;
 using HexVoiceAssistant.Tests.Pro;
 using Xunit;
@@ -54,9 +55,15 @@ public class ProLicenseStoreTests
         Assert.Contains("\"format\": \"hexvoice-pro-license\"", json);
         Assert.Contains("\"version\": 1", json);
         Assert.Contains(code, json);
-        Assert.Contains("\"codeId\": \"DEADBEEF0102\"", json);
-        Assert.Contains("2026-12-24T09:30:00.0000000Z", json);
-        Assert.Contains("\"deviceId\": \"ABCD-EFGH-JKMN-PQRS\"", json);
+        // 0.44: the file stores only the verified fields - no editable metadata, timestamp or "pro" surface.
+        Assert.DoesNotContain("\"codeId\"", json);
+        Assert.DoesNotContain("\"deviceId\"", json);
+        Assert.DoesNotContain("\"keyFingerprint\"", json);
+        Assert.DoesNotContain("\"issuedOn\"", json);
+        Assert.DoesNotContain("\"redeemedAtUtc\"", json);
+        Assert.DoesNotContain("\"note\"", json);
+        Assert.DoesNotContain("\"pro\"", json);
+        Assert.DoesNotContain("2026-12-24T09:30:00.0000000Z", json);
 
         var check = store.LoadValidated();
         Assert.Equal(ProLicenseState.Valid, check.State);
@@ -96,7 +103,7 @@ public class ProLicenseStoreTests
     }
 
     [Fact]
-    public void Redeem_ValidCodeTwice_IsIdempotent_AndUpdatesTheRedeemedTime()
+    public void Redeem_ValidCodeTwice_IsIdempotent_AndKeepsOnlyTheSignedCode()
     {
         using var dataRoot = new TempDataRoot();
         using var temp = new TempDirectory();
@@ -106,9 +113,14 @@ public class ProLicenseStoreTests
         var store = new ProLicenseStore(path, ProTestCodes.DeviceA, key, () => ticks);
         var code = ProTestCodes.Issue(key);
         Assert.True(store.Redeem(code).Success);
+        var firstJson = File.ReadAllText(path);
         ticks = ticks.AddHours(2);
         Assert.True(store.Redeem(code).Success);
-        Assert.Contains("2026-12-24T03:00:00.0000000Z", File.ReadAllText(path));
+        var secondJson = File.ReadAllText(path);
+        // 0.44: no metadata or timestamp is stored, so re-redeeming the same code is byte-identical.
+        Assert.Equal(firstJson, secondJson);
+        Assert.Contains("\"code\": \"" + code + "\"", secondJson);
+        Assert.DoesNotContain("2026-12-24T03:00:00.0000000Z", secondJson);
         Assert.True(store.LoadValidated().IsValid);
     }
 
@@ -307,16 +319,68 @@ public class ProLicenseStoreTests
         var codeId = new byte[] { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 };
         var code = ProTestCodes.Issue(key, ProTestCodes.DeviceA, codeId);
         Assert.True(store.Redeem(code).Success);
-        var json = File.ReadAllText(path);
-        json = json.Replace("112233445566", "000000000000").Replace("ABCD-EFGH-JKMN-PQRS", "ZZZZ-ZZZZ-ZZZZ-ZZZZ");
-        File.WriteAllText(path, json);
+        var redeemedJson = File.ReadAllText(path);
+        Assert.DoesNotContain("codeId", redeemedJson);
+
+        // Hand-added decorative metadata and a "pro" flag are ignored: the code id, device and issue date come from
+        // the signed payload, not from anything a user could edit in the saved file.
+        File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["format"] = ProLicenseStore.FileFormat,
+            ["version"] = ProLicenseStore.FileVersion,
+            ["code"] = code,
+            ["codeId"] = "999999999999",
+            ["deviceId"] = "ZZZZ-ZZZZ-ZZZZ-ZZZZ",
+            ["keyFingerprint"] = "deadbeefdeadbeef",
+            ["issuedOn"] = "1999-01-01",
+            ["note"] = "Pro unlocked for life",
+            ["pro"] = true,
+            ["licenseType"] = "pro",
+        }));
 
         var check = store.LoadValidated();
 
-        // Metadata fields are decorative: the signed payload still says 112233445566 and this PC.
+        // The signed payload still says 112233445566, this PC and its real issue date.
         Assert.True(check.IsValid);
         Assert.Equal("112233445566", check.CodeId);
         Assert.Equal("ABCD-EFGH", check.DeviceShort);
+        Assert.Equal(new DateOnly(2026, 12, 24), check.IssuedOn);
+    }
+
+    [Fact]
+    public void LoadValidated_ProFlagAndEditableMetadataWithoutASignedCode_NeverGrantPro()
+    {
+        using var temp = new TempDirectory();
+        using var key = ProTestCodes.NewKey();
+        var path = temp.File("pro-license.json");
+        var store = new ProLicenseStore(path, ProTestCodes.DeviceA, key);
+
+        var cases = new[]
+        {
+            "{\"format\":\"hexvoice-pro-license\",\"version\":1,\"pro\":true,\"note\":\"Pro unlocked\"}",
+            "{\"format\":\"hexvoice-pro-license\",\"version\":1,\"pro\":true,\"code\":\"\",\"codeId\":\"112233445566\",\"deviceId\":\"ABCD-EFGH-JKMN-PQRS\"}",
+            "{\"pro\":true}",
+            "{\"format\":\"hexvoice-pro-license\",\"version\":1,\"code\":\"not-a-code\",\"pro\":true}",
+        };
+        foreach (var json in cases)
+        {
+            File.WriteAllText(path, json);
+            var check = store.LoadValidated();
+            Assert.False(check.IsValid, "a hand-added pro flag or metadata must never unlock: " + json);
+            Assert.Equal(ProLicenseState.Invalid, check.State);
+        }
+
+        // A "pro" flag next to a code signed for another PC is still wrong-device, never Pro.
+        File.WriteAllText(path, JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["format"] = ProLicenseStore.FileFormat,
+            ["version"] = ProLicenseStore.FileVersion,
+            ["code"] = ProTestCodes.Issue(key, ProTestCodes.DeviceB),
+            ["pro"] = true,
+        }));
+        var wrongPc = store.LoadValidated();
+        Assert.False(wrongPc.IsValid);
+        Assert.Equal("wrong_device", wrongPc.Reason);
     }
 
     [Fact]

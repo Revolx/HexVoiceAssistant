@@ -55,12 +55,12 @@ public sealed class AlertSettingsStore
         {
             if (!File.Exists(_filePath)) return new SystemAlertSettings();
             var json = File.ReadAllText(_filePath, Encoding.UTF8);
-            if (string.IsNullOrWhiteSpace(json)) throw Damaged("is empty.");
+            if (string.IsNullOrWhiteSpace(json)) throw Damaged("are empty.");
 
-            var file = JsonSerializer.Deserialize<AlertsFile>(json, ReadOptions) ?? throw Damaged("is empty.");
-            if (file.SchemaVersion is null) throw Damaged("is missing its schemaVersion.");
+            var file = JsonSerializer.Deserialize<AlertsFile>(json, ReadOptions) ?? throw Damaged("are empty.");
+            if (file.SchemaVersion is null) throw Damaged("are missing their schemaVersion.");
             if (file.SchemaVersion != SchemaVersion)
-                throw Damaged("uses schemaVersion " + file.SchemaVersion.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                throw Damaged("use schemaVersion " + file.SchemaVersion.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     + ", but this version of " + AppInfo.Name + " only reads schemaVersion " + SchemaVersion + ".");
 
             var settings = new SystemAlertSettings
@@ -72,7 +72,7 @@ public sealed class AlertSettingsStore
                 CooldownMinutes = file.CooldownMinutes ?? SystemAlertSettings.DefaultCooldownMinutes,
             };
             var errors = settings.Validate();
-            if (errors.Count > 0) throw Damaged("contains invalid values: " + string.Join(" ", errors));
+            if (errors.Count > 0) throw Damaged("contain invalid values: " + string.Join(" ", errors));
             return settings;
         }
         catch (InvalidDataException)
@@ -81,7 +81,7 @@ public sealed class AlertSettingsStore
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            throw Damaged("is damaged and could not be read. (" + ex.Message + ").", ex);
+            throw Damaged("are damaged and could not be read. (" + ex.Message + ").", ex);
         }
     }
 
@@ -121,13 +121,13 @@ public sealed class AlertSettingsStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
         {
             try { if (File.Exists(temp)) File.Delete(temp); } catch { }
-            throw new InvalidDataException("Could not save alert settings to " + _filePath + ": " + ex.Message, ex);
+            throw new InvalidDataException("Could not save the alert settings: " + ex.Message, ex);
         }
     }
 
     private InvalidDataException Damaged(string detail, Exception? inner = null)
     {
-        var message = "The alerts settings file at " + _filePath + " " + detail + " Delete alerts.json to restore the defaults.";
+        var message = "The saved alert settings " + detail + " Reset the alert settings to the defaults and try again.";
         return inner is null ? new InvalidDataException(message) : new InvalidDataException(message, inner);
     }
 

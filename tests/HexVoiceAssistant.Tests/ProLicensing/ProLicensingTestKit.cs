@@ -69,7 +69,12 @@ internal static class ProTestCodes
         });
 }
 
-/// <summary>Isolates ProEntitlement's process-wide state and the two entitlement environment variables.</summary>
+/// <summary>
+/// Isolates ProEntitlement's process-wide state and environment variables. 0.44: unit tests use the in-process
+/// <see cref="ProEntitlement.TestOverride"/> seam (the HEXVOICE_E2E_PRO environment override is compiled only into
+/// the UI harness build); the environment variable is cleared for the lifetime of the scope so a stray harness
+/// variable can never change a unit-test result.
+/// </summary>
 internal sealed class ProEntitlementScope : IDisposable
 {
     private readonly string? _override;
@@ -79,9 +84,10 @@ internal sealed class ProEntitlementScope : IDisposable
     {
         _override = Environment.GetEnvironmentVariable(ProEntitlement.EnvOverride);
         _storeMode = Environment.GetEnvironmentVariable("HEXVOICE_E2E_STORE_MODE");
-        Environment.SetEnvironmentVariable(ProEntitlement.EnvOverride, proOverride);
+        Environment.SetEnvironmentVariable(ProEntitlement.EnvOverride, null);
         Environment.SetEnvironmentVariable("HEXVOICE_E2E_STORE_MODE", storeMode);
         StoreMode.ResetForTests();
+        ProEntitlement.TestOverride = proOverride is null ? null : ProEntitlement.ResolveOverride(proOverride);
         ProEntitlement.ResetForTests();
     }
 
@@ -90,6 +96,7 @@ internal sealed class ProEntitlementScope : IDisposable
         Environment.SetEnvironmentVariable(ProEntitlement.EnvOverride, _override);
         Environment.SetEnvironmentVariable("HEXVOICE_E2E_STORE_MODE", _storeMode);
         StoreMode.ResetForTests();
+        ProEntitlement.TestOverride = null;
         ProEntitlement.ResetForTests();
     }
 }

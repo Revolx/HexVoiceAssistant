@@ -26,6 +26,13 @@
          The interop types are in-box on net8 and real in-process transcription is covered by unit tests. -->
     <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
   </PropertyGroup>
+  <!-- 0.44 hardening: test-only environment seams (HEXVOICE_E2E_PRO and friends) are compiled in only when the UI
+       harness publish passes -p:E2eTestHooks=true. Release, Store and CI publishes leave this false, so setting
+       HEXVOICE_E2E_PRO in the environment cannot unlock Pro in a shipped build. Never pass this to a release publish. -->
+  <PropertyGroup>
+    <E2eTestHooks Condition="'$(E2eTestHooks)' == ''">false</E2eTestHooks>
+    <DefineConstants Condition="'$(E2eTestHooks)' == 'true'">$(DefineConstants);HEXVOICE_E2E_TEST_HOOKS</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="config\applications.json" LogicalName="HexVoiceAssistant.config.applications.json" />
     <EmbeddedResource Include="config\whats-new.json" LogicalName="HexVoiceAssistant.config.whats-new.json" />

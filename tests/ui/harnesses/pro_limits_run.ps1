@@ -117,7 +117,7 @@ function Open-Manual-Add([string]$phrase,[string]$target) {
 }
 
 try {
-    # ===== A: FREE Commands at the 20-application cap (grandfathered count is covered in B) =====
+    # ===== A: FREE Commands at the 20-application cap (the over-cap saved profile is covered in B) =====
     $a = New-Phase "free-apps" 20
     Use-PhaseData $a
     $env:HEXVOICE_E2E_PRO = "0"
@@ -239,34 +239,53 @@ try {
     }
     Stop-App
 
-    # ===== B: FREE grandfathered profile with 55 applications =====
-    $b = New-Phase "free-grandfather" 55
+    # ===== B: FREE profile with 55 saved applications: only the first 20 are usable/visible (0.44: no grandfathering) =====
+    $b = New-Phase "free-over-cap" 55
     Use-PhaseData $b
     $env:HEXVOICE_E2E_PRO = "0"
     [void](Start-App)
     $win = $script:win
     Click-Button $win "Commands"
-    $gfReady = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "55 commands configured.")) } 25
-    Check "a profile with 55 applications still loads and lists every entry (grandfathered, not trimmed)" ($gfReady -and ((Count-Apps (Read-Config)) -eq 55) -and ($null -ne (Find-Button $win "Edit command App 55"))) ("ready=" + $gfReady + " count=" + (Count-Apps (Read-Config)))
+    $capReady = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "20 commands configured.")) } 25
+    Check "0.44: a free profile with 55 saved applications lists only the first 20 (App 21..55 are hidden)" ($capReady -and ($null -ne (Find-Button $win "Edit command App 20")) -and ($null -eq (Find-Button $win "Edit command App 21")) -and ($null -eq (Find-Button $win "Edit command App 55"))) ("ready=" + $capReady)
+    Check "0.44: the hand-edited 55-entry applications.json is left untouched (not truncated) on free" ((Count-Apps (Read-Config)) -eq 55) ("count=" + (Count-Apps (Read-Config)))
     Start-Sleep -Milliseconds 400
-    Check "the grandfathered Commands note says the profile is above the 20 limit and Pro unlocks unlimited" ($null -ne (Find-Text $win "Free edition: 55 applications - above the 20 limit. Pro unlocks unlimited applications.")) "note missing"
+    Check "0.44: the Commands note counts 20 of 20 used and 35 saved entries available with Pro" ($null -ne (Find-Text $win "Free edition: 20 of 20 applications used; 35 saved entries are available with Pro.")) ((Get-Texts $win | Where-Object { $_ -like "*applications used*" }) -join " | ")
     Click-Button $win "Add command"
     $gdh = Wait-Window $proc.Id "Application limit reached - Hex Voice Assistant" 10
-    Check "adding to a grandfathered 55-application profile is still blocked" ($gdh -ne [IntPtr]::Zero) ("hwnd=" + $gdh)
+    Check "0.44: adding to a capped 55-saved profile is blocked (effective 20 of 20)" ($gdh -ne [IntPtr]::Zero) ("hwnd=" + $gdh)
     if ($gdh -ne [IntPtr]::Zero) {
         $gdlg = [System.Windows.Automation.AutomationElement]::FromHandle($gdh)
         Start-Sleep -Milliseconds 300
-        Check "the grandfathered dialog reports the real count (You have 55) and never suggests removing entries" (($null -ne (Find-TextContaining $gdlg "You have 55.")) -and ($null -eq (Find-TextContaining $gdlg "delete"))) ((Get-Texts $gdlg) -join " | ")
+        Check "0.44: the limit dialog reports the usable count (You have 20.) and 35 saved entries available with Pro" (($null -ne (Find-TextContaining $gdlg "You have 20.")) -and ($null -ne (Find-TextContaining $gdlg "35 saved entries are available with Pro.")) -and ($null -eq (Find-TextContaining $gdlg "You have 55"))) ((Get-Texts $gdlg) -join " | ")
+        Check "0.44: the dialog explains the 20 cap, never suggests deleting saved entries, and keeps edit/remove/restore" (($null -eq (Find-TextContaining $gdlg "delete")) -and ($null -ne (Find-TextContaining $gdlg "Free edition holds up to 20 applications in Commands.")) -and ($null -ne (Find-TextContaining $gdlg "You can still edit or remove your existing commands, or restore the defaults."))) ((Get-Texts $gdlg) -join " | ")
         Click-Button $gdlg "Not now"
         [void](Wait-NoWindow $proc.Id "Application limit reached - Hex Voice Assistant" 8)
         Start-Sleep -Milliseconds 400
-        Check "cancelling keeps all 55 applications and logs FREE_APP_LIMIT_REACHED count=55 limit=20" (((Count-Apps (Read-Config)) -eq 55) -and ((Read-Log) -match "FREE_APP_LIMIT_REACHED count=55 limit=20")) ("count=" + (Count-Apps (Read-Config)))
+        Check "0.44: cancelling keeps all 55 saved applications and logs FREE_APP_LIMIT_REACHED count=20 limit=20 saved=35" (((Count-Apps (Read-Config)) -eq 55) -and ((Read-Log) -match "FREE_APP_LIMIT_REACHED count=20 limit=20 saved=35")) ("count=" + (Count-Apps (Read-Config)))
     }
-    Check "grandfathered entries remain editable and removable" (($null -ne (Find-Button $win "Edit command App 01") -and (Find-Button $win "Edit command App 01").Current.IsEnabled) -and ($null -ne (Find-Button $win "Remove command App 01") -and (Find-Button $win "Remove command App 01").Current.IsEnabled)) "edit/remove missing"
+    # Removing a usable entry keeps every other saved entry; the next saved entry (App 21) becomes one of the usable 20.
+    [void](Wait-Condition { $null -ne (Find-Button $script:win "Remove command App 01") } 12)
+    $rmCap = Find-Button $win "Remove command App 01"
+    Check "0.44: entries within the usable 20 remain editable and removable" (($null -ne $rmCap) -and ($null -ne (Find-Button $win "Edit command App 01"))) "edit/remove missing"
+    if ($rmCap) {
+        Invoke-UiControl $rmCap
+        $rhCap = Wait-Window $proc.Id "Remove command? - Hex Voice Assistant" 10
+        if ($rhCap -ne [IntPtr]::Zero) {
+            $rdlgCap = [System.Windows.Automation.AutomationElement]::FromHandle($rhCap)
+            Start-Sleep -Milliseconds 300
+            Click-Button $rdlgCap "Remove command"
+            [void](Wait-NoWindow $proc.Id "Remove command? - Hex Voice Assistant" 8)
+            $afterRm = Wait-Condition { (Count-Apps (Read-Config)) -eq 54 } 10
+            $app21 = Wait-Condition { $null -ne (Find-Button $script:win "Edit command App 21") } 10
+            Start-Sleep -Milliseconds 500
+            Check "0.44: deleting App 01 from 55 saves keeps 54 entries and promotes App 21 into the usable 20" ($afterRm -and $app21 -and ($null -eq (Find-Button $win "Edit command App 55")) -and ($null -ne (Find-Text $win "Free edition: 20 of 20 applications used; 34 saved entries are available with Pro."))) ("count=" + (Count-Apps (Read-Config)) + " app21=" + $app21)
+        } else { Check "the remove confirmation opens for App 01 on the over-cap profile" $false "no dialog" }
+    }
+    Check "0.44: a capped free profile cannot see or edit the hidden saved entry App 55" ($null -eq (Find-Button $win "Edit command App 55")) "App 55 is visible"
     Stop-App
-
-    # ===== C: PRO Commands beyond 20 (unlimited) =====
-    $c = New-Phase "pro-apps" 20
+    # ===== C: PRO sees every saved entry (55) and can add beyond 20 =====
+    $c = New-Phase "pro-apps" 55
     Use-PhaseData $c
     $env:HEXVOICE_E2E_PRO = "1"
     [void](Start-App)
@@ -276,20 +295,19 @@ try {
     Check "PRO=1 is recognised before the Pro Commands checks" $proReadyC "Pro not unlocked"
     Start-Sleep -Milliseconds 350
     Click-Button $win "Commands"
-    $proRows = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "20 commands configured.")) } 25
-    Check "Pro opens the seeded 20-application Commands list" $proRows "rows missing"
+    $proRows = Wait-Condition { ($null -ne (Find-Button $script:win "Edit command App 01")) -and ($null -ne (Find-Text $script:win "55 commands configured.")) } 25
+    Check "0.44: Pro sees all 55 saved applications, including App 21 and App 55 that free cannot use" ($proRows -and ($null -ne (Find-Button $win "Edit command App 21")) -and ($null -ne (Find-Button $win "Edit command App 55"))) "rows missing"
     Start-Sleep -Milliseconds 500
     $proTexts = Get-Texts $win
     Check "Pro hides the free application-limit note and its See Pro link on Commands" ((-not ($proTexts -contains "Free limit reached: 20 of 20 applications. Pro unlocks unlimited applications.")) -and ($null -eq (Find-TextContaining $win "Pro unlocks unlimited applications.")) -and ($null -eq (Find-Button $win "See Pro"))) "free limit note still visible"
     $openedPro = Open-Manual-Add "Pro Extra" "C:\Windows\notepad.exe"
-    $addedPro = Wait-ConfigCount 21 12
+    $addedPro = Wait-ConfigCount 56 12
     $proAddClosed = Wait-NoWindow $proc.Id "Add command - Hex Voice Assistant" 10
     $proRowAppears = Wait-Condition { $null -ne (Find-Button $script:win "Edit command Pro Extra") } 10
-    Check "Pro can add an application beyond 20 (21 applications, editor allowed)" ($openedPro -and $addedPro -and $proAddClosed -and $proRowAppears -and (Config-Has "Pro Extra")) ("opened=" + $openedPro + " count=" + (Count-Apps (Read-Config)) + " closed=" + $proAddClosed + " row=" + $proRowAppears)
+    Check "Pro can add an application beyond 20 (56 saved applications, editor allowed)" ($openedPro -and $addedPro -and $proAddClosed -and $proRowAppears -and (Config-Has "Pro Extra")) ("opened=" + $openedPro + " count=" + (Count-Apps (Read-Config)) + " closed=" + $proAddClosed + " row=" + $proRowAppears)
     Check "the Pro add is logged as COMMAND_ADDED Pro Extra" ((Read-Log) -match "COMMAND_ADDED: Pro Extra") ([regex]::Match((Read-Log), "COMMAND_ADDED[^\r\n]*").Value)
     Start-Sleep -Milliseconds 300
     Stop-App
-
     # ===== D: FREE System Detailed view: two previews, then Basic + Pro gate + persisted restart =====
     $d = New-Phase "free-system" 1
     Use-PhaseData $d
@@ -416,6 +434,57 @@ try {
     Start-Sleep -Milliseconds 300
     Check "the restarted free user is still on Basic with 2 previews used" (([int](Read-Settings).SystemDetailedPreviewUses -eq 2) -and ($null -ne (Find-Text $win $basicLabel))) "not Basic after restart gate"
     Stop-App
+
+    # ===== D2 (0.44): editing app-settings.json cannot reset the free Detailed-preview counter =====
+    $d2 = New-Phase "free-reset-bypass" 1
+    Use-PhaseData $d2
+    $env:HEXVOICE_E2E_PRO = "0"
+    [void](Start-App)
+    $win = $script:win
+    Click-Button $win "System"
+    $oneReset = Wait-Condition { $null -ne (Find-Text $script:win $label1) } 20
+    Check "0.44 reset: first free Detailed visit counts once (preview 1 of 2)" $oneReset ("view labels=" + ((Get-Texts $win | Where-Object { $_ -like "*view*" }) -join " | "))
+    $statePath = Join-Path $d2 "free-tier-state.dat"
+    Check "0.44 reset: the protected free-tier state file is written outside app-settings.json" (Test-Path -LiteralPath $statePath) "state file missing"
+    Stop-App
+    # JSON-only reset after one use: put SystemDetailedPreviewUses back to 0 and keep Detailed.
+    $sD2 = Read-Settings; $sD2.SystemDetailedPreviewUses = 0; $sD2.SystemViewMode = "Detailed"
+    [System.IO.File]::WriteAllText((Join-Path $d2 "app-settings.json"), ($sD2 | ConvertTo-Json), $utf8)
+    [void](Start-App)
+    $win = $script:win
+    Click-Button $win "System"
+    $twoReset = Wait-Condition { $null -ne (Find-Text $script:win $label2) } 20
+    Check "0.44 reset: after editing the JSON to 0 the next visit is still preview 2 of 2 (not 1 of 2)" ($twoReset -and ($null -eq (Find-Text $win $label1))) ("view labels=" + ((Get-Texts $win | Where-Object { $_ -like "*view*" }) -join " | "))
+    Start-Sleep -Milliseconds 500
+    $sD2b = Read-Settings
+    Check "0.44 reset: the consumed count is written back to both the JSON (2) and the protected state" (([int]$sD2b.SystemDetailedPreviewUses -eq 2) -and (Test-Path -LiteralPath $statePath)) ("uses=" + $sD2b.SystemDetailedPreviewUses)
+    Stop-App
+    # JSON-only reset after both uses: set 0 + Detailed and restart; System must fall back to Basic and still gate.
+    $sD2c = Read-Settings; $sD2c.SystemDetailedPreviewUses = 0; $sD2c.SystemViewMode = "Detailed"
+    [System.IO.File]::WriteAllText((Join-Path $d2 "app-settings.json"), ($sD2c | ConvertTo-Json), $utf8)
+    [void](Start-App)
+    $win = $script:win
+    Click-Button $win "System"
+    $blockedReset = Wait-Condition { $null -ne (Find-Text $script:win $basicLabel) } 20
+    Start-Sleep -Milliseconds 800
+    $tReset = Get-Texts $win
+    Check "0.44 reset: with the JSON edited back to 0 after both previews, System still opens Basic with free previews used" ($blockedReset -and -not ($tReset -contains "GPU details") -and ($null -eq (Find-Text $win $label1)) -and ($null -eq (Find-Text $win $label2))) (($tReset | Where-Object { $_ -like "*view*" }) -join " | ")
+    $fallbackLogged = Wait-Condition { (Read-Log) -match "FREE_SYSTEM_PREVIEW_FALLBACK_BASIC uses=2" } 5
+    Check "0.44 reset: the JSON-only reset cannot grant a third Detailed preview (effective counter still 2)" $fallbackLogged ([regex]::Match((Read-Log), "FREE_SYSTEM_PREVIEW[^\r\n]*").Value)
+    $dbReset = Find-Button $win "System view Detailed"
+    if ($dbReset) { Invoke-UiControl $dbReset }
+    $ghReset = Wait-Window $proc.Id "Detailed view is a Pro feature - Hex Voice Assistant" 10
+    Check "0.44 reset: clicking Detailed after the JSON-only reset still shows the Pro gate" ($ghReset -ne [IntPtr]::Zero) ("hwnd=" + $ghReset)
+    if ($ghReset -ne [IntPtr]::Zero) {
+        $gReset = [System.Windows.Automation.AutomationElement]::FromHandle($ghReset)
+        Start-Sleep -Milliseconds 300
+        Click-Button $gReset "Not now"
+        [void](Wait-NoWindow $proc.Id "Detailed view is a Pro feature - Hex Voice Assistant" 8)
+    }
+    Stop-App
+
+    # Back to the original phase-D data (JSON counter 2, Basic persisted) for the Pro checks.
+    Use-PhaseData $d
 
     # ===== E: PRO System after the free previews were used: unlimited Detailed, no preview spend =====
     $env:HEXVOICE_E2E_PRO = "1"
