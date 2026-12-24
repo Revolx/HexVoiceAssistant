@@ -49,6 +49,9 @@ public static class WebSearchCommandParser
         if (string.IsNullOrWhiteSpace(transcript)) return false;
         var text = StripLeadIns(transcript.Trim());
         text = TrailingPlease.Replace(text, string.Empty).Trim();
+        // 0.47: "searches google for x" / "googles x" -> "search google for x" / "google x" (leading verb only; the
+        // query text after it keeps its original casing and is never rewritten).
+        text = VoiceCommandText.CanonicalizeLeadingVerb(text);
         if (text.Length == 0) return false;
 
         WebSearchProvider provider;

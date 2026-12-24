@@ -54,6 +54,8 @@ public static class CalculatorCommandParser
         text = StripLeadIns(text);
         text = TrailingPlease.Replace(text, string.Empty).Trim();
         if (text.Length == 0) return false;
+        // 0.47: "calculates 1 plus 2" / "works out 12 times 8" -> "calculate ..." / "work out ...".
+        text = VoiceCommandText.CanonicalizeLeadingVerb(text);
 
         var explicitCalculation = false;
         var remainder = text;

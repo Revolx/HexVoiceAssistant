@@ -292,6 +292,10 @@ public static class SystemCommandParser
         "a track", "track", "tracks", "media", "the media", "sound",
     };
 
+    /// <summary>True when a spoken media target is only a generic word ("music", "a song", "something"), not an app.</summary>
+    public static bool IsGenericMediaTarget(string? target) =>
+        target is not null && GenericMediaTargets.Contains(VoiceCommandText.Normalize(target));
+
     private static readonly Dictionary<string, string> SettingsPhrases = BuildSettingsPhrases();
     private static readonly Dictionary<string, string> FolderPhrases = BuildFolderPhrases();
     private static readonly Dictionary<string, string> InfoPhrases = BuildInfoPhrases();
