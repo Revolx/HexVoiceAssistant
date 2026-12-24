@@ -336,6 +336,8 @@ Both tracked config files are compiled into the EXE as embedded resources declar
 - **Tier-check hardening (0.44.0).** HexVoiceAssistant.csproj property E2eTestHooks (default false) defines HEXVOICE_E2E_TEST_HOOKS; ProEntitlement honours HEXVOICE_E2E_PRO only in UI-harness builds (tests/ui/run.ps1 passes -p:E2eTestHooks=true); release/CI/Store builds ignore it. Unit tests use the internal ProEntitlement.TestOverride seam. FreeTierPolicy adds EffectiveApplicationCount/EffectiveApplications/LockedApplicationCount; ConfigStore/AppCatalog/services/Commands page expose only the first 20 configured applications on free (no usable grandfathering; extras preserved, available with Pro). Services/FreeTierState.cs stores a checksummed free-tier-state.dat (version/count/checksum) under AppPaths.DataRoot; effective Detailed-preview uses = max(settings JSON, state file), damaged = exhausted; MainForm.System uses it. ProLicenseStore trusts only the signed code; UI text no longer names local JSON paths.
 ## Developer testing overrides
 
+Since 0.44 the UI-harness build is published with `-p:E2eTestHooks=true`, which compiles in `HEXVOICE_E2E_PRO`; release, CI and Store builds leave the property false and ignore that variable. Never pass E2eTestHooks=true to a release publish.
+
 These environment variables and switches exist for isolated tests and local development. **On a normal launch they are unset and have no effect.** Test-only variables are marked; they should not be relied on for normal operation. See [Testing](TESTING.md) for the quiet UI workflow and harness runner.
 
 | Variable / switch | Effect |
@@ -355,6 +357,7 @@ These environment variables and switches exist for isolated tests and local deve
 | HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN | Set to 1 with the fixture to make the harness focus path report success without touching a real window; the running_apps harness still asserts the FOCUS_RUNNING log. Test-only. |
 | HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN | Set to 1 in the system_actions harness: SystemCommandExecutor skips all real media-key/volume/power/screenshot calls while still showing confirmations and logging SYSTEM_ACTION_DRY_RUN: action=...; normal runs never set it. |
 | HEXVOICE_E2E_MUTE_TIMER_SOUND | Set to 1 by timer_run: expiry still notifies/history/logs but skips the real SystemSounds call so quiet tests are silent; logs `TIMER_SOUND muted=true`. Test-only. |
+| HEXVOICE_E2E_MUTE_SOUNDS | 0.44 test-only: set to 1 by settings_ux_run to mute all AppSounds cue/notification sounds (logs SOUND_MUTED); inert unless set. |
 | HEXVOICE_E2E_SYSTEM_TIMER_SECONDS | Test-only launch seed for system_page_run: starts a session timer with this many seconds when the System page is built, so the Timers card countdown/cancel UI can be exercised. Not read in normal runs. |
 | HEXVOICE_E2E_OPEN_DRIVE_DRY_RUN | Set to 1 by the System page harness (quiet mode also implies it): Storage row/name/bar/Open-button clicks log `OPEN_DRIVE_DRY_RUN path=<X:\\>` and launch nothing; normal runs open Explorer with the fixed drive root. Test-only. |
 | HEXVOICE_E2E_SHOT_SCROLL | Test-only DrawToBitmap scroll seam used by system_page_run to save scrolled System screenshots (e.g. Storage rows); no effect in normal runs. |
@@ -393,6 +396,9 @@ These environment variables and switches exist for isolated tests and local deve
 | HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES | Test-only fake microphone catalog `id|Name;id|Name`, used to drive the settings picker without audio hardware. |
 | HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO | Test-only: with `HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT` set, simulate one push-to-talk chord press/release automatically so the recording → transcription → command pipeline is exercised without global key injection. Inert unless `1`. |
 | HEXVOICE_E2E_SMART_OP_VALUES | Test-only in-memory fake for OP Auto Clicker settings, `setting=value;...` (e.g. `click_interval_ms=200;random_offset_ms=40;repeat_count=1;cursor_x=0;cursor_y=0;mouse_button=Left;click_type=Single`). Inert unless set; used by smart_actions_run so it does not need OP Auto Clicker installed. Real runs use the Win32 window adapter. |
+| HEXVOICE_E2E_SMART_OP_CLOSED | 0.44 test-only: with the fake OP values, seeds OP Auto Clicker as closed so launch-first can be tested without touching the real app. |
+| HEXVOICE_E2E_SMART_OP_LAUNCH | 0.44 test-only: with the fake OP values + CLOSED, makes the launch-first path mark the fake as open instead of launching the real OP Auto Clicker. |
+| HEXVOICE_UI_REDEEM_OWNER_KEY | Harness-only pass-through, deliberately not cleared by run.ps1: optional path to the owner private key PEM outside the repo so pro_redeem_run can exercise a real signed redeem round-trip. Never put a key in the repo; without it the harness skips that phase. |
 | HEXVOICE_UPDATE_FEED_URL | Point the update checker at a local mock release feed. Only absolute loopback URLs are accepted; any other value is ignored. |
 | `--install-dir <folder>` | Internal helper argument for --apply-update and --uninstall-worker; passed automatically so custom install folders are updated/uninstalled correctly. Not needed for normal use. |
 
