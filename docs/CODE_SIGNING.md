@@ -65,7 +65,7 @@ Options for the direct-download EXE (Microsoft’s current 2026 guidance):
 | **Azure Artifact Signing** (formerly Trusted Signing) | Shows verified publisher; warning may persist until reputation builds | Excellent — OIDC, no PFX on disk | Paid from US$9.99/month; identity validation. Public Trust organisations in NZ eligible; individual validation currently US/Canada only. Supported by the workflow. |
 | **EV code-signing certificate** | Shows verified publisher; **no longer bypasses SmartScreen** | Good if PFX/cloud HSM | Higher cost; not justified solely for SmartScreen. Workflow supports a PFX (exportable cert or HSM-backed PFX); for token-only certs use the CA’s signing tool. |
 | **OV code-signing certificate** | Shows verified publisher; warning may persist until reputation builds | Good — PFX works | For individuals/companies; individual-validated certs available from CAs. Warning can persist initially for a new certificate/version. Workflow supports it directly. |
-| **SignPath Foundation** (if eligible) | Signed by SignPath Foundation; still builds reputation | Good — GitHub integration | Free OSS code signing requires an OSI-approved open-source licence for all components; Hex uses a source-available noncommercial licence and does not currently qualify. |
+| **SignPath Foundation** (if eligible) | Signed by SignPath Foundation; still builds reputation | Good — GitHub integration | Free OSS code signing requires an OSI-approved open-source licence for all components; Hex Voice Assistant uses a source-available PolyForm Shield-based licence (not OSI-approved open source) and does not currently qualify. |
 
 Do **not** use a self-signed certificate: Windows would still show an untrusted/unknown publisher, it only works on machines that manually trust the certificate, and it would not remove SmartScreen for users. For the Microsoft Store route, a local development certificate may be used only for local installs/testing and the Store upload; Microsoft re-signs the package after certification. Direct EXE distribution still needs a publicly trusted certificate (or Store signing).
 
@@ -115,9 +115,9 @@ For a `v*` tag:
 
 1. Build, test, publish to `dist/HexVoiceAssistant.exe`.
 2. Sign (PFX or Azure) if configured; verify signature. If signing is configured but fails or is not `Valid`, the run fails and no release is published.
-3. Stage `LICENSE` and a versioned copy `dist/HexVoiceAssistant-<version>.exe` from the final EXE (identical bytes).
-4. Generate `SHA256SUMS.txt` listing both EXE names with the same hash; upload artifacts.
-5. The release job re-verifies checksums and the signature state, then creates/updates the GitHub Release with `HexVoiceAssistant.exe`, `HexVoiceAssistant-<version>.exe`, `SHA256SUMS.txt`, and `LICENSE`.
+3. Stage `LICENSE`, `THIRD_PARTY_NOTICES.md` and a versioned copy `dist/HexVoiceAssistant-<version>.exe` from the final EXE (identical bytes).
+4. Generate `SHA256SUMS.txt` listing both EXE names with the same hash plus `THIRD_PARTY_NOTICES.md`; upload artifacts.
+5. The release job re-verifies checksums and the signature state, then creates/updates the GitHub Release with `HexVoiceAssistant.exe`, `HexVoiceAssistant-<version>.exe`, `SHA256SUMS.txt`, `LICENSE`, and `THIRD_PARTY_NOTICES.md`.
 
 If no signing secrets are configured, the steps are skipped and the workflow reports a notice that the release is unsigned. Pull-request builds from forks cannot read repository secrets and stay unsigned; that is expected.
 

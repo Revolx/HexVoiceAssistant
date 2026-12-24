@@ -38,7 +38,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 # Installed-mode copy: update checking is an installed-app feature (IsCurrentProcessInstalled checks exe vs install dir).
 Copy-Item -Path (Join-Path (Split-Path -Parent $Exe) '*') -Destination $installDir -Recurse -Force
 $installedExe = Join-Path $installDir "HexVoiceAssistant.exe"
-$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="OpenMic"; WakePhrase="test"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="2.0.0"; AcceptedLicenseFingerprint="901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="OpenMic"; WakePhrase="test"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }
 [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
 $scenarioPath = Join-Path $root "scenario.json"
 [System.IO.File]::WriteAllText($scenarioPath, (@{ name="update-check"; sessions=@(); defaultSession=@{ levels=@(); partials=@(); finishTranscript="" } } | ConvertTo-Json -Depth 8), $utf8)

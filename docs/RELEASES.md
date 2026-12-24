@@ -51,9 +51,9 @@ The workflow is [.github/workflows/ci.yml](../.github/workflows/ci.yml) and runs
 4. Verify that dist contains exactly one file, HexVoiceAssistant.exe; fail otherwise.
 5. **Optional Authenticode signing.** If WINDOWS_CERTIFICATE_PFX is configured, sign with signtool (SHA-256, RFC 3161 timestamp; temp PFX removed afterwards). Otherwise, if Azure signing secrets are configured, sign with Azure Artifact Signing via OIDC (azure/login@v3 and azure/artifact-signing-action@v2). If neither path is configured, the signing steps are skipped and the run reports that the release is unsigned. PFX takes precedence; configure only one. Signing is **not currently configured** for v0.23.0, so its EXE is NotSigned and SmartScreen may warn. See [Code signing and SmartScreen](CODE_SIGNING.md).
 6. Check Authenticode state: accept NotSigned only when no signing secrets are configured; fail if signing is configured but the signature is not Valid, or if the state is anything other than Valid/NotSigned.
-7. Copy the tracked LICENSE into dist and create the versioned download copy `HexVoiceAssistant-<version>.exe` from the final signed/unsigned EXE (identical bytes).
-8. Generate dist\SHA256SUMS.txt in standard sha256sum format from that final binary, listing **both** HexVoiceAssistant.exe and `HexVoiceAssistant-<version>.exe` (same hash), then self-check it with sha256sum --check.
-9. Upload the four release assets — HexVoiceAssistant.exe, `HexVoiceAssistant-<version>.exe`, SHA256SUMS.txt, and LICENSE — as the release-assets artifact (actions/upload-artifact@v7, retained for 7 days).
+7. Copy the tracked LICENSE and THIRD_PARTY_NOTICES.md into dist and create the versioned download copy `HexVoiceAssistant-<version>.exe` from the final signed/unsigned EXE (identical bytes).
+8. Generate dist\SHA256SUMS.txt in standard sha256sum format from that final binary, listing **both** HexVoiceAssistant.exe and `HexVoiceAssistant-<version>.exe` (same hash) plus THIRD_PARTY_NOTICES.md, then self-check it with sha256sum --check.
+9. Upload the five release assets — HexVoiceAssistant.exe, `HexVoiceAssistant-<version>.exe`, SHA256SUMS.txt, LICENSE, and THIRD_PARTY_NOTICES.md — as the release-assets artifact (actions/upload-artifact@v7, retained for 7 days).
 
 CI runs the headless unit tests. UI harnesses under tests/ui are separate from that command; see [Testing](TESTING.md) for how they are run locally. The build workflow uses no .ps1/.bat helper files; the release job uses no third-party actions, and the build job's only optional third-party actions are the Azure signing steps (which run only when Azure secrets are configured and no PFX is set). PFX signing uses signtool.exe from the Windows runner. A few steps use the runner's bash shell for version, file-count, checksum, and license checks.
 
@@ -63,9 +63,9 @@ The release job needs build, runs on windows-latest, and has contents: write:
 
 1. Check out the tagged commit and download the release-assets artifact.
 2. Read `<Version>` from src/HexVoiceAssistant/HexVoiceAssistant.csproj and require the tag with its leading v removed to match it exactly. For example tag v0.27.0 must match `<Version>0.39.0</Version>`. A mismatch fails the job; no release is created or updated.
-3. Verify the downloaded LICENSE matches the tracked LICENSE, confirm all four assets are present (canonical EXE, versioned EXE for the version, SHA256SUMS.txt, LICENSE), and re-check SHA256SUMS.txt against the downloaded files.
+3. Verify the downloaded LICENSE and THIRD_PARTY_NOTICES.md match the tracked files, confirm all five assets are present (canonical EXE, versioned EXE for the version, SHA256SUMS.txt, LICENSE, THIRD_PARTY_NOTICES.md), and re-check SHA256SUMS.txt against the downloaded files.
 4. Re-check the Authenticode state: fail if signing secrets are configured but the EXE is not Valid; otherwise report unsigned/signed.
-5. Using the preinstalled gh CLI with the workflow's GH_TOKEN, create a GitHub Release for the tag with title **Hex Voice Assistant vX.Y.Z**, generated notes, marked latest, and verify the tag. If a release for the tag already exists, upload all four assets with gh release upload --clobber instead, so reruns are idempotent and replace assets without duplicating the release.
+5. Using the preinstalled gh CLI with the workflow's GH_TOKEN, create a GitHub Release for the tag with title **Hex Voice Assistant vX.Y.Z**, generated notes, marked latest, and verify the tag. If a release for the tag already exists, upload all five assets with gh release upload --clobber instead, so reruns are idempotent and replace assets without duplicating the release.
 
 Merging a pull request to main without a v* tag runs tests and publishes the artifact but creates no GitHub Release. A release is visible to the updater only once it is the latest published (non-draft, non-prerelease) release with the EXE and checksum assets. The release job re-verifies the downloaded checksums, license, and signature before publishing.
 
@@ -78,7 +78,7 @@ Use this checklist for each release. The version below uses the current release,
    - Update the version assertions in tests/HexVoiceAssistant.Tests/App/AppInfoTests.cs (0.39.0, 0.39.0.0, and the 0.39.0 user-agent prefix).
    - Add the matching entry to src/HexVoiceAssistant/config/whats-new.json (version 0.39.0; user-facing summary of Pro upgrade: Voice Routines, System alerts, command profiles/backup, new Pro page, Store Pro add-on, core stays free).
    - Update current-version references in README.md, docs/CODE_SIGNING.md, docs/TROUBLESHOOTING.md, SECURITY.md, and any other user-facing docs; add the new release to the history below.
-   - If the license text changed, update LICENSE, LicenseText, and the acceptance fingerprint/version as needed. (For 0.22.1 the license scope wording changed and the fingerprint changed: update LICENSE, every test harness `AcceptedLicenseFingerprint` fixture, and the license assertions; existing installs must accept the updated agreement once on next launch.)
+   - If the license text changed, update LICENSE, any license assertions/fixtures, and the acceptance fingerprint/version as needed. (For 0.40.0 the project moved from the Noncommercial License 1.0.0 to the PolyForm Shield-based Hex Voice Assistant License 2.0.0: update LICENSE, every test harness `AcceptedLicenseFingerprint` fixture, the license assertions and the license docs; existing installs must accept the updated agreement once on next launch. The 2.0.0 fingerprint is `901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc`.)
 2. **Test locally.**
    - Run `dotnet test tests/HexVoiceAssistant.Tests/HexVoiceAssistant.Tests.csproj -c Release` (headless).
    - Run the quiet UI harnesses through the tests/ui runner; for real visual or screenshot checks use a VM, Windows Sandbox, or a dedicated test machine — never your working desktop. See [Testing](TESTING.md).
@@ -93,12 +93,12 @@ Use this checklist for each release. The version below uses the current release,
    ```
 
 6. **Watch the workflow and verify the release.**
-   - Confirm the build job passed tests, published, passed the signing-state check, created the versioned copy and SHA256SUMS.txt, and uploaded all four assets.
+   - Confirm the build job passed tests, published, passed the signing-state check, created the versioned copy and SHA256SUMS.txt, and uploaded all five assets (including LICENSE and THIRD_PARTY_NOTICES.md).
    - Confirm the release job passed tag/version matching, license and checksum checks, and signature-state checks; it creates or updates the GitHub Release.
-   - On the Release page, verify the title, latest flag, assets HexVoiceAssistant.exe, HexVoiceAssistant-0.28.0.exe, SHA256SUMS.txt, and LICENSE, and that SHA256SUMS.txt lists both EXE names with the same hash.
+   - On the Release page, verify the title, latest flag, assets HexVoiceAssistant.exe, HexVoiceAssistant-0.28.0.exe, SHA256SUMS.txt, LICENSE, and THIRD_PARTY_NOTICES.md, and that SHA256SUMS.txt lists both EXE names with the same hash plus THIRD_PARTY_NOTICES.md.
    - Download the assets manually (or use `gh release download v0.39.0`) and verify SHA-256. If signed, verify Authenticode with Get-AuthenticodeSignature; if unsigned, confirm that is expected.
    - Install the release, check the version in the sidebar and EXE properties (FileVersion 0.39.0.0), and test an in-app update from the previous release when available.
-7. **If a release job must be rerun.** Push a new matching tag only with a new version; do not move a published tag. Rerunning the workflow for the same tag replaces the four assets via gh release upload --clobber and does not duplicate the release. A tag/version mismatch fails without creating a release.
+7. **If a release job must be rerun.** Push a new matching tag only with a new version; do not move a published tag. Rerunning the workflow for the same tag replaces the five assets via gh release upload --clobber and does not duplicate the release. A tag/version mismatch fails without creating a release.
 
 ## Release history
 
@@ -145,6 +145,6 @@ Use this checklist for each release. The version below uses the current release,
 
 ## License and first-run agreement
 
-The [Hex Voice Assistant Noncommercial License 1.0.0](../LICENSE) applies **across the whole project** — source code, tests, documentation, release assets, and all releases and distributions of the software — not just from a particular version. It is a source-available noncommercial license (not an OSI-approved open-source license). Commercial or company use requires separate written permission. The first run shows the full license and requires **Agree and continue** before installing or starting; declining leaves nothing installed. Acceptance (version, text fingerprint, and timestamp) is saved in app-settings.json, and the agreement is shown again if the license text changes. The same LICENSE file is embedded in the EXE and shipped as a release asset. In 0.22.1 the scope wording changed, so the fingerprint changed and existing installs see the updated agreement once.
+The [Hex Voice Assistant License 2.0.0](../LICENSE) applies **across the whole project** — source code, tests, documentation, release assets, and all releases and distributions of the software. It is a source-available license based on the PolyForm Shield License 1.0.0 (not an OSI-approved open-source license). **Commercial use is allowed; competing use is prohibited.** The copyright holder (Revolx) may sell the optional Hex Voice Assistant Pro Microsoft Store add-on, whose terms are Part C of the LICENSE. The first run (and the first launch after a license change) shows the full license and requires **Agree and continue** before installing or starting; declining leaves nothing installed. Acceptance (version, text fingerprint, and timestamp) is saved in app-settings.json, and the agreement is shown again if the license text changes. The same LICENSE file is embedded in the EXE and shipped as a release asset alongside THIRD_PARTY_NOTICES.md. In 0.40.0 the license changed from the Noncommercial License 1.0.0 to License 2.0.0, so the fingerprint changed and existing installs see the new agreement once.
 
-The full allowed/not-allowed summary and affiliation notes are in [README.md](../README.md#license). This documentation is not legal advice.
+The allowed/not-allowed summary, Pro / Store terms notes, third-party notices and affiliation notes are in [docs/LICENSING.md](LICENSING.md), [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and [README.md](../README.md#license). This documentation is not legal advice; see [docs/LICENSING.md](LICENSING.md) for the review caveats.

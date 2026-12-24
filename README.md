@@ -20,7 +20,7 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 - **Storage that looks right.** Windows-style drive rows with folder glyph, natural name, big percentage, used-of text and a thick usage bar. Click a drive (or its **Open** button) to open it in **File Explorer**.
 - **System specs, copyable and checked.** **View system specs** opens a themed, scrollable dialog with no native white scrollbar. Click any value (or its copy glyph) to copy it; **Copy details** copies everything. A **Drivers & BIOS** section shows GPU driver versions/dates, CPU microcode, a **BIOS may be out of date** note with manual steps + vendor links, and **Check for driver updates** queries Windows Update (read-only list; open Windows Update to install).
 - **Screenshots your way.** **Take a screenshot** prompts you to pick a screen, All monitors, ShareX or Cancel — with an optional **Copy to clipboard instead of saving**. Delayed, all-monitor and clipboard commands stay one phrase away. **Settings → Screenshots** chooses Built-in or ShareX and whether to ask first. The **Quick actions → Take a screenshot** button follows the same choice; if **ShareX** is not installed, choosing it opens the GitHub download page instead of failing.
-- **Looks and feels like Hex.** Seven themes plus Custom (colour wheel, single colour or two-colour gradient); Hex logo in the titlebar, sidebar and page header; themed controls and scrollbars; tray icon; Start with Windows; portable mode. **Settings** is grouped into Shortcuts, Listening, Screenshots and Application. Dragging the window shows a scaled snapshot preview, and page switches/startup/maximize use prewarmed, atomic swaps instead of skeleton boxes.
+- **Looks and feels like Hex.** Seven themes plus Custom (colour wheel, single colour or two-colour gradient); the app's own microphone mark in the titlebar, sidebar and page header; themed controls and scrollbars; tray icon; Start with Windows; portable mode. **Settings** is grouped into Shortcuts, Listening, Screenshots and Application. Dragging the window shows a scaled snapshot preview, and page switches/startup/maximize use prewarmed, atomic swaps instead of skeleton boxes.
 - **Updates in place.** One version card handles checks while listening, download, **Restart to update** and short **What's new** notes. Updates replace only the EXE in the existing install folder — path, shortcuts, settings and data stay put.
 
 <img src="docs/images/system-basic.png" width="850" alt="System page in Basic view: live overview, CPU graph, memory, processes and system specs">
@@ -28,7 +28,7 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 ## Requirements
 
 - Windows 10 or 11, x64.
-- [Hex](https://anoma.ly/hex) installed and signed in; its CLI at `%APPDATA%\hex\bin\hex.com` or on PATH.
+- [Hex](https://anoma.ly/hex) installed and signed in (an independent third-party app — not bundled and not affiliated); its CLI at `%APPDATA%\hex\bin\hex.com` or on PATH.
 - **Hands-free only:** Hex 3.9.0+ with its local API and a GGUF streaming model.
 - No .NET runtime, admin rights or PowerShell needed to run. Network access is only for GitHub update checks/downloads (and when you use web search).
 
@@ -43,7 +43,19 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 
 ## Docs
 
-[User guide](docs/USAGE.md) · [Microsoft Store build guide](docs/STORE.md) · [Updates & changelog](docs/UPDATES.md) · [Privacy & microphone](docs/PRIVACY.md) · [Security](SECURITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Testing](docs/TESTING.md) · [Development](docs/DEVELOPMENT.md) · [Releases](docs/RELEASES.md) · [Contributor licence](CLA.md) · [License](LICENSE)
+[User guide](docs/USAGE.md) · [Microsoft Store build guide](docs/STORE.md) · [Updates & changelog](docs/UPDATES.md) · [Privacy & microphone](docs/PRIVACY.md) · [Security](SECURITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Testing](docs/TESTING.md) · [Development](docs/DEVELOPMENT.md) · [Releases](docs/RELEASES.md) · [Licensing & compliance](docs/LICENSING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Contributor licence](CLA.md) · [License](LICENSE)
+
+## License
+
+Hex Voice Assistant is **source-available**, not open-source software. The [Hex Voice Assistant License 2.0.0](LICENSE) is based on the [PolyForm Shield License 1.0.0](https://polyformproject.org/licenses/shield/1.0.0), with additional Hex Voice Assistant terms and Pro / Store terms.
+
+- **Commercial use is allowed.** Individuals and companies may use, copy, modify and distribute the software for any permitted purpose, including commercial use. Separate written permission is not required for use that complies with the license.
+- **Competing use is prohibited.** You may not use the software to provide a product that competes with Hex Voice Assistant or with another product Revolx provides using it (paid or free), and may not resell or redistribute it in competition.
+- **Forks are allowed for non-competing purposes**, provided the license terms and the `Required Notice: Copyright (c) 2026 Revolx` are kept and the fork is not presented as the official app.
+- **Hex Voice Assistant Pro** is an optional one-time Microsoft Store add-on. Entitlement follows the Microsoft Store / Microsoft account; Microsoft handles payment, tax and refunds; no separate Hex account is created; do not circumvent entitlement. Pro use is subject to the Pro / Store Terms in [LICENSE](LICENSE).
+- **Hex is a separate third-party app** (MIT, Copyright (c) 2026 Christopher Langton) and is **not bundled** with this project. Hex Voice Assistant is **not affiliated with, endorsed by or sponsored by Hex**, and the Hex name and logo are not licensed by Hex's MIT license.
+
+The previous Noncommercial License 1.0.0 is replaced in full. Version 2.0.0 has a new acceptance fingerprint, so existing installs read and accept the new agreement once on next launch. See [Licensing & compliance](docs/LICENSING.md) and [third-party notices](THIRD_PARTY_NOTICES.md). Neither document is legal advice; the owner should have a lawyer review the license, the Pro / Store terms, the trademark position and the third-party notices before relying on them.
 
 ## Good to know
 

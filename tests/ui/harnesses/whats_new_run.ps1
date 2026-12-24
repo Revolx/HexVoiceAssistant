@@ -32,7 +32,7 @@ $root = Join-Path $UiRunRoot ("whats-new-" + $stamp)
 $data = Join-Path $root "data"
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $OutDir | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
+$settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="2.0.0"; AcceptedLicenseFingerprint="901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" }
 $settingsPath = Join-Path $data "app-settings.json"
 $markerPath = Join-Path $data "whats-new-pending.json"
 [System.IO.File]::WriteAllText($settingsPath, ($settings | ConvertTo-Json), $utf8)
@@ -53,7 +53,7 @@ function Open-Updates($h) { $script:win=[System.Windows.Automation.AutomationEle
 function Close-App($p) { try { if($p -and -not $p.HasExited){ $p.CloseMainWindow() | Out-Null; if(-not $p.WaitForExit(6000)){ $p.Kill(); $p.WaitForExit(2000) | Out-Null } } } catch {} }
 function Write-Marker([string]$from) { [System.IO.File]::WriteAllText($markerPath, '{"fromVersion":"' + $from + '"}', $utf8) }
 function Set-Settings([hashtable]$s) { [System.IO.File]::WriteAllText($settingsPath, ($s | ConvertTo-Json), $utf8) }
-function Settings-Base { return @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="1.0.0"; AcceptedLicenseFingerprint="4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" } }
+function Settings-Base { return @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="2.0.0"; AcceptedLicenseFingerprint="901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk" } }
 try {
     # A. In-app update marker from 0.15.0 -> show 0.25.0, 0.24.1, 0.24.0, 0.23.1, 0.23.0, 0.22.1, 0.22.0, 0.21.2, 0.21.1, 0.21.0, 0.20.0, 0.19.1, 0.19.0, 0.18.0, 0.17.0, and 0.16.0 summaries.
     Write-Marker "0.15.0"

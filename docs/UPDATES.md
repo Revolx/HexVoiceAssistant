@@ -21,7 +21,7 @@ Update checks query the latest GitHub Release for the public repository [Revolx/
 
 - Drafts and pre-releases are ignored.
 - Only a strictly newer version is offered. The release tag (for example v0.19.1) is parsed as a version and compared with the running version (for example 0.19.0). An equal or older tag offers no update.
-- A release must publish **HexVoiceAssistant.exe** and **SHA256SUMS.txt**. Releases also publish the versioned copy **`HexVoiceAssistant-<version>.exe`** and **LICENSE**.
+- A release must publish **HexVoiceAssistant.exe** and **SHA256SUMS.txt**. Releases also publish the versioned copy **`HexVoiceAssistant-<version>.exe`**, **LICENSE**, and **THIRD_PARTY_NOTICES.md**.
 - The latest eligible release must actually be the latest published (non-draft, non-prerelease) GitHub Release. Pushing to main without a matching v* tag does not create a release.
 
 ### Automatic launch check
@@ -87,14 +87,15 @@ For **install on exit**, the same helper is started with --no-launch only when t
 
 ## Release assets and verification
 
-Each release ships four assets:
+Each release ships five assets:
 
 | Asset | Purpose |
 | --- | --- |
 | HexVoiceAssistant.exe | The canonical name the updater downloads and older versions expect. Installed copies keep this name. |
 | `HexVoiceAssistant-<version>.exe` | An identical versioned download copy, so manual downloads are easy to identify. It has the same bytes and hash as the canonical EXE. |
-| SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash. |
-| LICENSE | The license text, which is also embedded in the EXE. The updater does not download it. |
+| SHA256SUMS.txt | Standard sha256sum-format checksums listing **both** EXE names with the same hash plus THIRD_PARTY_NOTICES.md. |
+| LICENSE | The license text (Hex Voice Assistant License 2.0.0), which is also embedded in the EXE. The updater does not download it. |
+| THIRD_PARTY_NOTICES.md | Hex's MIT license text and copyright, .NET / Windows SDK notices, icon provenance and compliance caveats. The updater does not download it. |
 
 For v0.39.0 the direct-download assets are named HexVoiceAssistant.exe, HexVoiceAssistant-0.39.0.exe, SHA256SUMS.txt, and LICENSE. The EXE's Windows file metadata identifies ProductName/FileDescription as **Hex Voice Assistant** with FileVersion **0.39.0.0** and ProductVersion **0.39.0**; the version is also shown in Windows file properties, Installed apps, and the app sidebar. A versioned filename does not make the file code-signed, and the versioned copy still gets the SmartScreen warning when downloaded through a browser (see [Code signing and SmartScreen](CODE_SIGNING.md)).
 

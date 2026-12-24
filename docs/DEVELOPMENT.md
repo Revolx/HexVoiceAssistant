@@ -61,12 +61,14 @@ HexVoiceAssistant/
 ├─ .github/pull_request_template.md      Pull request summary, testing, and contribution-terms checklist
 ├─ .github/dependabot.yml                Weekly NuGet and GitHub Actions dependency updates
 ├─ README.md                             Short project overview and documentation index
-├─ LICENSE                               Hex Voice Assistant Noncommercial License 1.0.0 (applies across the whole project)
+├─ LICENSE                               Hex Voice Assistant License 2.0.0 (PolyForm Shield 1.0.0-based); applies across the whole project
+├─ THIRD_PARTY_NOTICES.md                Hex MIT text + .NET / Windows SDK notices, icon provenance and verification evidence
 ├─ CLA.md / CONTRIBUTING.md              Contribution process, DCO sign-off, CLA, tests, and PR checks
 ├─ SECURITY.md                           Security policy and private reporting
 ├─ docs/
 │  ├─ USAGE.md / UPDATES.md / PRIVACY.md / TROUBLESHOOTING.md
-│  ├─ DEVELOPMENT.md / TESTING.md / RELEASES.md / CODE_SIGNING.md
+│  ├─ DEVELOPMENT.md / TESTING.md / RELEASES.md / CODE_SIGNING.md / STORE.md
+│  ├─ LICENSING.md                       Plain-language license, Pro / Store terms and third-party compliance summary
 │  └─ images/                            Screenshots and icon used by the docs and EXE
 ├─ src/HexVoiceAssistant/
 │  ├─ HexVoiceAssistant.csproj           net8.0-windows WinForms app; version in <Version>
@@ -95,7 +97,7 @@ HexVoiceAssistant/
 | AppInfo.cs | Name, repository, URL, executable name, and version helpers. |
 | AppPaths.cs | Data/install roots, shortcuts, registry key, log/config paths, environment overrides. |
 | AppSettings.cs | Settings model (theme incl. CustomAccentColor/Gradient/GradientColor/Base, PushToTalkShortcut (legacy ctrl+left-alt migrates to ctrl+alt), LastRunVersion) and atomic JSON store with a short retry on transient file locks. |
-| LicenseText.cs | Embedded license text, version, and acceptance fingerprint. Changing LICENSE changes the fingerprint, so update every quiet-harness `AcceptedLicenseFingerprint` fixture and the license assertions; v0.22.1 fingerprint is `4d7b323e2cc4f1295187bd43f8823694a1d4547d12cc8960d65fb7ffdcd600b1`. |
+| LicenseText.cs | Embedded license text, version, and acceptance fingerprint. Changing LICENSE changes the fingerprint, so update every quiet-harness `AcceptedLicenseFingerprint` fixture and the license assertions. v0.40.0 License 2.0.0 version is `2.0.0` and fingerprint is `901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc` (the old Noncommercial 1.0.0 fingerprint `4d7b323e…` is no longer accepted). |
 | InstallationService.cs | Self-install/custom-folder validation, Installed apps registration, uninstall helpers, shortcuts, running-installed checks. |
 | ShortcutService.cs | .lnk creation/removal for Desktop, Start Menu, and Startup. |
 | SingleInstance.cs | Single instance per data root/session; show existing window; exit for uninstall. |
