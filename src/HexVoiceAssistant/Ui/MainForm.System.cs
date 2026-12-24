@@ -856,15 +856,17 @@ internal sealed partial class MainForm
                     if (!AppLauncher.TryOpenShellTarget("ms-settings:", out var settingsError))
                         throw new InvalidOperationException(settingsError ?? "Could not open Settings.");
                     AppLog.Info("ACTION SETTINGS");
-                    SetSystemQuickStatus("Opening Windows Settings...");
-                    ShowBalloon("Opening Settings");
+                    // 0.46: terminal wording - a persistent "Opening ..." quick status is what made cancelled/closed
+                    // ShareX and other hand-offs look stuck in progress.
+                    SetSystemQuickStatus("Opened Windows Settings.");
+                    ShowBalloon("Opened Settings");
                     break;
                 case "taskmanager":
                     if (!AppLauncher.TryOpenShellTarget("taskmgr.exe", out var taskManagerError))
                         throw new InvalidOperationException(taskManagerError ?? "Could not open Task Manager.");
                     AppLog.Info("ACTION TASK_MANAGER");
-                    SetSystemQuickStatus("Opening Task Manager...");
-                    ShowBalloon("Opening Task Manager");
+                    SetSystemQuickStatus("Opened Task Manager.");
+                    ShowBalloon("Opened Task Manager");
                     break;
                 case "logs":
                     OpenLogsFolder();
@@ -1048,8 +1050,11 @@ internal sealed partial class MainForm
             return;
         }
         AppLog.Info("SHAREX_SCREENSHOT path=" + sharex);
-        SetSystemQuickStatus("Opening ShareX...");
-        ShowBalloon("Opening ShareX...");
+        // 0.46: ShareX's own region-capture UI owns the rest of the task (the user may capture or cancel there).
+        // Never leave the persistent quick status as "Opening ShareX..." - use the same terminal hand-off wording as
+        // the voice path. A later screenshot outcome (saved / cancelled / failure) replaces this text.
+        SetSystemQuickStatus(SystemCommandExecutor.ShareXOpenedMessage);
+        ShowBalloon(SystemCommandExecutor.ShareXOpenedMessage);
     }
 
     private void FailQuickScreenshot(string detail, string status)

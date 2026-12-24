@@ -12,6 +12,17 @@ internal sealed class SystemCommandExecutor
 {
     public const string DryRunVariable = "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN";
 
+    /// <summary>
+    /// 0.46: terminal wording for the ShareX hand-off. Launching ShareX completes Hex's part of the task; ShareX's
+    /// own region-capture UI then owns the rest (the user can capture or cancel there). "Opening ShareX..." must never
+    /// be recorded/left as the final status or history result - if the capture is cancelled in ShareX, a lingering
+    /// "Opening..." reads like the task is still stuck in progress. Dry-run uses its own "planned" wording.
+    /// </summary>
+    public const string ShareXOpenedMessage = "ShareX is open — choose a region to capture.";
+    public const string ShareXOpenedResult = "Opened ShareX";
+    public const string ShareXPlannedMessage = "ShareX screenshot planned (dry run).";
+    public const string ShareXPlannedResult = "ShareX screenshot planned";
+
     private readonly ISystemActions _actions;
     private readonly bool _dryRun;
     private readonly AppCatalog? _catalog;
@@ -702,8 +713,8 @@ internal sealed class SystemCommandExecutor
                 return;
             }
             _logInfo("SHAREX_SCREENSHOT path=" + dryPath);
-            _notify("Opening ShareX...");
-            Record("Opening ShareX", true);
+            _notify(ShareXPlannedMessage);
+            Record(ShareXPlannedResult, true);
             return;
         }
         OpenShareXForScreenshot();
@@ -726,8 +737,9 @@ internal sealed class SystemCommandExecutor
             return;
         }
         _logInfo("SHAREX_SCREENSHOT path=" + path);
-        _notify("Opening ShareX...");
-        Record("Opening ShareX", true);
+        // Terminal hand-off wording: never leave "Opening ShareX..." as the last status/history result (0.46).
+        _notify(ShareXOpenedMessage);
+        Record(ShareXOpenedResult, true);
     }
 
     private void ShareXWasNotFound()
