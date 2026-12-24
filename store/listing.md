@@ -41,7 +41,15 @@ The 0.40 Store update (the first package to submit after 0.38 is published) adds
 
 ## 0.45 update — faster live captions and wake pickup, Pro badge and history choice
 
-__LISTING045__
+The 0.45 Store update adds a **PRO badge** next to the **Hex** wordmark in the sidebar when Pro is unlocked, and a **Pro history choice**: **Settings → APPLICATION → Activity history → Pro history limit** lets Pro show **20 recent commands** (new default; was 5) or **Unlimited** until the app exits (in memory only, safety cap 5,000). Free keeps the 2-entry preview and See Pro; the choice is disabled on Free. Local hands-free gets **faster live captions** (tiny.en partials on the latest ~3 s, up to 200 ms cadence, 250 ms voiced minimum, 600 ms tail, tiny pre-warmed, 1.5 s reset grace) and **more reliable short wake phrases** such as “rev”: longer words beginning with the wake (Reverend/Review/Reverse) match, a noisy first partial can recover on a later clean wake, and repeated/retry wake words are stripped from the command.
+
+**Main listing changes (0.45):**
+- Add to **Talk to your PC** / **Made to fit**: “Live captions now update faster while you speak, and short wake phrases like ‘rev’ are picked up more reliably. Say ‘rev’ then your command.” Do not promise instant/word-by-word streaming; whisper tiny is not streaming.
+- Add to **Good to know / Settings**: “When Pro is unlocked, a PRO badge appears beside the Hex wordmark. Pro users can choose 20 recent commands or Unlimited history in Settings → APPLICATION → Activity history.” Unlimited is in-memory per app session (clears on exit; up to 5,000); the setting persists.
+- Update the **Pro** section: mention 20 recent by default or Unlimited; remove any “up to 5” history wording. Badge is a status indicator only; window title unchanged.
+- **Feature bullets (20 max):** replaced “Local-only processing; no telemetry, ads or account” with “PRO badge and Pro history: 20 recent or Unlimited”; the app-sounds bullet is retained. Count stays 20; “Local-only processing” remains in the long description.
+- **What's new in this version (0.45):** “Live captions are faster, and short wake phrases like ‘rev’ are picked up more reliably — including close variants and repeated attempts. A PRO badge now sits beside the Hex wordmark when Pro is unlocked. Pro users can choose 20 recent commands or Unlimited history in Settings → APPLICATION → Activity history. Also bug fixes and polish.”
+- **Certification notes:** local-only speech tuning; no new permissions, telemetry or third-party components; short-wake prefix family intentionally accepts longer words starting with a 3–4 letter wake (e.g. rev → Reverend/Review/Reverse; up to wake+5 letters; ambient-prefixed speech still rejected); Pro badge reflects existing entitlement; history is in memory only (only the mode string is saved; 5,000 safety cap); 0.44 hardening unchanged. Do not claim true streaming, human-auditioned latency, or zero false wakes.
 
 ## 0.44 update — App actions, sounds & notifications, easier Settings and stronger Pro checks
 

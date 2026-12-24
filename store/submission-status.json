@@ -299,5 +299,47 @@
       "status": "built locally, not uploaded; release ignores E2eTestHooks"
     },
     "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
+  },
+  "release045": {
+    "version": "0.45.0",
+    "state": "Implementation merged in root 0.45 worktree; unit 4680 + merged-root harnesses green; MSIX built locally, not uploaded/submitted",
+    "features": [
+      "Faster live captions: tiny.en partials on latest ~3 s at 200 ms start cadence, 250 ms voiced minimum, 600 ms partial tail, tiny pre-warmed at mic open, ResetGrace 2500→1500 ms, stale partial cancelled at finish; partial poll 25 ms. Warm tiny test-PC latency ~0.4–0.7 s; not word-streaming; caption shows recent ~3 s tail, final base covers up to 30 s.",
+      "Reliable short wake phrase rev: mismatch recovery (later wake-start snapshot wakes after a noisy first partial; ambient-prefixed still rejected); short single-word 3–4 letter prefix family (rev → Reverend/Revrent/Review/Reverse/Revenue; test → testing/tested/testament; +1–5 letters, > wake+5 or dropped-letter rejected); repeated leading wake and later retry boundaries stripped (play spotify rev play spotify → play spotify; exact/session-variant only); metadata logs WAKE_MATCH family/recovered/wakeAfterFirstPartialMs + HANDSFREE_FIRST_PARTIAL + SPEECH_PARTIAL_STATS",
+      "Pro badge: 40×20 accent PRO pill 8 px right of Hex sidebar wordmark only when Pro; hidden on Free; updates live via RefreshProUi; accessible Pro status: Pro / hidden Pro status: Free; window title unchanged; themed; PRO_BADGE log; pro_badge_run 19/19",
+      "Pro history setting: AppSettings.ProHistoryMode \"20\" (default) | \"Unlimited\"; Settings → APPLICATION → Activity history → Pro history limit; 20 recent default replaces 5; Unlimited every command in memory until exit, safety cap 5,000; switching back to 20 trims to newest 20; free stays 2-entry preview + See Pro, combo disabled; PRO_HISTORY_SETTING log; Home upsell copy updated",
+      "All 0.44 features retained: App actions (rename/open/launch), sounds & notifications, Settings jump nav, mic-while-running, tier hardening (E2eTestHooks env gate, runtime 20-app cap, protected preview ledger, signed-code-only licence, local paths hidden)"
+    ],
+    "tests": {
+      "unit": 4680,
+      "new_tests": 70,
+      "pro_badge_run": 19,
+      "pro_limits_run": 124,
+      "local_speech_run": 114,
+      "smart_actions_run": 152,
+      "pro_run": 45,
+      "pro_redeem_run_with_key": 53,
+      "speech_bubble_run": 41,
+      "whats_new_run": 12,
+      "branch_settings_ux_run": 101,
+      "branch_ui_run": 91,
+      "branch_quiet_polish_run": 36,
+      "branch_e2e_run": 28
+    },
+    "securityNotes": [
+      "Short wake phrase prefix family is intentionally permissive for single-word 3–4 letter wakes (review/reverse/revenue/Reverend now wake; choose a distinctive two-word wake). Long words > wake+5 and dropped-letter/mid-sentence wake still rejected; ambient-prefixed speech never wakes; retry boundaries exact/session-variant only; prefix-family words stripped in awake snapshots only when session woke via family/variant.",
+      "Live caption 3 s rolling window shows recent tail; leading words can scroll out; final base transcript (30 s) runs the command. No model/prompt/thread/network change; metadata-only timing logs.",
+      "Pro badge reads existing entitlement only; no logic change. History in memory only; only ProHistoryMode setting persists; safety cap 5,000. 0.44 hardening unchanged; release ignores E2eTestHooks env override."
+    ],
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.45.0-x64.msix",
+      "bytes": 156032967,
+      "sha256": "44e24940670708e8bb076c002a4f08a825e968c3d8328341e099f2f0a2316b11",
+      "version": "0.45.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "status": "built locally, not uploaded; release ignores E2eTestHooks"
+    },
+    "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
   }
 }
