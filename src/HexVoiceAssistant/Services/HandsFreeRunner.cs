@@ -12,8 +12,14 @@ internal sealed class HandsFreeRunner
     private static readonly TimeSpan TickInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan CaptionThrottle = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan PartialWatchdog = TimeSpan.FromSeconds(6);
-    private static readonly TimeSpan ResetGrace = TimeSpan.FromMilliseconds(1200);
+    // Cold start: the first tiny-model partial can be delayed by model load (~0.9-1.4 s) while a short wake
+    // word is already over. 2.5 s of silence after the last voice/partial keeps the first wake attempt alive
+    // long enough for that partial to arrive; ordinary resets still feel prompt.
+    private static readonly TimeSpan ResetGrace = TimeSpan.FromMilliseconds(2500);
     private static readonly TimeSpan MaxUtterance = TimeSpan.FromSeconds(30);
+    // After a wake-only base final we start the next session already awake; give the user this long to begin
+    // the command before the ordinary silence grace can close the session again.
+    private static readonly TimeSpan FirstCommandGrace = TimeSpan.FromSeconds(3);
 
     private readonly HandsFreeOptions _options;
     private readonly IHexDictationClient _client;
@@ -23,6 +29,7 @@ internal sealed class HandsFreeRunner
     private readonly Action<double>? _levelReport;
     private readonly Action<HandsFreeWakeDiagnostic>? _wakeDiagnostic;
     private readonly bool _legacyHex;
+    private bool _startNextSessionAwake;
 
     public HandsFreeRunner(
         HandsFreeOptions options,
@@ -78,6 +85,7 @@ internal sealed class HandsFreeRunner
     public async Task RunAsync(CancellationToken token)
     {
         var started = false;
+        _startNextSessionAwake = false;
         try
         {
             while (!token.IsCancellationRequested)
@@ -94,7 +102,19 @@ internal sealed class HandsFreeRunner
                     }
 
                     var policy = new HandsFreePolicy(_options);
-                    _report(AssistantState.Listening, ListeningMessage);
+                    if (_startNextSessionAwake)
+                    {
+                        // The previous utterance's base final was wake-only. Keep listening already awake so the
+                        // user can say the command without repeating the wake phrase; the pending first-command
+                        // grace lives in this fresh policy for the new session only.
+                        _startNextSessionAwake = false;
+                        policy.WakeWithoutText(DateTimeOffset.UtcNow, FirstCommandGrace);
+                        _report(AssistantState.Recording, "Listening...");
+                    }
+                    else
+                    {
+                        _report(AssistantState.Listening, ListeningMessage);
+                    }
                     await RunSessionAsync(session, policy, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -195,6 +215,81 @@ internal sealed class HandsFreeRunner
             _report(AssistantState.Recording, text.Length == 0 ? "Listening..." : "Hearing: " + Shorten(text, 160));
         }
 
+        // Local hands-free only: when voice/partials arrived but no wake matched, finish the utterance with
+        // the base model and re-check the same fuzzy/lead-in wake rules on that final transcript before
+        // discarding it. This rescues a short wake word tiny.en missed or misheard. Only wake outcome and
+        // metadata are logged; pre-wake transcript text never is. Legacy Hex hands-free keeps its existing
+        // cancel path (Hex's FinishAsync is part of the Hex handoff flow).
+        async Task<bool> FinishPassiveAttemptWithBaseAsync()
+        {
+            AppLog.Info("HANDSFREE_BASE_FINAL: partials=" + (lastPartialProgressAt == DateTimeOffset.MinValue ? "none" : "seen"));
+            _report(AssistantState.Transcribing, "Transcribing...");
+            string transcript;
+            try
+            {
+                transcript = await session.FinishAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return true;
+            }
+            catch (HexLocalApiException ex) when (ex.Code is "capture-discarded" or "cancelled")
+            {
+                AppLog.Info("HANDSFREE_DISCARDED: reason=finish-" + ex.Code + "; detail=base-no-wake");
+                policy.Reset();
+                return true;
+            }
+            catch (HexLocalApiException ex)
+            {
+                ReportError(RuntimeErrorMessage(ex, _legacyHex), "finish code=" + ex.Code);
+                return true;
+            }
+
+            if (token.IsCancellationRequested) return true;
+
+            var final = policy.ExtractFinal(transcript, out var fuzzy, out var leadIn);
+            if (final.HasWake)
+            {
+                AppLog.Info("WAKE_MATCH: source=base-final; fuzzy=" + (fuzzy ? "yes" : "no") + "; leadin=" + (leadIn ? "yes" : "no"));
+                ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.WakeHeard);
+                if (final.Command.Length == 0)
+                {
+                    // Wake-only: start the next session already awake so the user can say the command
+                    // without repeating the wake phrase. No transcript text is logged.
+                    AppLog.Info("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=empty");
+                    _startNextSessionAwake = true;
+                    policy.Reset();
+                    return true;
+                }
+
+                AppLog.Info("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok");
+                var commandText = UtilityCommandText.PreserveVerbatim(transcript, final.Command);
+                _report(AssistantState.Processing, "Command: " + Shorten(commandText, 160));
+                try
+                {
+                    await _execute(commandText, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("HANDSFREE_COMMAND_FAILED: " + ex.GetType().Name);
+                }
+                policy.Reset();
+                return true;
+            }
+
+            AppLog.Info("HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake");
+            // Near-miss notice gate: in-memory snapshot/final only; the diagnostic and log carry no text.
+            if (HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, lastHeardSnapshot)
+                || HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, transcript))
+                ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.NoWake);
+            policy.Reset();
+            return true;
+        }
+
         async Task<bool> HandleActionAsync(HandsFreeAction action, bool fromPartial)
         {
             switch (action.Kind)
@@ -208,7 +303,15 @@ internal sealed class HandsFreeRunner
                     return false;
 
                 case HandsFreeActionKind.CancelAndRestart:
-                    AppLog.Info("HANDSFREE_DISCARDED: reason=" + action.Reason);
+                    if (string.Equals(action.Reason, "no-wake", StringComparison.Ordinal) && !_legacyHex)
+                    {
+                        // Local hands-free: before discarding, let the base model re-check the utterance for
+                        // the wake phrase (tiny.en partials are the weak link for short wake words).
+                        return await FinishPassiveAttemptWithBaseAsync().ConfigureAwait(false);
+                    }
+
+                    AppLog.Info("HANDSFREE_DISCARDED: reason=" + action.Reason
+                        + "; detail=" + (lastPartialProgressAt == DateTimeOffset.MinValue ? "levels-only" : "mismatch"));
                     // Speech (or voice activity) was discarded because no wake phrase matched. Only surface a
                     // no-wake notice when the discarded words plausibly were a wake attempt (near miss); ordinary
                     // ambient speech stays log-only so the UI does not nag while just listening. The diagnostic
@@ -305,7 +408,11 @@ internal sealed class HandsFreeRunner
                         // A wake just matched on this snapshot. Finish counts too: "wake phrase + stop phrase" in
                         // one snapshot never reports IsAwake because the policy has already moved to Finished.
                         if (!awakeBeforePartial && (policy.IsAwake || partialAction.Kind == HandsFreeActionKind.Finish))
+                        {
+                            AppLog.Info("WAKE_MATCH: source=partial; fuzzy=" + (policy.LastWakeMatchedFuzzy ? "yes" : "no")
+                                + "; leadin=" + (policy.LastWakeMatchedLeadIn ? "yes" : "no"));
                             ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.WakeHeard);
+                        }
                         if (await HandleActionAsync(partialAction, fromPartial: true).ConfigureAwait(false)) return;
                         break;
 

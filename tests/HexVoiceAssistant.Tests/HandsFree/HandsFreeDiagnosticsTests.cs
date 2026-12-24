@@ -79,6 +79,14 @@ public class HandsFreeDiagnosticsTests
     [InlineData("rev", "rev", true)]
     [InlineData("rev", "re open spotify", true)]
     [InlineData("rev", "hello there", false)]
+    // 0.43: an allowed attention lead-in is skipped, so a near miss after it still counts; a lead-in alone
+    // or unrelated words after it never do.
+    [InlineData("rev", "hey revelation now", true)]
+    [InlineData("rev", "um ref open spotify", true)]
+    [InlineData("rev", "hey there", false)]
+    [InlineData("rev", "hello there rev", false)]
+    [InlineData("hey pc", "okay hey there", true)]
+    [InlineData("hey pc", "hello there", false)]
     [InlineData("rev", "what time is it", false)]
     [InlineData("rev", "the weather is nice today", false)]
     [InlineData("rev", "really good job", false)]

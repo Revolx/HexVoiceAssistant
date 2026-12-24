@@ -246,9 +246,9 @@ public class HandsFreePolicyTests
     }
 
     [Theory]
-    [InlineData("hey computerx")]
+    // A longer word that merely starts with the wake ("hey computeropen") must not wake. One extra letter
+    // ("hey computerx") is a fuzzy near miss and is covered by HandsFreePolicyWakeRobustnessTests.
     [InlineData("hey computeropen")]
-    [InlineData("hey computerx open chrome")]
     [InlineData("hey computeropen chrome")]
     public void OnPartial_WakePrefixMustEndAtWordBoundary(string transcript)
     {
@@ -278,13 +278,14 @@ public class HandsFreePolicyTests
     }
 
     [Theory]
+    // "hello, hey computer ..." is accepted through the attention lead-in rule and "xhey computer ..." is a
+    // one-letter fuzzy near miss; both are covered in HandsFreePolicyWakeRobustnessTests. Everything else
+    // with text before the wake phrase (or a delayed wake) still stays rejected.
     [InlineData("please hey computer open chrome")]
     [InlineData("open chrome hey computer")]
-    [InlineData("hello, hey computer open chrome")]
     [InlineData("the hey computer open chrome")]
     [InlineData("hey there hey computer open chrome")]
     [InlineData("computer open chrome")]
-    [InlineData("xhey computer open chrome")]
     public void OnPartial_MidSentenceOrDelayedWake_IsRejected(string transcript)
     {
         var policy = Create();
@@ -1357,7 +1358,6 @@ public class HandsFreePolicyTests
     [InlineData("stop listening")]
     [InlineData("please hey computer open chrome")]
     [InlineData("ambient chatter hey computer open chrome")]
-    [InlineData("hey computerx open chrome")]
     [InlineData("hey computeropen")]
     [InlineData("computer open chrome")]
     [InlineData("hey")]

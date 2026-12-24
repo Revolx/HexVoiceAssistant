@@ -63,6 +63,8 @@ public static class HandsFreeDiagnostics
     /// A near miss is: the utterance begins with the wake phrase's first word (exactly, as a prefix such as
     /// "revolution" for "rev", or within one edit for short wake words / two edits for longer ones), or the opening
     /// words are one edit away from a multi-word wake phrase (e.g. "they computer" for "hey computer").
+    /// An allowed attention lead-in the wake phrase does not start with ("hey rev ...", "okay rev ...") is skipped
+    /// first, so a near miss after it still counts; a lead-in on its own does not.
     /// Unrelated speech ("hello there", "what time is it", "the computer is slow") does not qualify.
     /// </summary>
     public static bool LooksLikeWakeAttempt(string? wakePhrase, string? heardText)
@@ -74,8 +76,20 @@ public static class HandsFreeDiagnostics
         var heardWords = heard.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (wakeWords.Length == 0 || heardWords.Length == 0) return false;
 
+        // Skip attention lead-ins the wake phrase does not start with ("hey rev ..."), so a near miss after the
+        // lead-in still surfaces the notice. A lead-in alone is not a wake attempt.
+        var heardStart = 0;
+        while (heardStart < heardWords.Length
+            && HandsFreeWakeText.LeadIns.Contains(heardWords[heardStart], StringComparer.Ordinal)
+            && !HandsFreeWakeText.WakeStartsWithLeadIn(wake, heardWords[heardStart]))
+        {
+            heardStart++;
+        }
+        if (heardStart >= heardWords.Length) return false;
+
         var wakeFirst = wakeWords[0];
-        var heardFirst = heardWords[0];
+        var heardFirst = heardWords[heardStart];
+        var heardCount = heardWords.Length - heardStart;
 
         // Started with the wake word: "hey ..." / "hey" for "hey computer", "rev ..." for "rev".
         if (string.Equals(heardFirst, wakeFirst, StringComparison.Ordinal)) return true;
@@ -88,10 +102,10 @@ public static class HandsFreeDiagnostics
         // Multi-word wake phrase: allow a one-edit near miss across the opening words ("they computer" for
         // "hey computer"). Kept at one edit even for long phrases so ordinary sentences such as "the computer
         // is slow" (two edits from "hey computer") stay quiet.
-        if (wakeWords.Length >= 2 && heardWords.Length >= 2)
+        if (wakeWords.Length >= 2 && heardCount >= 2)
         {
-            var words = Math.Min(wakeWords.Length, heardWords.Length);
-            var heardPrefix = string.Join(' ', heardWords.Take(words));
+            var words = Math.Min(wakeWords.Length, heardCount);
+            var heardPrefix = string.Join(' ', heardWords.Skip(heardStart).Take(words));
             if (LevenshteinWithin(heardPrefix, wake, 1)) return true;
         }
         return false;
