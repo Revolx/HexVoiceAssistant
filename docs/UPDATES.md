@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.45.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.46.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -131,7 +131,7 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.45.0, 0.44.0, 0.43.0, 0.42.0, 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.45.0 release notes](#0450-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.46.0, 0.45.0, 0.44.0, 0.43.0, 0.42.0, 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.46.0 release notes](#0460-release-notes).
 
 ### How the app decides what to show
 
@@ -152,9 +152,16 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.46.0 release notes
+
+**0.46.0 — current release**
+
+__UPDATES046__
+
+
 ## 0.45.0 release notes
 
-**0.45.0 — current release**
+**0.45.0 — previous release**
 
 - **Faster live captions (0.45.0).** The fast tiny.en partial pass now runs on the most recent ~3 s every ~200 ms (as soon as the previous inference finishes) instead of every 650 ms over up to 12 s; it waits for 250 ms of voiced audio before the first partial, stops partial refreshing 600 ms after speech (was 1.5 s), and pre-warms tiny when the microphone opens. Partial inference is serialized and cancelled on finish, so stale partials never compete with the final base.en pass. On the test PC a warm tiny pass over a 3 s window took about 0.4–0.7 s; Whisper tiny is not true streaming and the base final still takes ~1.1–2 s. The live caption now shows the recent tail (about 3 s) — leading words of a long command can scroll out of the caption, while the final base transcript still covers up to 30 s and is what runs the command. Timing is logged as metadata only (SPEECH_PARTIAL_STATS: count/inferAvgMs/inferMaxMs/firstAtMs/emitGapAvgMs; HANDSFREE_FIRST_PARTIAL afterMs/chars).
 - **Wake pickup is faster and far more tolerant for short phrases like “rev” (0.45.0).** (1) **Recovery:** an early noisy tiny partial (e.g. “Right.”) no longer latches the attempt dead — a later snapshot that starts with the wake now wakes and clears the mismatch; ambient-prefixed speech still never wakes (“hello there rev …” is rejected). (2) **Short-wake prefix family:** a single-word 3–4 letter wake now also matches one word that starts with the whole wake plus 1–5 letters — rev accepts Reverend/Revrent/Review/Reverse/Revenue, test accepts testing/tested/testament. Longer words (> wake + 5 letters) and dropped-letter forms still do not wake; fuzzy rules are unchanged (1 edit 3–5 letters, 2 for 6+). (3) **Repeated/retry wake words are stripped:** “rev rev open…”, “Reverend Red. Open Notepad.” → “open notepad”; “play spotify rev play spotify” → “play spotify” (only exact or session-variant wake tokens are retry boundaries, so “rev open red dead redemption” keeps its command). (4) Reset grace 2500 → 1500 ms, first partial waits for 250 ms of voiced audio after pre-roll, and tiny is pre-warmed at mic open. New metadata logs: WAKE_MATCH family=…/recovered=…/wakeAfterFirstPartialMs=…, HANDSFREE_FIRST_PARTIAL afterMs=…; chars=…; no transcript text was added. Tested with clean SAPI TTS through the bundled tiny.en/base.en, not human/real-microphone audio. The 0.44 log showed 69 base-no-wake discards, only 1 partial wake and a 20.95 s utterance before a base-final wake whose command was “spotify rev play spotify” — the recovery, retry-boundary and 3 s-window changes target those directly.

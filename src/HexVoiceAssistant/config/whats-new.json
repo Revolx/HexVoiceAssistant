@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.46.0",
+      "title": "Scheduled routines, Pro custom colours, steadier Processes and a microphone picker fix",
+      "changes": [
+        "Scheduled routines: run at a date or time",
+        "Routine actions: open an app, lock, media and more",
+        "Custom colours and gradients are now Pro",
+        "Processes: steady order, By Memory & By Graphics, no PID; SSD/HDD labels",
+        "Microphone picker fix; cancelled tasks clear their status"
+      ]
+    },
+    {
       "version": "0.45.0",
       "title": "Faster live captions and wake pickup, Pro badge and history choice",
       "changes": [

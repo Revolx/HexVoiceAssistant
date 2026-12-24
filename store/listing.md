@@ -39,6 +39,10 @@ The 0.40 Store update (the first package to submit after 0.38 is published) adds
 
 **Pro add-on certification notes (0.40):** Pro is a durable one-time Microsoft Store add-on (HexVoiceAssistantPro, Store ID 9MTRVT81M9J5, US$9.99 base) that follows the buyer’s Microsoft Store account. No separate account or sign-in exists. Free tier: Basic System view, 2 Detailed System previews, 2 recent history entries, 20 applications. Pro: unlimited applications/history/Detailed System view plus Voice Routines, System alerts, command profiles & backup, App actions, screenshots/window/brightness by voice; Pro via Store purchase or a device-bound redeem code. Payment/tax/refunds are handled by Microsoft Store. The app never sees card details. Do not claim a free trial or subscription. The 0.40 package embeds Hex Voice Assistant License 2.0.0 and ships THIRD_PARTY_NOTICES.md (Hex is a separate MIT-licensed app, not bundled; not affiliated).
 
+## 0.46 update — scheduled routines and actions, Pro custom colours, steadier Processes and a microphone fix
+
+__LISTING046__
+
 ## 0.45 update — faster live captions and wake pickup, Pro badge and history choice
 
 The 0.45 Store update adds a **PRO badge** next to the **Hex** wordmark in the sidebar when Pro is unlocked, and a **Pro history choice**: **Settings → APPLICATION → Activity history → Pro history limit** lets Pro show **20 recent commands** (new default; was 5) or **Unlimited** until the app exits (in memory only, safety cap 5,000). Free keeps the 2-entry preview and See Pro; the choice is disabled on Free. Local hands-free gets **faster live captions** (tiny.en partials on the latest ~3 s, up to 200 ms cadence, 250 ms voiced minimum, 600 ms tail, tiny pre-warmed, 1.5 s reset grace) and **more reliable short wake phrases** such as “rev”: longer words beginning with the wake (Reverend/Review/Reverse) match, a noisy first partial can recover on a later clean wake, and repeated/retry wake words are stripped from the command.
