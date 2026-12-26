@@ -632,7 +632,11 @@ internal sealed partial class MainForm
         };
         _systemBasicSpecsButton.Click += (_, _) => OnSystemViewSpecsClicked();
         _systemBasicHintRow.Controls.Add(_systemBasicSpecsButton, 1, 0);
+        // 0.51: full Quick controls card at the TOP of System, visible in both Detailed and Basic, after the Basic hint
+        // row and before the Live overview/dashboard grid. One instance only (Home has a shortcut button instead).
+        _systemQuickControlsCard = BuildQuickControlsCard();
         page.Controls.Add(_systemBasicHintRow);
+        page.Controls.Add(_systemQuickControlsCard);
         page.Controls.Add(dashboard);
 
         _systemRefreshButton.Click += (_, _) => RefreshSystemSnapshot(manual: true);

@@ -77,10 +77,10 @@ public class QuickControlsServiceTests
     public void ReadBrightness_ReadsActiveDisplay_AndLogsMetadataOnly()
     {
         var (service, platform, _, logs, _) = Create();
-        var result = service.ReadBrightness(false, "home");
+        var result = service.ReadBrightness(false, "system");
         Assert.True(result.Success);
         Assert.Equal(60, result.Value);
-        Assert.Contains(logs, l => l == "QUICK_BRIGHTNESS_READ source=home; all=False; ok=True; value=60");
+        Assert.Contains(logs, l => l == "QUICK_BRIGHTNESS_READ source=system; all=False; ok=True; value=60");
         Assert.Equal(0, platform.Primary.SetCalls);
         Assert.Equal(0, platform.Secondary.SetCalls);
     }
@@ -89,24 +89,24 @@ public class QuickControlsServiceTests
     public void SetBrightness_AllDisplays_AppliesToEveryCapableMonitor_AndLogsReadBackLevels()
     {
         var (service, platform, _, logs, _) = Create();
-        var result = service.SetBrightness(70, allMonitors: true, "home");
+        var result = service.SetBrightness(70, allMonitors: true, "system");
         Assert.True(result.Success);
         Assert.Equal(new[] { 70, 70 }, result.Levels);
         Assert.Equal(70, platform.Primary.Value);
         Assert.Equal(70, platform.Secondary.Value);
-        Assert.Contains(logs, l => l == "QUICK_BRIGHTNESS_SET source=home; value=70; all=True; ok=True; levels=70,70");
+        Assert.Contains(logs, l => l == "QUICK_BRIGHTNESS_SET source=system; value=70; all=True; ok=True; levels=70,70");
     }
 
     [Fact]
     public void SetBrightness_ActiveOnly_DoesNotTouchSecondDisplay_AndClampsTo0To100()
     {
         var (service, platform, _, logs, _) = Create();
-        var result = service.SetBrightness(150, allMonitors: false, "home");
+        var result = service.SetBrightness(150, allMonitors: false, "system");
         Assert.True(result.Success);
         Assert.Equal(100, platform.Primary.Value);
         Assert.Equal(30, platform.Secondary.Value);
         Assert.Equal(new[] { 100 }, result.Levels);
-        Assert.Contains(logs, l => l.Contains("QUICK_BRIGHTNESS_SET source=home; value=100; all=False; ok=True; levels=100"));
+        Assert.Contains(logs, l => l.Contains("QUICK_BRIGHTNESS_SET source=system; value=100; all=False; ok=True; levels=100"));
     }
 
     [Fact]
@@ -114,19 +114,19 @@ public class QuickControlsServiceTests
     {
         var (service, platform, _, _, warns) = Create();
         platform.Primary.ReadStatus = BrightnessReadStatus.Unsupported;
-        var unsupported = service.ReadBrightness(false, "home");
+        var unsupported = service.ReadBrightness(false, "system");
         Assert.False(unsupported.Success);
         Assert.Equal("unsupported", unsupported.FailureKind);
-        Assert.Contains(warns, w => w.StartsWith("QUICK_BRIGHTNESS_UNAVAILABLE source=home; reason=unsupported", StringComparison.Ordinal));
+        Assert.Contains(warns, w => w.StartsWith("QUICK_BRIGHTNESS_UNAVAILABLE source=system; reason=unsupported", StringComparison.Ordinal));
 
         platform.Primary.ReadStatus = BrightnessReadStatus.Failed;
-        var failed = service.ReadBrightness(false, "home");
+        var failed = service.ReadBrightness(false, "system");
         Assert.False(failed.Success);
         Assert.Equal("read", failed.FailureKind);
 
         platform.Primary.ReadStatus = BrightnessReadStatus.Ok;
         platform.Primary.SetStatus = BrightnessSetStatus.Failed;
-        var setFailed = service.SetBrightness(80, false, "home");
+        var setFailed = service.SetBrightness(80, false, "system");
         Assert.False(setFailed.Success);
         Assert.Equal("set", setFailed.FailureKind);
     }
@@ -135,18 +135,18 @@ public class QuickControlsServiceTests
     public void VolumeReadSetMute_ReflectsState_AndLogsQuickVolumeLogs()
     {
         var (service, _, actions, logs, _) = Create();
-        Assert.True(service.TryReadVolume(out var initial, "home"));
+        Assert.True(service.TryReadVolume(out var initial, "system"));
         Assert.Equal(new VolumeState(42, false), initial);
-        Assert.True(service.SetVolume(63, "home"));
-        Assert.True(service.TryReadVolume(out var afterSet, "home"));
+        Assert.True(service.SetVolume(63, "system"));
+        Assert.True(service.TryReadVolume(out var afterSet, "system"));
         Assert.Equal(63, afterSet.Percent);
-        Assert.True(service.SetMute(true, "home"));
-        Assert.True(service.TryReadVolume(out var muted, "home"));
+        Assert.True(service.SetMute(true, "system"));
+        Assert.True(service.TryReadVolume(out var muted, "system"));
         Assert.True(muted.Muted);
         Assert.True(actions.Muted);
-        Assert.Contains(logs, l => l == "QUICK_VOLUME_SET source=home; value=63; ok=True");
-        Assert.Contains(logs, l => l == "QUICK_MUTE source=home; muted=True; ok=True");
-        Assert.Contains(logs, l => l == "QUICK_VOLUME_READ source=home; ok=True; value=63; muted=True");
+        Assert.Contains(logs, l => l == "QUICK_VOLUME_SET source=system; value=63; ok=True");
+        Assert.Contains(logs, l => l == "QUICK_MUTE source=system; muted=True; ok=True");
+        Assert.Contains(logs, l => l == "QUICK_VOLUME_READ source=system; ok=True; value=63; muted=True");
     }
 
     [Fact]
@@ -154,12 +154,12 @@ public class QuickControlsServiceTests
     {
         var (service, _, actions, _, warns) = Create();
         actions.Available = false;
-        Assert.False(service.TryReadVolume(out _, "home"));
-        Assert.False(service.SetVolume(50, "home"));
-        Assert.False(service.SetMute(true, "home"));
-        Assert.Contains(warns, w => w.StartsWith("QUICK_VOLUME_UNAVAILABLE source=home", StringComparison.Ordinal));
-        Assert.Contains(warns, w => w.StartsWith("QUICK_VOLUME_SET_FAILED source=home", StringComparison.Ordinal));
-        Assert.Contains(warns, w => w.StartsWith("QUICK_MUTE_FAILED source=home", StringComparison.Ordinal));
+        Assert.False(service.TryReadVolume(out _, "system"));
+        Assert.False(service.SetVolume(50, "system"));
+        Assert.False(service.SetMute(true, "system"));
+        Assert.Contains(warns, w => w.StartsWith("QUICK_VOLUME_UNAVAILABLE source=system", StringComparison.Ordinal));
+        Assert.Contains(warns, w => w.StartsWith("QUICK_VOLUME_SET_FAILED source=system", StringComparison.Ordinal));
+        Assert.Contains(warns, w => w.StartsWith("QUICK_MUTE_FAILED source=system", StringComparison.Ordinal));
     }
 
     [Fact]

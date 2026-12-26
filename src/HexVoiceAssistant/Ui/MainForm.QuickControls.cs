@@ -5,7 +5,7 @@ using System.Windows.Forms;
 namespace HexVoiceAssistant;
 
 /// <summary>
-/// 0.50 Home Quick controls card + tray brightness row. Free for everyone: manual brightness (DDC/CI active display or
+/// 0.50/0.51 Quick controls card (now at the TOP of the System page, 0.51) + tray brightness/volume/Keep awake rows. Free for everyone: manual brightness (DDC/CI active display or
 /// all DDC/CI-capable displays), volume/mute, media transport and (after the core merge) keep awake. Hardware calls
 /// always run off the UI thread via Task.Run; brightness/volume slider edits are debounced (300 ms) latest-wins and
 /// programmatic reads never trigger writes. Harness builds get an in-memory fake via QuickControlsService.CreateDefault
@@ -41,7 +41,9 @@ internal sealed partial class MainForm
     private bool _quickVolumeSyncing;
     private bool _quickKeepAwakeSyncing;
     private bool _quickControlsRefreshInFlight;
-    private long _quickHomeLastRefreshAt;
+    private long _quickSystemLastRefreshAt;
+    private CardPanel? _systemQuickControlsCard;
+    private ModernButton? _quickControlsShortcutButton;
     private int _quickControlsRefreshGeneration;
     private int _quickVolumeGeneration;
     private LatestWinsDebouncer<QuickBrightnessRequest>? _quickBrightnessDebouncer;
@@ -58,7 +60,7 @@ internal sealed partial class MainForm
     private bool _trayVolumeBusy;
     private int _trayVolumeGeneration;
 
-    /// <summary>Builds the Home Quick controls card. Inserted between the hero and the bottom two cards.</summary>
+    /// <summary>Builds the Quick controls card. 0.51: placed at the TOP of the System page (after the Basic hint row, before Live overview/dashboard); never duplicated on Home.</summary>
     private CardPanel BuildQuickControlsCard()
     {
         _quickControls ??= QuickControlsService.CreateDefault();
@@ -236,7 +238,7 @@ internal sealed partial class MainForm
         UpdateQuickTimerUi();
         VisibleChanged += (_, _) =>
         {
-            if (Visible && _interfaceReady && string.Equals(_currentPageName, "Home", StringComparison.Ordinal)) RefreshQuickControlsOnHomeVisible();
+            if (Visible && _interfaceReady && string.Equals(_currentPageName, "System", StringComparison.Ordinal)) RefreshQuickControlsOnSystemVisible();
         };
         return card;
     }
@@ -251,19 +253,19 @@ internal sealed partial class MainForm
         Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
     };
 
-    /// <summary>Called when Home becomes actually visible (startup post-show, sidebar navigation, restore from tray).</summary>
-    private void RefreshQuickControlsOnHomeVisible()
+    /// <summary>Called when System becomes actually visible (sidebar navigation, Home shortcut, restore from tray, view switch).</summary>
+    private void RefreshQuickControlsOnSystemVisible()
     {
         if (!_quickUiBuilt || _quickControls is null || IsDisposed || _shutdownStarted) return;
         if (!Visible || WindowState == FormWindowState.Minimized) return;
-        if (!string.Equals(_currentPageName, "Home", StringComparison.Ordinal)) return;
+        if (!string.Equals(_currentPageName, "System", StringComparison.Ordinal)) return;
         var now = Environment.TickCount64;
-        if (_quickControlsRefreshInFlight || now - _quickHomeLastRefreshAt < 400) return;
-        _quickHomeLastRefreshAt = now;
+        if (_quickControlsRefreshInFlight || now - _quickSystemLastRefreshAt < 400) return;
+        _quickSystemLastRefreshAt = now;
         RefreshQuickControlsUi();
     }
 
-    /// <summary>Refreshes brightness + volume from the OS asynchronously. Never blocks the UI thread and never runs at startup before Home is shown.</summary>
+    /// <summary>Refreshes brightness + volume from the OS asynchronously. Never blocks the UI thread and never runs before the System page is shown.</summary>
     private void RefreshQuickControlsUi()
     {
         if (!_quickUiBuilt || _quickControls is null || IsDisposed) return;
@@ -289,12 +291,12 @@ internal sealed partial class MainForm
         if (service is null) return;
         try
         {
-            var brightness = await Task.Run(() => service.ReadBrightness(false, "home"));
+            var brightness = await Task.Run(() => service.ReadBrightness(false, "system"));
             if (IsDisposed || generation != _quickControlsRefreshGeneration) return;
             ApplyQuickBrightnessResult(brightness);
             var volume = await Task.Run(() =>
             {
-                return service.TryReadVolume(out var state, "home") ? state : null;
+                return service.TryReadVolume(out var state, "system") ? state : null;
             });
             if (IsDisposed || generation != _quickControlsRefreshGeneration) return;
             if (volume is VolumeState state) ApplyQuickVolumeState(state);
@@ -387,7 +389,7 @@ internal sealed partial class MainForm
     {
         var service = _quickControls;
         if (service is null || IsDisposed || !_quickBrightnessAvailable) return;
-        var result = await Task.Run(() => service.SetBrightness(request.Percent, request.AllMonitors, "home"));
+        var result = await Task.Run(() => service.SetBrightness(request.Percent, request.AllMonitors, "system"));
         if (IsDisposed || token.IsCancellationRequested) return;
         if (result.Success && result.Value is int value)
         {
@@ -416,14 +418,14 @@ internal sealed partial class MainForm
     {
         var service = _quickControls;
         if (service is null || IsDisposed || !_quickVolumeAvailable) return;
-        var ok = await Task.Run(() => service.SetVolume(percent, "home"));
+        var ok = await Task.Run(() => service.SetVolume(percent, "system"));
         if (IsDisposed || token.IsCancellationRequested) return;
         if (!ok)
         {
             SetQuickVolumeUnavailable();
             return;
         }
-        var state = await Task.Run(() => service.TryReadVolume(out var current, "home") ? current : (VolumeState?)null);
+        var state = await Task.Run(() => service.TryReadVolume(out var current, "system") ? current : (VolumeState?)null);
         if (IsDisposed || token.IsCancellationRequested) return;
         if (state is VolumeState volume) ApplyQuickVolumeState(volume);
         else _quickVolumeValue.Text = "Volume: " + percent.ToString(CultureInfo.InvariantCulture) + "%";
@@ -436,7 +438,7 @@ internal sealed partial class MainForm
         if (service is null || IsDisposed) return;
         var want = _quickMuteToggle.Checked;
         var generation = ++_quickVolumeGeneration;
-        var ok = await Task.Run(() => service.SetMute(want, "home"));
+        var ok = await Task.Run(() => service.SetMute(want, "system"));
         if (IsDisposed || generation != _quickVolumeGeneration) return;
         if (!ok)
         {
@@ -444,7 +446,7 @@ internal sealed partial class MainForm
             AppLog.Warn("QUICK_MUTE_ROLLBACK: wanted=" + want);
             return;
         }
-        var state = await Task.Run(() => service.TryReadVolume(out var current, "home") ? current : (VolumeState?)null);
+        var state = await Task.Run(() => service.TryReadVolume(out var current, "system") ? current : (VolumeState?)null);
         if (IsDisposed || generation != _quickVolumeGeneration) return;
         if (state is VolumeState volume) ApplyQuickVolumeState(volume);
     }
@@ -544,6 +546,31 @@ internal sealed partial class MainForm
         ApplyQuickKeepAwakeState(actual);
     }
 
+    /// <summary>0.51 Home shortcut: open the System page (whatever Basic/Detailed view is active) and bring Quick controls into view.</summary>
+    private void OpenQuickControlsFromHome()
+    {
+        if (IsDisposed) return;
+        AppLog.Info("QUICK_CONTROLS_SHORTCUT: from=Home; to=System");
+        ShowPage("System");
+        RevealQuickControls();
+    }
+
+    /// <summary>Scrolls the System page so the Quick controls card is at the top of the viewport (same pattern as the mic-chip reveal).</summary>
+    private void RevealQuickControls()
+    {
+        if (_systemQuickControlsCard is null || _systemQuickControlsCard.IsDisposed || IsDisposed) return;
+        if (!_pages.TryGetValue("System", out var page) || page is null || !page.Visible || page.IsDisposed) return;
+        var cardTop = 0;
+        for (Control? control = _systemQuickControlsCard; control is not null && !ReferenceEquals(control, page); control = control.Parent)
+            cardTop += control.Top;
+        var viewport = page.ClientSize.Height;
+        var cardBottom = cardTop + _systemQuickControlsCard.Height;
+        if (viewport > 0 && (cardTop < 0 || cardBottom > viewport))
+        {
+            var contentTop = Math.Max(0, cardTop + page.ScrollOffset - 10);
+            page.AnimateScrollTo(contentTop);
+        }
+    }
     // ----- tray brightness row (active display; opens pending -> value/unavailable) -----
 
     private void BeginTrayBrightnessRead()
@@ -724,7 +751,7 @@ internal sealed partial class MainForm
         }
     }
 
-    // ----- 0.51 tray Keep awake toggle (same KeepAwakeService + Changed sync as Home/voice; dry-run aware) -----
+    // ----- 0.51 tray Keep awake toggle (same KeepAwakeService + Changed sync as System/voice; dry-run aware) -----
 
     private async void OnTrayKeepAwakeToggleRequested(bool want)
     {
