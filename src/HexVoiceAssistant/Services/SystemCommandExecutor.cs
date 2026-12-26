@@ -141,6 +141,9 @@ internal sealed class SystemCommandExecutor
             case SystemCommandKind.SetVolume:
                 SetVolumeExact(command.Value);
                 break;
+            case SystemCommandKind.VolumeStatus:
+                ReportVolumeStatus();
+                break;
             case SystemCommandKind.Sleep:
                 await ExecutePowerAsync(command, token).ConfigureAwait(false);
                 break;
@@ -500,6 +503,50 @@ internal sealed class SystemCommandExecutor
         _logInfo(muted ? "VOLUME_MUTE" : "VOLUME_UNMUTE");
         _notify(muted ? "Muted" : "Unmuted");
         Record(muted ? "Muted" : "Unmuted", true);
+    }
+
+    /// <summary>
+    /// 0.51 free read-only volume status. Reads the default output device through the existing ISystemActions seam
+    /// (never changes anything). Notify/history: unmuted "Volume is 42%." / "Volume 42%"; muted "Volume is muted (42%)."
+    /// / "Volume muted (42%)". Metadata only: VOLUME_STATUS percent=42 muted=True|False; failure VOLUME_STATUS_FAILED,
+    /// "I couldn't read the volume." and a failed history entry. Dry run never calls Core Audio: it reports the
+    /// executor's simulated state (fresh executor: 50%, unmuted), logs SYSTEM_ACTION_DRY_RUN: action=volumeStatus and
+    /// the same VOLUME_STATUS metadata.
+    /// </summary>
+    private void ReportVolumeStatus()
+    {
+        if (_dryRun)
+        {
+            DryRun("volumeStatus");
+            ReportVolumeState(Math.Clamp(_dryVolumePercent, 0, 100), _dryMuted);
+            return;
+        }
+
+        if (!_actions.TryReadVolume(out var state))
+        {
+            _logWarn("VOLUME_STATUS_FAILED");
+            _notify("I couldn't read the volume.");
+            Record("Couldn't read the volume", false, null);
+            return;
+        }
+        ReportVolumeState(Math.Clamp(state.Percent, 0, 100), state.Muted);
+    }
+
+    private void ReportVolumeState(int percent, bool muted)
+    {
+        _logInfo("VOLUME_STATUS percent=" + percent + " muted=" + (muted ? "True" : "False"));
+        if (muted)
+        {
+            var mutedMessage = "Volume is muted (" + percent + "%).";
+            _notify(mutedMessage);
+            Record("Volume muted (" + percent + "%)", true);
+        }
+        else
+        {
+            var message = "Volume is " + percent + "%.";
+            _notify(message);
+            Record("Volume " + percent + "%", true);
+        }
     }
 
     // ----- power / system (always confirmed) -----

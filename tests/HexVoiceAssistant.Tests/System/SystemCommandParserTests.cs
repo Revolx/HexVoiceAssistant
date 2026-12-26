@@ -115,6 +115,69 @@ public class SystemCommandParserTests
         Assert.Equal(expected, command.Value);
     }
 
+    // ----- 0.51: free read-only volume status (apostrophes optional; never steals volume up/down/mute/set) -----
+
+    [Theory]
+    [InlineData("what's my volume")]
+    [InlineData("what is my volume")]
+    [InlineData("what’s my volume")]
+    [InlineData("whats my volume")]
+    [InlineData("what's my volume?")]
+    [InlineData("what's the volume")]
+    [InlineData("what is the volume")]
+    [InlineData("whats the volume")]
+    [InlineData("what's my volume level")]
+    [InlineData("what is my volume status")]
+    [InlineData("what's the volume level")]
+    [InlineData("volume level")]
+    [InlineData("volume status")]
+    [InlineData("the volume level")]
+    [InlineData("my volume status")]
+    [InlineData("how loud is it")]
+    [InlineData("how loud is the volume")]
+    [InlineData("how loud is my volume")]
+    [InlineData("how loud is the sound")]
+    [InlineData("is it muted")]
+    [InlineData("is the sound muted")]
+    [InlineData("is volume muted")]
+    [InlineData("is my volume muted")]
+    [InlineData("is the volume muted")]
+    [InlineData("is sound muted")]
+    [InlineData("is the audio muted")]
+    [InlineData("is the output muted")]
+    [InlineData("am i muted")]
+    [InlineData("am I muted?")]
+    [InlineData("What's my volume?")]
+    [InlineData("Hey Computer, what's my volume?")]
+    [InlineData("Please, is it muted?")]
+    public void VolumeStatusPhrases(string transcript) =>
+        Assert.Equal(SystemCommandKind.VolumeStatus, Parse(transcript).Kind);
+
+    [Fact]
+    public void VolumeStatus_DoesNotCollideWithVolumeControlsOrOtherBuiltins_AndIsFree()
+    {
+        Assert.Equal(SystemCommandKind.VolumeUp, Parse("volume up").Kind);
+        Assert.Equal(SystemCommandKind.VolumeDown, Parse("volume down").Kind);
+        Assert.Equal(SystemCommandKind.Mute, Parse("mute").Kind);
+        Assert.Equal(SystemCommandKind.Mute, Parse("mute sound").Kind);
+        Assert.Equal(SystemCommandKind.Unmute, Parse("unmute").Kind);
+        var set = Parse("set volume to 30");
+        Assert.Equal(SystemCommandKind.SetVolume, set.Kind);
+        Assert.Equal(30, set.Value);
+        Assert.Equal(SystemCommandKind.BrightnessStatus, Parse("what's my brightness").Kind);
+        Assert.Equal(SystemCommandKind.ScreenOff, Parse("turn off the screen").Kind);
+        Assert.Equal(SystemCommandKind.Sleep, Parse("sleep pc").Kind);
+
+        Assert.False(SystemCommandParser.TryParse("volume", out _));
+        Assert.False(SystemCommandParser.TryParse("volume maybe", out _));
+        Assert.False(SystemCommandParser.TryParse("how loud", out _));
+        Assert.False(SystemCommandParser.TryParse("is it loud", out _));
+
+        Assert.False(ProFeaturePolicy.TryGetProOnlyFeature(SystemCommandKind.VolumeStatus, out var label));
+        Assert.False(ProFeaturePolicy.IsProOnly(SystemCommandKind.VolumeStatus));
+        Assert.Equal(string.Empty, label);
+    }
+
     [Theory]
     [InlineData("sleep")]
     [InlineData("sleep computer")]
