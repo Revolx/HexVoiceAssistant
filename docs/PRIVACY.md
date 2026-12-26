@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.47.0**.
+Current version: **0.48.0**.
 
 ## How speech is handled at a glance
 
@@ -59,6 +59,14 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 
 **Short wake phrases (0.45.0).** A single-word wake phrase of 3–4 letters also matches close recognizer spellings and one longer word that begins with the whole wake plus up to five letters — for example **rev** matches “review”, “reverse”, “revenue” and “Reverend”; **test** matches “testing”, “tested” and “testament”. This is designed to make short wake phrases more reliable, but it also makes them more likely to be triggered by ordinary speech. Choose a distinctive wake phrase (a two-word phrase works best); long words beyond wake + 5 letters and dropped-letter forms do not match. Repeated/retry wake tokens are stripped from the command, not logged.
+
+## Wake precision, speaker playback guard, Support page and download stats (0.48.0)
+
+- **Wake matching is stricter by default — still entirely local.** The wake phrase is matched in-process against the local transcript snapshot; Strict (default) does not add any new data. Near-miss diagnostics remain in memory only. The activity log keeps metadata (WAKE_MATCH ... with sensitivity, no transcript text). Choosing Balanced/Broad is a local setting. No new storage or network.
+- **Speaker playback guard reads only a peak level.** When **Ignore speaker playback while listening** is on (default) and Hands-free is waiting for the wake phrase, the app polls the default playback endpoint's **IAudioMeterInformation peak value** (a 0–1 numeric level) via Windows Core Audio about every 100 ms, locally. It does **not** use WASAPI loopback, does **not** capture, record, store, transcribe or transmit playback audio, and does not inspect which app is playing or what it is. The gate opens after ~100–150 ms audible and holds ~600 ms after audio stops. Transition metadata is logged (SPEAKER_GUARD state + peak value, WAKE_SUPPRESSED reason) — no audio content. If the meter is unavailable it logs once and wake detection continues with Strict matching. Turning the setting off stops the reads. Already-awake commands are unaffected. No network.
+- **Support page — you decide what is posted.** Hex never sends a ticket by itself. **Report a problem / Request a feature** opens a prefilled GitHub new-issue page in your default browser (github.com/Revolx/HexVoiceAssistant); you review, edit and press Submit yourself. GitHub requires a free account and issues are **public, not anonymous** — the GitHub username and anything you leave in the report are visible to everyone, and GitHub's own privacy terms apply. The prefilled safe diagnostics include: app version, Windows version/build/architecture, edition (Pro/Free), speech engine, activation mode, silence grace, wake-matching mode and speaker-guard on/off. It does **not** include wake/stop phrase, microphone name/ID, Pro code/licence, transcripts, activity-log text, username, file paths or system specs. **Copy diagnostics** puts that same block on the local clipboard (overwriting the clipboard, as any copy does); nothing leaves the PC. **Browse issues** opens the public issue tracker. No account is needed to use the app; no ticket is submitted automatically.
+- **GitHub download stats are an explicit public read.** **Refresh GitHub downloads** calls the public GitHub Releases API (api.github.com) only when you press it; GitHub receives the usual request metadata (IP, user agent) under its privacy terms. Hex sends no identifiers, install ID or analytics; only the public download counts come back. The card counts GitHub EXE asset downloads (downloads, not unique users) and excludes Microsoft Store installs. No automatic refresh and no telemetry. See [Owner analytics](ANALYTICS.md).
+- **Owner analytics script is not in-app telemetry.** tools/usage-report.ps1 is a local owner tool that reads public GitHub release counts / Store listing metadata, and (only when authenticated as the repository owner via gh) GitHub's 14-day traffic API. It is not part of the app, sends no app data and is not run for users. See docs/ANALYTICS.md.
 
 ## Natural commands, Spotify search, tray flyout and pause default (0.47.0)
 

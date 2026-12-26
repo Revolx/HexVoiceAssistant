@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.48.0",
+      "title": "Precise wake matching, speaker playback guard, support tickets and download stats",
+      "changes": [
+        "Wake matching is strict by default: “bot” no longer matches “both”, “bottle” or “bottom”",
+        "Speaker playback no longer triggers the wake phrase while waiting for it",
+        "Wake matching selector: Strict, Balanced or Broad",
+        "New Support page: report a problem or request a feature on GitHub",
+        "GitHub download stats and safe diagnostics you can copy"
+      ]
+    },
+    {
       "version": "0.47.0",
       "title": "Natural voice commands, Spotify song search, a longer default pause and a richer tray flyout",
       "changes": [
