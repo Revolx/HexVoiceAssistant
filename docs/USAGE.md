@@ -137,8 +137,8 @@ The sidebar has eight pages and a footer with GitHub, License, and the current v
 | **Commands** | In-app editor for phrases, aliases, launch targets, and close processes, with search and installed-app picking. |
 | **Pro** | Free/Pro status, **Unlock Pro - $9.99** / **Refresh licence** (Microsoft Store build), free-vs-Pro limits, and the entry points for Voice Routines, System alerts and command profiles & backup. |
 | **Updates** | The single version card, automatic-check setting, download progress, Restart to update, and What's new. |
-| **Settings** | Startup and behavior toggles, **Open logs**, and **Advanced → Uninstall Hex Voice Assistant...**. |
 | **Support** | Report a problem / request a feature on GitHub (prefilled, public issue — needs a GitHub account; nothing is posted automatically), browse issues, copy safe diagnostics, and refresh GitHub download stats. |
+| **Settings** | Startup and behavior toggles, **Open logs**, and **Advanced → Uninstall Hex Voice Assistant...**. |
 
 Uninstall is deliberately tucked into **Settings → Advanced**, not the main screen or tray.
 
