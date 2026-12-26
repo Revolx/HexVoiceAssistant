@@ -1,0 +1,246 @@
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName WindowsBase -ErrorAction SilentlyContinue
+Add-Type -TypeDefinition @"
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class QuickCap {
+    public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    public static IntPtr FindWindow(int processId, string title, bool visibleOnly) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != processId || (visibleOnly && !IsWindowVisible(h))) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { found = h; return false; } return true; }, IntPtr.Zero);
+        return found;
+    }
+}
+"@
+. (Join-Path (Split-Path -Parent $PSScriptRoot) "support\common.ps1")
+
+$Exe = $UiApp
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$base = Join-Path $UiRunRoot ("quick-controls-" + $stamp)
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$results = New-Object System.Collections.ArrayList
+$script:CaseData = $null
+
+function Check([string]$name, [bool]$cond, $detail = "") {
+    [void]$results.Add(@{ n=$name; ok=$cond; d=$detail })
+    Write-Host (("PASS " + $name) + $(if ($cond) { "" } else { " :: " + $detail }))
+}
+function Read-Text([string]$p) {
+    if (-not (Test-Path -LiteralPath $p)) { return "" }
+    try {
+        $share = [System.IO.FileShare]([int][System.IO.FileShare]::ReadWrite -bor [int][System.IO.FileShare]::Delete)
+        $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        try { $sr = New-Object System.IO.StreamReader($fs); try { return $sr.ReadToEnd() } finally { $sr.Dispose() } } finally { $fs.Dispose() }
+    } catch { return "" }
+}
+function Wait-Window([int]$procId, [string]$title, [int]$seconds = 20) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { $h = [QuickCap]::FindWindow($procId, $title, $true); if ($h -ne [IntPtr]::Zero) { return $h }; Start-Sleep -Milliseconds 120 }
+    return [IntPtr]::Zero
+}
+function Wait-Log([string]$pattern, [int]$seconds = 12) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { if ((Read-Text $script:CaseData.Log) -like $pattern) { return $true }; Start-Sleep -Milliseconds 150 }
+    return $false
+}
+function Wait-NamesText($window, [string]$pattern, [int]$seconds = 12) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { try { if ((Get-NamesText $window) -like $pattern) { return (Get-NamesText $window) } } catch { }; Start-Sleep -Milliseconds 180 }
+    return $null
+}
+function Find-ByName($window, [string]$name) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) { if (-not $all[$i].Current.IsOffscreen) { return $all[$i] } }
+    if ($all.Count -gt 0) { return $all[0] }
+    return $null
+}
+function Find-Button($window, [string]$name) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.Button") { return $all[$i] } }
+    return $null
+}
+function Find-CheckBox($window, [string]$name) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.CheckBox") { return $all[$i] } }
+    return $null
+}
+function Find-Slider($window, [string]$name) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) { try { $all[$i].GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern) | Out-Null; return $all[$i] } catch { } }
+    return $null
+}
+function Find-TextContaining($window, [string]$text) {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Current.Name -like ("*" + $text + "*")) { return $all[$i] } }
+    return $null
+}
+function Get-NamesText($window) {
+    $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $parts = @(); for ($i = 0; $i -lt $all.Count; $i++) { $n = $all[$i].Current.Name; if ($n) { $parts += $n } }
+    return ($parts -join " || ")
+}
+function Set-Slider($window, [string]$name, [double]$value) {
+    $s = Find-Slider $window $name; if (-not $s) { throw "slider not found: $name" }
+    $rp = $s.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern); $rp.SetValue($value)
+}
+function Get-ToggleState($el) {
+    if (-not $el) { return "missing" }
+    return $el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString()
+}
+function New-Case([string]$name, [hashtable]$extraEnv = @{}) {
+    foreach ($n in @("HEXVOICE_E2E_BRIGHTNESS_FAKE", "HEXVOICE_E2E_VOLUME_FAKE", "HEXVOICE_E2E_QUICK_CONTROLS_FAKE")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
+    foreach ($n in @("HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_PRO", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
+    $root = Join-Path $base $name
+    $data = Join-Path $root "data"
+    New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu") | Out-Null
+    $settings = @{ Theme="Dark"; MinimizeToTray=$false; StartAssistantOnLaunch=$false; CheckForUpdatesOnLaunch=$false; StartWithWindows=$false; AcceptedLicenseVersion="2.0.0"; AcceptedLicenseFingerprint="901d1cbab585d9b7658f516aeaab41cd610575886ac1a1ee47d2c8de178191bc"; LicenseAcceptedAtUtc="2026-12-18T00:00:00+00:00"; ActivationMode="PushToTalk"; WakePhrase="hey computer"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500 }
+    [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settings | ConvertTo-Json), $utf8)
+    $env:HEXVOICE_DATA_ROOT=$data; $env:HEXVOICE_INSTALL_ROOT=(Join-Path $root "install"); $env:HEXVOICE_DESKTOP_DIR=(Join-Path $root "desktop"); $env:HEXVOICE_STARTUP_DIR=(Join-Path $root "startup"); $env:HEXVOICE_START_MENU_DIR=(Join-Path $root "startmenu")
+    $env:HEXVOICE_E2E_QUIET="1"; $env:HEXVOICE_E2E_SKIP_LOADING="1"; $env:HEXVOICE_E2E_PRO="0"; $env:HEXVOICE_E2E_MUTE_SOUNDS="1"; $env:HEXVOICE_E2E_QUICK_CONTROLS_FAKE="1"; $env:HEXVOICE_E2E_SHOW_TRAY_MENU="1"; $env:HEXVOICE_E2E_SPEECH_ENGINE="local"
+    $env:HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES="mic-usb|Studio USB Mic"
+    foreach ($k in $extraEnv.Keys) { Set-Item -Path ("Env:" + $k) -Value ([string]$extraEnv[$k]) }
+    $script:CaseData = @{ Root=$root; Data=$data; Log=(Join-Path $data "logs\activity.log") }
+    return $script:CaseData
+}
+function Close-App($proc, [IntPtr]$hwnd) {
+    if ($proc -and -not $proc.HasExited) {
+        try { [QuickCap]::PostMessage($hwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; if (-not $proc.WaitForExit(7000)) { $proc.Kill(); $proc.WaitForExit(2000) | Out-Null } } catch { }
+    }
+}
+function Show-Tray($procId, [IntPtr]$mainHwnd) {
+    [QuickCap]::PostMessage($mainHwnd, 0x8347, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    return (Wait-Window $procId "Hex Voice Assistant tray" 10)
+}
+
+$proc = $null; $hwnd = [IntPtr]::Zero
+try {
+    # ================ Case A: fake brightness 60, volume 42, Free ================
+    $a = New-Case "fake" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="60"; HEXVOICE_E2E_VOLUME_FAKE="42,unmuted" }
+    $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
+    $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
+    Check "quick controls: main window opens" ($hwnd -ne [IntPtr]::Zero)
+    $ui = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $ready = Wait-NamesText $ui "*Quick controls*" 18
+    Check "quick controls: Home shows the new Quick controls card" ($null -ne $ready -and ($ready -like "*All Quick controls are available on Free.*")) (Get-NamesText $ui)
+    $read60 = Wait-NamesText $ui "*Brightness: 60%*" 10
+    $vol42 = Wait-NamesText $ui "*Volume: 42%*" 10
+    Check "quick controls: initial async read shows Brightness: 60% and Volume: 42%" ($null -ne $read60 -and $null -ne $vol42 -and (Wait-Log "*QUICK_BRIGHTNESS_READ source=home; all=False; ok=True; value=60*") -and (Wait-Log "*QUICK_VOLUME_READ source=home; ok=True; value=42; muted=False*")) $read60
+    $logText = Read-Text $a.Log
+    $pageIdx = $logText.IndexOf("PAGE_SHOW: page=Home"); $readIdx = $logText.IndexOf("QUICK_BRIGHTNESS_READ source=home")
+    Check "quick controls: no brightness read before PAGE_SHOW: page=Home (not at startup before Home is shown)" ($pageIdx -ge 0 -and $readIdx -gt $pageIdx) ("pageIdx=$pageIdx readIdx=$readIdx")
+    Check "quick controls: card has Brightness and Volume UIA sliders with the fake initial values" ($null -ne (Find-Slider $ui "Brightness") -and $null -ne (Find-Slider $ui "Volume") -and [int](Find-Slider $ui "Brightness").GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value -eq 60 -and [int](Find-Slider $ui "Volume").GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value -eq 42)
+    $allToggle = Find-CheckBox $ui "All displays"; $muteToggle = Find-CheckBox $ui "Mute"
+    Check "quick controls: All displays (default off) and Mute toggles are accessible checkboxes" (($null -ne $allToggle) -and ($null -ne $muteToggle) -and (Get-ToggleState $allToggle) -eq "Off" -and (Get-ToggleState $muteToggle) -eq "Off") ("all=" + (Get-ToggleState $allToggle) + " mute=" + (Get-ToggleState $muteToggle))
+    $prevBtn = Find-Button $ui "Previous"; $playBtn = Find-Button $ui "Play/Pause"; $nextBtn = Find-Button $ui "Next"
+    Check "quick controls: Previous, Play/Pause and Next media buttons exist" (($null -ne $prevBtn) -and ($null -ne $playBtn) -and ($null -ne $nextBtn))
+    $cardText = Get-NamesText $ui
+    Check "quick controls: Free card has no Pro gate/upsell (no See Pro/Upgrade prompt) and says available on Free" (($cardText -like "*All Quick controls are available on Free.*") -and ($cardText -notlike "*Quick controls*See Pro*") -and ($cardText -notlike "*Unlock Quick controls*"))
+
+    # debounce + set brightness active display
+    Set-Slider $ui "Brightness" 72
+    $bright72 = Wait-NamesText $ui "*Brightness: 72%*" 8
+    $set72 = Wait-Log "*QUICK_BRIGHTNESS_SET source=home; value=72; all=False; ok=True; levels=72*" 10
+    Check "quick controls: brightness slider change debounces then sets the active display and logs QUICK_BRIGHTNESS_SET" ($null -ne $bright72 -and $set72) $bright72
+
+    Toggle-UiCheckbox $allToggle; Start-Sleep -Milliseconds 250
+    $allOn = Get-ToggleState (Find-CheckBox $ui "All displays")
+    Set-Slider $ui "Brightness" 80
+    $set80 = Wait-Log "*QUICK_BRIGHTNESS_SET source=home; value=80; all=True; ok=True; levels=80,80*" 12
+    $bright80 = Wait-NamesText $ui "*Brightness: 80%*" 10
+    Check "quick controls: All displays on sets every capable display (levels=80,80) and keeps the read-back value" (($allOn -eq "On") -and $set80 -and $null -ne $bright80) ("all=" + $allOn + " log=" + $set80)
+
+    # volume + mute
+    Set-Slider $ui "Volume" 55
+    $vol55 = Wait-NamesText $ui "*Volume: 55%*" 8
+    $volSet = Wait-Log "*QUICK_VOLUME_SET source=home; value=55; ok=True*" 10
+    Check "quick controls: volume slider sets volume and shows Volume: 55%" ($null -ne $vol55 -and $volSet) $vol55
+    $muteNow = Find-CheckBox $ui "Mute"; Invoke-UiControl $muteNow; Start-Sleep -Milliseconds 500
+    $muteOn = Wait-Log "*QUICK_MUTE source=home; muted=True; ok=True*" 8
+    $muteState = Get-ToggleState (Find-CheckBox $ui "Mute")
+    Check "quick controls: Mute toggle reflects VolumeState.Muted and logs QUICK_MUTE" ($muteOn -and $muteState -eq "On") ("state=" + $muteState + " log=" + $muteOn)
+    Invoke-UiControl (Find-CheckBox $ui "Mute"); Start-Sleep -Milliseconds 500
+    $muteOff = Wait-Log "*QUICK_MUTE source=home; muted=False; ok=True*" 8
+    Check "quick controls: unmuting flips back to Muted=False and the toggle to Off" ($muteOff -and (Get-ToggleState (Find-CheckBox $ui "Mute")) -eq "Off")
+
+    # media
+    Invoke-UiControl (Find-Button $ui "Previous"); Invoke-UiControl (Find-Button $ui "Play/Pause"); Invoke-UiControl (Find-Button $ui "Next"); Start-Sleep -Milliseconds 600
+    $mediaPrev = Wait-Log "*QUICK_MEDIA action=previous; ok=True*" 8; $mediaPlay = Wait-Log "*QUICK_MEDIA action=play-pause; ok=True*" 8; $mediaNext = Wait-Log "*QUICK_MEDIA action=next; ok=True*" 8
+    Check "quick controls: media buttons send Previous / Play/Pause / Next through the fake and log QUICK_MEDIA" ($mediaPrev -and $mediaPlay -and $mediaNext)
+
+    # ================ tray brightness row ================
+    $flyH = Show-Tray $proc.Id $hwnd
+    Check "tray brightness: flyout opens via the test hook" ($flyH -ne [IntPtr]::Zero)
+    if ($flyH -ne [IntPtr]::Zero) {
+        $fly = [System.Windows.Automation.AutomationElement]::FromHandle($flyH)
+        $tray80 = Wait-NamesText $fly "*Brightness 80%*" 10
+        $trayRead = Wait-Log "*QUICK_BRIGHTNESS_READ source=tray; all=False; ok=True; value=80*" 8
+        Check "tray brightness: opening the flyout reads active-display brightness asynchronously and shows Brightness 80%" ($null -ne $tray80 -and $trayRead) $tray80
+        $down = Find-Button $fly "Brightness down"; $up = Find-Button $fly "Brightness up"
+        Check "tray brightness: Brightness down and Brightness up are accessible buttons" (($null -ne $down) -and ($null -ne $up) -and $down.Current.IsEnabled -and $up.Current.IsEnabled)
+        if ($down -and $up) {
+            Invoke-UiControl $down; Start-Sleep -Milliseconds 700
+            $trayDownLog = Wait-Log "*QUICK_BRIGHTNESS_SET source=tray; value=70; all=False; ok=True; levels=70*" 8
+            $tray70 = Wait-NamesText $fly "*Brightness 70%*" 8
+            Check "tray brightness: Brightness down applies -10, logs the set and reads back Brightness 70%" ($trayDownLog -and $null -ne $tray70) $tray70
+            Invoke-UiControl $up; Start-Sleep -Milliseconds 700
+            $trayUpLog = Wait-Log "*QUICK_BRIGHTNESS_SET source=tray; value=80; all=False; ok=True; levels=80*" 8
+            $trayBack = Wait-NamesText $fly "*Brightness 80%*" 8
+            Check "tray brightness: Brightness up applies +10, logs the set and reads back Brightness 80%" ($trayUpLog -and $null -ne $trayBack) $trayBack
+        }
+        $trayNames = Get-NamesText $fly
+        $trayHeightOk = $true; try { $dr = $down.Current.BoundingRectangle; $ur = $up.Current.BoundingRectangle; $trayHeightOk = ($down.Current.IsOffscreen -eq $false -and $up.Current.IsOffscreen -eq $false -and $ur.Left -gt $dr.Left -and [Math]::Abs($ur.Top - $dr.Top) -lt 4) } catch { $trayHeightOk = $false }
+        Check "tray brightness: row is visible/in bounds with down left of up and does not disturb existing tray actions/tiles" ($trayHeightOk -and ($trayNames -like "*Open Hex Voice Assistant*") -and ($trayNames -like "*Assistant status: Stopped*") -and ($trayNames -like "*Version v*")) $trayNames
+        $closeTray = Find-Button $fly "Close tray menu"; if ($closeTray) { Invoke-UiControl $closeTray; Start-Sleep -Milliseconds 450 }
+        $homeReadsBefore = ([regex]::Matches((Read-Text $a.Log), "QUICK_BRIGHTNESS_READ source=home")).Count
+        Invoke-UiControl (Find-Button $ui "Hands-free"); Start-Sleep -Milliseconds 600
+        Invoke-UiControl (Find-Button $ui "Home"); Start-Sleep -Milliseconds 700
+        $d = (Get-Date).AddSeconds(8); $homeReadsAfter = $homeReadsBefore
+        while ((Get-Date) -lt $d -and $homeReadsAfter -le $homeReadsBefore) { $homeReadsAfter = ([regex]::Matches((Read-Text $a.Log), "QUICK_BRIGHTNESS_READ source=home")).Count; if ($homeReadsAfter -le $homeReadsBefore) { Start-Sleep -Milliseconds 150 } }
+        $homeAgain = Wait-NamesText $ui "*Brightness: 80%*" 8
+        $homeVolume = Wait-NamesText $ui "*Volume: 55%*" 8
+        Check "quick controls: returning to Home (Hands-free -> Home) re-reads brightness/volume asynchronously and keeps the last values visible" ($homeReadsAfter -gt $homeReadsBefore -and $null -ne $homeAgain -and $null -ne $homeVolume) ("reads=" + $homeReadsBefore + "->" + $homeReadsAfter)
+    }
+    $proc.Refresh(); Check "quick controls: app stays running through Home + tray brightness interactions" (-not $proc.HasExited)
+    Close-App $proc $hwnd; Start-Sleep -Milliseconds 500; $proc = $null; $hwnd = [IntPtr]::Zero
+
+    # ================ Case B: brightness + volume unavailable ================
+    $b = New-Case "unavailable" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="unavailable"; HEXVOICE_E2E_VOLUME_FAKE="unavailable" }
+    $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
+    $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
+    $ui = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $unavailB = Wait-NamesText $ui "*Brightness unavailable on this display (DDC/CI)*" 18
+    $unavailV = Wait-NamesText $ui "*Volume unavailable on this device*" 10
+    Check "quick controls unavailable: exact brightness and volume unavailable states are shown" ($null -ne $unavailB -and $null -ne $unavailV) ("b=" + ($null -ne $unavailB) + " v=" + ($null -ne $unavailV))
+    $bSlider = Find-Slider $ui "Brightness"; $vSlider = Find-Slider $ui "Volume"; $allOff = Find-CheckBox $ui "All displays"; $muteOff = Find-CheckBox $ui "Mute"
+    Check "quick controls unavailable: sliders, All displays and Mute are disabled" (($null -ne $bSlider -and -not $bSlider.Current.IsEnabled) -and ($null -ne $vSlider -and -not $vSlider.Current.IsEnabled) -and ($null -ne $allOff -and -not $allOff.Current.IsEnabled) -and ($null -ne $muteOff -and -not $muteOff.Current.IsEnabled))
+    Check "quick controls unavailable: logs metadata-only unsupported read reasons and does not crash" ((Wait-Log "*QUICK_BRIGHTNESS_READ source=home; all=False; ok=False; reason=unsupported*") -and (Wait-Log "*QUICK_VOLUME_READ source=home; ok=False*") -and ($null -eq (Find-Button $ui "Previous")) -eq $false) (Read-Text $b.Log)
+    $proc.Refresh(); Check "quick controls unavailable: app still running after unavailable reads" (-not $proc.HasExited)
+    $flyH2 = Show-Tray $proc.Id $hwnd
+    if ($flyH2 -ne [IntPtr]::Zero) {
+        $fly2 = [System.Windows.Automation.AutomationElement]::FromHandle($flyH2)
+        $trayUn = Wait-NamesText $fly2 "*Brightness unavailable*" 10
+        $td = Find-Button $fly2 "Brightness down"; $tu = Find-Button $fly2 "Brightness up"
+        Check "tray brightness unavailable: row shows Brightness unavailable and both step buttons are disabled" ($null -ne $trayUn -and $null -ne $td -and $null -ne $tu -and -not $td.Current.IsEnabled -and -not $tu.Current.IsEnabled) $trayUn
+    } else { Check "tray brightness unavailable: flyout opens" $false }
+    $proc.Refresh(); Check "quick controls unavailable: app stays running through the unavailable tray row" (-not $proc.HasExited)
+    Close-App $proc $hwnd; $proc = $null; $hwnd = [IntPtr]::Zero
+}
+catch { Check "quick controls harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
+finally {
+    if ($proc -and -not $proc.HasExited) { Close-App $proc $hwnd }
+    $bad = @($results | Where-Object { -not $_.ok })
+    Write-Host ("RESULT " + ($results.Count - $bad.Count) + "/" + $results.Count + " passed; base=" + $base)
+    foreach ($x in $bad) { Write-Host ("FAILED: " + $x.n + " :: " + $x.d) }
+    if ($bad.Count -gt 0) { exit 1 }
+}

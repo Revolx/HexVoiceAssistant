@@ -60,7 +60,8 @@ $allTestVars = @(
     "HEXVOICE_MIC_LEVEL_FAKE", "HEXVOICE_UPDATE_FEED_URL", "HEXVOICE_E2E_PRO", "HEXVOICE_E2E_HISTORY_SEED",
     "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOW_TRAY_MENU",
     "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_E2E_STORE_MODE", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_ALERTS_DRY_RUN",
-    "HEXVOICE_E2E_MUTE_SOUNDS", "HEXVOICE_E2E_MUTE_TIMER_SOUND", "HEXVOICE_E2E_TIMING", "HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING"
+    "HEXVOICE_E2E_MUTE_SOUNDS", "HEXVOICE_E2E_MUTE_TIMER_SOUND", "HEXVOICE_E2E_TIMING", "HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING",
+    "HEXVOICE_E2E_QUICK_CONTROLS_FAKE", "HEXVOICE_E2E_BRIGHTNESS_FAKE", "HEXVOICE_E2E_VOLUME_FAKE", "HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN"
 )
 function Clear-TestEnvironment {
     foreach ($name in $allTestVars) { Remove-Item ("Env:" + $name) -ErrorAction SilentlyContinue }
@@ -166,6 +167,7 @@ try {
         HEXVOICE_E2E_PRO = "1"
         HEXVOICE_E2E_SHOW_TRAY_MENU = "1"
         HEXVOICE_E2E_MUTE_SOUNDS = "1"
+        HEXVOICE_E2E_BRIGHTNESS_FAKE = "60"
         HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = "mic-usb|Studio USB Mic;mic-headset|Headset Mic"
     }
     $shots = Join-Path $UiShots "tray-flyout"
@@ -185,6 +187,9 @@ try {
             $names = Get-NamesText $fly
             Check "tray flyout: header shows the app name and assistant status pill (stopped)" (($names -like "*Hex Voice Assistant*") -and ($null -ne (Find-ByName $fly "Assistant status: Stopped"))) $names
             Check "tray flyout: stat tiles show Assistant, Mode, Edition and Recent commands" (($null -ne (Find-ByName $fly "Assistant: Stopped")) -and ($null -ne (Find-ByName $fly "Mode: Push-to-talk")) -and ($null -ne (Find-ByName $fly "Edition: Pro")) -and ($null -ne (Find-ByName $fly "Recent commands: 0"))) $names
+            $trayBright = Wait-NamesText $fly "*Brightness 60%*" 6
+            $trayDown = Find-Button $fly "Brightness down"; $trayUp = Find-Button $fly "Brightness up"
+            Check "tray flyout: 0.50 brightness row shows the async fake value Brightness 60% and accessible down/up buttons" (($null -ne $trayBright) -and ($null -ne $trayDown) -and ($null -ne $trayUp) -and $trayDown.Current.IsEnabled -and $trayUp.Current.IsEnabled) $trayBright
             $actionNames = @("Open Hex Voice Assistant", "Start assistant", "Stop assistant", "Commands...", "Settings...", "Check for updates", "Exit")
             $missingActions = @($actionNames | Where-Object { $null -eq (Find-Button $fly $_) })
             Check "tray flyout: all seven original tray actions are present as accessible buttons" ($missingActions.Count -eq 0) ("missing=" + ($missingActions -join ", "))
@@ -310,6 +315,8 @@ try {
             Check "tray flyout: free launch shows Edition: Free and Assistant status: Stopped" (($null -ne (Find-ByName $fly "Edition: Free")) -and ($null -ne (Find-ByName $fly "Assistant status: Stopped"))) $names
             $settingsBtn = Find-Button $fly "Settings..."
             Check "tray flyout: Settings... exists on the Free flyout" ($null -ne $settingsBtn)
+            $freeBright = Wait-NamesText $fly "*Brightness 60%*" 6
+            Check "tray flyout: Free flyout also shows the brightness row (no Pro gate)" (($null -ne $freeBright) -and ($null -ne (Find-Button $fly "Brightness down"))) $freeBright
             if ($settingsBtn) { Invoke-UiControl $settingsBtn }
             $gone = Wait-FlyoutGone $p.Id 6
             $mainH = Wait-MainVisible $p.Id 10

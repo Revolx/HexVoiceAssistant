@@ -1973,6 +1973,9 @@ internal sealed partial class MainForm : Form
         hero.Controls.Add(heroLayout);
         page.Controls.Add(hero);
 
+        // 0.50: Quick controls (Free): brightness, volume/mute, media and (after core merge) keep awake.
+        page.Controls.Add(BuildQuickControlsCard());
+
         var bottom = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Height = 254, Margin = new Padding(0, 0, 0, 16), Padding = new Padding(0) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -2737,6 +2740,10 @@ internal sealed partial class MainForm : Form
                     case "Support":
                         RefreshSupportUi(); // 0.48: refresh the safe diagnostics snapshot; GitHub stats are NOT fetched here
                         break;
+                    case "Home":
+                        // 0.50: only when the window is actually visible (startup/minimized paths are handled after reveal/restore).
+                        if (_interfaceReady && Visible && WindowState != FormWindowState.Minimized) RefreshQuickControlsUi();
+                        break;
                 }
 
                 // Phase 2 - atomic swap: freeze redraw (WM_SETREDRAW) so the old page stays untouched until the new
@@ -3100,6 +3107,7 @@ internal sealed partial class MainForm : Form
         // handler closes the flyout first and defers restore/show so the closing popup cannot hide the main window.
         _trayFlyout = new TrayFlyout(_palette, _brandImage, BuildTrayFlyoutState());
         _trayFlyout.ActionRequested += OnTrayFlyoutActionRequested;
+        _trayFlyout.BrightnessStepRequested += OnTrayBrightnessStepRequested;
         _trayFlyout.Hidden += () => _trayFlyoutHiddenAt = Environment.TickCount64;
 
         _tray = new NotifyIcon
@@ -3158,6 +3166,7 @@ internal sealed partial class MainForm : Form
     private void RefreshTrayFlyoutState()
     {
         RefreshTrayFlyoutIfOpen();
+        if (_trayFlyout is { Visible: true, IsDisposed: false }) BeginTrayBrightnessRead();
         AppLog.Info("TRAY_ACTION: action=refresh; page=" + _currentPageName + "; visible=" + Visible);
     }
 
@@ -3166,6 +3175,7 @@ internal sealed partial class MainForm : Form
     {
         if (IsDisposed || _shutdownStarted || _trayFlyout is null || _trayFlyout.IsDisposed) return;
         _trayFlyout.UpdateState(BuildTrayFlyoutState());
+        BeginTrayBrightnessRead();
         if (UiTestMode.Quiet)
         {
             // Quiet harnesses run off-screen: keep the flyout off-screen too (visible to Win32/UIA, never to the user).
@@ -3236,6 +3246,7 @@ internal sealed partial class MainForm : Form
     {
         if (IsDisposed || _shutdownStarted || _trayFlyout is null || _trayFlyout.IsDisposed) return;
         _trayFlyout.UpdateState(BuildTrayFlyoutState());
+        BeginTrayBrightnessRead();
         var cursor = Cursor.Position;
         var area = Screen.FromPoint(cursor).WorkingArea;
         var x = Math.Clamp(cursor.X - _trayFlyout.Width, area.Left + 8, Math.Max(area.Left + 8, area.Right - _trayFlyout.Width - 8));

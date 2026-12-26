@@ -50,8 +50,15 @@ internal sealed class TrayFlyout : Form
     private readonly TrayButton _refreshButton;
     private readonly TrayButton _closeButton;
     private readonly Label _versionLabel;
+    private readonly Label _brightnessIconLabel;
+    private readonly Label _brightnessLabel;
+    private readonly TrayButton _brightnessDownButton;
+    private readonly TrayButton _brightnessUpButton;
+    private bool _brightnessAvailable;
 
     public event Action<string>? ActionRequested;
+    /// <summary>0.50 tray brightness row: asks the owner to apply a ±10 step (latest wins, active display only).</summary>
+    public event Action<int>? BrightnessStepRequested;
     public event Action? Hidden;
 
     public TrayFlyout(ThemePalette palette, Image? brandImage, TrayFlyoutState state)
@@ -70,7 +77,7 @@ internal sealed class TrayFlyout : Form
         DoubleBuffered = true;
         BackColor = palette.CardBackground;
         ForeColor = palette.TextPrimary;
-        ClientSize = new Size(520, 350);
+        ClientSize = new Size(520, 394); // 0.50: +44 for the tray brightness quick row
         Padding = new Padding(0);
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
 
@@ -128,16 +135,55 @@ internal sealed class TrayFlyout : Form
         Controls.Add(_exitButton);
 
         _gearButton = NewIconButton("Tray settings", "\uE713", 16, 310);
-        _refreshButton = NewIconButton("Refresh tray status", "\uE72C", 50, 310);
-        _closeButton = NewIconButton("Close tray menu", "\uE711", 474, 310, danger: true);
+        _refreshButton = NewIconButton("Refresh tray status", "\uE72C", 50, 354);
+        _closeButton = NewIconButton("Close tray menu", "\uE711", 474, 354, danger: true);
         Controls.Add(_gearButton);
         Controls.Add(_refreshButton);
         Controls.Add(_closeButton);
+        _gearButton.Location = new Point(16, 354);
+
+        // 0.50: compact brightness quick row (sun icon + live value + -10/+10 buttons), above the footer divider.
+        _brightnessIconLabel = new Label
+        {
+            Text = "\uE706",
+            AutoSize = false,
+            Location = new Point(16, 300),
+            Size = new Size(26, 28),
+            Font = new Font("Segoe MDL2 Assets", 12F, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = palette.TextSecondary,
+            BackColor = palette.CardBackground,
+            TextAlign = ContentAlignment.MiddleCenter,
+            UseMnemonic = false,
+            AccessibleName = "Brightness",
+            AccessibleDescription = "Screen brightness for the active display",
+        };
+        _brightnessLabel = new Label
+        {
+            Text = "Brightness —",
+            AutoSize = false,
+            Location = new Point(46, 300),
+            Size = new Size(370, 28),
+            Font = new Font("Segoe UI", 9.25F, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = palette.TextPrimary,
+            BackColor = palette.CardBackground,
+            TextAlign = ContentAlignment.MiddleLeft,
+            UseMnemonic = false,
+        };
+        _brightnessDownButton = NewIconButton("Brightness down", "\uE738", 428, 300);
+        _brightnessUpButton = NewIconButton("Brightness up", "\uE710", 470, 300);
+        _brightnessDownButton.Enabled = false;
+        _brightnessUpButton.Enabled = false;
+        _brightnessDownButton.Click += (_, _) => BrightnessStepRequested?.Invoke(-10);
+        _brightnessUpButton.Click += (_, _) => BrightnessStepRequested?.Invoke(10);
+        Controls.Add(_brightnessIconLabel);
+        Controls.Add(_brightnessLabel);
+        Controls.Add(_brightnessDownButton);
+        Controls.Add(_brightnessUpButton);
 
         _versionLabel = new Label
         {
             AutoSize = false,
-            Location = new Point(88, 314),
+            Location = new Point(88, 358),
             Size = new Size(380, 20),
             Font = new Font("Segoe UI", 8.5F, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = palette.TextSecondary,
@@ -231,7 +277,7 @@ internal sealed class TrayFlyout : Form
         UiDrawing.DrawRounded(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f),
             UiDrawing.Blend(_palette.CardBackground, _palette.TextSecondary, _palette.IsDark ? 0.34f : 0.26f), 16f, 1f);
         using var divider = new Pen(_palette.Divider, 1f);
-        g.DrawLine(divider, 16, 300, Width - 16, 300);
+        g.DrawLine(divider, 16, 344, Width - 16, 344);
     }
 
     /// <summary>Applies a state snapshot to the existing controls (used on open and by the refresh footer action).</summary>
@@ -327,6 +373,45 @@ internal sealed class TrayFlyout : Form
             return;
         }
         base.OnFormClosing(e);
+    }
+
+    /// <summary>0.50: brightness read pending — show the em dash and keep both step buttons disabled.</summary>
+    public void SetBrightnessPending()
+    {
+        _brightnessAvailable = false;
+        _brightnessLabel.Text = "Brightness —";
+        _brightnessDownButton.Enabled = false;
+        _brightnessUpButton.Enabled = false;
+        Invalidate(true);
+    }
+
+    /// <summary>0.50: read-back or successful set value, e.g. 'Brightness 72%'; enables Brightness down/up.</summary>
+    public void SetBrightnessValue(int percent)
+    {
+        _brightnessAvailable = true;
+        _brightnessLabel.Text = "Brightness " + Math.Clamp(percent, 0, 100).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+        _brightnessDownButton.Enabled = true;
+        _brightnessUpButton.Enabled = true;
+        Invalidate(true);
+    }
+
+    /// <summary>0.50: DDC/CI unsupported or failed — unavailable label and both step buttons disabled.</summary>
+    public void SetBrightnessUnavailable()
+    {
+        _brightnessAvailable = false;
+        _brightnessLabel.Text = "Brightness unavailable";
+        _brightnessDownButton.Enabled = false;
+        _brightnessUpButton.Enabled = false;
+        Invalidate(true);
+    }
+
+    /// <summary>0.50: a ±10 apply is in flight; disable both buttons until the read-back result arrives.</summary>
+    public void SetBrightnessBusy(bool busy)
+    {
+        _brightnessAvailable = !busy && _brightnessAvailable;
+        _brightnessDownButton.Enabled = !busy;
+        _brightnessUpButton.Enabled = !busy;
+        Invalidate(true);
     }
 }
 

@@ -823,6 +823,8 @@ internal sealed partial class MainForm
             }
         }
         if (_settings.CheckForUpdatesOnLaunch) _ = CheckForUpdatesOnLaunchAsync();
+        // 0.50: read brightness/volume asynchronously once the workspace is actually visible on Home (never on a minimized launch).
+        if (_currentPageName == "Home" && Visible && WindowState != FormWindowState.Minimized) RefreshQuickControlsOnHomeVisible();
         PreviewTrayMenuForTestIfRequested();
     }
 
