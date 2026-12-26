@@ -2306,8 +2306,8 @@ internal sealed partial class MainForm : Form
         AddAutoRow(updatesLayout, versionRow);
         if (StoreMode.IsPackaged)
         {
-            // 0.38 Microsoft Store build: updates come from the Store; there is no GitHub check, in-app download,
-            // automatic launch check or Restart to update flow.
+            // 0.52 Microsoft Store build: Check for updates asks the Store API whether a newer version is available,
+            // in place; there is no GitHub check, in-app download, automatic launch check or Restart to update flow.
             _updateStatus.Text = StoreMode.UpdatesInitialStatus;
             _updateStatus.Tag = "muted";
             _checkUpdatesButton.Text = StoreMode.UpdatesButtonText;

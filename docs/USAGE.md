@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.51.0** on Windows. It covers installing and first-run setup, the nine pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.52.0** on Windows. It covers installing and first-run setup, the nine pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -94,11 +94,11 @@ HexVoiceAssistant.exe --portable
 - In-app update installation and Start with Windows require the installed copy and are unavailable in portable mode.
 - Push-to-talk and hands-free both work with the bundled local speech engine; hands-free still requires opt-in consent. No Hex app is needed.
 
-### Microsoft Store build (MSIX, 0.38.0)
+### Microsoft Store build (MSIX, 0.52.0)
 
 A **Microsoft Store edition** can be packaged and submitted as MSIX from the repo’s `packaging/` folder — see [Microsoft Store build](STORE.md) for the account, identity and submission steps. Store-installed apps are re-signed by Microsoft, so they do **not** show the SmartScreen “Unknown publisher” prompt. The Store edition behaves slightly differently from the direct installer:
 
-- **Updates are managed by the Microsoft Store.** Startup GitHub update checks are skipped; the Updates page explains this and its button becomes **Check Store updates**, which opens Microsoft Store → Library → Get updates (`ms-windows-store://downloadsandupdates`). No GitHub download or in-place EXE replacement runs in the Store build. The tray item uses the same Store path. The version card and **What’s new** still work.
+- **Updates are managed by the Microsoft Store.** Startup GitHub update checks are skipped; **Check for updates** asks the Microsoft Store whether a newer version is available and reports the result in the Updates card **without opening the Store** — an update-available message, **You are up to date**, or a friendly failure. If a newer version exists, an optional **Open Microsoft Store** button appears; only that button opens Microsoft Store → Library → Get updates (`ms-windows-store://downloadsandupdates`). No GitHub download or in-place EXE replacement runs in the Store build. The tray item runs the same check. The version card and **What’s new** still work.
 - **No custom installer, install-location dialog, shortcuts registry entries or custom uninstaller.** The Store handles installation, the Start Menu entry, updates and uninstall. The first-run licence consent still appears.
 - **Start with Windows is hidden** in the Store build for now (replaced by a muted note). Use the direct-download edition if you need it today.
 - **The custom Uninstall button is hidden**; Settings → Advanced points to Windows Settings → Apps → Installed apps, or the Microsoft Store. Open logs still works.

@@ -23,6 +23,7 @@ internal sealed partial class MainForm
     private ModernButton? _cancelUpdateButton;
     private ModernButton? _retryUpdateButton;
     private ModernButton? _dismissUpdateButton;
+    private ModernButton? _openStoreButton;
     private ModernButton? _whatsNewButton;
     private TableLayoutPanel? _whatsNewPanel;
     private Version _whatsNewCurrent = new(0, 0, 0, 0);
@@ -78,13 +79,16 @@ internal sealed partial class MainForm
         _cancelUpdateButton = new ModernButton { Text = "Cancel download", Kind = ButtonKind.Secondary, Size = new Size(140, 34), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 8, 0), Visible = false };
         _retryUpdateButton = new ModernButton { Text = "Try again", Kind = ButtonKind.Primary, Size = new Size(112, 34), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 8, 0), Visible = false };
         _dismissUpdateButton = new ModernButton { Text = "Dismiss", Kind = ButtonKind.Link, Size = new Size(84, 34), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0), Visible = false };
+        _openStoreButton = new ModernButton { Text = StoreMode.OpenStoreButtonText, Kind = ButtonKind.Secondary, Size = new Size(184, 34), Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point), Margin = new Padding(0, 0, 8, 0), Visible = false };
         _cancelUpdateButton.Click += (_, _) => CancelUpdateDownload();
         _retryUpdateButton.Click += async (_, _) => await CheckForUpdatesAsync();
         _dismissUpdateButton.Click += (_, _) => DismissUpdateCard();
+        _openStoreButton.Click += (_, _) => OpenStoreUpdatesPage();
         _updateActionRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 4, 0, 2), Padding = new Padding(0), Visible = false };
         _updateActionRow.Controls.Add(_cancelUpdateButton);
         _updateActionRow.Controls.Add(_retryUpdateButton);
         _updateActionRow.Controls.Add(_dismissUpdateButton);
+        _updateActionRow.Controls.Add(_openStoreButton);
         AddAutoRow(layout, _updateActionRow);
     }
 
@@ -248,6 +252,7 @@ internal sealed partial class MainForm
         if (_cancelUpdateButton is not null) _cancelUpdateButton.Visible = false;
         if (_retryUpdateButton is not null) _retryUpdateButton.Visible = false;
         if (_dismissUpdateButton is not null) _dismissUpdateButton.Visible = false;
+        if (_openStoreButton is not null) _openStoreButton.Visible = false;
         if (_updateActionRow is not null) _updateActionRow.Visible = false;
     }
 
@@ -324,8 +329,9 @@ internal sealed partial class MainForm
         if (_maintenanceBusy || _updateFlowRunning || _shutdownStarted) return;
         if (StoreMode.IsPackaged)
         {
-            // 0.38 Microsoft Store build: no GitHub check/download at all — open Microsoft Store -> Library -> Get updates.
-            OpenStoreUpdatesPage();
+            // 0.52 Store build: check the Store for a newer version in place. Never open the Store update panel
+            // automatically; the optional Open Microsoft Store button is the only path to the Store page.
+            await CheckStoreUpdatesAsync();
             return;
         }
         if (_pendingUpdatePath is not null)
@@ -359,7 +365,69 @@ internal sealed partial class MainForm
         await RunUpdateCheckAsync(automatic: false, _lifetimeCts.Token);
     }
 
-    /// <summary>Store-mode update button/tray action: opens the Microsoft Store updates page and reports status.</summary>
+    /// <summary>
+    /// 0.52 Store-mode Check for updates: asks the Microsoft Store package-update API whether a newer version exists,
+    /// then reports the result in the version card. It never opens the Store update panel or runs the GitHub updater.
+    /// </summary>
+    private async Task CheckStoreUpdatesAsync()
+    {
+        if (_updateFlowRunning || _shutdownStarted || IsDisposed) return;
+        _updateFlowRunning = true;
+        AppLog.Info("STORE_UPDATE_CHECK_REQUESTED");
+        UpdateControlStates(_currentState);
+        try
+        {
+            HideUpdateCard();
+            SetUpdateStatus(StoreMode.UpdatesCheckingStatus, "accent");
+            RelayoutUpdateCard();
+            var result = await StoreUpdateService.CheckAsync(_lifetimeCts.Token);
+            if (IsDisposed || _shutdownStarted || _lifetimeCts.Token.IsCancellationRequested) return;
+
+            switch (result.Outcome)
+            {
+                case StoreUpdateCheckOutcome.UpdateAvailable:
+                    SetUpdateBadge(true);
+                    SetUpdateStatus(StoreMode.UpdatesAvailableStatus, "success");
+                    // Only an explicit click on this optional button opens the Store downloads/updates page.
+                    if (_openStoreButton is not null) _openStoreButton.Visible = true;
+                    if (_updateActionRow is not null) _updateActionRow.Visible = true;
+                    break;
+                case StoreUpdateCheckOutcome.UpToDate:
+                    SetUpdateBadge(false);
+                    SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").", "success");
+                    break;
+                default:
+                    SetUpdateBadge(false);
+                    SetUpdateStatus(StoreMode.UpdatesCheckFailedStatus, "warning");
+                    AppLog.Warn("STORE_UPDATE_CHECK_DETAIL: " + result.Detail);
+                    break;
+            }
+            RelayoutUpdateCard();
+        }
+        catch (OperationCanceledException) when (_shutdownStarted || _lifetimeCts.Token.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("STORE_UPDATE_CHECK_FAILED: " + ex);
+            if (!IsDisposed && !_shutdownStarted)
+            {
+                SetUpdateBadge(false);
+                SetUpdateStatus(StoreMode.UpdatesCheckFailedStatus, "warning");
+                RelayoutUpdateCard();
+            }
+        }
+        finally
+        {
+            _updateFlowRunning = false;
+            if (!IsDisposed && !_exitRequested && !_shutdownStarted) UpdateControlStates(_currentState);
+        }
+    }
+
+    /// <summary>
+    /// Optional Store-mode action shown only after a Store update is reported: opens the Microsoft Store updates page.
+    /// Checking for updates never calls this automatically.
+    /// </summary>
     private void OpenStoreUpdatesPage()
     {
         if (_updateFlowRunning || _shutdownStarted) return;
@@ -368,6 +436,7 @@ internal sealed partial class MainForm
             SetUpdateStatus(StoreMode.UpdatesOpeningStatus, "accent");
         else
             SetUpdateStatus(StoreMode.UpdatesOpenFailedStatus, "warning"); // no failure popup in Store mode
+        RelayoutUpdateCard();
         UpdateControlStates(_currentState);
     }
 

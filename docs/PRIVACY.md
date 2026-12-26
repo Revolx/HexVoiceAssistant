@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.51.0**.
+Current version: **0.52.0**.
 
 ## How speech is handled at a glance
 
@@ -254,7 +254,7 @@ The **Sounds & notifications** settings (Play sounds, Sound style, a chosen cust
 
 ## Microsoft Store (MSIX) build (0.38.0)
 
-- The Store edition is packaged as MSIX. Installation, updates, licensing of the Store listing and uninstall are handled by the **Microsoft Store**; the app does not run its GitHub update check in this build (Check Store updates opens Microsoft Store → Library → Get updates).
+- The Store edition is packaged as MSIX. Installation, updates, licensing of the Store listing and uninstall are handled by the **Microsoft Store**; the app does not run its GitHub update check in this build. **Check for updates** asks the Store package-update API whether a newer version is available and shows the result in the Updates card; it does not open the Store automatically. An optional **Open Microsoft Store** button (shown only when an update is available) opens Microsoft Store → Library → Get updates. The Store check sends no app data.
 - The app has no account, advertising, analytics or developer telemetry. Store builds make **no GitHub requests**; voice commands are transcribed locally on this PC by the app's bundled speech engine, web search opens the browser only when asked, and System specs links open only on click.
 - Settings, command mappings and logs use the same local data code path; in a local packaged test they went to the same `%LOCALAPPDATA%\HexVoiceAssistant` folder and were shared with the direct edition (Windows may redirect packaged writes in some configurations). The Store uninstaller does not run the app’s custom uninstaller, so that folder may remain; it can be removed manually. Everything is local-only; see the privacy policy.
 - The Store listing itself is operated by Microsoft under its own privacy terms; The developer does not receive Store telemetry or customer data from Microsoft.
