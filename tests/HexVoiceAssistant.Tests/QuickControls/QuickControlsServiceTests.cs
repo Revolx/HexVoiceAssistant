@@ -189,7 +189,10 @@ public class QuickControlsServiceTests
         debouncer.Schedule(1, 40);
         debouncer.Schedule(2, 40);
         debouncer.Schedule(3, 40);
-        await Task.Delay(300);
+        // 0.51 CI hardening: wait for the latest value instead of a fixed short sleep (loaded CI agents can lag).
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!applied.Contains(3) && DateTime.UtcNow < deadline) await Task.Delay(20);
+        await Task.Delay(120);
         Assert.Equal(new[] { 3 }, applied);
         Assert.False(firstStarted.Task.IsCompleted);
     }
@@ -200,7 +203,9 @@ public class QuickControlsServiceTests
         var errors = new List<Exception>();
         var debouncer = new LatestWinsDebouncer<int>((_, _) => throw new InvalidOperationException("boom"), errors.Add);
         debouncer.Schedule(1, 1);
-        await Task.Delay(150);
+        // 0.51 CI hardening: poll for the error handler (the timer callback can be delayed on a busy CI agent).
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (errors.Count == 0 && DateTime.UtcNow < deadline) await Task.Delay(20);
         Assert.Single(errors);
     }
 
@@ -212,7 +217,9 @@ public class QuickControlsServiceTests
         debouncer.Schedule(4, 1);
         await Task.Delay(20);
         debouncer.Schedule(5, 1);
-        await Task.Delay(200);
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (applied.Count < 2 && DateTime.UtcNow < deadline) await Task.Delay(20);
+        await Task.Delay(80);
         Assert.Equal(new[] { 4, 5 }, applied);
     }
 
