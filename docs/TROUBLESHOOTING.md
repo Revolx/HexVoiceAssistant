@@ -1,6 +1,6 @@
 # Troubleshooting Hex Voice Assistant
 
-This page collects fixes for common problems in **Hex Voice Assistant 0.49.0**. Many issues can be diagnosed from the record of what was heard and what happened.
+This page collects fixes for common problems in **Hex Voice Assistant 0.50.0**. Many issues can be diagnosed from the record of what was heard and what happened.
 
 ## Quick checks
 
