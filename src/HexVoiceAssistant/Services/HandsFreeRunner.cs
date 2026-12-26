@@ -36,7 +36,13 @@ internal sealed class HandsFreeRunner
     private readonly SpeakerActivityGate? _speakerGate;
     private readonly Func<double?>? _speakerPeak;
     private bool _startNextSessionAwake;
+    private bool _speakerUnavailableLogged;
+    private DateTimeOffset? _speakerUnavailableSince;
     private static readonly TimeSpan SpeakerPollInterval = TimeSpan.FromMilliseconds(100);
+    // 0.49: a transient null peak (COM/enumeration hiccup, device switch) keeps the current suppression state for
+    // this grace and retries on every poll instead of failing open immediately; after it, the guard logs
+    // unavailable once and strict wake matching continues without the meter.
+    private static readonly TimeSpan SpeakerMeterRetryGrace = TimeSpan.FromSeconds(1);
 
     public HandsFreeRunner(
         HandsFreeOptions options,
@@ -121,19 +127,31 @@ internal sealed class HandsFreeRunner
                         _notify("Hands-free listening - microphone on.");
                     }
 
+                    // 0.49: refresh the speaker gate before deciding this session's starting state/message.
+                    var gateActiveAtStart = RefreshSpeakerGateAtSessionStart();
                     var policy = new HandsFreePolicy(_options);
                     if (_startNextSessionAwake)
                     {
                         // The previous utterance's base final was wake-only. Keep listening already awake so the
                         // user can say the command without repeating the wake phrase; the pending first-command
-                        // grace lives in this fresh policy for the new session only.
+                        // grace lives in this fresh policy for the new session only. 0.49: if speaker audio is
+                        // audible right now, do NOT prime the session awake (speaker audio could otherwise become
+                        // the command); start passive and let the guard suppress until it clears.
                         _startNextSessionAwake = false;
-                        policy.WakeWithoutText(DateTimeOffset.UtcNow, FirstCommandGrace);
-                        _report(AssistantState.Recording, "Listening...");
+                        if (gateActiveAtStart)
+                        {
+                            AppLog.Info("HANDSFREE_PRIMED_AWAKE_SUPPRESSED: reason=speaker-audio");
+                            _report(AssistantState.Listening, SpeakerPausedMessage);
+                        }
+                        else
+                        {
+                            policy.WakeWithoutText(DateTimeOffset.UtcNow, FirstCommandGrace);
+                            _report(AssistantState.Recording, "Listening...");
+                        }
                     }
                     else
                     {
-                        _report(AssistantState.Listening, ListeningMessage);
+                        _report(AssistantState.Listening, gateActiveAtStart ? SpeakerPausedMessage : ListeningMessage);
                     }
                     await RunSessionAsync(session, policy, token).ConfigureAwait(false);
                 }
@@ -187,6 +205,51 @@ internal sealed class HandsFreeRunner
     private string ListeningMessage =>
         "Hands-free listening - microphone on. Say \"" + _options.WakePhrase + "\" to start.";
 
+    // 0.49: visible status while the speaker playback echo guard is actively suppressing passive wake detection.
+    private string SpeakerPausedMessage =>
+        "Speaker audio playing - wake paused. Say \"" + _options.WakePhrase + "\" after it stops.";
+
+    private static string FormatSpeakerPeak(double? peak) => peak is { } value && double.IsFinite(value)
+        ? value.ToString("0.###", CultureInfo.InvariantCulture)
+        : "n/a";
+
+    /// <summary>
+    /// 0.49: session-start speaker-gate refresh. Reads the current render peak (and refreshes an already-active gate)
+    /// so a new session knows whether speaker audio is audible before deciding to prime a wake-only session awake or
+    /// which Listening message to show. If the peak is at/above the gate threshold, the gate opens immediately for
+    /// this session start (the 0.48 attack delay is skipped here: starting a wake-primed session during audible audio
+    /// must never happen). Logs transitions only; never transcript text.
+    /// </summary>
+    private bool RefreshSpeakerGateAtSessionStart()
+    {
+        if (_speakerGate is null || _speakerPeak is null) return false;
+        var wasActive = _speakerGate.IsActive;
+        var now = DateTimeOffset.UtcNow;
+        var peak = _speakerPeak();
+        if (peak is null)
+        {
+            // 0.49 F5: keep an already-open gate through the retry grace; a first-time null just starts the grace
+            // (the session loop retries every poll and logs unavailable once the grace expires).
+            _speakerUnavailableSince ??= now;
+            return wasActive;
+        }
+        _speakerUnavailableSince = null;
+
+        // 0.49 F1: SpeakerActivityGate opens immediately on any audible peak - no attack window at session start.
+        var active = _speakerGate.Update(peak, now);
+        if (active && !wasActive)
+        {
+            AppLog.Info("SPEAKER_GUARD: state=active; peak=" + FormatSpeakerPeak(peak) + "; action=suppress-wake; sensitivity="
+                + HandsFreeSettings.NormalizeOptionWakeSensitivity(_options.WakeSensitivity));
+            AppLog.Info("WAKE_SUPPRESSED: reason=speaker-audio");
+        }
+        else if (!active && wasActive)
+        {
+            AppLog.Info("SPEAKER_GUARD: state=clear; peak=" + FormatSpeakerPeak(peak) + "; action=resume-wake");
+        }
+        return active;
+    }
+
     private async Task<IHexDictationSession> StartSessionAsync(CancellationToken token)
     {
         for (var attempt = 1; ; attempt++)
@@ -225,15 +288,16 @@ internal sealed class HandsFreeRunner
         // 0.48 speaker playback echo guard state (only meaningful when the setting was on and a gate exists).
         var speakerGuardActive = _speakerGate?.IsActive ?? false;
         var lastSpeakerPollAt = DateTimeOffset.MinValue;
-        var speakerUnavailableLogged = false;
-
-        string FormatSpeakerPeak(double? peak) => peak is { } value && double.IsFinite(value)
-            ? value.ToString("0.###", CultureInfo.InvariantCulture)
-            : "n/a";
+        // 0.49: true while the paused status has been reported and not yet restored to the normal Listening message.
+        // RunAsync already reported the paused message when the gate was active at session start.
+        var speakerPausedReported = speakerGuardActive;
 
         // Polls the default-render peak (about every 100 ms during a session; forced before a base-final check) and
         // drives the pure SpeakerActivityGate. Logs transition metadata only - never transcript text. Returns true
-        // while speaker audio is considered audible.
+        // while speaker audio is considered audible. 0.49: a guard that opens while the policy is awake only keeps
+        // the session ("awake-keep") when a command caption is already non-empty; an awake session with an empty
+        // Caption (wake-only primed next session, or just after a wake phrase with no command text yet) is discarded
+        // like a passive attempt, so speaker audio can never become the command.
         bool PollSpeakerGuard(bool force = false)
         {
             if (_speakerGate is null || _speakerPeak is null) return false;
@@ -244,37 +308,60 @@ internal sealed class HandsFreeRunner
             var peak = _speakerPeak();
             if (peak is null)
             {
-                if (!speakerUnavailableLogged)
+                // 0.49 F5: a transient null reading keeps the current suppression state through a short grace and
+                // retries on every poll instead of failing open immediately. While the gate was open the hold
+                // remains in force; if the gate was already inactive, strict matching continues as before.
+                _speakerUnavailableSince ??= now;
+                if (now - _speakerUnavailableSince.Value < SpeakerMeterRetryGrace)
+                    return speakerGuardActive;
+
+                if (!_speakerUnavailableLogged)
                 {
-                    speakerUnavailableLogged = true;
+                    _speakerUnavailableLogged = true;
                     AppLog.Warn(SpeakerPlaybackGuard.UnavailableLog);
                 }
+                var wasSuppressing = speakerGuardActive || wasActive;
                 _speakerGate.Reset();
                 speakerGuardActive = false;
-                if (wasActive) AppLog.Info("SPEAKER_GUARD: state=clear; peak=n/a; action=resume-wake");
+                if (wasSuppressing) AppLog.Info("SPEAKER_GUARD: state=clear; peak=n/a; action=resume-wake");
+                if (speakerPausedReported)
+                {
+                    if (!policy.IsAwake) _report(AssistantState.Listening, ListeningMessage);
+                    speakerPausedReported = false;
+                }
                 return false;
             }
+            _speakerUnavailableSince = null;
 
             var active = _speakerGate.Update(peak, now);
             speakerGuardActive = active;
             if (active && !wasActive)
             {
-                if (policy.IsAwake)
+                if (policy.IsAwake && policy.Caption.Length > 0)
                 {
-                    // Already awake: speaker audio must not cut off a command in progress; commands keep working.
+                    // A command is already being spoken (non-empty caption): speaker audio must not cut it off.
                     AppLog.Info("SPEAKER_GUARD: state=active; peak=" + FormatSpeakerPeak(peak) + "; action=awake-keep");
                 }
                 else
                 {
-                    // Discard any passive attempt in progress so speaker audio can never wake the phrase.
+                    // 0.49: passive attempt OR an awake session without command text (wake-only primed next session,
+                    // or a wake match with no caption yet): discard/reset and suppress until the gate clears, so
+                    // speaker audio can never become the command. Log text is identical to 0.48 suppress-wake.
                     policy.Reset();
                     AppLog.Info("SPEAKER_GUARD: state=active; peak=" + FormatSpeakerPeak(peak) + "; action=suppress-wake; sensitivity=" + policy.WakeSensitivity);
                     AppLog.Info("WAKE_SUPPRESSED: reason=speaker-audio");
+                    _report(AssistantState.Listening, SpeakerPausedMessage);
+                    speakerPausedReported = true;
                 }
             }
             else if (!active && wasActive)
             {
                 AppLog.Info("SPEAKER_GUARD: state=clear; peak=" + FormatSpeakerPeak(peak) + "; action=resume-wake");
+                if (speakerPausedReported)
+                {
+                    if (!policy.IsAwake) _report(AssistantState.Listening, ListeningMessage);
+                    speakerPausedReported = false;
+                }
             }
 
             return speakerGuardActive;
@@ -494,6 +581,12 @@ internal sealed class HandsFreeRunner
                 switch (ev)
                 {
                     case HexPartialEvent partial:
+                        // 0.49 F1 (onset race): force a fresh peak read immediately before handling a partial instead
+                        // of relying only on the once-per-loop throttled poll. SpeakerActivityGate now opens on ANY
+                        // audible sample (no attack delay), so an audio onset coinciding with a wake partial suppresses
+                        // it before OnPartial can wake (passive, wake-only primed awake, or awake with an empty
+                        // caption). The base-final checks already force-poll before and after FinishAsync.
+                        PollSpeakerGuard(force: true);
                         var stable = partial.Stable ?? string.Empty;
                         var tentative = partial.Tentative ?? string.Empty;
                         var snapshot = (stable + " " + tentative).Trim();
