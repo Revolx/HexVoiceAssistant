@@ -1793,6 +1793,25 @@ public sealed class VoiceAssistantService : IDisposable
     public SystemTimerService.TimerSnapshot? CurrentTimer => _timers.Current;
 
     /// <summary>
+    /// 0.51: starts (or replaces) the same single one-shot timer from a UI quick-timer preset (5/10/15/25 min).
+    /// Mirrors the voice 'set a timer' path: logs TIMER_STARTED (source=quick-controls), notifies 'Timer set/reset
+    /// for ...', and records the same Home history entry; the System page and Quick controls countdown read the
+    /// same SystemTimerService snapshot. Returns false for a non-positive duration or after Dispose.
+    /// </summary>
+    public bool StartTimerFromUi(TimeSpan duration)
+    {
+        if (_disposed || duration <= TimeSpan.Zero) return false;
+        if (duration > SystemTimerService.MaxDuration) duration = SystemTimerService.MaxDuration;
+        var label = TimerCommandParser.FormatDuration(duration);
+        var seconds = ((long)Math.Round(duration.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+        var replaced = _timers.Start(duration);
+        AppLog.Info("TIMER_STARTED seconds=" + seconds + (replaced ? " replaced=true" : string.Empty) + " source=quick-controls");
+        Notify(replaced ? "Timer reset for " + label + "." : "Timer set for " + label + ".");
+        RecordTimerHistory("Timer", replaced ? "Timer reset for " + label : "Timer set for " + label, true);
+        return true;
+    }
+
+    /// <summary>
     /// Cancels the active timer from the System page's "Cancel timer" button. Mirrors saying "cancel timer": logs
     /// TIMER_CANCELLED (or TIMER_CANCEL_NONE), notifies "Timer cancelled." and adds the same Home-history entry.
     /// Returns false without notifying when no timer was active. Safe from the UI thread (SystemTimerService locks).

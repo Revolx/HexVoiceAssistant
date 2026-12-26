@@ -138,6 +138,16 @@ internal sealed class QuickControlsService
         _logInfo("QUICK_MEDIA action=" + action + "; ok=" + (ok ? "True" : "False"));
         return ok;
     }
+
+    /// <summary>0.51 Quick timer countdown format: mm:ss rounded up to the next whole second (e.g. 04:32), zero -> 00:00.</summary>
+    internal static string FormatTimerCountdown(TimeSpan remaining)
+    {
+        var totalSeconds = (long)Math.Ceiling(Math.Max(0d, remaining.TotalSeconds));
+        if (totalSeconds <= 0) return "00:00";
+        var minutes = totalSeconds / 60;
+        var seconds = totalSeconds % 60;
+        return minutes.ToString("00", CultureInfo.InvariantCulture) + ":" + seconds.ToString("00", CultureInfo.InvariantCulture);
+    }
 }
 
 /// <summary>Test-only fixture state for the fake brightness platform. Values are two 0-100 levels: active display then a second display for All displays.</summary>

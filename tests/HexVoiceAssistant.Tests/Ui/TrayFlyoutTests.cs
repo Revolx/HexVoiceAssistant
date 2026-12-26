@@ -38,7 +38,7 @@ public class TrayFlyoutTests
             Assert.Equal(FormBorderStyle.None, flyout.FormBorderStyle);
             Assert.False(flyout.ShowInTaskbar);
             Assert.True(flyout.TopMost);
-            Assert.Equal(new Size(520, 394), flyout.ClientSize); // 0.50: +44 for the brightness quick row
+            Assert.Equal(new Size(520, 480), flyout.ClientSize); // 0.51: brightness + volume + Keep awake rows
 
             var texts = flyout.Controls.OfType<TrayButton>().Select(b => b.Text).ToList();
             foreach (var expected in new[] { "Open Hex Voice Assistant", "Start assistant", "Stop assistant", "Commands...", "Settings...", "Check for updates", "Exit" })
@@ -49,7 +49,11 @@ public class TrayFlyoutTests
             // 0.50 brightness quick row: accessible down/up buttons plus the sun/value labels.
             Assert.Contains("Brightness down", texts);
             Assert.Contains("Brightness up", texts);
-            Assert.Equal(12, flyout.Controls.OfType<TrayButton>().Count());
+            // 0.51 volume quick row buttons (mute text flips to Unmute when muted).
+            Assert.Contains("Volume down", texts);
+            Assert.Contains("Volume up", texts);
+            Assert.Contains("Mute", texts);
+            Assert.Equal(15, flyout.Controls.OfType<TrayButton>().Count());
             Assert.True(Button(flyout, "Open Hex Voice Assistant").Highlighted);
             Assert.False(Button(flyout, "Commands...").Highlighted);
             Assert.Equal("Open Hex Voice Assistant", Button(flyout, "Open Hex Voice Assistant").AccessibleName);
@@ -92,6 +96,76 @@ public class TrayFlyoutTests
             Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Brightness —");
             Assert.False(down.Enabled);
             Assert.False(up.Enabled);
+        });
+    }
+
+    [Fact]
+    public void VolumeRow_IsPendingThenValueMuted_BusyAndUnavailable_AndStepMuteEventsFire()
+    {
+        StaThreadRunner.Run(() =>
+        {
+            using var flyout = new TrayFlyout(ThemeCatalog.Resolve("Dark", true), null, State());
+            var down = Button(flyout, "Volume down");
+            var up = Button(flyout, "Volume up");
+            var mute = Button(flyout, "Mute");
+            Assert.False(down.Enabled);
+            Assert.False(up.Enabled);
+            Assert.False(mute.Enabled);
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Volume —");
+
+            var steps = new List<int>(); var mutes = 0;
+            flyout.VolumeStepRequested += steps.Add;
+            flyout.MuteToggleRequested += () => mutes++;
+            flyout.SetVolumeValue(42, muted: false);
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Volume 42%");
+            Assert.True(down.Enabled);
+            Assert.True(up.Enabled);
+            Assert.True(mute.Enabled);
+            Assert.Equal("Mute", mute.Text);
+            var onClick = typeof(Control).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            onClick.Invoke(down, new object[] { EventArgs.Empty });
+            onClick.Invoke(up, new object[] { EventArgs.Empty });
+            Assert.Equal(new[] { -10, 10 }, steps);
+
+            flyout.SetVolumeValue(42, muted: true);
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Volume 42% (muted)");
+            var unmute = Button(flyout, "Unmute");
+            Assert.Equal("Unmute", unmute.AccessibleName);
+            onClick.Invoke(unmute, new object[] { EventArgs.Empty });
+            Assert.Equal(1, mutes);
+
+            flyout.SetVolumeBusy(true);
+            Assert.False(down.Enabled);
+            Assert.False(up.Enabled);
+            Assert.False(unmute.Enabled);
+            flyout.SetVolumeUnavailable();
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Volume unavailable");
+            Assert.False(down.Enabled);
+            Assert.False(up.Enabled);
+            flyout.SetVolumePending();
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Volume —");
+        });
+    }
+
+    [Fact]
+    public void KeepAwakeRow_IsAnAccessibleToggle_SyncDoesNotRaise_UserChangeRequestsTheNewState()
+    {
+        StaThreadRunner.Run(() =>
+        {
+            using var flyout = new TrayFlyout(ThemeCatalog.Resolve("Dark", true), null, State());
+            var toggle = flyout.Controls.OfType<ToggleSwitch>().Single(t => t.AccessibleName == "Keep this PC awake");
+            Assert.False(toggle.Checked);
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Keep this PC awake");
+            var requested = new List<bool>();
+            flyout.KeepAwakeToggleRequested += requested.Add;
+            flyout.SetKeepAwakeState(true);
+            Assert.True(toggle.Checked);
+            Assert.Empty(requested); // programmatic sync from Changed must not echo a request
+            toggle.Checked = false;
+            Assert.Equal(new[] { false }, requested);
+            flyout.SetKeepAwakeState(false);
+            Assert.False(toggle.Checked);
+            Assert.Single(requested);
         });
     }
 

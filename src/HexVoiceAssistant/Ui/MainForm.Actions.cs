@@ -920,6 +920,7 @@ internal sealed partial class MainForm
         {
             try { KeepAwakeService.Changed -= OnKeepAwakeServiceChanged; } catch { }
             try { KeepAwakeService.DisableForShutdown(); } catch { }
+            try { _quickTimerTick?.Stop(); _quickTimerTick?.Dispose(); _quickTimerTick = null; } catch { }
             StopLoadingSplash();
             DisposeProIntegration();
             try { _dragPreviewImage?.Dispose(); } catch { }
