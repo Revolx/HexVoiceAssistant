@@ -34,7 +34,15 @@ function Check([string]$name, [bool]$cond, $detail = "") {
     [void]$results.Add(@{ n=$name; ok=$cond; d=$detail })
     Write-Host (("PASS " + $name) + $(if ($cond) { "" } else { " :: " + $detail }))
 }
-function Read-Text([string]$p) { if (Test-Path -LiteralPath $p) { return [System.IO.File]::ReadAllText($p) } else { return "" } }
+function Read-Text([string]$p) {
+    if (-not (Test-Path -LiteralPath $p)) { return "" }
+    # Share read/write/delete so polling this log never makes AppLog drop a line or fails mid-write.
+    try {
+        $share = [System.IO.FileShare]([int][System.IO.FileShare]::ReadWrite -bor [int][System.IO.FileShare]::Delete)
+        $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        try { $sr = New-Object System.IO.StreamReader($fs); try { return $sr.ReadToEnd() } finally { $sr.Dispose() } } finally { $fs.Dispose() }
+    } catch { return "" }
+}
 function Read-Json([string]$p) { if (-not (Test-Path -LiteralPath $p)) { return $null }; try { return (Get-Content -Raw -LiteralPath $p | ConvertFrom-Json) } catch { return $null } }
 function Read-Jsonl([string]$p) {
     $out = @()

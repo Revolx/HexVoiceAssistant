@@ -52,7 +52,7 @@ internal sealed partial class MainForm
         diagnostics.AccessibleName = "Diagnostics";
         var diagnosticsLayout = NewCardLayout(diagnostics);
         AddCardTitle(diagnosticsLayout, "Diagnostics", "Safe environment details you can copy into a ticket. Review the preview before sharing.");
-        AddAutoRow(diagnosticsLayout, SupportParagraph("Only safe environment details are included: app name/version, Windows version and architecture, edition, install type, speech engine, activation mode, silence grace and theme. Wake/stop phrases, microphone names, Pro codes, transcripts, logs, usernames and file paths are never included."));
+        AddAutoRow(diagnosticsLayout, SupportParagraph("Only safe environment details are included: app name/version, Windows version and architecture, edition, install type, speech engine, activation mode, silence grace, wake matching, speaker guard and theme. Wake/stop phrases, microphone names, Pro codes, transcripts, logs, usernames and file paths are never included."));
         _supportDiagnosticsPreview = new Label
         {
             AutoSize = true,

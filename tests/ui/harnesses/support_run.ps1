@@ -30,7 +30,7 @@ if (Test-Path $shots) { Remove-Item $shots -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu"), $shots, $base | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $fixturePath = Join-Path $base "github-releases.json"
-$fixtureA = '[{"tag_name":"v0.47.0","published_at":"2026-12-20T00:00:00Z","assets":[{"name":"HexVoiceAssistant-0.47.0.exe","download_count":1200},{"name":"HexVoiceAssistant.exe","download_count":300},{"name":"HexVoiceAssistant-0.47.0.msix","download_count":50},{"name":"source.zip","download_count":999}]},{"tag_name":"v0.46.0","published_at":"2026-12-10T00:00:00Z","assets":[{"name":"HexVoiceAssistant.exe","download_count":250},{"name":"HexVoiceAssistant-0.46.0.exe","download_count":50}]}]'
+$fixtureA = '[{"tag_name":"v0.48.0","published_at":"2026-12-20T00:00:00Z","assets":[{"name":"HexVoiceAssistant-0.48.0.exe","download_count":1200},{"name":"HexVoiceAssistant.exe","download_count":300},{"name":"HexVoiceAssistant-0.48.0.msix","download_count":50},{"name":"source.zip","download_count":999}]},{"tag_name":"v0.46.0","published_at":"2026-12-10T00:00:00Z","assets":[{"name":"HexVoiceAssistant.exe","download_count":250},{"name":"HexVoiceAssistant-0.46.0.exe","download_count":50}]}]'
 $fixtureRecovered = '[{"tag_name":"v0.48.0","assets":[{"name":"HexVoiceAssistant.exe","download_count":42},{"name":"notes.txt","download_count":7}]}]'
 [System.IO.File]::WriteAllText($fixturePath, $fixtureA, $utf8)
 $wakeSentinel = "wake-phrase-SENTINEL-123"
@@ -156,7 +156,7 @@ try {
     # ----- safe diagnostics preview: expected allowlisted fields, no secret settings values -----
     $diagEl = Find-TextContaining $ui "Hex Voice Assistant diagnostics (safe to share)"
     $diagText = if ($diagEl) { $diagEl.Current.Name } else { "" }
-    Check "diagnostics: preview contains the safe allowlisted environment fields" (($diagText -like "*App: Hex Voice Assistant 0.47.0*") -and ($diagText -like "*Edition: Free*") -and ($diagText -like "*Windows:*") -and ($diagText -like "*Install: Portable*") -and ($diagText -like "*Speech engine: Bundled local*") -and ($diagText -like "*Activation mode: Push-to-talk*") -and ($diagText -like "*Silence grace: 500 ms*") -and ($diagText -like "*Theme: Dark*") -and ($diagText -like "*Privacy: safe fields only*")) $diagText
+    Check "diagnostics: preview contains the safe allowlisted environment fields" (($diagText -like "*App: Hex Voice Assistant 0.48.0*") -and ($diagText -like "*Edition: Free*") -and ($diagText -like "*Windows:*") -and ($diagText -like "*Install: Portable*") -and ($diagText -like "*Speech engine: Bundled local*") -and ($diagText -like "*Activation mode: Push-to-talk*") -and ($diagText -like "*Silence grace: 500 ms*") -and ($diagText -like "*Theme: Dark*") -and ($diagText -like "*Privacy: safe fields only*")) $diagText
     $leak = ($diagText -like ("*" + $wakeSentinel + "*")) -or ($diagText -like ("*" + $stopSentinel + "*")) -or ($diagText -like ("*" + $micSentinel + "*")) -or ($diagText -like ("*" + $micNameSentinel + "*")) -or ($diagText -like "*C:\Users*") -or ($diagText -like "*AppData*") -or ($diagText -like "*activity.log*") -or ($diagText -like "*app-settings.json*")
     Check "diagnostics: preview leaks no wake/stop phrase, microphone id/name, username/file path or log/settings content" (-not $leak) $diagText
     Check "diagnostics: the Support page itself does not display the wake phrase" ($names -notlike ("*" + $wakeSentinel + "*")) $names
@@ -167,7 +167,7 @@ try {
     Start-Sleep -Milliseconds 300
     $clip = ""; try { $clip = Get-Clipboard -Raw -ErrorAction Stop } catch { }
     Check "diagnostics: Copy diagnostics shows the copied status" ($null -ne $copiedText) $copiedText
-    Check "diagnostics: the clipboard receives the safe block (same allowlisted fields, no sentinels or paths)" (($clip -like "*Hex Voice Assistant diagnostics (safe to share)*") -and ($clip -like "*App: Hex Voice Assistant 0.47.0*") -and ($clip -like "*Edition: Free*") -and ($clip -like "*Speech engine: Bundled local*") -and ($clip -notlike ("*" + $wakeSentinel + "*")) -and ($clip -notlike ("*" + $stopSentinel + "*")) -and ($clip -notlike ("*" + $micSentinel + "*")) -and ($clip -notlike "*C:\Users*") -and ($clip -notlike "*activity.log*")) $clip
+    Check "diagnostics: the clipboard receives the safe block (same allowlisted fields, no sentinels or paths)" (($clip -like "*Hex Voice Assistant diagnostics (safe to share)*") -and ($clip -like "*App: Hex Voice Assistant 0.48.0*") -and ($clip -like "*Edition: Free*") -and ($clip -like "*Speech engine: Bundled local*") -and ($clip -notlike ("*" + $wakeSentinel + "*")) -and ($clip -notlike ("*" + $stopSentinel + "*")) -and ($clip -notlike ("*" + $micSentinel + "*")) -and ($clip -notlike "*C:\Users*") -and ($clip -notlike "*activity.log*")) $clip
     Click-Button $ui "Refresh diagnostics"
     $refreshed = Wait-NamesText $ui "*Diagnostics refreshed.*" 8
     Check "diagnostics: Refresh diagnostics re-reads the snapshot and reports 'Diagnostics refreshed.'" ($null -ne $refreshed) $refreshed
@@ -177,7 +177,7 @@ try {
     $bugUrl = ""; $d=(Get-Date).AddSeconds(8); while ((Get-Date) -lt $d) { $u = @(Get-OpenUrls); if ($u.Count -ge 1) { $bugUrl = $u[-1]; break }; Start-Sleep -Milliseconds 150 }
     $bugLabel = Decode-Query $bugUrl "labels"; $bugTitle = Decode-Query $bugUrl "title"; $bugBody = Decode-Query $bugUrl "body"
     Check "Report a problem: opens a prefilled public GitHub new-issue URL with labels=bug and title '[Bug]: '" ($bugUrl.StartsWith("https://github.com/Revolx/HexVoiceAssistant/issues/new?") -and $bugLabel -eq "bug" -and $bugTitle -eq "[Bug]: ") $bugUrl
-    Check "Report a problem: the prefilled body is structured and includes the safe diagnostics block" (($bugBody -like "*## What happened*") -and ($bugBody -like "*## Steps to reproduce*") -and ($bugBody -like "*## Diagnostics*") -and ($bugBody -like "*App: Hex Voice Assistant 0.47.0*") -and ($bugBody -like "*Edition: Free*") -and ($bugBody -like "*Privacy: safe fields only*")) $bugBody
+    Check "Report a problem: the prefilled body is structured and includes the safe diagnostics block" (($bugBody -like "*## What happened*") -and ($bugBody -like "*## Steps to reproduce*") -and ($bugBody -like "*## Diagnostics*") -and ($bugBody -like "*App: Hex Voice Assistant 0.48.0*") -and ($bugBody -like "*Edition: Free*") -and ($bugBody -like "*Privacy: safe fields only*")) $bugBody
     Check "Report a problem: no raw URL newlines and no sentinel secrets in the URL or decoded body" (($bugUrl -notlike "*`n*") -and ($bugUrl -notlike "*`r*") -and ($bugUrl -notlike ("*" + $wakeSentinel + "*")) -and ($bugBody -notlike ("*" + $wakeSentinel + "*")) -and ($bugBody -notlike ("*" + $stopSentinel + "*")) -and ($bugBody -notlike ("*" + $micSentinel + "*")) -and ($bugBody -notlike "*C:\Users*") -and (Wait-Log "*SUPPORT_OPEN_DRY_RUN source=report-problem*") -and (Wait-Log "*SUPPORT_ACTION: action=report-problem; label=bug*"))
 
     Click-Button $ui "Request a feature"
@@ -196,11 +196,11 @@ try {
     Check "downloads: no GitHub stats request happens before Refresh is clicked (no auto network on page open)" (($logBefore -notmatch "COMMUNITY_STATS_REQUESTED|COMMUNITY_STATS_FETCHED") -and ($names -like "*Not checked yet. Choose Refresh GitHub downloads*") -and ($names -like "*Nothing is fetched automatically*") -and ($null -ne (Find-Button $ui "Refresh GitHub downloads"))) $names
     Check "downloads: honest copy explains EXE-only counts, no Store installs/active users, Partner Center and no usage telemetry" (($names -like "*Counts GitHub release assets whose file name ends in .exe only*") -and ($names -like "*do not include Microsoft Store installs*") -and ($names -like "*Microsoft Partner Center*" ) -and ($names -like "*Hex collects no usage telemetry.*")) $names
     Click-Button $ui "Refresh GitHub downloads"
-    $summaryOk = Wait-NamesText $ui "*1,800 EXE downloads across 2 GitHub releases (latest v0.47.0).*" 12
+    $summaryOk = Wait-NamesText $ui "*1,800 EXE downloads across 2 GitHub releases (latest v0.48.0).*" 12
     $statsLog = Wait-Log "*COMMUNITY_STATS_FETCHED releases=2; exeDownloads=1800; exeAssets=4*" 8
     $btnBack = Find-Button $ui "Refresh GitHub downloads"
     Check "downloads: explicit Refresh fetches the fixture stats, shows EXE-only totals and logs metadata" ($null -ne $summaryOk -and $statsLog -and (Wait-Log "*COMMUNITY_STATS_UI: releases=2; exeDownloads=1800*") -and ($null -ne $btnBack -and $btnBack.Current.IsEnabled)) $summaryOk
-    Check "downloads: summary names the latest release and excludes .msix/.zip counts" (($summaryOk -like "*latest v0.47.0*") -and ($summaryOk -notlike "*2,999*") -and ($summaryOk -notlike "*1,249*")) $summaryOk
+    Check "downloads: summary names the latest release and excludes .msix/.zip counts" (($summaryOk -like "*latest v0.48.0*") -and ($summaryOk -notlike "*2,999*") -and ($summaryOk -notlike "*1,249*")) $summaryOk
     Check "downloads: no personal or wake/mic secrets appear in fetched/request logs" ((Read-Text $logPath) -notlike ("*" + $wakeSentinel + "*") -and (Read-Text $logPath) -notlike ("*" + $micSentinel + "*"))
 
     [System.IO.File]::WriteAllText($fixturePath, "offline", $utf8)
