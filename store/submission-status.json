@@ -7,15 +7,15 @@
   "packageFamilyName": "Revolx.HexVoiceAssistant_qxc3jn0q7r664",
   "storeUrl": "https://apps.microsoft.com/detail/9P78DSH18B13",
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
-  "submissionNumber": 1,
-  "submissionId": "1152921505702815381",
-  "status": "Published — approved; live Store listing is still the original 0.38.0 submission. User runs Store 0.38.0. Direct install updated locally to 0.50.0 (from GitHub v0.50.0). 0.51.0 is the next Store submission.",
-  "submittedAtLocal": "2026-12-24T08:33:00+13:00",
+  "submissionNumber": 3,
+  "submissionId": "1152921505702847819",
+  "status": "In certification — Submission 3 for 0.52.0 (pre-processing; publishes automatically on pass). Store presence is 0.51.0 live. HexVoiceAssistantPro Submission 1 is in the Store.",
+  "submittedAtLocal": "2026-12-27T12:33:00+13:00",
   "autoPublishAfterCertification": true,
-  "package": "packaging/out/HexVoiceAssistant-0.38.0-x64.msix",
-  "packageVersion": "0.38.0.0",
-  "packageSizeBytes": 61434695,
-  "packageSha256": "c2a22adbd84389a58d4b2f4539767f2d2ad476a51e72cf27e5cc8bc6bafab6b8",
+  "package": "packaging/out/HexVoiceAssistant-0.52.0-x64.msix",
+  "packageVersion": "0.52.0.0",
+  "packageSizeBytes": 156106831,
+  "packageSha256": "324ed5539f6b8e1eaeef376534f0033e2d4edc305ca131f318ea71fc9d0dc0c1",
   "devCertificateThumbprint": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
   "storeListing": "English (United States)",
   "ageRatings": "ESRB Everyone; IARC 3+; PEGI 3; USK Everyone; Microsoft 3+",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.51.0 (upload 0.51 MSIX + listing-051 + refreshed screenshots incl System Quick controls); submit Pro add-on 9MTRVT81M9J5 once payout/tax complete.",
-  "stage": "Published",
-  "stageNote": "Parent app approved/published (public Store API 26 Dec 2026: live, ReleaseDateUtc 2026-12-24T19:50:08Z, publisher Revolx, Free, 0 ratings; live listing still 0.38.0). 0.48.0, 0.49.0 and 0.50.0 were built but never uploaded. 0.51.0 adds tray volume + Keep awake, Home quick timers + brightness presets, free volume status and an improvement; it is the next Store submission — upload MSIX + store/listing-051.md + refreshed screenshots. Direct app installed at C:\\Users\\Matt\\AppData\\Local\\Programs\\HexVoiceAssistant was updated to 0.50.0 (149? no: 169,200,025 bytes, SHA b15e…) and settings re-seeded SpeechEngine=hex, WakeSensitivity=strict, IgnoreSpeakerAudio=true (Store 0.38 had cleared them). Pro add-on 9MTRVT81M9J5 still not publicly listed (404 on 26 Dec); payout/tax last known incomplete.",
-  "lastCheckedAtLocal": "2026-12-26T20:15:00+13:00",
+  "nextCheck": "Monitor Submission 3 certification (0.52.0). Pro add-on is live in the Store; 0.51.0 is live.",
+  "stage": "In certification",
+  "stageNote": "0.52.0 Submission 3 created 27 Dec 2026; 0.52 MSIX uploaded/validated (0.51 dropped); Store listing What’s new updated to 0.52; submitted for certification → Pre-processing. Store presence Submission 2 (0.51.0) published 27 Dec 2026 (portal: Congrats your product is now updated). HexVoiceAssistantPro Submission 1: “This submission is in the Store.”",
+  "lastCheckedAtLocal": "2026-12-27T12:34:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -35,16 +35,13 @@
     "type": "Durable",
     "priceUsd": 9.99,
     "listingLanguage": "English (United States)",
-    "status": "Draft — not submitted; blocked until parent app published and payout/tax profile completed",
+    "status": "Live — in the Store",
     "productLifetime": "Forever",
     "contentType": "Electronic software download",
-    "listingStatus": "Complete — English (United States), product name and description saved; all sections Complete in Submission 1",
-    "submissionStatus": "Not submitted — blocked in Submission options",
-    "blockers": [
-      "You can't submit this add-on until its parent app has been published.",
-      "You need to update your tax and payout information before you can charge money."
-    ],
-    "lastCheckedAtLocal": "2026-12-24T12:51:00+13:00"
+    "listingStatus": "Complete — English (United States)",
+    "submissionStatus": "This submission is in the Store.",
+    "blockers": [],
+    "lastCheckedAtLocal": "2026-12-27T12:34:00+13:00"
   },
   "release039": {
     "version": "0.39.0",
@@ -73,21 +70,18 @@
     "type": "Durable",
     "priceUsd": 9.99,
     "listingLanguage": "English (United States)",
-    "status": "Draft — not submitted; blocked until parent app published and payout/tax profile completed",
+    "status": "Live — in the Store",
     "productLifetime": "Forever",
     "contentType": "Electronic software download",
-    "listingStatus": "Complete — English (United States), product name and description saved; all sections Complete in Submission 1",
-    "submissionStatus": "Not submitted — blocked in Submission options",
-    "blockers": [
-      "You can't submit this add-on until its parent app has been published.",
-      "You need to update your tax and payout information before you can charge money."
-    ],
-    "lastCheckedAtLocal": "2026-12-24T12:51:00+13:00"
+    "listingStatus": "Complete — English (United States)",
+    "submissionStatus": "This submission is in the Store.",
+    "blockers": [],
+    "lastCheckedAtLocal": "2026-12-27T12:34:00+13:00"
   },
   "payoutTax": {
-    "state": "Incomplete",
-    "detail": "Account settings → Payout and tax → Payout and tax profiles shows: You currently have 1 enrollment(s) that require payment and/or tax profile assignments ... You currently don't have any payment profiles.",
-    "userActionRequired": true,
+    "state": "Complete — tax + payment profiles submitted, assigned for Sell + AdsRevenue, and add-on accepted; both showed Pending Microsoft validation on assignment",
+    "detail": "New Zealand tax profile W-8BEN (IRD TIN, treaty Article 12(2) 5%); bank profile Revolx NZ Bank (Electronic Bank Transfer, NZD); assigned to Microsoft Store New Zealand Seller 98297360 (Sell + AdsRevenue); program profiles updated. Add-on Submit to the Store became enabled and was submitted; portal now shows the add-on in the Store.",
+    "userActionRequired": false,
     "url": "https://partner.microsoft.com/en-us/dashboard/payee/profiles/partner/manage",
     "assignmentUrl": "https://partner.microsoft.com/en-us/dashboard/payee/profiles/partner/assign"
   },
@@ -473,8 +467,8 @@
     "ratingCount": 0,
     "productId": "9P78DSH18B13",
     "url": "https://apps.microsoft.com/detail/9P78DSH18B13",
-    "listingCopyObserved": "0.38.0 original (requires separate Hex app; does not mention bundled local speech)",
-    "checkedAtLocal": "2026-12-26T17:16:00+13:00"
+    "listingCopyObserved": "0.51.0 copy refreshed; five 1920×1080 screenshots; 0.52.0 Submission 3 in certification",
+    "checkedAtLocal": "2026-12-27T12:34:00+13:00"
   },
   "release048": {
     "version": "0.48.0",
@@ -633,8 +627,8 @@
       "Not rerun on 0.50: support_run, local_speech_run, utility_run, pro_run, settings_ux pending, system_page."
     ]
   },
-  "lastReleasedVersion": "0.50.0",
-  "lastReleasedAtUtc": "2026-12-26T08:04:34Z",
+  "lastReleasedVersion": "0.52.0",
+  "lastReleasedAtUtc": "2026-12-26T23:28:38Z",
   "release051": {
     "version": "0.51.0",
     "state": "Merged 0.51 root 44939b8 (plus System relocation merge); unit 5354 passed; merged-root harnesses quick 63/63, tray 31/31, ui_run 102/102, quiet 36/36, whats_new 12/12; system_page 232/232 and system_actions 49/49 on branches; MSIX built (156,096,750 bytes fec25d…); release pending",
@@ -691,6 +685,33 @@
       "Store upload blocked on Partner Center; user runs Store 0.38; direct app at 0.50 was launched 21:27; 0.51 to install.",
       "system_page_run 232/232 on feature/0510-system; merged-root post-docs not rerun; quick/tray/ui/quiet/whats_new on merged root.",
       "No human UI/audio session."
+    ]
+  },
+  "release052": {
+    "version": "0.52.0",
+    "state": "Merged PR #75 (a4c5ad5), tag v0.52.0; GitHub release published; MSIX built; Store Submission 3 in certification (pre-processing).",
+    "features": [
+      "Microsoft Store build: Check for updates calls the Store package-update API in place and reports available / up to date / friendly failure in the Updates card.",
+      "Never opens the Store automatically; optional Open Microsoft Store button appears only when an update is available. No GitHub request/download/restart in the Store build.",
+      "Direct/GitHub build flow unchanged. New StoreUpdateService + UI; StoreMode copy; version 0.52.0 / What’s new."
+    ],
+    "tests": {
+      "unit": 5368,
+      "store_mode_run": 34,
+      "whats_new_run": 13,
+      "update_check_run": 17
+    },
+    "storePackage": {
+      "version": "0.52.0.0",
+      "path": "packaging/out/HexVoiceAssistant-0.52.0-x64.msix",
+      "bytes": 156106831,
+      "sha256": "324ed5539f6b8e1eaeef376534f0033e2d4edc305ca131f318ea71fc9d0dc0c1",
+      "built": "2026-12-27 without E2eTestHooks (local dev-signed; Store re-signs)",
+      "state": "uploaded to Submission 3 — validated; submitted for certification, pre-processing"
+    },
+    "limits": [
+      "Real Store package-update API path requires a Store-installed package; harness uses a fake seam and the live path will be confirmed in the Store package.",
+      "Store reports only that an update exists (no target version number), so the copy says “a newer version”."
     ]
   }
 }

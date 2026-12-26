@@ -116,4 +116,4 @@ The existing 1920×1080 set covers System, Basic view, Home, Settings and Voice 
 
 - **Product ID:** HexVoiceAssistantPro; **Store ID:** `9MTRVT81M9J5`; **Price:** US$9.99 base; durable, forever; worldwide; public.
 - **Description (≤200 chars):** Unlock Voice Routines, alerts, profiles, unlimited apps, full history, Detailed System and app actions with one-time Pro.
-- **Status:** not publicly listed at last check (Store API 404, 26 Dec 2026) — submit now the parent app is live, after payout/tax are complete.
+- **Status:** in the Store — Partner Center Submission 1 reads “This submission is in the Store.”
