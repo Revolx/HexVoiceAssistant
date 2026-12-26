@@ -237,6 +237,7 @@ function Value-After($texts, [string]$caption) {
 }
 function CountdownSeconds([string]$text) {
     $total = 0
+    foreach ($ms in [regex]::Matches($text, '(\d+):(\d{2})')) { $total += ([int]$ms.Groups[1].Value * 60) + [int]$ms.Groups[2].Value }
     foreach ($m in [regex]::Matches($text, '(\d+) (hour|minute|second)')) {
         $v = [int]$m.Groups[1].Value
         switch ($m.Groups[2].Value) { 'hour' { $total += $v * 3600 } 'minute' { $total += $v * 60 } 'second' { $total += $v } }
@@ -286,6 +287,8 @@ try {
 
     # ----- 0.34 TOP: live overview hero — numeric KPI summary, LIVE badge, clock/status strip, Refresh now -----
     $liveHeading = Find-TextPattern $script:win '^Live overview$'
+    $quickControlsHeading = Find-TextPattern $script:win '^Quick controls$'
+    Check "0.51 placement: Quick controls is the TOP System card (after header, above Live overview) with the full 0.50+0.51 card and free controls" ($null -ne $quickControlsHeading -and $null -ne $liveHeading -and $quickControlsHeading.Current.BoundingRectangle.Top -lt $liveHeading.Current.BoundingRectangle.Top -and $null -ne (Find-Button $script:win 'Brightness 25%') -and $null -ne (Find-Button $script:win '5 min') -and $null -ne (Find-Button $script:win 'Cancel timer') -and $texts -contains 'Brightness presets' -and $texts -contains 'Quick timer') ("qcTop=" + $(if ($quickControlsHeading) { [int]$quickControlsHeading.Current.BoundingRectangle.Top } else { -1 }) + " liveTop=" + $(if ($liveHeading) { [int]$liveHeading.Current.BoundingRectangle.Top } else { -1 }))
     Check "hero: 'Live overview' card with the 2 Hz description is present" ($null -ne $liveHeading)
     Check "hero: LIVE · 0.5 s badge is present" ($texts -contains 'LIVE · 0.5 s' -or @($texts | Where-Object { $_ -match '^LIVE' }).Count -ge 1) (($texts | Where-Object { $_ -match 'LIVE' }) -join ' | ')
     $kpiSummaryEl = Find-TextPattern $script:win '^CPU \d{1,3}% · Memory \d{1,3}% · GPU \d{1,3}% · Disk activity \d{1,3}%$'
@@ -409,7 +412,7 @@ try {
     }
     Check "Storage: one 'Open X: in File Explorer' folder/name button per ready drive (accessible, enabled)" ($openButtons.Count -eq $readyDrives.Count -and $readyDrives.Count -ge 4) ("buttons=" + $openButtons.Count + " drives=" + $readyDrives.Count)
     $expectedOpen = @($driveOrder | ForEach-Object { 'Open ' + $_.Name.Substring(0, 2) + ' in File Explorer' })
-    Check "Storage: system drive C: is listed first and every ready drive letter has an Open button in order (A:, B:, D:, F:, Y: among them)" (($openButtons -join '|') -eq ($expectedOpen -join '|') -and $openButtons[0] -eq 'Open C: in File Explorer' -and ($openButtons -join ',') -match 'Open D: in File Explorer' -and ($openButtons -join ',') -match 'Open F: in File Explorer' -and ($openButtons -join ',') -match 'Open Y: in File Explorer') ("order=" + ($openButtons -join ' , '))
+    Check "Storage: system drive C: is listed first and every currently ready drive letter has an Open button in order (dynamic DriveInfo order)" (($openButtons -join '|') -eq ($expectedOpen -join '|') -and $openButtons[0] -eq 'Open C: in File Explorer' -and $openButtons.Count -eq $expectedOpen.Count) ("order=" + ($openButtons -join ' , '))
     $usedOfLabels = @($texts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB|TB) used of \d+(\.\d+)? (B|KB|MB|GB|TB)$' })
     Check "Storage: every drive row shows 'X used of Y' (one per ready drive)" ($usedOfLabels.Count -eq $readyDrives.Count) ("labels=" + $usedOfLabels.Count)
     $rowPercents = @()
@@ -877,7 +880,8 @@ try {
     Check "specs dialog: processor name and cores/threads/base clock" ($specTexts -contains $expectedCpu -and $specTexts -contains $expectedCpuDetails) ("cpuDetails=" + $expectedCpuDetails)
     Check "specs dialog: architecture, Installed/In use memory and total RAM value" ($specTexts -contains 'X64' -and $specTexts -contains 'Installed' -and $specTexts -contains 'In use' -and @($specTexts | Where-Object { $_ -match '^\d+(\.\d+)? GB$' }).Count -ge 2)
     Check "specs dialog: both GPU adapters, both driver versions and total VRAM (12 GB)" ($specTexts -contains 'NVIDIA GeForce RTX 3080 Ti' -and $specTexts -contains 'Intel(R) UHD Graphics 750' -and $specTexts -contains '32.0.16.1714' -and $specTexts -contains '32.0.101.7088' -and $specTexts -contains 'Total VRAM' -and $specTexts -contains '12 GB')
-    Check "specs dialog: all ready drives listed (C:, D:, F:, Y: rows) with a storage summary" ($specTexts -contains 'Summary' -and $specTexts -contains 'C:' -and $specTexts -contains 'D:' -and $specTexts -contains 'F:' -and $specTexts -contains 'Y:' -and @($specTexts | Where-Object { $_ -match '^\d+ drives · .+ free of .+ total$' }).Count -ge 1)
+    $missingSpecDrives = @($readyDrives | Where-Object { $specTexts -notcontains $_.Name.Substring(0, 2) })
+    Check "specs dialog: all currently ready drives listed with a storage summary" ($specTexts -contains 'Summary' -and $missingSpecDrives.Count -eq 0 -and @($specTexts | Where-Object { $_ -match '^\d+ drives · .+ free of .+ total$' }).Count -ge 1) ("missing=" + ($missingSpecDrives -join ','))
     Check "specs dialog: motherboard + BIOS values" ($specTexts -contains $expectedBoard -and $specTexts -contains $expectedBios) ("board=" + $expectedBoard)
     Check "specs dialog: .NET runtime, app version and display rows" (@($specTexts | Where-Object { $_ -match '^\.NET \d' }).Count -ge 1 -and @($specTexts | Where-Object { $_ -match '^\d+\.\d+\.\d+$' }).Count -ge 1 -and @($specTexts | Where-Object { $_ -match 'monitors$' }).Count -ge 1 -and $specTexts -contains 'App version' -and $specTexts -contains 'Display')
     Check "specs dialog: read-only footer note is present" (@($specTexts | Where-Object { $_ -like 'Read-only snapshot*' }).Count -ge 1)
@@ -923,7 +927,7 @@ try {
     $bLiveEl = Find-TextPattern $script:win '^Live overview$'
     Check "0.37 Basic view: visible Basic-only hint banner at the top, above the Live overview card" ($null -ne $basicHintEl -and $null -ne $bLiveEl -and $basicHintEl.Current.BoundingRectangle.Top -lt $bLiveEl.Current.BoundingRectangle.Top -and $basicHintEl.Current.BoundingRectangle.Height -ge 15) ("hint=" + ($null -ne $basicHintEl))
     $bHeroPane = Get-CardPane 'Live overview'; $bCpuPane = Get-CpuCardPane
-    Check "0.37 Basic view is two cards only: Live overview + CPU (no System specs card, no Memory/Processes/Storage/GPU/Disk/Timers/Quick actions)" ($null -ne $bHeroPane -and $null -ne $bCpuPane -and -not ($basicTexts -contains 'System specs') -and -not ($basicTexts -contains 'Memory') -and -not ($basicTexts -contains 'Processes') -and -not ($basicTexts -contains 'Storage') -and -not ($basicTexts -contains 'Timers') -and -not ($basicTexts -contains 'Quick actions') -and -not ($basicTexts -contains 'GPU details')) ("panes=" + ($null -ne $bHeroPane) + "," + ($null -ne $bCpuPane) + " specsText=" + ($basicTexts -contains 'System specs'))
+    Check "0.51 Basic view keeps Quick controls + the two essential dashboard cards (Live overview + CPU); advanced cards stay hidden (no System specs card, no Memory/Processes/Storage/GPU/Disk/Timers/Quick actions)" ($null -ne $bHeroPane -and $null -ne $bCpuPane -and ($basicTexts -contains 'Quick controls') -and -not ($basicTexts -contains 'System specs') -and -not ($basicTexts -contains 'Memory') -and -not ($basicTexts -contains 'Processes') -and -not ($basicTexts -contains 'Storage') -and -not ($basicTexts -contains 'Timers') -and -not ($basicTexts -contains 'Quick actions') -and -not ($basicTexts -contains 'GPU details')) ("panes=" + ($null -ne $bHeroPane) + "," + ($null -ne $bCpuPane) + " specsText=" + ($basicTexts -contains 'System specs'))
     Check "0.37 Basic view keeps the essentials: KPI summary + clock strip, CPU total graph/summary, header/hardware line" ($basicTexts -contains 'Live overview' -and $basicTexts -contains 'CPU' -and $null -ne (Find-TextPattern $script:win '^CPU \d{1,3}% · Memory \d{1,3}% · GPU \d{1,3}% · Disk activity \d{1,3}%$') -and @($basicTexts | Where-Object { $_ -match '^avg \d+(\.\d+)?% · min ' }).Count -ge 1 -and @($basicTexts | Where-Object { $_ -match ' · \d+ cores? · \d+ logical processors? · ' }).Count -ge 1)
     $basicTiles = @(Get-CoreTileEls)
     $basicCoreSummary = Find-TextPattern $script:win ('^' + [Environment]::ProcessorCount + ' logical processors · avg ')
@@ -938,15 +942,17 @@ try {
     if ($hintSpecsBtn) { Invoke-UiControl $hintSpecsBtn; $dlgHint = Wait-Window $proc.Id 'System specs - Hex Voice Assistant' 8; if ($dlgHint -ne [IntPtr]::Zero) { $specsFromHint = $true; $dh = [System.Windows.Automation.AutomationElement]::FromHandle($dlgHint); Start-Sleep -Milliseconds 500; $cbHint = Find-Button $dh 'Close'; if ($cbHint) { Invoke-UiControl $cbHint }; [void](Wait-Condition { [SysCap]::FindWindow($proc.Id, 'System specs - Hex Voice Assistant') -eq [IntPtr]::Zero } 4) } }
     Start-Sleep -Milliseconds 500
     Check "0.37 Basic hint-row View system specs opens the read-only System specs dialog and closing returns to the 2-card Basic view" ($specsFromHint -and (Get-Texts $script:win) -contains 'Basic view' -and -not ((Get-Texts $script:win) -contains 'System specs'))
+    $bQuickEl = Find-TextPattern $script:win '^Quick controls$'
+    Check "0.51 Basic view: Quick controls sits between the Basic hint row and Live overview, so free quick controls stay visible in Basic" ($null -ne $bQuickEl -and $basicHintEl.Current.BoundingRectangle.Top -lt $bQuickEl.Current.BoundingRectangle.Top -and $bQuickEl.Current.BoundingRectangle.Top -lt $bLiveEl.Current.BoundingRectangle.Top -and $null -ne (Find-Button $script:win 'Brightness 25%'))
     $bH = @{}; foreach ($hn in @('Live overview','CPU')) { $el = if ($hn -eq 'CPU') { Find-CpuCardHeading } else { Find-TextPattern $script:win ('^' + [regex]::Escape($hn) + '$') }; $bH[$hn] = if ($el) { [int]$el.Current.BoundingRectangle.Top } else { -1 } }
-    Check "0.37 Basic 1080: order is hint -> Live overview -> CPU (two cards only, no specs/Memory/Processes/Storage rows)" ($bH['Live overview'] -ge 0 -and $bH['Live overview'] -lt $bH['CPU'] -and $basicHintEl.Current.BoundingRectangle.Top -lt $bH['Live overview']) ("tops=" + $bH['Live overview'] + "," + $bH['CPU'])
+    Check "0.51 Basic 1080: order is hint -> Quick controls -> Live overview -> CPU (advanced cards hidden)" ($bH['Live overview'] -ge 0 -and $bH['Live overview'] -lt $bH['CPU'] -and $basicHintEl.Current.BoundingRectangle.Top -lt $bQuickEl.Current.BoundingRectangle.Top -and $bQuickEl.Current.BoundingRectangle.Top -lt $bH['Live overview']) ("tops=qc:" + [int]$bQuickEl.Current.BoundingRectangle.Top + ",live:" + $bH['Live overview'] + ",cpu:" + $bH['CPU'])
     $barB = Find-ByName $script:win "Page scroll"; $vbB = $barB.Current.BoundingRectangle
     $bAll = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition); $bOver = @(); $bCnt = 0
     for ($i = 0; $i -lt $bAll.Count; $i++) { $elx = $bAll[$i]; $ct = $elx.Current.ControlType.ProgrammaticName; if ($ct -ne 'ControlType.Text' -and $ct -ne 'ControlType.Button' -and $ct -ne 'ControlType.Edit') { continue }; $r = $elx.Current.BoundingRectangle; if ($r.Width -le 0 -or $r.Height -le 0) { continue }; if ($r.Left -lt ($vbB.Left - 4)) { continue }; $bCnt++; if ($r.Right -gt ($vbB.Right + 2)) { $bOver += ($elx.Current.Name + " right=" + [int]$r.Right) } }
     Check "0.37 Basic 1080: no horizontal overflow (hint row + button included)" ($bOver.Count -eq 0) ("items=" + $bCnt + " " + (($bOver | Select-Object -First 4) -join '; '))
     $bCpuPanes = @(Get-CardPane 'Live overview'); $bCpuPane1080 = Get-CpuCardPane
     $bTail = [Math]::Max($vbB.Bottom, $(if ($bCpuPane1080) { $bCpuPane1080.Current.BoundingRectangle.Bottom } else { 0 }))
-    Check "0.37 Basic 1080: the two cards fit about one screen (page ends within 14 px of the viewport bottom; at most a tiny scroll)" ($bCpuPane1080 -and $bCpuPane1080.Current.BoundingRectangle.Bottom -le ($vbB.Bottom + 14)) ("cpuBottom=" + $(if ($bCpuPane1080) { [int]$bCpuPane1080.Current.BoundingRectangle.Bottom } else { -1 }) + " viewportBottom=" + [int]$vbB.Bottom)
+    Check "0.51 Basic 1080: the new Quick controls card occupies the top (after the hint row); Live overview + CPU are pushed below the fold and reachable by scrolling (no clipping)" ($null -ne $bQuickEl -and $bQuickEl.Current.BoundingRectangle.Top -ge $vbB.Top -and $bQuickEl.Current.BoundingRectangle.Top -lt $bH['Live overview'] -and $null -ne $bCpuPane1080 -and $bCpuPane1080.Current.BoundingRectangle.Bottom -gt $vbB.Bottom) ("qcTop=" + [int]$bQuickEl.Current.BoundingRectangle.Top + " cpuBottom=" + $(if ($bCpuPane1080) { [int]$bCpuPane1080.Current.BoundingRectangle.Bottom } else { -1 }) + " viewportBottom=" + [int]$vbB.Bottom)
     Click-Nav "Home"; Start-Sleep -Milliseconds 300; Click-Nav "System"; Start-Sleep -Milliseconds 700
     [void](Wait-Condition { (Get-Texts $script:win) -contains 'Basic view' } 5)
     [void](Save-AppShot "system-basic-1080x760")
@@ -954,7 +960,7 @@ try {
     $bHero = Find-TextPattern $script:win '^Live overview$'; $bCpu = Find-CpuCardHeading
     $b1920texts = Get-Texts $script:win
     $bHeroPane = Get-CardPane 'Live overview'; $bCpuPane = Get-CpuCardPane
-    Check "0.37 Basic 1920: still exactly the two cards (Live overview, CPU) — no System specs card, no Memory / Processes / Storage / Timers / Quick actions" ($null -ne $bHeroPane -and $null -ne $bCpuPane -and -not ($b1920texts -contains 'System specs') -and -not ($b1920texts -contains 'Memory') -and -not ($b1920texts -contains 'Processes') -and -not ($b1920texts -contains 'Storage') -and -not ($b1920texts -contains 'Timers') -and -not ($b1920texts -contains 'Quick actions') -and @((Get-CoreTileEls)).Count -eq 0)
+    Check "0.51 Basic 1920: still Quick controls + only the two essential dashboard cards (Live overview, CPU) — no System specs card, no Memory / Processes / Storage / Timers / Quick actions" ($null -ne $bHeroPane -and $null -ne $bCpuPane -and -not ($b1920texts -contains 'System specs') -and -not ($b1920texts -contains 'Memory') -and -not ($b1920texts -contains 'Processes') -and -not ($b1920texts -contains 'Storage') -and -not ($b1920texts -contains 'Timers') -and -not ($b1920texts -contains 'Quick actions') -and @((Get-CoreTileEls)).Count -eq 0)
     $bHeroR = $bHeroPane.Current.BoundingRectangle; $bCpuR = $bCpuPane.Current.BoundingRectangle
     Check "0.37 Basic 1920: both cards are full width, share one left edge and stack hero -> CPU (no empty gaps/side cells)" ($null -ne $bHeroPane -and $null -ne $bCpuPane -and [Math]::Abs($bHeroR.Left - $bCpuR.Left) -le 3 -and [Math]::Abs($bHeroR.Width - $bCpuR.Width) -le 3 -and $bHeroR.Top -lt $bCpuR.Top -and ($bCpuR.Top - $bHeroR.Bottom) -lt 40) ("hero=" + [int]$bHeroR.Width + " cpu=" + [int]$bCpuR.Width + " tops=" + [int]$bHeroR.Top + "," + [int]$bCpuR.Top)
     $bHint1920 = Find-TextPattern $script:win $basicHintPattern
@@ -991,6 +997,7 @@ try {
         }
         Check ("${tag}: no horizontal overflow/clipping of content") ($overflow.Count -eq 0) (("viewport=" + [int]$vb.Left + ".." + [int]$vb.Right + " items=" + $textCount + " " + (($overflow | Select-Object -First 4) -join '; ')))
         $live = Find-TextPattern $script:win '^Live overview$'
+        $qcLive = Find-TextPattern $script:win '^Quick controls$'
         $kpi = Find-TextPattern $script:win '^CPU \d{1,3}% · Memory \d{1,3}% · GPU \d{1,3}% · Disk activity \d{1,3}%$'
         $cpuL = Find-TextPattern $script:win '^CPU$'
         $memL = Find-TextPattern $script:win '^Memory$'
@@ -1003,7 +1010,7 @@ try {
         $quickL = Find-TextPattern $script:win '^Quick actions$'
         $specL = Find-TextPattern $script:win '^System specs$'
         $coreSummaryL = Find-TextPattern $script:win ('^' + [Environment]::ProcessorCount + ' logical processors · avg ')
-        $headingsOk = ($null -ne $live -and $null -ne $kpi -and $null -ne $cpuL -and $null -ne $memL -and $null -ne $gpuL -and $null -ne $diskL -and $null -ne $procL -and $null -ne $storL -and $null -ne $gpuDL -and $null -ne $timL -and $null -ne $quickL -and $null -ne $specL -and $null -ne $coreSummaryL)
+        $headingsOk = ($null -ne $qcLive -and $null -ne $live -and $null -ne $kpi -and $null -ne $cpuL -and $null -ne $memL -and $null -ne $gpuL -and $null -ne $diskL -and $null -ne $procL -and $null -ne $storL -and $null -ne $gpuDL -and $null -ne $timL -and $null -ne $quickL -and $null -ne $specL -and $null -ne $coreSummaryL)
         if (-not $headingsOk) { Check ("${tag}: dashboard headings present") $false; return }
         $L = @{ live=[int]$live.Current.BoundingRectangle.Left; cpu=[int]$cpuL.Current.BoundingRectangle.Left; mem=[int]$memL.Current.BoundingRectangle.Left; gpu=[int]$gpuL.Current.BoundingRectangle.Left; disk=[int]$diskL.Current.BoundingRectangle.Left; proc=[int]$procL.Current.BoundingRectangle.Left; stor=[int]$storL.Current.BoundingRectangle.Left; gpuD=[int]$gpuDL.Current.BoundingRectangle.Left; tim=[int]$timL.Current.BoundingRectangle.Left; quick=[int]$quickL.Current.BoundingRectangle.Left; spec=[int]$specL.Current.BoundingRectangle.Left; kpi=[int]$kpi.Current.BoundingRectangle.Left }
         $T = @{ live=[int]$live.Current.BoundingRectangle.Top; cpu=[int]$cpuL.Current.BoundingRectangle.Top; mem=[int]$memL.Current.BoundingRectangle.Top; gpu=[int]$gpuL.Current.BoundingRectangle.Top; disk=[int]$diskL.Current.BoundingRectangle.Top; proc=[int]$procL.Current.BoundingRectangle.Top; stor=[int]$storL.Current.BoundingRectangle.Top; gpuD=[int]$gpuDL.Current.BoundingRectangle.Top; tim=[int]$timL.Current.BoundingRectangle.Top; quick=[int]$quickL.Current.BoundingRectangle.Top; spec=[int]$specL.Current.BoundingRectangle.Top }
@@ -1020,9 +1027,9 @@ try {
         }
         Check ("${tag}: critical live info first — numeric KPI summary and CPU per-core summary sit above Processes") ($T.kpi -lt $T.proc -and [int]$coreSummaryL.Current.BoundingRectangle.Top -lt $T.proc -and $T.cpu -lt $T.proc) ("kpi=" + $T.kpi + " core=" + [int]$coreSummaryL.Current.BoundingRectangle.Top + " processes=" + $T.proc)
         if ($w -eq 1080) {
-            Check "1080x760: KPI hero and numeric KPI summary are visible above the fold" ($null -ne $kpi -and $kpi.Current.BoundingRectangle.Bottom -le ($vb.Bottom + 2) -and $live.Current.BoundingRectangle.Top -ge $vb.Top) ("kpiBottom=" + [int]$kpi.Current.BoundingRectangle.Bottom + " viewportBottom=" + [int]$vb.Bottom)
-            Check "1080x760: CPU hero heading (and its live value) starts above the fold" ($T.cpu -lt $vb.Bottom -and $null -ne (Find-TextPattern $script:win '^avg .* last \d+ s$')) ("cpuTop=" + $T.cpu + " viewportBottom=" + [int]$vb.Bottom)
-            Check "1080x760: per-core summary is above or within ~80 px of the fold (cores near the fold)" ([int]$coreSummaryL.Current.BoundingRectangle.Top -le ($vb.Bottom + 80)) ("coreTop=" + [int]$coreSummaryL.Current.BoundingRectangle.Top + " viewportBottom=" + [int]$vb.Bottom)
+            Check "0.51 1080x760: Quick controls card is the top System card above the fold; Live overview + KPI summary now follow below it (scroll for live readings)" ($null -ne $qcLive -and $qcLive.Current.BoundingRectangle.Top -ge $vb.Top -and $qcLive.Current.BoundingRectangle.Top -lt $live.Current.BoundingRectangle.Top -and $live.Current.BoundingRectangle.Top -ge $qcLive.Current.BoundingRectangle.Bottom) ("qcTop=" + [int]$qcLive.Current.BoundingRectangle.Top + " liveTop=" + [int]$live.Current.BoundingRectangle.Top + " viewportBottom=" + [int]$vb.Bottom)
+            Check "0.51 1080x760: CPU hero heading follows Quick controls + Live overview (below the fold, layout order intact and live summaries present)" ($T.cpu -gt $T.live -and $T.cpu -gt $qcLive.Current.BoundingRectangle.Top -and $null -ne (Find-TextPattern $script:win '^avg .* last \d+ s$')) ("cpuTop=" + $T.cpu + " liveTop=" + $T.live + " viewportBottom=" + [int]$vb.Bottom)
+            Check "0.51 1080x760: per-core summary sits below the CPU heading (all cards remain scroll-reachable; no longer claimed above the fold)" ([int]$coreSummaryL.Current.BoundingRectangle.Top -ge $T.cpu -and [int]$coreSummaryL.Current.BoundingRectangle.Top -gt 0) ("coreTop=" + [int]$coreSummaryL.Current.BoundingRectangle.Top + " cpuTop=" + $T.cpu)
         }
         Click-Nav "Home"; Start-Sleep -Milliseconds 300; Click-Nav "System"; Start-Sleep -Milliseconds 450
         [void](Save-AppShot ("system-" + $tag))
@@ -1037,7 +1044,8 @@ try {
     $tilesFold = @(Get-CoreTileEls)
     $foldTop = [int](($tilesFold | ForEach-Object { $_.Current.BoundingRectangle.Top } | Measure-Object -Minimum).Minimum)
     $foldBottom = [int](($tilesFold | ForEach-Object { $_.Current.BoundingRectangle.Bottom } | Measure-Object -Maximum).Maximum)
-    Check "0.37 1080x760: all 16 CPU tiles are visible ABOVE THE FOLD without scrolling (tile top >= viewport top, tile bottom <= viewport bottom)" ($tilesFold.Count -eq 16 -and $foldTop -ge [int]$vbFold1080.Top -and $foldBottom -le ([int]$vbFold1080.Bottom - 2)) ("tileTop=" + $foldTop + " tileBottom=" + $foldBottom + " viewportTop=" + [int]$vbFold1080.Top + " viewportBottom=" + [int]$vbFold1080.Bottom)
+    $foldQc1080 = Find-TextPattern $script:win '^Quick controls$'; $foldLive1080 = Find-TextPattern $script:win '^Live overview$'; $foldCpuCard1080 = Get-CpuCardPane
+    Check "0.51 1080x760: all 16 CPU tiles remain laid out inside the CPU hero below Quick controls + Live overview (page scrolls to them; no clipping)" ($tilesFold.Count -eq 16 -and $null -ne $foldQc1080 -and $null -ne $foldLive1080 -and $null -ne $foldCpuCard1080 -and $foldQc1080.Current.BoundingRectangle.Top -lt $foldLive1080.Current.BoundingRectangle.Top -and $foldLive1080.Current.BoundingRectangle.Top -lt $foldTop -and $foldBottom -le [int]$foldCpuCard1080.Current.BoundingRectangle.Bottom) ("tileTop=" + $foldTop + " tileBottom=" + $foldBottom + " qcTop=" + $(if ($foldQc1080) { [int]$foldQc1080.Current.BoundingRectangle.Top } else { -1 }) + " liveTop=" + $(if ($foldLive1080) { [int]$foldLive1080.Current.BoundingRectangle.Top } else { -1 }))
     Test-Layout 1600 1000 "1600x1000"
     Test-CoreTiles "1600x1000" 8 2
     Test-Layout 1920 1080 "1920x1080"
@@ -1047,7 +1055,8 @@ try {
     $tilesFold1920 = @(Get-CoreTileEls)
     $foldTop19 = [int](($tilesFold1920 | ForEach-Object { $_.Current.BoundingRectangle.Top } | Measure-Object -Minimum).Minimum)
     $foldBottom19 = [int](($tilesFold1920 | ForEach-Object { $_.Current.BoundingRectangle.Bottom } | Measure-Object -Maximum).Maximum)
-    Check "0.37 1920x1080: all 16 CPU tiles are visible above the fold without scrolling too" ($tilesFold1920.Count -eq 16 -and $foldTop19 -ge [int]$vbFold1920.Top -and $foldBottom19 -le ([int]$vbFold1920.Bottom - 2)) ("tileTop=" + $foldTop19 + " tileBottom=" + $foldBottom19 + " viewportBottom=" + [int]$vbFold1920.Bottom)
+    $foldQc1920 = Find-TextPattern $script:win '^Quick controls$'; $foldLive1920 = Find-TextPattern $script:win '^Live overview$'
+    Check "0.51 1920x1080: all 16 CPU tiles stay laid out inside the CPU hero below Quick controls + Live overview (page scrolls; no clipping)" ($tilesFold1920.Count -eq 16 -and $null -ne $foldQc1920 -and $null -ne $foldLive1920 -and $foldQc1920.Current.BoundingRectangle.Top -lt $foldLive1920.Current.BoundingRectangle.Top -and $foldLive1920.Current.BoundingRectangle.Top -lt $foldTop19 -and $foldBottom19 -gt $foldTop19) ("tileTop=" + $foldTop19 + " tileBottom=" + $foldBottom19 + " viewportBottom=" + [int]$vbFold1920.Bottom)
 
     # ----- 0.36 2560x1440 (full-screen work area): all 16 tiles in 8 x 2 inside the CPU card; Detailed + Basic screenshots -----
     [SysCap]::MoveWindow($hwnd, -3200, 40, 2560, 1440, $true) | Out-Null; Start-Sleep -Milliseconds 1300

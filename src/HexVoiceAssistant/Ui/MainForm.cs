@@ -1991,8 +1991,25 @@ internal sealed partial class MainForm : Form
         hero.Controls.Add(heroLayout);
         page.Controls.Add(hero);
 
-        // 0.50: Quick controls (Free): brightness, volume/mute, media and (after core merge) keep awake.
-        page.Controls.Add(BuildQuickControlsCard());
+        // 0.51: Quick controls moved to the TOP of the System page. Home keeps a small shortcut that opens System and scrolls to the card.
+        _quickControlsShortcutButton = new ModernButton
+        {
+            Text = "Open Quick controls",
+            AccessibleName = "Open Quick controls",
+            AccessibleDescription = "Open the System page and jump to Quick controls: brightness, volume, timers, media and Keep awake.",
+            Kind = ButtonKind.Link,
+            Size = new Size(190, 34),
+            Margin = new Padding(0, 0, 10, 4),
+            Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+        };
+        _quickControlsShortcutButton.Click += (_, _) => OpenQuickControlsFromHome();
+        var quickShortcutRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 12), Padding = new Padding(0) };
+        quickShortcutRow.Controls.Add(_quickControlsShortcutButton);
+        var quickShortcutHint = MakeLabel("Brightness, volume, timers and Keep awake are in System.", 8.75F, FontStyle.Regular, "muted");
+        quickShortcutHint.Margin = new Padding(0, 8, 0, 0);
+        quickShortcutHint.UseMnemonic = false;
+        quickShortcutRow.Controls.Add(quickShortcutHint);
+        page.Controls.Add(quickShortcutRow);
 
         var bottom = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Height = 254, Margin = new Padding(0, 0, 0, 16), Padding = new Padding(0) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -2763,10 +2780,6 @@ internal sealed partial class MainForm : Form
                     case "Support":
                         RefreshSupportUi(); // 0.48: refresh the safe diagnostics snapshot; GitHub stats are NOT fetched here
                         break;
-                    case "Home":
-                        // 0.50: only when the window is actually visible (startup/minimized paths are handled after reveal/restore).
-                        if (_interfaceReady && Visible && WindowState != FormWindowState.Minimized) RefreshQuickControlsUi();
-                        break;
                 }
 
                 // Phase 2 - atomic swap: freeze redraw (WM_SETREDRAW) so the old page stays untouched until the new
@@ -2797,6 +2810,8 @@ internal sealed partial class MainForm : Form
                         // frame. The 0.5 s timer (started below) refreshes from there; Refresh now forces all caches.
                         if (!_systemPrimed) PrimeSystemPage();
                         else UpdateSystemTimersCard();
+                        // 0.51: Quick controls live at the top of System; read brightness/volume only AFTER PAGE_SHOW, when System is actually visible.
+                        if (_interfaceReady && Visible && WindowState != FormWindowState.Minimized) RefreshQuickControlsUi();
                         break;
                     case "Hands-free":
                         _pageTitle.Text = "Hands-free";
