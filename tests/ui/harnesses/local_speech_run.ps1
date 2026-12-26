@@ -665,6 +665,34 @@ try {
         Check "speaker guard off: WAKE_MATCH still logs sensitivity=strict" ($log -like "*WAKE_MATCH: source=partial; fuzzy=no; leadin=no*; sensitivity=strict*") $log
     }
     finally { Stop-App $p }
+
+    # ------------------------------------------------------------------ 8) 0.49 visible paused status while the speaker guard suppresses wake detection
+    $pausedCase = New-Case "speaker-guard-paused-049" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="bot"; StopPhrase="stop listening"; SilenceGraceMilliseconds=1250; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $guardScriptPath
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+        HEXVOICE_E2E_SPEAKER_PEAK = "0.4"
+    }
+    $p = $null
+    try {
+        $p = Start-App
+        $activeLog = Wait-Log $pausedCase.Log "*SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict*" 25
+        Check "speaker guard paused: audible peak opens the gate immediately at session start (0.49, no attack delay)" ($null -ne $activeLog) (Read-Text $pausedCase.Log)
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 20
+        Check "speaker guard paused: main window appears" ($mainH -ne [IntPtr]::Zero)
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            $pausedSeen = Wait-NamesText $ui "*Speaker audio playing - wake paused*" 20
+            Check "speaker guard paused: visible status says speaker audio playing - wake paused" ($null -ne $pausedSeen) ((Get-Names $ui) -join " | ")
+            Check "speaker guard paused: paused status tells the user to say the wake phrase after it stops" ($pausedSeen -like '*Say "bot" after it stops.*') ((Get-Names $ui) -join " | ")
+            Check "speaker guard paused: the assistant title still reads Assistant listening" ($pausedSeen -like "*Assistant listening*") ((Get-Names $ui) -join " | ")
+            Start-Sleep -Milliseconds 1900
+            $p.Refresh()
+            $log = Read-Text $pausedCase.Log
+            Check "speaker guard paused: no wake match or command executes while the peak stays audible" ($log -notlike "*WAKE_MATCH*" -and $log -notlike "*CALCULATOR*" -and $log -notlike "*HANDSFREE_FINISHED*") $log
+            Check "speaker guard paused: WAKE_SUPPRESSED metadata is logged once for the still-audible session" (([regex]::Matches($log, 'WAKE_SUPPRESSED: reason=speaker-audio')).Count -eq 1) $log
+        }
+    }
+    finally { Stop-App $p }
 }
 catch { Check "local speech harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
 finally {

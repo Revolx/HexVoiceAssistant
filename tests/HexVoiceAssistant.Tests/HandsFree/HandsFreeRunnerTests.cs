@@ -15,6 +15,9 @@ namespace HexVoiceAssistant.Tests;
 public class HandsFreeRunnerTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    // 0.49 visible paused status while the speaker guard suppresses wake detection (wake phrase "bot").
+    private const string PausedBotMessage = "Speaker audio playing - wake paused. Say \"bot\" after it stops.";
+    private const string ListeningBotMessage = "Hands-free listening - microphone on. Say \"bot\" to start.";
 
     private static HandsFreeOptions Options(double silenceSeconds = 0.25, double resetSeconds = 0.25, double maxSeconds = 30, string wake = "hey pc") =>
         new(
@@ -23,6 +26,14 @@ public class HandsFreeRunnerTests
             TimeSpan.FromSeconds(silenceSeconds),
             TimeSpan.FromSeconds(resetSeconds),
             MaxUtterance: TimeSpan.FromSeconds(maxSeconds));
+
+    // 0.49: production-like guard options (Strict + guard on) used by the hardening tests below.
+    private static HandsFreeOptions GuardOptions(double silenceSeconds = 0.25, double resetSeconds = 0.25, string wake = "bot") =>
+        Options(wake: wake, silenceSeconds: silenceSeconds, resetSeconds: resetSeconds) with
+        {
+            WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict,
+            IgnoreSpeakerAudio = true,
+        };
 
     // ------------------------------------------------------------------ OptionsFromSettings (auto-endpoint in ms)
 
@@ -192,6 +203,8 @@ public class HandsFreeRunnerTests
 
         await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
         await WaitForLogAsync(scope, "WAKE_SUPPRESSED: reason=speaker-audio");
+        // 0.49: the pause is visible as a Listening status message while the guard suppresses wake detection.
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == PausedBotMessage);
 
         // The exact wake phrase arrives while the speaker peak is high: it must never wake or run a command.
         session.EmitPartial("bot open chrome");
@@ -203,6 +216,10 @@ public class HandsFreeRunnerTests
         // Speaker audio stops: the gate holds ~600 ms, then clears and normal wake matching resumes.
         peak = 0.0;
         await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear");
+        // 0.49: clearing the gate restores the normal Listening message before the next wake.
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == ListeningBotMessage);
+        var reportMessages = scope.Reports.Select(r => r.Message).ToArray();
+        Assert.True(Array.IndexOf(reportMessages, PausedBotMessage) < Array.LastIndexOf(reportMessages, ListeningBotMessage));
         session.EmitLevel(-28, -14);
         session.EmitPartial("bot open chrome");
 
@@ -261,6 +278,10 @@ public class HandsFreeRunnerTests
         await Task.Delay(150); // let the initial polls settle while quiet
         session.EmitPartial("bot open chrome");
         await WaitForLogAsync(scope, "WAKE_MATCH: source=partial");
+        await Task.Delay(150); // let the Recording/Hearing report from the awake caption land
+
+        // 0.49: awake-keep only applies when the caption is already non-empty (a command is being spoken).
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Recording && r.Message == "Hearing: open chrome");
 
         // Speaker audio becomes audible only after the command is already awake: the command must still complete.
         peak = 0.4;
@@ -272,6 +293,7 @@ public class HandsFreeRunnerTests
         Assert.Equal("open chrome now", command);
         Assert.DoesNotContain("WAKE_SUPPRESSED", scope.Log);
         Assert.Contains("action=awake-keep", scope.Log);
+        Assert.DoesNotContain(scope.Reports, r => r.Message == PausedBotMessage);
     }
 
     [Fact]
@@ -323,6 +345,213 @@ public class HandsFreeRunnerTests
         Assert.Equal(0, Volatile.Read(ref calls));
         Assert.DoesNotContain("SPEAKER_GUARD", scope.Log);
         Assert.DoesNotContain("WAKE_SUPPRESSED", scope.Log);
+    }
+
+    // ------------------------------------------------------------------ 0.49 speaker-guard hardening (F1 onset race, awake-empty, paused status, meter grace)
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_SingleAudibleSample_SuppressesUntilHoldClears()
+    {
+        await using var scope = new RunnerScope();
+        var calls = 0;
+        // One audible sample only (0.49: any above-threshold sample opens the gate immediately, no 100 ms attack).
+        Func<double?> provider = () => Interlocked.Increment(ref calls) == 1 ? 0.4 : 0d;
+        var session = scope.Client.Enqueue("open chrome");
+        session.EmitPartial("bot open chrome");
+        scope.Start(GuardOptions(), legacyHex: false, speakerPeak: provider);
+
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
+        await Task.Delay(200);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH", scope.Log);
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == PausedBotMessage);
+
+        // The one-sample burst holds the gate for 600 ms; after that normal wake matching resumes.
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear; peak=0; action=resume-wake");
+        session.EmitPartial("bot open chrome");
+        Assert.Equal("open chrome", await scope.Recorder.First.WaitAsync(Wait));
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no", scope.Log);
+        Assert.Equal(1, scope.Log.Split("SPEAKER_GUARD: state=active", StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_AudioOnsetAtWakeMoment_SuppressesBeforeWaking()
+    {
+        await using var scope = new RunnerScope();
+        var calls = 0;
+        var high = 1;
+        // 0.49 F1 deterministic onset race: session-start refresh and the loop-top poll read quiet (calls 1-2); the
+        // peak is audible exactly when the forced poll before the passive partial runs (call 3+). The gate opens
+        // immediately, so OnPartial must never wake from this speaker-audio partial.
+        Func<double?> provider = () =>
+        {
+            var c = Interlocked.Increment(ref calls);
+            return c <= 2 ? 0d : (Volatile.Read(ref high) != 0 ? 0.4 : 0d);
+        };
+        var session = scope.Client.Enqueue("open chrome");
+        session.EmitPartial("bot open chrome"); // queued before start: the first handled partial is the wake candidate
+        scope.Start(GuardOptions(), legacyHex: false, speakerPeak: provider);
+
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
+        await Task.Delay(200);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH", scope.Log);
+        Assert.Contains(scope.Reports, r => r.Message == PausedBotMessage);
+
+        Volatile.Write(ref high, 0);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear");
+        session.EmitPartial("bot open chrome");
+        Assert.Equal("open chrome", await scope.Recorder.First.WaitAsync(Wait));
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_MidListeningOnset_SuppressesAtOnce()
+    {
+        await using var scope = new RunnerScope();
+        var high = 0;
+        Func<double?> provider = () => Volatile.Read(ref high) != 0 ? 0.4 : 0d;
+        var session = scope.Client.Enqueue("open chrome");
+        scope.Start(GuardOptions(), legacyHex: false, speakerPeak: provider);
+        await WaitForLogAsync(scope, "HANDSFREE_STARTED");
+        await Task.Delay(150); // initial polls are quiet; the gate is inactive
+
+        // Audio starts in the middle of passive listening and the wake partial arrives right away.
+        Volatile.Write(ref high, 1);
+        session.EmitPartial("bot open chrome");
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
+        await Task.Delay(200);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH", scope.Log);
+        Assert.Contains(scope.Reports, r => r.Message == PausedBotMessage);
+
+        Volatile.Write(ref high, 0);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear");
+        session.EmitPartial("bot open chrome");
+        Assert.Equal("open chrome", await scope.Recorder.First.WaitAsync(Wait));
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_SuppressesAwakeWithEmptyCaption_AfterPartialWake()
+    {
+        await using var scope = new RunnerScope();
+        var high = 0;
+        Func<double?> provider = () => Volatile.Read(ref high) != 0 ? 0.4 : 0d;
+        var session = scope.Client.Enqueue("open chrome");
+        scope.Start(GuardOptions(), legacyHex: false, speakerPeak: provider);
+        await WaitForLogAsync(scope, "HANDSFREE_STARTED");
+        session.EmitPartial("bot");
+        await WaitForLogAsync(scope, "WAKE_MATCH: source=partial");
+
+        // Awake after the wake phrase, but no command text yet (empty caption): 0.49 must suppress/reset, not keep.
+        Volatile.Write(ref high, 1);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
+        await WaitForLogAsync(scope, "WAKE_SUPPRESSED: reason=speaker-audio");
+        Assert.DoesNotContain("action=awake-keep", scope.Log);
+
+        // Speaker audio that would have become the command must be ignored while the gate is active.
+        session.EmitPartial("open chrome");
+        await Task.Delay(250);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("HANDSFREE_FINISHED", scope.Log);
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == PausedBotMessage);
+
+        Volatile.Write(ref high, 0);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear");
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == ListeningBotMessage);
+        session.EmitPartial("bot open chrome");
+        Assert.Equal("open chrome", await scope.Recorder.First.WaitAsync(Wait));
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_WakeOnlyPrimedNextSession_DoesNotStartAwakeDuringAudio()
+    {
+        await using var scope = new RunnerScope();
+        var high = 0;
+        Func<double?> provider = () => Volatile.Read(ref high) != 0 ? 0.4 : 0d;
+        var wakeOnly = scope.Client.Enqueue("bot"); // base-final wake-only -> would prime the next session awake
+        var second = scope.Client.Enqueue("open chrome");
+        // Audio becomes audible right before the next session starts (0.49: never prime WakeWithoutText awake when gated).
+        scope.Client.BeforeStartAsync = index => { if (index == 1) Volatile.Write(ref high, 1); return Task.CompletedTask; };
+        scope.Start(GuardOptions(), legacyHex: false, speakerPeak: provider);
+        wakeOnly.EmitLevel(-20, -10);
+
+        await WaitForLogAsync(scope, "HANDSFREE_FINISHED: reason=base-final; wake=yes; result=empty");
+        await WaitForLogAsync(scope, "HANDSFREE_PRIMED_AWAKE_SUPPRESSED: reason=speaker-audio");
+        Assert.DoesNotContain(scope.Reports, r => r.State == AssistantState.Recording && r.Message == "Listening...");
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == PausedBotMessage);
+        Assert.Contains("SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict", scope.Log);
+        Assert.Contains("WAKE_SUPPRESSED: reason=speaker-audio", scope.Log);
+
+        second.EmitPartial("bot open chrome");
+        await Task.Delay(250);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH: source=partial", scope.Log);
+        Assert.DoesNotContain("action=awake-keep", scope.Log);
+
+        Volatile.Write(ref high, 0);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear");
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == ListeningBotMessage);
+        second.EmitPartial("bot open chrome");
+        Assert.Equal("open chrome", await scope.Recorder.First.WaitAsync(Wait));
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_TransientMeterNull_KeepsSuppressionThroughGrace()
+    {
+        await using var scope = new RunnerScope();
+        var meterNull = 0;
+        var high = 1;
+        Func<double?> provider = () => Volatile.Read(ref meterNull) != 0 ? null : (Volatile.Read(ref high) != 0 ? 0.4 : 0d);
+        var session = scope.Client.Enqueue("open chrome");
+        session.EmitPartial("bot open chrome");
+        scope.Start(GuardOptions(), legacyHex: false, speakerPeak: provider);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
+
+        // A transient null reading (COM hiccup / device switch) must not fail open: suppression stays through grace.
+        Volatile.Write(ref meterNull, 1);
+        session.EmitPartial("bot open chrome");
+        await Task.Delay(250);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH", scope.Log);
+        Assert.DoesNotContain("SPEAKER_GUARD: unavailable", scope.Log);
+
+        Volatile.Write(ref meterNull, 0);
+        Volatile.Write(ref high, 0);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear");
+        session.EmitPartial("bot open chrome");
+        Assert.Equal("open chrome", await scope.Recorder.First.WaitAsync(Wait));
+        Assert.DoesNotContain("SPEAKER_GUARD: unavailable", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_MeterLostWhileAudible_HoldsThroughGraceThenFallsBack()
+    {
+        await using var scope = new RunnerScope();
+        var meterNull = 0;
+        Func<double?> provider = () => Volatile.Read(ref meterNull) != 0 ? null : 0.4;
+        var session = scope.Client.Enqueue("open chrome");
+        scope.Start(GuardOptions(), legacyHex: false, speakerPeak: provider);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
+
+        Volatile.Write(ref meterNull, 1); // meter stays unavailable from now on
+        await Task.Delay(150);
+        session.EmitPartial("bot open chrome");
+        await Task.Delay(300);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH", scope.Log);
+
+        // After the ~1 s retry grace the guard logs unavailable once, clears, restores the Listening message and
+        // strict wake matching continues without the meter.
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: unavailable; reason=no-meter; action=listen-without-guard");
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear; peak=n/a; action=resume-wake");
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == PausedBotMessage);
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Listening && r.Message == ListeningBotMessage);
+        session.EmitPartial("bot open chrome");
+        Assert.Equal("open chrome", await scope.Recorder.First.WaitAsync(Wait));
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no", scope.Log);
+        Assert.Equal(1, scope.Log.Split("SPEAKER_GUARD: unavailable; reason=no-meter; action=listen-without-guard", StringSplitOptions.None).Length - 1);
     }
 
     // ------------------------------------------------------------------ fakes and helpers
@@ -450,6 +679,11 @@ public class HandsFreeRunnerTests
 
         public List<FakeDictationSession> Created { get; } = new();
 
+        private int _startCalls;
+
+        /// <summary>0.49 test hook: called (awaited) before each scripted session is handed to the runner.</summary>
+        public Func<int, Task>? BeforeStartAsync { get; set; }
+
         public FakeDictationSession Enqueue(string finishTranscript)
         {
             var session = new FakeDictationSession(Created.Count + 1, finishTranscript);
@@ -463,6 +697,8 @@ public class HandsFreeRunnerTests
 
         public async Task<IHexDictationSession> StartDictationAsync(string source, CancellationToken ct)
         {
+            var startIndex = Interlocked.Increment(ref _startCalls) - 1;
+            if (BeforeStartAsync is not null) await BeforeStartAsync(startIndex).ConfigureAwait(false);
             if (_sessions.Count > 0) return _sessions.Dequeue();
 
             // No more scripted sessions: idle until the test cancels the run, like a user stopping the assistant.

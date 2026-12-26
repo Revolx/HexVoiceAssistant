@@ -4,72 +4,64 @@ using System.Runtime.InteropServices;
 namespace HexVoiceAssistant;
 
 /// <summary>
-/// Pure, time-driven gate for the 0.48 speaker playback echo guard. It turns raw default-render-endpoint peak
-/// samples (0..1, polled about every 100 ms by <see cref="HandsFreeRunner"/>) into a stable "speaker audio is
-/// audible" state: the peak must stay at or above <see cref="DefaultThreshold"/> for the attack time before the
-/// gate opens (so a single stray blip cannot suppress wake detection) and stays open for the hold time after the
-/// last audible sample before it clears. No I/O, no audio capture; unit-tested with fake peaks/times.
+/// Pure, time-driven gate for the speaker playback echo guard. It turns raw default-render-endpoint peak samples
+/// (0..1; polled about every 100 ms by <see cref="HandsFreeRunner"/>, and force-read before every partial and
+/// base-final check) into a "speaker audio is audible" state. Since 0.49 the gate opens IMMEDIATELY on any sample
+/// at or above <see cref="DefaultThreshold"/> - there is no attack delay, because an audible onset coinciding with
+/// a wake partial must suppress that partial at once - and stays open until <see cref="DefaultHold"/> (600 ms) has
+/// passed since the last audible sample. A single audible sample therefore suppresses wake detection for the hold
+/// window (previously it needed ~100 ms of sustained audio). No I/O, no audio capture; unit-tested with fake
+/// peaks/times.
 /// </summary>
 public sealed class SpeakerActivityGate
 {
     /// <summary>Peak threshold (0..1) at or above which the default render endpoint counts as audible (~0.02).</summary>
     public const double DefaultThreshold = 0.02;
-    /// <summary>How long the peak must stay audible before the gate opens (~100-150 ms; one stray blip is ignored).</summary>
-    public static readonly TimeSpan DefaultAttack = TimeSpan.FromMilliseconds(100);
-    /// <summary>How long the gate stays open after the last audible peak (~500-600 ms).</summary>
+    /// <summary>How long the gate stays open after the last audible peak (600 ms).</summary>
     public static readonly TimeSpan DefaultHold = TimeSpan.FromMilliseconds(600);
 
     private readonly double _threshold;
-    private readonly TimeSpan _attack;
     private readonly TimeSpan _hold;
-    private DateTimeOffset? _aboveSince;
     private DateTimeOffset _lastAboveAt;
 
-    public SpeakerActivityGate(double threshold = DefaultThreshold, TimeSpan? attack = null, TimeSpan? hold = null)
+    public SpeakerActivityGate(double threshold = DefaultThreshold, TimeSpan? hold = null)
     {
         if (!double.IsFinite(threshold) || threshold < 0d) throw new ArgumentOutOfRangeException(nameof(threshold));
-        var attackValue = attack ?? DefaultAttack;
         var holdValue = hold ?? DefaultHold;
-        if (attackValue < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(attack));
         if (holdValue <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(hold));
         _threshold = threshold;
-        _attack = attackValue;
         _hold = holdValue;
     }
 
     public double Threshold => _threshold;
-    public TimeSpan Attack => _attack;
     public TimeSpan Hold => _hold;
 
-    /// <summary>True while speaker audio is considered audible (attacked and within the hold window).</summary>
+    /// <summary>True while speaker audio is considered audible (any audible sample in the last hold window).</summary>
     public bool IsActive { get; private set; }
 
     /// <summary>
     /// Feeds one peak sample (0..1; null/NaN/infinity = no reading) at <paramref name="nowUtc"/> and returns the
-    /// resulting active state. A sustained audible peak opens the gate after the attack time; it stays open until
-    /// the hold time has passed since the last audible sample.
+    /// resulting active state. ANY audible sample opens the gate immediately (0.49: no attack delay); it stays open
+    /// until the hold time has passed since the last audible sample. Null/invalid samples count as non-audible but
+    /// do not clear an open gate before the hold expires (the runner keeps retrying a missing meter for a grace).
     /// </summary>
     public bool Update(double? peak, DateTimeOffset nowUtc)
     {
-        if (peak is not { } value || !double.IsFinite(value) || value < _threshold)
+        if (peak is { } value && double.IsFinite(value) && value >= _threshold)
         {
-            _aboveSince = null;
-            if (IsActive && nowUtc - _lastAboveAt >= _hold) IsActive = false;
-            return IsActive;
+            _lastAboveAt = nowUtc;
+            IsActive = true;
+            return true;
         }
 
-        _lastAboveAt = nowUtc;
-        if (IsActive) return true;
-        _aboveSince ??= nowUtc;
-        if (nowUtc - _aboveSince.Value >= _attack) IsActive = true;
+        if (IsActive && nowUtc - _lastAboveAt >= _hold) IsActive = false;
         return IsActive;
     }
 
-    /// <summary>Drops the gate back to inactive (meter became unavailable, runner restarted, ...).</summary>
+    /// <summary>Drops the gate back to inactive (meter became unavailable past the retry grace, runner restarted, ...).</summary>
     public void Reset()
     {
         IsActive = false;
-        _aboveSince = null;
         _lastAboveAt = default;
     }
 }
