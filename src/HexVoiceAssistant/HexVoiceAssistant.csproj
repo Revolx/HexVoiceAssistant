@@ -43,7 +43,7 @@
     <!-- 0.41 local speech: fully on-device transcription (whisper.cpp bindings, CPU runtime) and audio capture. All MIT. -->
     <PackageReference Include="Whisper.net" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
-    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="NAudio" Version="2.4.0" />
   </ItemGroup>
   <ItemGroup>
     <!-- Bundled English Whisper q5_1 models. Embedded so single-file publish stays one EXE with no download. -->
