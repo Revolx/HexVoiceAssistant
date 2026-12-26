@@ -20,6 +20,12 @@ public class HandsFreeSettingsTests
         Assert.Equal(500, HandsFreeSettings.PreviousDefaultSilenceGraceMilliseconds);
         Assert.Equal(750, HandsFreeSettings.LegacyDefaultSilenceGraceMilliseconds);
         Assert.Equal(250, HandsFreeSettings.SilenceGraceStepMilliseconds);
+        // 0.48: wake sensitivity defaults to Strict; the direct-option legacy default stays Broad.
+        Assert.Equal("strict", HandsFreeSettings.WakeSensitivityStrict);
+        Assert.Equal("balanced", HandsFreeSettings.WakeSensitivityBalanced);
+        Assert.Equal("broad", HandsFreeSettings.WakeSensitivityBroad);
+        Assert.Equal("strict", HandsFreeSettings.DefaultWakeSensitivity);
+        Assert.Equal("broad", HandsFreeSettings.LegacyWakeSensitivity);
     }
 
     [Theory]
@@ -127,10 +133,101 @@ public class HandsFreeSettingsTests
     {
         var tip = HandsFreeSettings.WakePhraseTip("test");
         Assert.NotNull(tip);
-        Assert.Contains("short one-word wake phrase like \"test\"", tip);
-        Assert.Contains("distinctive two-word phrase works best", tip);
+        Assert.Contains("Short wake phrases like \"test\" are easy to confuse", tip);
+        Assert.Contains("Strict is on", tip);
+        Assert.Contains("consider a two-word phrase like \"hey test\"", tip);
         Assert.Null(HandsFreeSettings.WakePhraseTip("hey computer"));
         Assert.Null(HandsFreeSettings.WakePhraseTip(""));
+    }
+
+    [Fact]
+    public void WakePhraseTip_ReflectsTheWakeMatchingMode_ForShortWakes()
+    {
+        var strictTip = HandsFreeSettings.WakePhraseTip("bot");
+        Assert.NotNull(strictTip);
+        Assert.Contains("Short wake phrases like \"bot\" are easy to confuse", strictTip);
+        Assert.Contains("Strict is on", strictTip);
+        Assert.Contains("\"hey bot\"", strictTip);
+
+        var balancedTip = HandsFreeSettings.WakePhraseTip("bot", HandsFreeSettings.WakeSensitivityBalanced);
+        Assert.NotNull(balancedTip);
+        Assert.Contains("in Balanced mode", balancedTip);
+        Assert.Contains("Strict is recommended", balancedTip);
+        Assert.Contains("\"hey bot\"", balancedTip);
+
+        var broadTip = HandsFreeSettings.WakePhraseTip("bot", HandsFreeSettings.WakeSensitivityBroad);
+        Assert.NotNull(broadTip);
+        Assert.Contains("in Broad mode", broadTip);
+        Assert.Contains("Strict is recommended", broadTip);
+
+        Assert.Null(HandsFreeSettings.WakePhraseTip("hey computer", HandsFreeSettings.WakeSensitivityBroad));
+    }
+
+    [Theory]
+    [InlineData(null, "strict")]
+    [InlineData("", "strict")]
+    [InlineData("  ", "strict")]
+    [InlineData("strict", "strict")]
+    [InlineData("STRICT", "strict")]
+    [InlineData("balanced", "balanced")]
+    [InlineData("  Balanced  ", "balanced")]
+    [InlineData("broad", "broad")]
+    [InlineData("BROAD", "broad")]
+    [InlineData("bogus", "strict")]
+    public void NormalizeWakeSensitivity_OnlyKnownModesAreKept_EverythingElseIsStrict(string? value, string expected)
+    {
+        Assert.Equal(expected, HandsFreeSettings.NormalizeWakeSensitivity(value));
+    }
+
+    [Theory]
+    [InlineData(null, "broad")]
+    [InlineData("", "broad")]
+    [InlineData("bogus", "broad")]
+    [InlineData("broad", "broad")]
+    [InlineData("balanced", "balanced")]
+    [InlineData("  STRICT  ", "strict")]
+    public void NormalizeOptionWakeSensitivity_KeepsTheLegacyBroadDefaultForDirectCallers(string? value, string expected)
+    {
+        Assert.Equal(expected, HandsFreeSettings.NormalizeOptionWakeSensitivity(value));
+    }
+
+    [Fact]
+    public void WakeSensitivityOptionLabels_AreTheExactHandsFreeComboCopy()
+    {
+        Assert.Equal("Strict — exact phrase only (recommended)", HandsFreeSettings.WakeSensitivityOptionLabel("strict"));
+        Assert.Equal("Balanced — allow close spellings", HandsFreeSettings.WakeSensitivityOptionLabel("balanced"));
+        Assert.Equal("Broad — allow look-alike words", HandsFreeSettings.WakeSensitivityOptionLabel("broad"));
+        Assert.Equal("Strict — exact phrase only (recommended)", HandsFreeSettings.WakeSensitivityOptionLabel(null));
+        Assert.Equal("Strict", HandsFreeSettings.WakeSensitivityName("strict"));
+        Assert.Equal("Balanced", HandsFreeSettings.WakeSensitivityName("balanced"));
+        Assert.Equal("Broad", HandsFreeSettings.WakeSensitivityName("broad"));
+        Assert.Equal("Strict", HandsFreeSettings.WakeSensitivityName("bogus"));
+    }
+
+    [Fact]
+    public void WakeSensitivityHint_UsesTheCurrentWakePhraseAndMode()
+    {
+        var strict = HandsFreeSettings.WakeSensitivityHint("bot", "strict");
+        Assert.Contains("Strict: only the exact phrase \"bot\"", strict);
+        Assert.Contains("\"hey bot\"", strict);
+        Assert.Contains("Close spellings and look-alike words are ignored", strict);
+
+        var balanced = HandsFreeSettings.WakeSensitivityHint("bot", "balanced");
+        Assert.Contains("Balanced: \"bot\"", balanced);
+        Assert.Contains("close spellings with 1-2 letters different", balanced);
+        Assert.Contains("Look-alike words that only start with it do not", balanced);
+
+        var broad = HandsFreeSettings.WakeSensitivityHint("bot", "broad");
+        Assert.Contains("Broad: \"bot\"", broad);
+        Assert.Contains("look-alike words that start with it", broad);
+
+        // Multi-word wake: no "hey hey computer" lead-in example; the phrase is quoted as configured.
+        var multi = HandsFreeSettings.WakeSensitivityHint("hey computer", "strict");
+        Assert.Contains("\"hey computer\"", multi);
+        Assert.DoesNotContain("hey hey computer", multi);
+
+        // Empty phrase falls back to the default wake phrase for examples.
+        Assert.Contains("\"hey computer\"", HandsFreeSettings.WakeSensitivityHint("", "strict"));
     }
 
     [Theory]

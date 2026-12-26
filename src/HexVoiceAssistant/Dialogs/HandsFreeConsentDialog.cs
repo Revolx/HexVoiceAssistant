@@ -13,7 +13,7 @@ internal sealed class HandsFreeConsentDialog : Form
 
     public bool Accepted { get; private set; }
 
-    public HandsFreeConsentDialog(ThemePalette palette, string wakePhrase, string stopPhrase, bool informational = false, int silenceGraceMilliseconds = HandsFreeSettings.DefaultSilenceGraceMilliseconds)
+    public HandsFreeConsentDialog(ThemePalette palette, string wakePhrase, string stopPhrase, bool informational = false, int silenceGraceMilliseconds = HandsFreeSettings.DefaultSilenceGraceMilliseconds, string? wakeSensitivity = null, bool ignoreSpeakerAudio = true)
     {
         _palette = palette;
         _informational = informational;
@@ -69,7 +69,18 @@ internal sealed class HandsFreeConsentDialog : Form
         {
             AddSection(body, palette, "Audio is processed locally by this app", "Hex Voice Assistant captures and transcribes your voice on this PC with its own bundled, on-device speech engine, including speech before the wake phrase. Live partial transcripts come from a bundled tiny model and the final command from a bundled base model. This app checks the live transcript for the wake phrase and never sends audio to the cloud.");
         }
-        AddSection(body, palette, "Commands need your wake phrase", "Commands run only after \"" + wakePhrase + "\" is heard at the beginning of an utterance. Live captions appear only after the wake phrase; other speech is not treated as a command.");
+        var wakeMode = HandsFreeSettings.NormalizeWakeSensitivity(wakeSensitivity);
+        var matchCopy = wakeMode switch
+        {
+            HandsFreeSettings.WakeSensitivityBalanced => " Wake matching is Balanced: close spellings of the phrase can also start a command.",
+            HandsFreeSettings.WakeSensitivityBroad => " Wake matching is Broad: close spellings and look-alike words can also start a command.",
+            _ => " Wake matching is Strict: only the exact phrase starts a command.",
+        };
+        AddSection(body, palette, "Commands need your wake phrase", "Commands run only after \"" + wakePhrase + "\" is heard at the beginning of an utterance. Live captions appear only after the wake phrase; other speech is not treated as a command." + matchCopy);
+        if (ignoreSpeakerAudio)
+        {
+            AddSection(body, palette, "Speaker playback is ignored", "While audio is playing on this PC, wake detection pauses so music, videos or other speaker audio cannot trigger the wake phrase. A command that is already awake keeps working. Turn this off with \"Ignore speaker playback while listening\" on the Hands-free page.");
+        }
         var graceText = HandsFreeSettings.FormatSilenceGrace(silenceGraceMilliseconds);
         var ending = string.IsNullOrWhiteSpace(stopPhrase)
             ? "Pause for " + graceText + " to finish the current command."

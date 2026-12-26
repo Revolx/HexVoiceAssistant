@@ -118,4 +118,39 @@ public class HandsFreeDiagnosticsTests
     {
         Assert.Equal(expected, HandsFreeDiagnostics.LooksLikeWakeAttempt(wake, heard));
     }
+
+    [Theory]
+    // 0.48 Strict: only an exact first wake word / a proper prefix is a near miss. For "bot", close spellings and
+    // look-alike words no longer trigger the no-wake notice.
+    [InlineData("bot", "both open chrome", "strict", false)]
+    [InlineData("bot", "bots open chrome", "strict", false)]
+    [InlineData("bot", "bottle", "strict", false)]
+    [InlineData("bot", "bottom", "strict", false)]
+    [InlineData("bot", "bother", "strict", false)]
+    [InlineData("bot", "botany", "strict", false)]
+    [InlineData("bot", "bot open chrome", "strict", true)]
+    [InlineData("bot", "hey bot", "strict", true)]
+    [InlineData("bot", "bo", "strict", false)]
+    [InlineData("rev", "red open spotify", "strict", false)]
+    [InlineData("rev", "revolution now", "strict", false)]
+    [InlineData("rev", "ref open spotify", "strict", false)]
+    [InlineData("rev", "rev open spotify", "strict", true)]
+    // Balanced: old fuzzy edit-distance near misses, but no prefix-family look-alikes.
+    [InlineData("bot", "both open chrome", "balanced", true)]
+    [InlineData("bot", "bots open chrome", "balanced", true)]
+    [InlineData("bot", "bottle", "balanced", false)]
+    [InlineData("bot", "bother", "balanced", false)]
+    [InlineData("bot", "botany", "balanced", false)]
+    [InlineData("rev", "red open spotify", "balanced", true)]
+    [InlineData("rev", "revolution now", "balanced", false)]
+    // Broad: also words that start with the whole wake word.
+    [InlineData("bot", "both open chrome", "broad", true)]
+    [InlineData("bot", "bottle", "broad", true)]
+    [InlineData("bot", "bother", "broad", true)]
+    [InlineData("bot", "botany", "broad", true)]
+    [InlineData("rev", "revolution now", "broad", true)]
+    public void LooksLikeWakeAttempt_HonoursWakeSensitivity(string wake, string heard, string sensitivity, bool expected)
+    {
+        Assert.Equal(expected, HandsFreeDiagnostics.LooksLikeWakeAttempt(wake, heard, sensitivity));
+    }
 }

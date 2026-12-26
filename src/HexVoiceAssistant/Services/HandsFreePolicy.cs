@@ -25,8 +25,15 @@ public sealed record HandsFreeOptions(
     TimeSpan ResetGrace,
     double VoiceRmsDb = -50,
     double VoicePeakDb = -40,
-    TimeSpan MaxUtterance = default)
+    TimeSpan MaxUtterance = default,
+    string WakeSensitivity = HandsFreeSettings.LegacyWakeSensitivity,
+    bool IgnoreSpeakerAudio = false)
 {
+    // 0.48: WakeSensitivity defaults to Broad for direct low-level callers so existing HandsFreePolicy tests and
+    // ad-hoc construction keep the old tolerant matching; production goes through HandsFreeRunner.OptionsFromSettings,
+    // which always passes the persisted setting (Strict by default). IgnoreSpeakerAudio defaults to false for direct
+    // callers (no meter is read); OptionsFromSettings passes the persisted default true for production runners.
+
     /// <summary>The maximum awake duration used when <see cref="MaxUtterance"/> is omitted or zero.</summary>
     public static readonly TimeSpan DefaultMaxUtterance = TimeSpan.FromSeconds(30);
 
@@ -204,6 +211,7 @@ public sealed class HandsFreePolicy
 
     private readonly string _wakeCompact;
     private readonly string _wakeSqueezed;
+    private readonly string _wakeSensitivity;
     private readonly int _wakeFuzzyTolerance;
     private readonly int _wakeFirstWordLength;
     private readonly int _wakePrefixFamilyMaxLength;
@@ -263,8 +271,11 @@ public sealed class HandsFreePolicy
 
         _wakeCompact = wake.Replace(" ", string.Empty);
         _wakeSqueezed = HandsFreeWakeText.Squeeze(_wakeCompact);
-        _wakeFuzzyTolerance = HandsFreeWakeText.FuzzyTolerance(_wakeCompact);
-        _wakePrefixFamilyMaxLength = HandsFreeWakeText.PrefixFamilyMaxLength(_wakeCompact);
+        // 0.48 wake sensitivity: Strict = exact only (no fuzzy edits, no doubled-letter squeeze, no prefix family);
+        // Balanced = old fuzzy tolerance but no prefix family; Broad = old fuzzy tolerance + prefix family.
+        _wakeSensitivity = HandsFreeSettings.NormalizeOptionWakeSensitivity(options.WakeSensitivity);
+        _wakeFuzzyTolerance = _wakeSensitivity == HandsFreeSettings.WakeSensitivityStrict ? 0 : HandsFreeWakeText.FuzzyTolerance(_wakeCompact);
+        _wakePrefixFamilyMaxLength = _wakeSensitivity == HandsFreeSettings.WakeSensitivityBroad ? HandsFreeWakeText.PrefixFamilyMaxLength(_wakeCompact) : 0;
         var firstSpace = wake.IndexOf(' ');
         _wakeFirstWordLength = firstSpace < 0 ? wake.Length : firstSpace;
         _leadIns = new HashSet<string>(StringComparer.Ordinal);
@@ -285,6 +296,12 @@ public sealed class HandsFreePolicy
 
     /// <summary>True only while a wake session is active and has not finished or been reset.</summary>
     public bool IsAwake => _state == PolicyState.Awake;
+
+    /// <summary>
+    /// Normalized 0.48 wake sensitivity in effect for this policy: "strict", "balanced" or "broad". Metadata only;
+    /// direct callers that omit <see cref="HandsFreeOptions.WakeSensitivity"/> keep the legacy "broad" default.
+    /// </summary>
+    public string WakeSensitivity => _wakeSensitivity;
 
     /// <summary>
     /// True when the most recent live wake match needed fuzzy tolerance (a near-homophone spelling such as
