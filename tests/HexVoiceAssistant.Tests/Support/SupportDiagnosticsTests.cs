@@ -48,6 +48,8 @@ public class SupportDiagnosticsTests
         Assert.Contains("Speech engine: Bundled local", text);
         Assert.Contains("Activation mode: Push-to-talk", text);
         Assert.Contains("Silence grace: 500 ms", text);
+        Assert.Contains("Wake matching: Strict", text);
+        Assert.Contains("Speaker guard: On", text);
         Assert.Contains("Theme: Dark", text);
         Assert.Contains(SupportDiagnostics.PrivacyLine, text);
     }
@@ -76,6 +78,8 @@ public class SupportDiagnosticsTests
         var settings = SensitiveSettings();
         settings.ActivationMode = HandsFreeSettings.OpenMic;
         settings.SilenceGraceMilliseconds = 7000;
+        settings.WakeSensitivity = HandsFreeSettings.WakeSensitivityBroad;
+        settings.IgnoreSpeakerAudio = false;
         settings.Theme = "Light";
         var text = SupportDiagnostics.Build(SupportDiagnostics.Collect(settings, isPortable: false,
             engine: SpeechEngineMode.Hex, windowsVersion: "Windows 10 Pro 22H2 (build 19045.1)", architecture: "ARM64",
@@ -85,6 +89,8 @@ public class SupportDiagnosticsTests
         Assert.Contains("Speech engine: Hex (installed)", text);
         Assert.Contains("Activation mode: Hands-free", text);
         Assert.Contains("Silence grace: 7000 ms", text);
+        Assert.Contains("Wake matching: Broad", text);
+        Assert.Contains("Speaker guard: Off", text);
         Assert.Contains("Theme: Light", text);
         Assert.Contains("Windows: Windows 10 Pro 22H2 (build 19045.1) (ARM64)", text);
     }

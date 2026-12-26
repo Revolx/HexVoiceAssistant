@@ -14,6 +14,8 @@ public sealed record SupportDiagnosticsInfo(
     string SpeechEngine,
     string ActivationMode,
     int SilenceGraceMilliseconds,
+    string WakeMatching,
+    string SpeakerGuard,
     string Theme);
 
 /// <summary>
@@ -47,6 +49,8 @@ public static class SupportDiagnostics
         var speechEngine = engineMode == SpeechEngineMode.Hex ? "Hex (installed)" : "Bundled local";
         var activationMode = HandsFreeSettings.IsOpenMic(settings) ? "Hands-free" : "Push-to-talk";
         var silenceGrace = HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceMilliseconds);
+        var wakeMatching = HandsFreeSettings.WakeSensitivityName(settings.WakeSensitivity);
+        var speakerGuard = settings.IgnoreSpeakerAudio ? "On" : "Off";
         var windows = windowsVersion ?? ReadWindowsVersionSafe();
         var arch = architecture ?? DescribeArchitecture(RuntimeInformation.OSArchitecture);
         return new SupportDiagnosticsInfo(
@@ -58,6 +62,8 @@ public static class SupportDiagnostics
             SpeechEngine: speechEngine,
             ActivationMode: activationMode,
             SilenceGraceMilliseconds: silenceGrace,
+            WakeMatching: wakeMatching,
+            SpeakerGuard: speakerGuard,
             Theme: ThemeCatalog.NormalizeName(settings.Theme));
     }
 
@@ -75,6 +81,8 @@ public static class SupportDiagnostics
         builder.AppendLine("Speech engine: " + SanitizeValue(info.SpeechEngine));
         builder.AppendLine("Activation mode: " + SanitizeValue(info.ActivationMode));
         builder.AppendLine("Silence grace: " + info.SilenceGraceMilliseconds.ToString(CultureInfo.InvariantCulture) + " ms");
+        builder.AppendLine("Wake matching: " + SanitizeValue(info.WakeMatching));
+        builder.AppendLine("Speaker guard: " + SanitizeValue(info.SpeakerGuard));
         builder.AppendLine("Theme: " + SanitizeValue(info.Theme));
         builder.Append(PrivacyLine);
         return builder.ToString();

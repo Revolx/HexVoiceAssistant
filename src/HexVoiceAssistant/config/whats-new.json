@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.49.0",
+      "title": "Speaker-guard hardening, wake-paused feedback and diagnostics fixes",
+      "changes": [
+        "Speaker guard blocks audio from the very first audible sample",
+        "Speaker audio can’t become a command after a wake-only handoff",
+        "Hands-free shows when speaker playback is pausing wake detection",
+        "Safe diagnostics now include wake matching and speaker guard",
+        "Download-stats hardening and clearer privacy wording"
+      ]
+    },
+    {
       "version": "0.48.0",
       "title": "Precise wake matching, speaker playback guard, support tickets and download stats",
       "changes": [
