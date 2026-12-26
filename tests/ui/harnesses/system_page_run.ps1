@@ -256,14 +256,14 @@ try {
     $script:win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
     Check "main window opens" ($null -ne $script:win)
     # ----- Sidebar: seven pages, System second (after Home, before Hands-free) -----
-    $order = @("Home", "System", "Hands-free", "Appearance", "Commands", "Updates", "Settings")
+    $order = @("Home", "System", "Hands-free", "Appearance", "Commands", "Updates", "Support", "Settings")
     $rects = @{}; $missing = @()
     foreach ($n in $order) { $b = Find-Button $script:win $n; if ($b) { $rects[$n] = $b.Current.BoundingRectangle } else { $missing += $n } }
-    Check "sidebar exposes all seven pages" ($missing.Count -eq 0) ("missing: " + ($missing -join ", "))
+    Check "sidebar exposes all eight pages (incl. Support)" ($missing.Count -eq 0) ("missing: " + ($missing -join ", "))
     $ordered = $true
     if ($missing.Count -eq 0) { for ($i = 1; $i -lt $order.Count; $i++) { if ($rects[$order[$i]].Top -le $rects[$order[$i - 1]].Top) { $ordered = $false } } }
     Check "System is the second sidebar item (right after Home, before Hands-free)" ($ordered -and $missing.Count -eq 0 -and $rects['System'].Top -gt $rects['Home'].Top -and $rects['System'].Bottom -le $rects['Hands-free'].Top) (($order | ForEach-Object { $_ + '=' + [int]$rects[$_].Top }) -join ', ')
-    Check "all seven sidebar items fit at 760px height" ($missing.Count -eq 0 -and $rects['Settings'].Bottom -le 760) ("settingsBottom=" + $(if ($rects['Settings']) { [int]$rects['Settings'].Bottom } else { -1 }))
+    Check "all eight sidebar items fit at 760px height" ($missing.Count -eq 0 -and $rects['Settings'].Bottom -le 760) ("settingsBottom=" + $(if ($rects['Settings']) { [int]$rects['Settings'].Bottom } else { -1 }))
 
     # ----- Open System: live 2 Hz dashboard settles (first tick <= ~1.2 s; 4.2 s gives CPU/cores/PDH several samples) -----
     Click-Nav "System"
