@@ -7,11 +7,11 @@ using Xunit;
 namespace HexVoiceAssistant.Tests;
 
 /// <summary>
-/// 0.48 GitHub downloads card service. Unit tests use an injected HttpMessageHandler (no network); the harness covers
-/// the HEXVOICE_E2E_GITHUB_RELEASES fixture file and UI. Runs in the non-parallel collection because the fixture seam
-/// is a process-wide environment variable.
+/// 0.48/0.49 GitHub downloads card service. Unit tests use an injected HttpMessageHandler (no network) and inject fixture
+/// text through the internal fixtureSpec parameter (no environment dependency); the harness build still reads
+/// HEXVOICE_E2E_GITHUB_RELEASES only when compiled with E2eTestHooks=true. Also covers the pagination Link allowlist and
+/// secondary-rate-limit Retry-After classification.
 /// </summary>
-[Collection(SettingsStoreCollection.Name)]
 public class CommunityStatsServiceTests
 {
     private sealed class FakeHandler : HttpMessageHandler
@@ -33,11 +33,11 @@ public class CommunityStatsServiceTests
         return response;
     }
 
-    private static Task<CommunityDownloadStats> Fetch(FakeHandler handler)
-        => CommunityStatsService.FetchAsync(CancellationToken.None, handler, "https://test.local/releases", TimeSpan.FromSeconds(5));
+    private static Task<CommunityDownloadStats> Fetch(FakeHandler handler, string? fixtureSpec = null)
+        => CommunityStatsService.FetchAsync(CancellationToken.None, handler, "https://test.local/releases", TimeSpan.FromSeconds(5), fixtureSpec);
 
-    private static async Task<CommunityStatsException> Fail(FakeHandler handler)
-        => await Assert.ThrowsAsync<CommunityStatsException>(() => Fetch(handler));
+    private static async Task<CommunityStatsException> Fail(FakeHandler handler, string? fixtureSpec = null)
+        => await Assert.ThrowsAsync<CommunityStatsException>(() => Fetch(handler, fixtureSpec));
 
     [Fact]
     public async Task Fetch_SumsOnlyExeAssetDownloads_AcrossReleases_SkipsDrafts_AndPicksLatest()
@@ -165,56 +165,127 @@ public class CommunityStatsServiceTests
     }
 
     [Fact]
-    public async Task FixtureSeam_InlineJson_IsUsedWithoutNetwork()
+    public async Task FixtureInjection_InlineJson_IsUsedWithoutNetwork()
     {
-        var previous = Environment.GetEnvironmentVariable(CommunityStatsService.ReleasesFixtureEnvironmentVariable);
-        try
-        {
-            Environment.SetEnvironmentVariable(CommunityStatsService.ReleasesFixtureEnvironmentVariable,
-                "[{\"tag_name\":\"v0.48.0\",\"assets\":[{\"name\":\"HexVoiceAssistant.exe\",\"download_count\":7},{\"name\":\"notes.zip\",\"download_count\":100}]}]");
-            var handler = new FakeHandler(_ => throw new InvalidOperationException("network must not be used"));
-            var stats = await Fetch(handler);
-            Assert.Equal(7, stats.ExeDownloads);
-            Assert.Equal(1, stats.ReleaseCount);
-            Assert.Equal(1, stats.ExeAssetCount);
-            Assert.Equal("v0.48.0", stats.LatestReleaseTag);
-            Assert.Empty(handler.Requests);
-        }
-        finally { Environment.SetEnvironmentVariable(CommunityStatsService.ReleasesFixtureEnvironmentVariable, previous); }
+        var handler = new FakeHandler(_ => throw new InvalidOperationException("network must not be used"));
+        var stats = await Fetch(handler, "[{\"tag_name\":\"v0.48.0\",\"assets\":[{\"name\":\"HexVoiceAssistant.exe\",\"download_count\":7},{\"name\":\"notes.zip\",\"download_count\":100}]}]");
+        Assert.Equal(7, stats.ExeDownloads);
+        Assert.Equal(1, stats.ReleaseCount);
+        Assert.Equal(1, stats.ExeAssetCount);
+        Assert.Equal("v0.48.0", stats.LatestReleaseTag);
+        Assert.Empty(handler.Requests);
     }
 
     [Fact]
-    public async Task FixtureSeam_FilePath_AndErrorTokens_AreSupported()
+    public async Task FixtureInjection_FilePath_AndErrorTokens_AreSupported()
     {
-        var previous = Environment.GetEnvironmentVariable(CommunityStatsService.ReleasesFixtureEnvironmentVariable);
         var directory = Path.Combine(Path.GetTempPath(), "hex-support-stats-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
             var file = Path.Combine(directory, "releases.json");
             File.WriteAllText(file, "[{\"tag_name\":\"v0.47.0\",\"assets\":[{\"name\":\"HexVoiceAssistant.exe\",\"download_count\":9}]}]");
-            Environment.SetEnvironmentVariable(CommunityStatsService.ReleasesFixtureEnvironmentVariable, file);
-            var stats = await Fetch(new FakeHandler(_ => throw new InvalidOperationException("network must not be used")));
+            var stats = await Fetch(new FakeHandler(_ => throw new InvalidOperationException("network must not be used")), file);
             Assert.Equal(9, stats.ExeDownloads);
 
             File.WriteAllText(file, "offline");
-            var offline = await Fail(new FakeHandler(_ => throw new InvalidOperationException("network must not be used")));
+            var offline = await Fail(new FakeHandler(_ => throw new InvalidOperationException("network must not be used")), file);
             Assert.Equal("offline", offline.Reason);
             Assert.Contains("Could not reach GitHub", offline.Message);
 
-            Environment.SetEnvironmentVariable(CommunityStatsService.ReleasesFixtureEnvironmentVariable, "ratelimit");
-            var limited = await Fail(new FakeHandler(_ => throw new InvalidOperationException("network must not be used")));
+            var limited = await Fail(new FakeHandler(_ => throw new InvalidOperationException("network must not be used")), "ratelimit");
             Assert.Equal("rate-limit", limited.Reason);
 
-            Environment.SetEnvironmentVariable(CommunityStatsService.ReleasesFixtureEnvironmentVariable, "[]");
-            var empty = await Fetch(new FakeHandler(_ => throw new InvalidOperationException("network must not be used")));
+            var empty = await Fetch(new FakeHandler(_ => throw new InvalidOperationException("network must not be used")), "[]");
             Assert.Equal(0, empty.ReleaseCount);
             Assert.Equal("No public GitHub releases were found yet.", CommunityStatsService.FormatSummary(empty));
         }
         finally
         {
-            Environment.SetEnvironmentVariable(CommunityStatsService.ReleasesFixtureEnvironmentVariable, previous);
             try { Directory.Delete(directory, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public async Task Fetch_FollowsHttpsApiGitHubLink_EvenWhenTestsUseALocalBase()
+    {
+        const string apiNext = "https://api.github.com/repos/Revolx/HexVoiceAssistant/releases?per_page=100&page=2";
+        var handler = new FakeHandler(request =>
+        {
+            if (string.Equals(request.RequestUri!.Host, "api.github.com", StringComparison.OrdinalIgnoreCase))
+                return Json("[{\"tag_name\":\"v0.45.0\",\"assets\":[{\"name\":\"HexVoiceAssistant.exe\",\"download_count\":5}]}]");
+            return Json("[{\"tag_name\":\"v0.46.0\",\"assets\":[{\"name\":\"HexVoiceAssistant-0.46.0.exe\",\"download_count\":10}]}]",
+                "<" + apiNext + ">; rel=\"next\"");
+        });
+        var stats = await Fetch(handler);
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal("test.local", handler.Requests[0].RequestUri!.Host);
+        Assert.Equal("api.github.com", handler.Requests[1].RequestUri!.Host);
+        Assert.Equal(apiNext, handler.Requests[1].RequestUri!.ToString());
+        Assert.Equal(15, stats.ExeDownloads);
+        Assert.Equal(2, stats.ReleaseCount);
+        Assert.Equal("v0.46.0", stats.LatestReleaseTag);
+    }
+
+    [Theory]
+    [InlineData("http://test.local/releases?per_page=100&page=2")] // same host but not HTTPS
+    [InlineData("https://evil.example/releases?per_page=100&page=2")] // other host
+    [InlineData("http://api.github.com/repos/Revolx/HexVoiceAssistant/releases?per_page=100&page=2")] // api.github.com but not HTTPS
+    [InlineData("https://api.github.com:8443/repos/Revolx/HexVoiceAssistant/releases?per_page=100&page=2")] // non-default api port
+    [InlineData("https://api.github.com.evil.example/releases?per_page=100&page=2")] // lookalike host
+    public async Task Fetch_IgnoresNextLinks_ThatAreNotHttpsApiGitHubOrSameOrigin(string badNext)
+    {
+        var handler = new FakeHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri.Contains("page=2", StringComparison.Ordinal))
+                return Json("[{\"tag_name\":\"v0.1.0\",\"assets\":[{\"name\":\"evil.exe\",\"download_count\":999}]}]");
+            return Json("[{\"tag_name\":\"v0.46.0\",\"assets\":[{\"name\":\"HexVoiceAssistant.exe\",\"download_count\":10}]}]",
+                "<" + badNext + ">; rel=\"next\"");
+        });
+        var stats = await Fetch(handler);
+
+        Assert.Single(handler.Requests);
+        Assert.Equal("test.local", handler.Requests[0].RequestUri!.Host);
+        Assert.Equal(10, stats.ExeDownloads);
+        Assert.Equal(1, stats.ReleaseCount);
+        Assert.Equal("v0.46.0", stats.LatestReleaseTag);
+    }
+
+    [Fact]
+    public void IsAllowedNextLink_AcceptsOnlyHttpsApiGitHubOrConfiguredHttpsOrigin()
+    {
+        var baseUri = new Uri("https://test.local/releases");
+        Assert.True(CommunityStatsService.IsAllowedNextLink(new Uri("https://test.local/releases?page=2"), baseUri));
+        Assert.True(CommunityStatsService.IsAllowedNextLink(new Uri("https://api.github.com/repos/Revolx/HexVoiceAssistant/releases?page=2"), baseUri));
+        Assert.False(CommunityStatsService.IsAllowedNextLink(new Uri("http://test.local/releases?page=2"), baseUri));
+        Assert.False(CommunityStatsService.IsAllowedNextLink(new Uri("https://evil.example/releases?page=2"), baseUri));
+        Assert.False(CommunityStatsService.IsAllowedNextLink(new Uri("http://api.github.com/repos/Revolx/HexVoiceAssistant/releases?page=2"), baseUri));
+        Assert.False(CommunityStatsService.IsAllowedNextLink(new Uri("https://api.github.com:8443/releases"), baseUri));
+        Assert.False(CommunityStatsService.IsAllowedNextLink(new Uri("https://api.github.com.evil.example/releases"), baseUri));
+        Assert.True(CommunityStatsService.IsAllowedNextLink(new Uri("https://api.github.com/releases"), null)); // api.github.com is always allowed over HTTPS
+    }
+
+    [Fact]
+    public async Task Fetch_SecondaryRateLimit403WithRetryAfter_IsClassifiedAsRateLimit()
+    {
+        var handler = new FakeHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("{\"message\":\"You have exceeded a secondary rate limit\"}") };
+            response.Headers.TryAddWithoutValidation("Retry-After", "60");
+            response.Headers.TryAddWithoutValidation("X-RateLimit-Remaining", "4999");
+            return response;
+        });
+        var error = await Fail(handler);
+        Assert.Equal("rate-limit", error.Reason);
+        Assert.Contains("rate limit", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Fetch_Plain403WithoutRateLimitHeaders_RemainsAnHttpError()
+    {
+        var error = await Fail(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)));
+        Assert.Equal("http-403", error.Reason);
+        Assert.Contains("HTTP 403", error.Message);
     }
 }

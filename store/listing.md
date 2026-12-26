@@ -2,6 +2,10 @@
 
 Use the values below in Partner Center. Screenshots and the 300×300 logo are generated into `store/screenshots/` and `store/listing-assets/` by `store/make-listing-assets.py`.
 
+## 0.49.0 is the current Store submission — use the complete copy in [listing-049.md](listing-049.md)
+
+**0.49.0 is the next Store submission; 0.48.0 was never uploaded.** Use [listing-049.md](listing-049.md) for the full current copy (short/long description, 20 bullets, What’s new 0.49.0, screenshots, certification notes). It adds the 0.49 speaker-guard hardening (first audible sample, wake-only/empty-caption bypass, wake-paused status), the corrected safe diagnostics fields (Wake matching, Speaker guard), privacy wording fixes and download-stats hardening on top of the 0.48 copy. The parent is live (still showing 0.38 copy); Pro add-on 9MTRVT81M9J5 is not publicly listed yet. The 0.48 section below is historical.
+
 ## 0.48.0 is the current Store submission — use the complete copy in [listing-048.md](listing-048.md)
 
 The parent app is **approved and published** (live listing: https://apps.microsoft.com/detail/9P78DSH18B13, released 24 Dec 2026 19:50 UTC) but the public listing still shows the original **0.38.0** copy and screenshots. For the next submission use the complete, consistent **0.48.0** copy in [listing-048.md](listing-048.md) instead of applying the incremental 0.39–0.47 notes below one by one: short description, long description, 20 feature bullets, keywords, What's new (0.48.0), screenshots to refresh and certification notes. The older sections below are kept as history and detail.

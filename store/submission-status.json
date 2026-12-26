@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 1,
   "submissionId": "1152921505702815381",
-  "status": "Published — approved; live Store listing (original 0.38.0 submission)",
+  "status": "Published — approved; live Store listing (original 0.38.0 submission); 0.49.0 is the next submission",
   "submittedAtLocal": "2026-12-24T08:33:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.38.0-x64.msix",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.48.0 (package + updated listing-048 copy + refreshed screenshots); Pro add-on 9MTRVT81M9J5 is not publicly listed yet (Store API 404 on 26 Dec) — submit it now the parent is live, after payout/tax are complete. Then use tools/usage-report.ps1 / Partner Center Analytics for installs & usage.",
+  "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.49.0 (package + listing-049 copy + refreshed screenshots); then submit Pro add-on when payout/tax complete. Use tools/usage-report.ps1 / Partner Center Analytics for installs & usage.",
   "stage": "Published",
-  "stageNote": "Parent app approved and published. Public Store API on 26 Dec 2026: listing live, released 2026-12-24T19:50:08Z, updated 2026-12-24T19:49:57Z, publisher Revolx, Free, 0 ratings. Live listing copy is still the original 0.38.0 copy (says separate Hex app required; no local speech). 0.48.0 is the next Store submission — upload the 0.48.0 MSIX and replace listing copy with store/listing-048.md.",
-  "lastCheckedAtLocal": "2026-12-26T17:16:00+13:00",
+  "stageNote": "Parent app approved and published (public Store API check 26 Dec 2026: listing live, released 2026-12-24T19:50:08Z, publisher Revolx, Free, 0 ratings; live listing copy is still the original 0.38.0). 0.48.0 was built but never uploaded; 0.49.0 is now the upload target (package + store/listing-049.md copy + refreshed screenshots). Pro add-on 9MTRVT81M9J5 still not publicly listed (404 on 26 Dec); parent is live — complete payout/tax and submit.",
+  "lastCheckedAtLocal": "2026-12-26T18:50:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -519,6 +519,69 @@
       "Real GitHub issue opening and real GitHub API downloads not exercised (dry-run recorder + fixtures).",
       "Not rerun on 0.48: pro_gates, pro_limits, pro_redeem, routines, custom_theme_gate, e2e, quiet_polish, audio_info, resize_perf.",
       "No human mouse/audio session; MSIX not uploaded; Store live listing copy still 0.38; Pro add-on not listed; payout/tax last known incomplete (verify)."
+    ]
+  },
+  "release049": {
+    "version": "0.49.0",
+    "state": "Merged root 0.49 worktree; unit 5140 passed; merged-root harnesses support_run 33/33, local_speech_run 146/146, whats_new_run 12/12, ui_run 102/102; 0.48 extended suite rerun on main all passed (13 harnesses); MSIX built locally 156,074,810 bytes SHA-256 f0b55a0647061fc50717affb0d51116869f264342556ffa6ce25af83f38bc254 — not uploaded/submitted",
+    "features": [
+      "Speaker-guard onset fix: opens on first audible sample (peak>=0.02, attack removed, hold 600ms); peak force-read before every partial and base-final; single audible sample pauses wake up to 600ms (deliberate).",
+      "Wake-only/empty-caption bypass fix: not primed awake when audio audible at session start (HANDSFREE_PRIMED_AWAKE_SUPPRESSED); awake empty-caption suppressed/reset; awake non-empty caption keeps working (awake-keep).",
+      "Visible paused status: Speaker audio playing - wake paused. Say \"<wake>\" after it stops; restored on clear; not for awake-keep/processing.",
+      "Transient meter null: retain suppression up to 1s and retry; then unavailable once + clear + Strict fallback.",
+      "Support diagnostics actually emits Wake matching (Strict/Balanced/Broad) and Speaker guard (On/Off) + tests/support_run (fixes 0.48 claim gap); PRIVACY 0.45 paragraph historical/Broad-only; README wording corrected.",
+      "CommunityStats hardening: Link header only HTTPS api.github.com or same-origin base; Retry-After 403 -> rate-limit; HEXVOICE_E2E_GITHUB_RELEASES seam gated under E2E hooks; tests inject fixtureSpec.",
+      "Docs/version 0.49.0; store/listing-049.md complete listing; README/USAGE/TROUBLESHOOTING/PRIVACY/SECURITY/DEVELOPMENT/TESTING/RELEASES/UPDATES updated."
+    ],
+    "tests": {
+      "unit": 5140,
+      "newNet": 16,
+      "merged": {
+        "support_run": 33,
+        "local_speech_run": 146,
+        "whats_new_run": 12,
+        "ui_run": 102
+      },
+      "extendedOn048Main": {
+        "audio_info_run": 27,
+        "quiet_polish_run": 36,
+        "resize_perf_run": 64,
+        "commands_run": 109,
+        "custom_theme_gate_run": 32,
+        "pro_gates_run": 45,
+        "pro_limits_run": 124,
+        "pro_redeem_run": 36,
+        "pro_redeem_ownerKey": false,
+        "routines_run": 53,
+        "state_run": 22,
+        "timer_run": 20,
+        "running_apps_run": 33,
+        "screenshot_prompt_run": 52
+      },
+      "branchEvidence": {
+        "wakeUnit": 5131,
+        "wakeLocalSpeech": 146,
+        "supportUnit": 5133,
+        "supportRun": 33
+      }
+    },
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.49.0-x64.msix",
+      "bytes": 156074810,
+      "sha256": "f0b55a0647061fc50717affb0d51116869f264342556ffa6ce25af83f38bc254",
+      "version": "0.49.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "built": "2026-12-26",
+      "status": "built locally, not uploaded; release ignores E2eTestHooks"
+    },
+    "limits": [
+      "Real Core Audio meter not automated (injected providers/E2E seam; real peak 0.346 seen earlier).",
+      "Single audible sample now pauses wake up to 600ms; default-output overall peak not per-app; quiet <~0.02 does not pause.",
+      "Wake phrase spoken over audible audio intentionally not detected; suppressed wake-only cue consumed - repeat after stop.",
+      "Real GitHub browser/API not exercised (dry-run recorder + fixtures); no human mouse/audio session.",
+      "0.49 full extended suite not rerun after merge (extended ran on 0.48 main; core 0.49 harnesses listed). pro_redeem owner-key roundtrip not rerun (0.46 verified 53/53); 0.49 run 36/36 without key.",
+      "MSIX not uploaded; live Store listing copy still 0.38; Pro add-on not listed; payout/tax last known incomplete (verify)."
     ]
   }
 }
