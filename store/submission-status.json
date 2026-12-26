@@ -586,7 +586,7 @@
   },
   "release050": {
     "version": "0.50.0",
-    "state": "Merged root 0.50 worktree: unit 5303 passed; merged-root harnesses all pass except intermittent ui_run mic-chip focus (101/102 best); MSIX built, not uploaded; release pending commit/push/CI/tag",
+    "state": "v0.50.0 released 2026-12-26T08:04:34Z on GitHub Releases (EXE 169,200,025 bytes, SHA-256 b15e771e48b91c8dfd731b8959541fa4568e200c75b5d2cc3032965b97d1e808). Store MSIX 0.50.0 built (156,097,394 bytes, SHA-256 e493c1253cb6de7f358c2fbd273d685e05175cb5d4d24930a2363592ce0ffd0a) — NOT uploaded; user running Store 0.38.0; 0.50.0 is next Store submission.",
     "features": [
       "Home Quick controls (free): Brightness slider 0–100 + All displays toggle (DDC/CI active/all supported displays; read-back verified; off UI thread; 300ms debounce; unavailable text disables); Volume slider + Mute (default output); Previous/Play/Pause/Next media buttons; Keep this PC awake toggle + helper; free no Pro gate; brightness voice stays Pro. Logs QUICK_*; E2E-only fake env HEXVOICE_E2E_QUICK_CONTROLS_FAKE/BRIGHTNESS_FAKE/VOLUME_FAKE.",
       "Tray flyout 520×394 brightness row: sun icon + live Brightness N% (or —/unavailable) + Brightness down/up ±10 accessible buttons; read on open, apply active display off UI thread, disable pending/busy/unavailable; Free+Pro rows.",
@@ -632,5 +632,7 @@
       "No human mouse/audio session; no Store upload; user running Store 0.38; Pro add-on 404; payout/tax last known incomplete.",
       "Not rerun on 0.50: support_run, local_speech_run, utility_run, pro_run, settings_ux pending, system_page."
     ]
-  }
+  },
+  "lastReleasedVersion": "0.50.0",
+  "lastReleasedAtUtc": "2026-12-26T08:04:34Z"
 }
