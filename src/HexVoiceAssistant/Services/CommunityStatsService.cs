@@ -30,13 +30,20 @@ public sealed class CommunityStatsException : Exception
 /// PUBLIC GitHub releases API (no token, no personal data, no telemetry) with a short timeout and at most 10 pages.
 /// Counts only release assets whose file name ends in .exe; these are downloads, not installs or active users, and
 /// never include Microsoft Store installs (those live in Partner Center → Analytics, which is not public).
-/// HEXVOICE_E2E_GITHUB_RELEASES is an inert-unless-set test seam: inline JSON array, a path to a JSON array file, or
-/// one of offline / ratelimit / invalid to simulate a failure without touching the network.
+/// 0.49 hardening: pagination Link URLs must be HTTPS and either api.github.com or same-origin with the configured
+/// releases base (tests use https://test.local/...); any other Link is ignored, never followed.
+/// The HEXVOICE_E2E_GITHUB_RELEASES fixture seam is compiled ONLY in harness builds (E2eTestHooks=true →
+/// HEXVOICE_E2E_TEST_HOOKS): inline JSON array, a path to a JSON array file, or offline / ratelimit / invalid.
+/// Unit tests inject the same fixture text through the internal fixtureSpec parameter, so release builds never read
+/// an environment-controlled fixture. Release/Store builds ignore the variable entirely.
 /// </summary>
 public static class CommunityStatsService
 {
     public const string ReleasesApiUrl = "https://api.github.com/repos/" + AppInfo.GitHubRepository + "/releases?per_page=100";
+#if HEXVOICE_E2E_TEST_HOOKS
+    // Harness-only seam name: compiled out of normal release, Store and CI builds (same gate as the speaker/Pro seams).
     public const string ReleasesFixtureEnvironmentVariable = "HEXVOICE_E2E_GITHUB_RELEASES";
+#endif
     private const string ReleasesApiBase = "https://api.github.com/repos/" + AppInfo.GitHubRepository + "/releases";
     private const int PerPage = 100;
     private const int MaxPages = 10;
@@ -49,9 +56,16 @@ public static class CommunityStatsService
         CancellationToken cancellationToken,
         HttpMessageHandler? handler,
         string? releasesApiBase,
-        TimeSpan? timeout)
+        TimeSpan? timeout,
+        string? fixtureSpec = null)
     {
-        var fixture = Environment.GetEnvironmentVariable(ReleasesFixtureEnvironmentVariable);
+        var fixture = fixtureSpec;
+#if HEXVOICE_E2E_TEST_HOOKS
+        // Harness-only seam: UI harnesses set HEXVOICE_E2E_GITHUB_RELEASES to a fixture file / inline JSON / error token.
+        // This environment read is compiled out of normal release, Store and CI builds.
+        if (string.IsNullOrWhiteSpace(fixture))
+            fixture = Environment.GetEnvironmentVariable(ReleasesFixtureEnvironmentVariable);
+#endif
         if (!string.IsNullOrWhiteSpace(fixture))
             return FetchFromFixture(fixture.Trim());
 
@@ -78,7 +92,7 @@ public static class CommunityStatsService
                 if (!response.IsSuccessStatusCode)
                 {
                     var status = (int)response.StatusCode;
-                    var rateLimited = response.StatusCode == (HttpStatusCode)429 || (response.StatusCode == HttpStatusCode.Forbidden && IsRateLimited(response));
+                    var rateLimited = response.StatusCode == (HttpStatusCode)429 || IsForbiddenRateLimited(response);
                     if (rateLimited) throw new CommunityStatsException("rate-limit", "GitHub's public rate limit was reached. Try again later.");
                     throw new CommunityStatsException("http-" + status.ToString(CultureInfo.InvariantCulture), "GitHub returned an error (HTTP " + status.ToString(CultureInfo.InvariantCulture) + "). Try again in a moment.");
                 }
@@ -93,7 +107,7 @@ public static class CommunityStatsService
                     latestPublished = pageResult.LatestPublishedAt;
                 }
                 totalPages++;
-                var linkNext = FindNextLink(response);
+                var linkNext = FindNextLink(response, nextUrl, baseUrl);
                 if (!string.IsNullOrWhiteSpace(linkNext))
                     nextUrl = linkNext;
                 else if (pageResult.PageItemCount >= PerPage)
@@ -221,17 +235,55 @@ public static class CommunityStatsService
         return false;
     }
 
-    private static string? FindNextLink(HttpResponseMessage response)
+    /// <summary>
+    /// 0.49: a 403 is a secondary rate limit when GitHub sends Retry-After even if X-RateLimit-Remaining is not 0.
+    /// A plain 403 without either signal stays http-403 and is shown as a normal HTTP error.
+    /// </summary>
+    private static bool IsForbiddenRateLimited(HttpResponseMessage response)
+        => response.StatusCode == HttpStatusCode.Forbidden
+            && (IsRateLimited(response) || response.Headers.TryGetValues("Retry-After", out _));
+
+    /// <summary>
+    /// Parses the Link rel=next URL with a strict allowlist: HTTPS only, host api.github.com (default port) or the
+    /// exact origin of the configured releases API base (so tests using https://test.local still paginate). Any other
+    /// absolute or relative next link is ignored and logged as metadata only; the loop then falls back to the trusted
+    /// configured base URL only when the page was full (100 items).
+    /// </summary>
+    private static string? FindNextLink(HttpResponseMessage response, string currentUrl, string baseUrl)
     {
         if (!response.Headers.TryGetValues("Link", out var values)) return null;
+        Uri? baseUri = Uri.TryCreate(baseUrl, UriKind.Absolute, out var parsedBase) ? parsedBase : null;
+        Uri? currentUri = Uri.TryCreate(currentUrl, UriKind.Absolute, out var parsedCurrent) ? parsedCurrent : null;
         foreach (var header in values)
         {
             foreach (Match match in Regex.Matches(header, "<([^>]+)>\\s*;\\s*rel=\"next\""))
             {
-                if (match.Groups.Count > 1 && Uri.TryCreate(match.Groups[1].Value, UriKind.Absolute, out var uri)) return uri.ToString();
+                if (match.Groups.Count <= 1) continue;
+                var raw = match.Groups[1].Value.Trim();
+                Uri? candidate = null;
+                if (!Uri.TryCreate(raw, UriKind.Absolute, out candidate))
+                {
+                    if (currentUri is null || !Uri.TryCreate(currentUri, raw, out candidate)) continue;
+                }
+                if (!IsAllowedNextLink(candidate, baseUri))
+                {
+                    AppLog.Warn("COMMUNITY_STATS_LINK_REJECTED host=" + candidate.Host);
+                    continue;
+                }
+                return candidate.ToString();
             }
         }
         return null;
+    }
+
+    /// <summary>HTTPS + host allowlist for a pagination Link: api.github.com (default port) or the configured base origin.</summary>
+    internal static bool IsAllowedNextLink(Uri candidate, Uri? configuredBase)
+    {
+        if (!candidate.IsAbsoluteUri || !string.Equals(candidate.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        if (string.Equals(candidate.Host, "api.github.com", StringComparison.OrdinalIgnoreCase)) return candidate.IsDefaultPort;
+        if (configuredBase is null || !configuredBase.IsAbsoluteUri) return false;
+        if (!string.Equals(configuredBase.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        return string.Equals(candidate.Host, configuredBase.Host, StringComparison.OrdinalIgnoreCase) && candidate.Port == configuredBase.Port;
     }
 
     private sealed record PageResult(long ExeDownloads, int ReleaseCount, int ExeAssetCount, string? LatestReleaseTag, DateTimeOffset? LatestPublishedAt, int PageItemCount);
