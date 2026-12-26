@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.50.0**.
+Current version: **0.51.0**.
 
 ## How speech is handled at a glance
 
@@ -59,6 +59,11 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 
 **Short wake phrases — historical (0.45.0; Broad mode only since 0.48.0).** The old tolerant short-wake rules matched close recognizer spellings and one longer word that begins with the whole wake plus up to five letters — for example **rev** matched “review”, “reverse”, “revenue” and “Reverend”; **test** matched “testing”, “tested” and “testament”. This could make short wake phrases more reliable, but also made them more likely to be triggered by ordinary speech, so **0.48 made Strict the default**: Strict matches only the exact wake phrase (plus optional attention lead-ins) and none of the look-alike words above. **Balanced** permits close spellings (edit-distance) but no look-alike longer words; **Broad** is the explicit opt-in that restores the 0.45 fuzzy + prefix-family behaviour. Choose a distinctive wake phrase (a two-word phrase works best). Repeated/retry wake tokens are stripped from the command, not logged.
+
+## Tray volume, quick timers, brightness presets and volume status (0.51.0)
+
+- **Tray volume and Keep awake stay local.** The tray **Volume** row reads/sets the default Windows playback endpoint (Core Audio) and the **Mute** button toggles that endpoint only; the tray **Keep this PC awake** toggle shares the same process-lifetime Windows execution-state request as Home/voice (no persistence, released on exit). Metadata only: QUICK_VOLUME_READ/SET/MUTE, QUICK_KEEP_AWAKE_TRAY_TOGGLE, KEEP_AWAKE_*; no audio content, app names or data are read or sent. No network.
+- **Quick timers are local and session-only.** Home’s 5/10/15/25-minute presets use the same single SystemTimerService as voice (no account/cloud/notification service); logs TIMER_STARTED/TIMER_CANCELLED/TIMER_FIRED with durations only; no data sent. **Brightness presets** use the same local DDC/CI path as the slider (no new data); **volume status** reads the default endpoint only and logs VOLUME_STATUS percent/muted (plus VOLUME_STATUS_FAILED on read failure). No new telemetry, microphone, network, account or storage flow was added; these are free.
 
 ## Quick controls, screen brightness and Keep awake (0.50.0)
 

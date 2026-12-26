@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 1,
   "submissionId": "1152921505702815381",
-  "status": "Published — approved; live Store listing is still the original 0.38.0 submission. User is running Store 0.38.0; 0.50.0 is the next submission.",
+  "status": "Published — approved; live Store listing is still the original 0.38.0 submission. User runs Store 0.38.0. Direct install updated locally to 0.50.0 (from GitHub v0.50.0). 0.51.0 is the next Store submission.",
   "submittedAtLocal": "2026-12-24T08:33:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.38.0-x64.msix",
@@ -26,7 +26,7 @@
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
   "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.50.0 (package + listing-050 copy + refreshed screenshots); submit Pro add-on once payout/tax complete. Use tools/usage-report.ps1 / Partner Center Analytics for installs & usage.",
   "stage": "Published",
-  "stageNote": "Parent app approved/published (public Store API 26 Dec 2026: listing live, ReleaseDateUtc 2026-12-24T19:50:08Z, publisher Revolx, Free, 0 ratings; live listing copy still original 0.38.0). 0.48.0 and 0.49.0 were built but never uploaded. 0.50.0 (Home Quick controls brightness/volume/media/Keep awake, tray brightness, screen-brightness voice synonyms, keep-awake voice) is the next Store submission — upload MSIX + store/listing-050.md + refreshed screenshots. User is currently running the Store 0.38.0 build. Pro add-on 9MTRVT81M9J5 still not publicly listed (404 on 26 Dec); complete payout/tax, submit.",
+  "stageNote": "Parent app approved/published (public Store API 26 Dec 2026: live, ReleaseDateUtc 2026-12-24T19:50:08Z, publisher Revolx, Free, 0 ratings; live listing still 0.38.0). 0.48.0, 0.49.0 and 0.50.0 were built but never uploaded. 0.51.0 adds tray volume + Keep awake, Home quick timers + brightness presets, free volume status and an improvement; it is the next Store submission — upload MSIX + store/listing-051.md + refreshed screenshots. Direct app installed at C:\\Users\\Matt\\AppData\\Local\\Programs\\HexVoiceAssistant was updated to 0.50.0 (149? no: 169,200,025 bytes, SHA b15e…) and settings re-seeded SpeechEngine=hex, WakeSensitivity=strict, IgnoreSpeakerAudio=true (Store 0.38 had cleared them). Pro add-on 9MTRVT81M9J5 still not publicly listed (404 on 26 Dec); payout/tax last known incomplete.",
   "lastCheckedAtLocal": "2026-12-26T20:15:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
@@ -634,5 +634,26 @@
     ]
   },
   "lastReleasedVersion": "0.50.0",
-  "lastReleasedAtUtc": "2026-12-26T08:04:34Z"
+  "lastReleasedAtUtc": "2026-12-26T08:04:34Z",
+  "release051": {
+    "version": "0.51.0",
+    "state": "in development on feature/0510-root (base 37a1268); pending merges/tests/release",
+    "features": [
+      "Tray flyout Volume row (speaker, live Volume N%, Volume down/up ±10, Mute) + Keep awake toggle (same KeepAwakeService); tray grows; free; QUICK_VOLUME_READ/SET/MUTE, QUICK_KEEP_AWAKE_TRAY_TOGGLE.",
+      "Home Quick controls: Brightness presets 25/50/75/100 (same DDC/CI active/all displays path) and Quick timer 5/10/15/25 min + Cancel with live countdown (existing SystemTimerService via new VoiceAssistantService.StartTimerFromUi; TIMER_STARTED, notification, history, replacement; CancelTimerFromUi); free.",
+      "Free voice volume status: what’s my volume / volume level / volume status / how loud is it / is it muted / is the sound muted / is my volume muted / am i muted → “Volume is 42%.” / “Volume is muted.”; history Volume 42% / Volume muted; VOLUME_STATUS percent=42 muted=False|True; failure “I couldn’t read the volume.” + VOLUME_STATUS_FAILED; non-collision tests.",
+      "Improvement: mic-chip Enter/Space focus flake investigation (task-96); hopefully ui_run stable 102/102."
+    ],
+    "tests": {
+      "pending": true
+    },
+    "storePackage": {
+      "status": "pending build"
+    },
+    "limits": [
+      "Real hardware paths still not exercised in automation (volume/DDC/media/keep awake fakes/dry-run).",
+      "Store upload still blocked on Partner Center; user on Store 0.38.",
+      "No human UI/audio session."
+    ]
+  }
 }

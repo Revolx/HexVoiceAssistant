@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.50.0** on Windows. It covers installing and first-run setup, the nine pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.51.0** on Windows. It covers installing and first-run setup, the nine pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -521,6 +521,7 @@ These commands are built into the app and work **offline with no local AI model 
 | **Volume down**, **Turn it down**, **Quieter**, **Decrease volume** | Lowers the default output device volume by 10%. |
 | **Mute**, **Mute volume**; **Unmute**, **Unmute volume** | Mutes or unmutes the default output device. |
 | **Set volume to 40%** (any number 0–100; "set volume to 40", "volume 40 percent", "volume to 40" also work) | Sets the default output device to that exact percentage; values are clamped to 0–100. The notification and Recent voice commands show the new level, e.g. **Volume 40%**. |
+| **What’s my volume?**, **What is my volume?**, **What’s the volume?**, **Volume level**, **Volume status**, **How loud is it?**, **How loud is the volume?**, **Is it muted?**, **Is the sound muted?**, **Is volume muted?**, **Is my volume muted?**, **Am I muted?** (0.51) | Reads the default output device: **Volume is 42%.** / **Volume is muted.**; history **Volume 42%** / **Volume muted**; logs VOLUME_STATUS percent=42 muted=False/True; failure **I couldn’t read the volume.** + VOLUME_STATUS_FAILED. Free. |
 | **Sleep**, **Sleep computer**, **Put the computer to sleep** | Asks for confirmation, then puts the PC to sleep. |
 | **Sign out**, **Log off**, **Log out** | Asks for confirmation (danger styling — unsaved work may be lost), then signs out. |
 | **Restart**, **Restart computer**, **Reboot** | Asks for confirmation, then restarts after **5 seconds**. Say **Cancel shutdown** during the countdown to stop it. |
@@ -599,15 +600,19 @@ History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, 
 
 Results are verified by reading the level back and shown in the tray notification and Home history: e.g. **Brightness 60%** / **Brightness up: 60%**; logs `BRIGHTNESS_UP`, `BRIGHTNESS_DOWN`, `SET_BRIGHTNESS value=60`, `BRIGHTNESS_STATUS percent=60`; failures log `BRIGHTNESS_FAILED`. **Turn off the screen** is now listed under display alongside brightness: **Turn off the screen / monitor(s) / displays**, **Screen off** — no confirmation, any key/mouse wakes; `SCREEN_OFF`, history **Screen off** (see the display section above).
 
-## Quick controls and Keep awake (0.50.0)
+## Quick controls, Keep awake, Quick timers and brightness presets (0.50.0–0.51.0)
 
-The **Quick controls** card on **Home** puts the everyday controls in one place. **These manual controls are free** (brightness by voice stays a Pro feature; existing Pro limits are otherwise unchanged).
+The **Quick controls** card on **Home** puts the everyday controls in one place. **These manual controls are free** (brightness by voice stays a Pro feature; existing Pro limits are otherwise unchanged). 0.51 adds brightness presets, quick timers, and a volume row + Keep awake toggle in the tray flyout.
 
 - **Brightness** — slider 0–100 with a live **Brightness: 72%** label and an optional **All displays** toggle (off = the active display, i.e. the display with the foreground window / app window; on = every physical monitor that supports DDC/CI). It reads the current level when Home is shown, runs DDC/CI off the UI thread, and debounces slider changes (~300 ms) before setting the level; the value is read back to verify. Unsupported/failed displays show a clear unavailable state and disable the slider instead of pretending. Metadata logs: QUICK_BRIGHTNESS_READ, QUICK_BRIGHTNESS_SET value=… all=… ok=….
 - **Volume** — slider 0–100 with a live **Volume: 42%** label and a **Mute** toggle for the default Windows output (Core Audio), read on page show and written off the UI thread; disabled/unavailable state if there is no usable output. Logs QUICK_VOLUME_SET, QUICK_MUTE.
 - **Media** — **Previous**, **Play/Pause** and **Next** buttons send the standard Windows media keys to the current media app (same as the voice controls).
+- **Brightness presets (0.51)** — **25% / 50% / 75% / 100%** buttons set the active display (or all displays when **All displays** is on) through the same DDC/CI path, then update the slider/label from the read-back. Free.
+- **Quick timer (0.51)** — **5 min**, **10 min**, **15 min**, **25 min** and **Cancel timer** buttons start/replace/cancel the same single session timer as voice. A live label shows **Timer: 04:32 left.** (or **No timer is running.**); starting a preset logs TIMER_STARTED, notifies e.g. **Timer set for 5 minutes.**, adds the same Home history entry, replaces any active timer, and expiry uses the normal notification/sound. Free; works whether the assistant is started or stopped; not persisted.
 - **Keep awake** — toggle **Keep this PC awake**: stops Windows sleeping or turning off the display while on. It uses Windows `SetThreadExecutionState` (no power-plan change, no admin); a single worker thread owns the flag so voice and UI toggles share one state. It is **not saved across restarts** and is released when you turn it off or exit Hex. Helper: “Stops Windows sleeping or turning off the display while this is on. Turn off, or exit the app, to let the PC sleep again.”
 - When the assistant or a voice command changes Keep awake, the Home toggle follows; values refresh when Home is shown.
+
+**Tray flyout 0.51 additions.** The flyout now also has a **Volume** row — speaker icon, live **Volume 42%** (or muted/unavailable), **Volume down** / **Volume up** (±10, clamped 0–100) and a **Mute** button — and a **Keep this PC awake** toggle. Values are read asynchronously when the flyout opens, applied off the UI thread and updated from the read-back; unavailable output shows **Volume unavailable on this device** and disables the row. The Keep awake toggle shares KeepAwakeService with Home and voice (Changed is marshalled to the UI thread). The tray is 520×394 → taller to fit; existing stat tiles, actions, footer and brightness row are unchanged. Logs QUICK_VOLUME_READ/SET/MUTE and QUICK_KEEP_AWAKE_TRAY_TOGGLE (plus the existing KEEP_AWAKE_* logs); free, same E2E-only fakes as Home.
 
 **Keep awake by voice (0.50.0).** Free.
 
