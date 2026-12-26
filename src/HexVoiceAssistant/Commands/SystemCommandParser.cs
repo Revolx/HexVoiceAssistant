@@ -47,6 +47,9 @@ public enum SystemCommandKind
     BrightnessDown,
     BrightnessSet,
     BrightnessStatus,
+    KeepAwakeOn,
+    KeepAwakeOff,
+    KeepAwakeStatus,
 }
 
 /// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target or settings URI; Key: page/folder/info kind).</summary>
@@ -279,10 +282,108 @@ public static class SystemCommandParser
     private static readonly Regex TopmostOffActiveRegex = new(@"^(?:unpin\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window|stop\s+keeping\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+on\s+top|take\s+(?:(?:the\s+current|the\s+active|this|current|active|the)\s+)?window\s+off\s+top|turn\s+off\s+always\s+on\s+top|always\s+on\s+top\s+off)$", RegexOptions.Compiled);
     private static readonly Regex TopmostOffNamedRegex = new(@"^(?:unpin\s+(.+)|stop\s+keeping\s+(.+?)\s+on\s+top|take\s+(.+?)\s+off\s+top|always\s+on\s+top\s+off\s+(.+))$", RegexOptions.Compiled);
     private static readonly Regex DriveInfoRegex = new(@"^(?:(?:how\s+much\s+(?:disk\s+)?space\s+is\s+left\s+on|how\s+much\s+free\s+space\s+(?:is\s+)?(?:left\s+)?on|free\s+space\s+on)\s+(?:the\s+)?(?:drive\s+)?([a-z])(?:\s+drive)?|([a-z])\s+drive\s+free\s+space)$", RegexOptions.Compiled);
-    private static readonly Regex BrightnessUpRegex = new(@"^(?:brightness\s+up|increase\s+(?:the\s+)?brightness|turn\s+up\s+(?:the\s+)?brightness|turn\s+(?:the\s+)?brightness\s+up|brighter|raise\s+(?:the\s+)?brightness)(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?$", RegexOptions.Compiled);
-    private static readonly Regex BrightnessDownRegex = new(@"^(?:brightness\s+down|decrease\s+(?:the\s+)?brightness|turn\s+down\s+(?:the\s+)?brightness|turn\s+(?:the\s+)?brightness\s+down|dimmer|lower\s+(?:the\s+)?brightness)(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?$", RegexOptions.Compiled);
-    private static readonly Regex BrightnessSetRegex = new(@"^(?:(?:set|change|turn)\s+(?:the\s+)?brightness\s+(?:to\s+)?(\d{1,3})(?:\s*percent)?(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?|brightness\s+(?:to\s+)?(\d{1,3})(?:\s*percent)?(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?|set\s+(?:the\s+)?brightness\s+on\s+all\s+(?:monitors?|screens?|displays?)\s+to\s+(\d{1,3})(?:\s*percent)?|set\s+all\s+(?:monitors?|screens?|displays?)\s+brightness\s+to\s+(\d{1,3})(?:\s*percent)?)$", RegexOptions.Compiled);
-    private static readonly Regex BrightnessStatusRegex = new(@"^(?:what(?:\s+s|\s+is)\s+my\s+brightness|what(?:\s+s|\s+is)\s+the\s+brightness|brightness\s+level|brightness\s+status|how\s+bright\s+is\s+(?:my\s+|the\s+)?screen)$", RegexOptions.Compiled);
+    // 0.47-0.50: optional "on all monitors/screens/displays" suffix shared by the brightness up/down/set forms.
+    private const string BrightnessAllMonitorsSuffix = @"(?:\s+on\s+all\s+(?:monitors?|screens?|displays?))?";
+
+    // 0.50: natural screen/display/monitor brightness synonyms on top of the 0.31 forms.
+    // Up: brightness up | (increase|raise|turn up|turn ... up) [the/my] [screen|display|monitor] brightness |
+    //     [the/my] screen|display|monitor brightness up | brighter | brighten [the/my] screen|display|monitor.
+    private static readonly Regex BrightnessUpRegex = new(
+        @"^(?:" +
+        @"brightness\s+up" +
+        @"|increase\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness" +
+        @"|raise\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness" +
+        @"|turn\s+up\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness" +
+        @"|turn\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness\s+up" +
+        @"|(?:(?:the|my)\s+)?(?:screen|display|monitor)\s+brightness\s+up" +
+        @"|brighter" +
+        @"|brighten(?:\s+(?:(?:the|my)\s+)?(?:screen|display|monitor))?" +
+        @")" + BrightnessAllMonitorsSuffix + @"$",
+        RegexOptions.Compiled);
+
+    // Down: brightness down | (decrease|lower|turn down|turn ... down) [the/my] [screen|display|monitor] brightness |
+    //       [the/my] screen|display|monitor brightness down | dimmer | dim [the/my] screen|display|monitor.
+    // Never matches "turn off the screen" / "screen off" (those need the word brightness or dim/brighten).
+    private static readonly Regex BrightnessDownRegex = new(
+        @"^(?:" +
+        @"brightness\s+down" +
+        @"|decrease\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness" +
+        @"|lower\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness" +
+        @"|turn\s+down\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness" +
+        @"|turn\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness\s+down" +
+        @"|(?:(?:the|my)\s+)?(?:screen|display|monitor)\s+brightness\s+down" +
+        @"|dimmer" +
+        @"|dim(?:\s+(?:(?:the|my)\s+)?(?:screen|display|monitor))?" +
+        @")" + BrightnessAllMonitorsSuffix + @"$",
+        RegexOptions.Compiled);
+
+    // Set (0.50 adds screen/display/monitor forms; every alternative captures the percent as "pct"):
+    //   [set/change/turn] [the/my] [screen|display|monitor] brightness [to] N [percent]
+    //   [set/change/turn] [the/my] brightness on [the/my] screen|display|monitor to N
+    //   [the/my] brightness on [the/my] screen|display|monitor to N / set brightness on all monitors to N / set all monitors brightness to N
+    private static readonly Regex BrightnessSetRegex = new(
+        @"^(?:" +
+        @"(?:set|change|turn)\s+(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness\s+(?:to\s+)?(?<pct>\d{1,3})(?:\s*percent)?" +
+        @"|(?:(?:the|my)\s+)?(?:screen\s+|display\s+|monitor\s+)?brightness\s+(?:to\s+)?(?<pct>\d{1,3})(?:\s*percent)?" +
+        @"|(?:set|change|turn)\s+(?:(?:the|my)\s+)?brightness\s+on\s+(?:(?:the|my)\s+)?(?:screen|display|monitor)\s+to\s+(?<pct>\d{1,3})(?:\s*percent)?" +
+        @"|(?:(?:the|my)\s+)?brightness\s+on\s+(?:(?:the|my)\s+)?(?:screen|display|monitor)\s+to\s+(?<pct>\d{1,3})(?:\s*percent)?" +
+        @"|set\s+(?:the\s+)?brightness\s+on\s+all\s+(?:monitors?|screens?|displays?)\s+to\s+(?<pct>\d{1,3})(?:\s*percent)?" +
+        @"|set\s+all\s+(?:monitors?|screens?|displays?)\s+brightness\s+to\s+(?<pct>\d{1,3})(?:\s*percent)?" +
+        @")" + BrightnessAllMonitorsSuffix + @"$",
+        RegexOptions.Compiled);
+
+    // Status: what's my [screen|display|monitor] brightness | what's the [screen|display|monitor] brightness |
+    //         [the/my] screen|display|monitor brightness level|status | brightness level|status |
+    //         how bright is [my|the] screen|display|monitor.
+    private static readonly Regex BrightnessStatusRegex = new(
+        @"^(?:" +
+        @"what(?:\s+s|\s+is)\s+my\s+(?:(?:screen|display|monitor)\s+)?brightness" +
+        @"|what(?:\s+s|\s+is)\s+the\s+(?:(?:screen|display|monitor)\s+)?brightness" +
+        @"|(?:(?:the|my)\s+)?(?:screen|display|monitor)\s+brightness\s+(?:level|status)" +
+        @"|brightness\s+(?:level|status)" +
+        @"|how\s+bright\s+is\s+(?:(?:my|the)\s+)?(?:screen|display|monitor)" +
+        @")$",
+        RegexOptions.Compiled);
+
+    // ---- keep awake ("Caffeine") — free, process-lifetime only; state lives in KeepAwakeService ----
+    // ON: keep [me|my pc|the pc|my computer|the computer|this pc] awake | stay awake | prevent [the] sleep |
+    //     keep [my|the] screen|display|monitor on | stop [the|my] pc|computer from sleeping.
+    private static readonly Regex KeepAwakeOnRegex = new(
+        @"^(?:" +
+        @"keep\s+(?:me\s+|(?:(?:my|the|this)\s+)?(?:pc|computer)\s+)?awake" +
+        @"|stay\s+awake" +
+        @"|prevent\s+(?:(?:(?:the|my|this)\s+)?(?:pc|computer)\s+)?sleep(?:ing)?" +
+        @"|prevent\s+(?:(?:the|my|this)\s+)?(?:pc|computer)\s+from\s+sleeping" +
+        @"|keep\s+(?:(?:my|the|this)\s+)?(?:screen|display|monitor)\s+on" +
+        @"|stop\s+(?:(?:the|my|this)\s+)?(?:pc|computer)\s+from\s+sleeping" +
+        @")$",
+        RegexOptions.Compiled);
+
+    // OFF: stop keeping [me|the pc|my computer] awake | stop keep awake | allow sleep | let [the|my] pc|computer sleep |
+    //      disable/turn off keep awake | you can sleep now | allow the pc to sleep | stop keeping the screen on.
+    private static readonly Regex KeepAwakeOffRegex = new(
+        @"^(?:" +
+        @"stop\s+keeping\s+(?:me\s+|(?:(?:the|my|this)\s+)?(?:pc|computer)\s+)?awake" +
+        @"|stop\s+keeping\s+(?:(?:the|my)\s+)?(?:screen|display|monitor)\s+on" +
+        @"|stop\s+keep\s+awake" +
+        @"|stop\s+staying\s+awake" +
+        @"|(?:disable|turn\s+off)\s+keep\s+awake" +
+        @"|allow\s+sleep" +
+        @"|allow\s+(?:(?:the|my|this)\s+)?(?:pc|computer)\s+to\s+sleep" +
+        @"|let\s+(?:(?:the|my|this)\s+)?(?:pc|computer)\s+(?:go\s+to\s+)?sleep" +
+        @"|you\s+(?:can|may)\s+(?:go\s+to\s+)?sleep\s+now" +
+        @")$",
+        RegexOptions.Compiled);
+
+    // STATUS: are you / am i keeping [the] pc|computer awake | is keep awake on|enabled|active |
+    //         keep awake status|state | what's the keep awake status.
+    private static readonly Regex KeepAwakeStatusRegex = new(
+        @"^(?:" +
+        @"(?:are\s+you|am\s+i)\s+keeping\s+(?:(?:the|my|this)\s+)?(?:pc|computer)\s+awake" +
+        @"|is\s+keep\s+awake\s+(?:on|enabled|active)" +
+        @"|(?:what(?:\s+s|\s+is)\s+the\s+)?keep\s+awake\s+(?:status|state)" +
+        @")$",
+        RegexOptions.Compiled);
     private static readonly Regex AllMonitorsRegex = new(@"\ball\s+(?:monitors?|screens?|displays?)\b", RegexOptions.Compiled);
 
     private static readonly HashSet<string> GenericMediaTargets = new(StringComparer.Ordinal)
@@ -457,11 +558,17 @@ public static class SystemCommandParser
             return true;
         }
         var brightnessSet = BrightnessSetRegex.Match(text);
-        if (brightnessSet.Success && int.TryParse(FirstMatchedGroup(brightnessSet, 4), out var brightnessPercent))
+        if (brightnessSet.Success && int.TryParse(brightnessSet.Groups["pct"].Value, out var brightnessPercent))
         {
             command = new SystemCommand(SystemCommandKind.BrightnessSet, Math.Clamp(brightnessPercent, 0, 100), AllMonitors: AllMonitorsRegex.IsMatch(text));
             return true;
         }
+
+        // ---- keep awake ("Caffeine"; free, process-lifetime only; state lives in KeepAwakeService) ----
+        // STATUS is checked before OFF/ON so "is keep awake on" reports status instead of matching an ON phrase.
+        if (KeepAwakeStatusRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.KeepAwakeStatus); return true; }
+        if (KeepAwakeOffRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.KeepAwakeOff); return true; }
+        if (KeepAwakeOnRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.KeepAwakeOn); return true; }
 
         // ---- power / recycle / hibernate ----
         if (CancelShutdown.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.CancelShutdown); return true; }
