@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting guide
+    url: https://github.com/Revolx/HexVoiceAssistant/blob/main/docs/TROUBLESHOOTING.md
+    about: Fixes for common problems before opening an issue.
+  - name: Browse existing issues
+    url: https://github.com/Revolx/HexVoiceAssistant/issues
+    about: Check whether your problem or idea is already reported or discussed.
+  - name: Support page in the app
+    url: https://github.com/Revolx/HexVoiceAssistant/releases
+    about: Download the latest release; open Hex Voice Assistant and go to Support for safe diagnostics and prefilled issue links.

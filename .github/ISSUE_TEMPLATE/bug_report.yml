@@ -1,0 +1,66 @@
+name: Bug report
+description: Something went wrong with Hex Voice Assistant. Please remove private details before submitting.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. GitHub Issues are **public** and need a free GitHub account.
+
+        **Before you post:** please do not include wake or stop phrases, microphone names, Pro codes, transcripts, logs, usernames or file paths. Safe diagnostics are available in the app: **Support → Copy diagnostics**.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What went wrong, and what did you expect to happen instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Safe diagnostics
+      description: Paste the block from Support → Copy diagnostics (or use Report a problem, which prefills it). Review it before posting.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      placeholder: e.g. 0.47.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is Hex Voice Assistant installed?
+      options:
+        - Portable EXE
+        - Installed (installer)
+        - Microsoft Store
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this has not already been reported.
+          required: true
+        - label: I removed wake/stop phrases, microphone names, Pro codes, transcripts, logs, usernames and file paths.
+          required: true
+  - type: markdown
+    attributes:
+      value: |
+        **Not anonymous:** there is no accountless ticket backend; GitHub Issues are public. If you would rather not use GitHub, please share safe diagnostics from Support where you prefer.
