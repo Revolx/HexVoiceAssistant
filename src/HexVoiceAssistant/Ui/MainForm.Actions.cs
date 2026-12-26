@@ -823,6 +823,8 @@ internal sealed partial class MainForm
             }
         }
         if (_settings.CheckForUpdatesOnLaunch) _ = CheckForUpdatesOnLaunchAsync();
+        // 0.50: read brightness/volume asynchronously once the workspace is actually visible on Home (never on a minimized launch).
+        if (_currentPageName == "Home" && Visible && WindowState != FormWindowState.Minimized) RefreshQuickControlsOnHomeVisible();
         PreviewTrayMenuForTestIfRequested();
     }
 
@@ -866,6 +868,7 @@ internal sealed partial class MainForm
         if (_shutdownStarted) return;
 
         _shutdownStarted = true;
+        try { KeepAwakeService.DisableForShutdown(); } catch (Exception ex) { AppLog.Warn("KEEP_AWAKE_SHUTDOWN_FAILED: " + ex.GetType().Name); }
         try { _micTestCts?.Cancel(); } catch (ObjectDisposedException) { }
         try { _bubble?.HideBubble(); } catch (ObjectDisposedException) { }
         try { _volumeBubble?.HideBubble(); } catch (ObjectDisposedException) { }
@@ -915,6 +918,8 @@ internal sealed partial class MainForm
     {
         if (disposing)
         {
+            try { KeepAwakeService.Changed -= OnKeepAwakeServiceChanged; } catch { }
+            try { KeepAwakeService.DisableForShutdown(); } catch { }
             StopLoadingSplash();
             DisposeProIntegration();
             try { _dragPreviewImage?.Dispose(); } catch { }

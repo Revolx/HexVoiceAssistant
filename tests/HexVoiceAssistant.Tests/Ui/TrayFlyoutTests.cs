@@ -38,7 +38,7 @@ public class TrayFlyoutTests
             Assert.Equal(FormBorderStyle.None, flyout.FormBorderStyle);
             Assert.False(flyout.ShowInTaskbar);
             Assert.True(flyout.TopMost);
-            Assert.Equal(new Size(520, 350), flyout.ClientSize);
+            Assert.Equal(new Size(520, 394), flyout.ClientSize); // 0.50: +44 for the brightness quick row
 
             var texts = flyout.Controls.OfType<TrayButton>().Select(b => b.Text).ToList();
             foreach (var expected in new[] { "Open Hex Voice Assistant", "Start assistant", "Stop assistant", "Commands...", "Settings...", "Check for updates", "Exit" })
@@ -46,11 +46,52 @@ public class TrayFlyoutTests
             // Footer: gear + refresh + X (icon-only; Text remains the accessible name).
             foreach (var expected in new[] { "Tray settings", "Refresh tray status", "Close tray menu" })
                 Assert.Contains(expected, texts);
-            Assert.Equal(10, flyout.Controls.OfType<TrayButton>().Count());
+            // 0.50 brightness quick row: accessible down/up buttons plus the sun/value labels.
+            Assert.Contains("Brightness down", texts);
+            Assert.Contains("Brightness up", texts);
+            Assert.Equal(12, flyout.Controls.OfType<TrayButton>().Count());
             Assert.True(Button(flyout, "Open Hex Voice Assistant").Highlighted);
             Assert.False(Button(flyout, "Commands...").Highlighted);
             Assert.Equal("Open Hex Voice Assistant", Button(flyout, "Open Hex Voice Assistant").AccessibleName);
             Assert.Equal(AccessibleRole.PushButton, Button(flyout, "Open Hex Voice Assistant").AccessibleRole);
+        });
+    }
+
+    [Fact]
+    public void BrightnessRow_IsPendingThenValue_StepsRequested_AndUnavailableDisablesBothButtons()
+    {
+        StaThreadRunner.Run(() =>
+        {
+            using var flyout = new TrayFlyout(ThemeCatalog.Resolve("Dark", true), null, State());
+            var down = Button(flyout, "Brightness down");
+            var up = Button(flyout, "Brightness up");
+            Assert.False(down.Enabled);
+            Assert.False(up.Enabled);
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Brightness —");
+
+            var steps = new List<int>();
+            flyout.BrightnessStepRequested += steps.Add;
+            flyout.SetBrightnessValue(72);
+            Assert.True(down.Enabled);
+            Assert.True(up.Enabled);
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Brightness 72%");
+            var onClick = typeof(Control).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            onClick.Invoke(down, new object[] { EventArgs.Empty });
+            onClick.Invoke(up, new object[] { EventArgs.Empty });
+            Assert.Equal(new[] { -10, 10 }, steps);
+
+            flyout.SetBrightnessBusy(true);
+            Assert.False(down.Enabled);
+            Assert.False(up.Enabled);
+            flyout.SetBrightnessUnavailable();
+            Assert.False(down.Enabled);
+            Assert.False(up.Enabled);
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Brightness unavailable");
+
+            flyout.SetBrightnessPending();
+            Assert.Contains(flyout.Controls.OfType<Label>(), l => l.Text == "Brightness —");
+            Assert.False(down.Enabled);
+            Assert.False(up.Enabled);
         });
     }
 
