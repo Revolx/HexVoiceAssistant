@@ -42,6 +42,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $results = New-Object System.Collections.ArrayList
 function Check([string]$n, [bool]$c, $d = "") { [void]$results.Add(@{ n = $n; ok = $c; d = $d }); Write-Host (("PASS " + $n) + $(if ($c) { "" } else { " :: " + $d })) }
 function Read-Log() { if (Test-Path $log) { return (Get-Content -Raw $log) } else { return "" } }
+function Count-Match([string]$text, [string]$pattern) { if (-not $text) { return 0 }; return [regex]::Matches($text, $pattern).Count }
 function All-Texts($ui) {
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
     $els = $ui.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
@@ -134,6 +135,19 @@ try {
             (New-Session "cancel-shutdown" ($fan + "cancel shutdown")),
             (New-Session "restart-confirm" ($fan + "restart computer")),
             (New-Session "sleep-confirm" ($fan + "sleep pc")),
+            # 0.50: screen/display/monitor brightness synonyms (dry-run brightness path; no real DDC call).
+            (New-Session "brightness-screen-up" ($fan + "screen brightness up")),
+            (New-Session "brightness-dim-screen" ($fan + "dim the screen")),
+            (New-Session "brightness-screen-set-55" ($fan + "set screen brightness to 55%")),
+            (New-Session "brightness-screen-status" ($fan + "what's my screen brightness")),
+            (New-Session "brightness-display-up-all" ($fan + "increase the display brightness on all monitors")),
+            (New-Session "brightness-monitor-down-all" ($fan + "turn the monitor brightness down on all screens")),
+            (New-Session "brightness-screen-set-70" ($fan + "set brightness on my screen to 70")),
+            # 0.50: keep awake ("Caffeine") voice commands — dry-run state only; never calls SetThreadExecutionState.
+            (New-Session "keep-awake-on" ($fan + "keep awake")),
+            (New-Session "keep-awake-status-on" ($fan + "is keep awake on")),
+            (New-Session "keep-awake-off" ($fan + "allow sleep")),
+            (New-Session "keep-awake-status-off" ($fan + "keep awake status")),
             (New-Session "signout-confirm" ($fan + "sign out"))
         )
         defaultSession = @{ levels = @(); partials = @(); finishTranscript = "" }
@@ -175,7 +189,7 @@ try {
     $env:HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN = "1"
     $env:HEXVOICE_E2E_RUNNING_APPS = $runningAppsJson
     $env:HEXVOICE_E2E_RUNNING_APP_FOCUS_DRY_RUN = "1"
-    foreach ($k in @("HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_LEVEL_FAKE", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
+    foreach ($k in @("HEXVOICE_UPDATE_FEED_URL", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_LOADING_MS", "HEXVOICE_E2E_SHOT_DIR", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_UI_ALLOW_VISIBLE", "HEXVOICE_START_MENU_SHORTCUT_TARGETS", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_LEVEL_FAKE", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE", "HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
 
     $serverArgs = @($UiFakeApi, "--discovery", $discovery, "--calls", $calls, "--events", $events, "--scenario", $scenarioPath)
     $server = Start-Process -FilePath $UiPython -ArgumentList $serverArgs -WorkingDirectory $repo -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverLog -RedirectStandardError $serverErr
@@ -298,11 +312,24 @@ try {
 
     Check "brightness dry-run logs and simulated state (no DDC calls)" (($logtext -match "BRIGHTNESS_UP value=60(\r?\n|$)") -and ($logtext -match "BRIGHTNESS_DOWN value=40(\r?\n|$)") -and ($logtext -match "SET_BRIGHTNESS value=40(\r?\n|$)") -and ($logtext -match "BRIGHTNESS_STATUS value=50(\r?\n|$)") -and ($logtext -match "BRIGHTNESS_UP value=60 monitors=all(\r?\n|$)") -and ($logtext -match "SET_BRIGHTNESS value=30 monitors=all(\r?\n|$)") -and ($logtext -notmatch "BRIGHTNESS_FAILED")) ([regex]::Matches($logtext, "BRIGHTNESS[^\r\n]*|SET_BRIGHTNESS[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 10)
     Check "history text shows brightness readouts and all-monitors variants" (($histText -like "*Brightness 60%*") -and ($histText -like "*Brightness 40%*") -and ($histText -like "*Brightness is 50%*") -and ($histText -like "*Brightness 60% on all monitors*") -and ($histText -like "*Brightness 30% on all monitors*")) $histText.Substring(0, [Math]::Min(1200, $histText.Length))
+    # ----- 0.50: screen/display/monitor brightness synonyms + keep awake ("Caffeine") under the dry-run seam -----
+    $brightUp60 = Count-Match $logtext "BRIGHTNESS_UP value=60(\r?\n|$)"
+    $brightDown40 = Count-Match $logtext "BRIGHTNESS_DOWN value=40(\r?\n|$)"
+    $brightUpAll60 = Count-Match $logtext "BRIGHTNESS_UP value=60 monitors=all(\r?\n|$)"
+    $brightStatus50 = Count-Match $logtext "BRIGHTNESS_STATUS value=50(\r?\n|$)"
+    Check "0.50 screen/display/monitor brightness synonyms use the dry-run brightness path (no DDC; existing kinds)" (($logtext -match "SET_BRIGHTNESS value=55(\r?\n|$)") -and ($logtext -match "SET_BRIGHTNESS value=70(\r?\n|$)") -and ($brightUp60 -ge 2) -and ($brightDown40 -ge 2) -and ($logtext -match "BRIGHTNESS_DOWN value=40 monitors=all(\r?\n|$)") -and ($brightUpAll60 -ge 2) -and ($brightStatus50 -ge 2) -and ($logtext -notmatch "BRIGHTNESS_FAILED")) ("up60=" + $brightUp60 + " down40=" + $brightDown40 + " upAll60=" + $brightUpAll60 + " status50=" + $brightStatus50 + " | " + (([regex]::Matches($logtext, "(SET_BRIGHTNESS|BRIGHTNESS_(UP|DOWN|STATUS))[^\r\n]*") | ForEach-Object { $_.Value }) -join " ; "))
+    Check "0.50 history shows the brightness synonym outcomes (55%, 70%, all-monitors)" (($histText -like "*Brightness 55%*") -and ($histText -like "*Brightness 70%*") -and ($histText -like "*Brightness 60% on all monitors*") -and ($histText -like "*Brightness is 50%*")) $histText.Substring([Math]::Max(0, $histText.Length - 1600))
+    $keepOn = Count-Match $logtext "KEEP_AWAKE_ON(\r?\n|$)"
+    $keepOff = Count-Match $logtext "KEEP_AWAKE_OFF(\r?\n|$)"
+    $keepStatusOn = Count-Match $logtext "KEEP_AWAKE_STATUS on=true(\r?\n|$)"
+    $keepStatusOff = Count-Match $logtext "KEEP_AWAKE_STATUS on=false(\r?\n|$)"
+    Check "0.50 keep awake voice commands are FREE and dry-run: ON -> status on -> OFF -> status off (no real SetThreadExecutionState)" (($keepOn -eq 1) -and ($keepOff -eq 1) -and ($keepStatusOn -eq 1) -and ($keepStatusOff -eq 1) -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=keepAwakeOn(\r?\n|$)") -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=keepAwakeOff(\r?\n|$)") -and ($logtext -match "SYSTEM_ACTION_DRY_RUN: action=keepAwakeStatus(\r?\n|$)") -and ($logtext -notmatch "KEEP_AWAKE_FAILED") -and ($logtext -notmatch "KEEP_AWAKE_PLATFORM_FAILED")) ("on=" + $keepOn + " off=" + $keepOff + " statusOn=" + $keepStatusOn + " statusOff=" + $keepStatusOff + " | " + (([regex]::Matches($logtext, "KEEP_AWAKE_[^\r\n]*") | ForEach-Object { $_.Value }) -join " ; "))
+    Check "0.50 history shows keep-awake on/off outcomes (never a failure)" (($histText -like "*Keep awake on*") -and ($histText -like "*Keep awake off*") -and ($histText -notlike "*Couldn't keep the PC awake*")) $histText.Substring([Math]::Max(0, $histText.Length - 1200))
     Check "new Windows tools dry-run logs (OPEN_SYSTEM_FOLDER keys)" (($logtext -match "OPEN_SYSTEM_FOLDER terminal") -and ($logtext -match "OPEN_SYSTEM_FOLDER powershell") -and ($logtext -match "OPEN_SYSTEM_FOLDER cmd") -and ($logtext -match "OPEN_SYSTEM_FOLDER notepad") -and ($logtext -match "OPEN_SYSTEM_FOLDER taskscheduler")) ([regex]::Matches($logtext, "OPEN_SYSTEM_FOLDER (terminal|powershell|cmd|notepad|taskscheduler)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 6)
     Check "new settings pages dry-run logs (OPEN_SETTINGS_PAGE keys)" (($logtext -match "OPEN_SETTINGS_PAGE defaultapps") -and ($logtext -match "OPEN_SETTINGS_PAGE microphoneprivacy") -and ($logtext -match "OPEN_SETTINGS_PAGE vpn") -and ($logtext -match "OPEN_SETTINGS_PAGE proxy") -and ($logtext -match "OPEN_SETTINGS_PAGE accessibility") -and ($logtext -match "OPEN_SETTINGS_PAGE personalization")) ([regex]::Matches($logtext, "OPEN_SETTINGS_PAGE (defaultapps|microphoneprivacy|vpn|proxy|accessibility|personalization)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 8)
     Check "history text shows new tools and settings outcomes" (($histText -like "*Opened Windows Terminal*") -and ($histText -like "*Opened PowerShell*") -and ($histText -like "*Opened Command Prompt*") -and ($histText -like "*Opened Notepad*") -and ($histText -like "*Opened Task Scheduler*") -and ($histText -like "*Opened Default apps settings*") -and ($histText -like "*Opened Microphone privacy settings*") -and ($histText -like "*Opened VPN settings*") -and ($histText -like "*Opened Proxy settings*") -and ($histText -like "*Opened Accessibility settings*") -and ($histText -like "*Opened Personalization settings*")) $histText.Substring(0, [Math]::Min(1200, $histText.Length))
 
-    $dryActions = @("volumeUp", "volumeSet:30", "mute", "mediaNext", "mediaPlayPause", "screenshot", "shutdown", "cancelShutdown", "restart", "sleep", "signOut", "openSettingsPage:windows", "openSettingsPage:bluetooth", "openSettingsPage:wifi", "openSettingsPage:display", "openSystemFolder:documents", "openSystemFolder:recyclebin", "openSystemFolder:devicemanager", "emptyRecycleBin", "hibernate", "windowMaximize", "windowSnapRight", "windowMoveMonitor:2", "screenshotIn:5", "screenshotIn:10", "screenshotCancel", "screenshotAllMonitors", "screenshotClipboard", "screenOff", "shutdownScheduled:1800", "restartScheduled:600", "windowCenter", "windowTopmostOn", "windowTopmostOff", "brightnessUp", "brightnessDown", "setBrightness:40", "brightnessStatus", "brightnessUpAll", "setBrightnessAll:30", "openSystemFolder:terminal", "openSystemFolder:powershell", "openSystemFolder:cmd", "openSystemFolder:notepad", "openSystemFolder:taskscheduler", "openSettingsPage:defaultapps", "openSettingsPage:microphoneprivacy", "openSettingsPage:vpn", "openSettingsPage:proxy", "openSettingsPage:accessibility", "openSettingsPage:personalization")
+    $dryActions = @("volumeUp", "volumeSet:30", "mute", "mediaNext", "mediaPlayPause", "screenshot", "shutdown", "cancelShutdown", "restart", "sleep", "signOut", "keepAwakeOn", "keepAwakeOff", "keepAwakeStatus", "openSettingsPage:windows", "openSettingsPage:bluetooth", "openSettingsPage:wifi", "openSettingsPage:display", "openSystemFolder:documents", "openSystemFolder:recyclebin", "openSystemFolder:devicemanager", "emptyRecycleBin", "hibernate", "windowMaximize", "windowSnapRight", "windowMoveMonitor:2", "screenshotIn:5", "screenshotIn:10", "screenshotCancel", "screenshotAllMonitors", "screenshotClipboard", "screenOff", "shutdownScheduled:1800", "restartScheduled:600", "windowCenter", "windowTopmostOn", "windowTopmostOff", "brightnessUp", "brightnessDown", "setBrightness:40", "brightnessStatus", "brightnessUpAll", "setBrightnessAll:30", "openSystemFolder:terminal", "openSystemFolder:powershell", "openSystemFolder:cmd", "openSystemFolder:notepad", "openSystemFolder:taskscheduler", "openSettingsPage:defaultapps", "openSettingsPage:microphoneprivacy", "openSettingsPage:vpn", "openSettingsPage:proxy", "openSettingsPage:accessibility", "openSettingsPage:personalization")
     $missingDry = @($dryActions | Where-Object { $logtext -notmatch ("SYSTEM_ACTION_DRY_RUN: action=" + [regex]::Escape($_) + "(\r?\n|$)") })
     Check "dry-run seam logged every system/media/volume/power action (no real injection)" ($missingDry.Count -eq 0) ($missingDry -join ", ")
 

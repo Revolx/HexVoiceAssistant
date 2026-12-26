@@ -41,6 +41,10 @@ public class ProFeaturePolicyTests
         (SystemCommandKind.ScreenOff, null),
         (SystemCommandKind.ShutdownScheduled, null),
         (SystemCommandKind.RestartScheduled, null),
+        // 0.50: Keep Awake ("Caffeine") voice commands stay free (not a Pro voice feature).
+        (SystemCommandKind.KeepAwakeOn, null),
+        (SystemCommandKind.KeepAwakeOff, null),
+        (SystemCommandKind.KeepAwakeStatus, null),
         // Pro: screenshots by voice (6 kinds).
         (SystemCommandKind.Screenshot, Shot),
         (SystemCommandKind.ScreenshotScheduled, Shot),
@@ -104,6 +108,7 @@ public class ProFeaturePolicyTests
             SystemCommandKind.CancelShutdown, SystemCommandKind.Hibernate, SystemCommandKind.ShutdownScheduled,
             SystemCommandKind.RestartScheduled, SystemCommandKind.ScreenOff, SystemCommandKind.EmptyRecycleBin,
             SystemCommandKind.SystemInfo, SystemCommandKind.OpenSettingsPage, SystemCommandKind.OpenSystemFolder,
+            SystemCommandKind.KeepAwakeOn, SystemCommandKind.KeepAwakeOff, SystemCommandKind.KeepAwakeStatus,
         };
         foreach (var kind in mustStayFree)
         {

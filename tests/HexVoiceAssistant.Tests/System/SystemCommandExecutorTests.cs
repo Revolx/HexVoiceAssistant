@@ -3,6 +3,7 @@ using Xunit;
 
 namespace HexVoiceAssistant.Tests;
 
+[Collection("KeepAwake")]
 public class SystemCommandExecutorTests
 {
     private sealed class FakeActions : ISystemActions
@@ -2152,5 +2153,107 @@ public class SystemCommandExecutorTests
         Assert.Contains("SHAREX_SCREENSHOT path=C:\\Fake\\ShareX.exe", sharex.Logs);
         Assert.DoesNotContain("SCREENSHOT_CLIPBOARD", sharex.Logs);
         Assert.DoesNotContain("SCREENSHOT_SAVED", sharex.Logs);
+    }
+
+    // ----- 0.50: brightness synonyms through the existing dry-run brightness path -----
+
+    [Fact]
+    public async Task BrightnessSynonyms_DryRun_UseExistingBrightnessKindsDryRunAndWording()
+    {
+        // A fresh executor per command matches the real service (each voice command builds its own executor), so
+        // the simulated dry-run brightness starts at 50 for each phrase.
+        var set = new Rig { DryRun = true }.Build();
+        await set.RunAsync("set screen brightness to 55%");
+        Assert.Contains("SET_BRIGHTNESS value=55", set.Logs);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=setBrightness:55", set.Logs);
+        Assert.Contains("Brightness 55%.", set.Notifications);
+        Assert.Equal(("Brightness 55%", true, (string?)null), set.Records[^1]);
+
+        var dim = new Rig { DryRun = true }.Build();
+        await dim.RunAsync("dim the screen");
+        Assert.Contains("BRIGHTNESS_DOWN value=40", dim.Logs);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=brightnessDown", dim.Logs);
+        Assert.Equal(("Brightness 40%", true, (string?)null), dim.Records[^1]);
+
+        var all = new Rig { DryRun = true }.Build();
+        await all.RunAsync("screen brightness up on all monitors");
+        Assert.Contains("BRIGHTNESS_UP value=60 monitors=all", all.Logs);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=brightnessUpAll", all.Logs);
+        Assert.Equal(("Brightness 60% on all monitors", true, (string?)null), all.Records[^1]);
+
+        var status = new Rig { DryRun = true }.Build();
+        await status.RunAsync("what's my screen brightness");
+        Assert.Contains("BRIGHTNESS_STATUS value=50", status.Logs);
+        Assert.Equal(("Brightness is 50%", true, (string?)null), status.Records[^1]);
+
+        foreach (var rig in new[] { set, dim, all, status })
+            Assert.DoesNotContain(rig.Logs, l => l.StartsWith("BRIGHTNESS_FAILED", StringComparison.Ordinal));
+    }
+
+    // ----- 0.50: keep awake voice commands (dry-run state/log/history; free) -----
+
+    [Fact]
+    public async Task KeepAwake_DryRun_On_Status_Off_Status_RecordsHistoryAndState()
+    {
+        KeepAwakeService.ResetForTests();
+        try
+        {
+            var rig = new Rig { DryRun = true }.Build();
+            Assert.False(KeepAwakeService.IsEnabled);
+
+            await rig.RunAsync("keep awake");
+            Assert.True(KeepAwakeService.IsEnabled);
+            Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=keepAwakeOn", rig.Logs);
+            Assert.Contains("Keep awake is on.", rig.Notifications);
+            Assert.Equal(("Keep awake on", true, (string?)null), rig.Records[^1]);
+            Assert.DoesNotContain(rig.Logs, l => l.StartsWith("KEEP_AWAKE_FAILED", StringComparison.Ordinal));
+
+            await rig.RunAsync("is keep awake on");
+            Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=keepAwakeStatus", rig.Logs);
+            Assert.Contains("Keep awake is on.", rig.Notifications);
+            Assert.Equal(("Keep awake on", true, (string?)null), rig.Records[^1]);
+
+            await rig.RunAsync("allow sleep");
+            Assert.False(KeepAwakeService.IsEnabled);
+            Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=keepAwakeOff", rig.Logs);
+            Assert.Contains("Keep awake is off.", rig.Notifications);
+            Assert.Equal(("Keep awake off", true, (string?)null), rig.Records[^1]);
+
+            await rig.RunAsync("keep awake status");
+            Assert.Contains("Keep awake is off.", rig.Notifications);
+            Assert.Equal(("Keep awake off", true, (string?)null), rig.Records[^1]);
+            Assert.DoesNotContain(rig.Records, r => !r.Success);
+            Assert.DoesNotContain(rig.Actions.Calls, c => c == "sleep"); // never actually sleeps
+        }
+        finally
+        {
+            KeepAwakeService.ResetForTests();
+        }
+    }
+
+    [Fact]
+    public async Task KeepAwake_AlreadyOnAndAlreadyOff_AreIdempotent_NoFailure()
+    {
+        KeepAwakeService.ResetForTests();
+        try
+        {
+            var rig = new Rig { DryRun = true }.Build();
+            await rig.RunAsync("keep awake");
+            await rig.RunAsync("stay awake");
+            Assert.True(KeepAwakeService.IsEnabled);
+            Assert.Contains("Keep awake is already on.", rig.Notifications);
+            Assert.Equal(("Keep awake on", true, (string?)null), rig.Records[^1]);
+
+            await rig.RunAsync("allow sleep");
+            await rig.RunAsync("let the pc sleep");
+            Assert.False(KeepAwakeService.IsEnabled);
+            Assert.Contains("Keep awake is already off.", rig.Notifications);
+            Assert.Equal(("Keep awake off", true, (string?)null), rig.Records[^1]);
+            Assert.DoesNotContain(rig.Records, r => !r.Success);
+        }
+        finally
+        {
+            KeepAwakeService.ResetForTests();
+        }
     }
 }

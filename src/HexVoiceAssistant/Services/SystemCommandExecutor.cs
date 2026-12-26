@@ -220,7 +220,54 @@ internal sealed class SystemCommandExecutor
             case SystemCommandKind.BrightnessStatus:
                 StatusBrightness(command);
                 break;
+            case SystemCommandKind.KeepAwakeOn:
+                ExecuteKeepAwake(enabling: true);
+                break;
+            case SystemCommandKind.KeepAwakeOff:
+                ExecuteKeepAwake(enabling: false);
+                break;
+            case SystemCommandKind.KeepAwakeStatus:
+                ReportKeepAwakeStatus();
+                break;
         }
+    }
+
+    // ----- keep awake ("Caffeine") — free, process lifetime only; the state lives in KeepAwakeService -----
+
+    private void ExecuteKeepAwake(bool enabling)
+    {
+        if (_dryRun) DryRun(enabling ? "keepAwakeOn" : "keepAwakeOff");
+        var wasOn = KeepAwakeService.IsEnabled;
+        // Dry-run when the executor is in dry-run mode (Rig.DryRun / HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN) OR when the
+        // dedicated HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN seam is on, so neither seam can ever call SetThreadExecutionState.
+        var dry = _dryRun || KeepAwakeService.IsDryRunRequested();
+        var nowOn = enabling ? KeepAwakeService.Enable(dry) : KeepAwakeService.Disable(dry);
+        if (enabling && !nowOn)
+        {
+            // Windows refused the execution-state request: state stays off, nothing changed.
+            AppLog.Warn("KEEP_AWAKE_FAILED: action=enable");
+            _notify("I couldn't keep the PC awake.");
+            Record("Couldn't keep the PC awake", false, null);
+            return;
+        }
+        if (enabling)
+        {
+            _notify(wasOn ? "Keep awake is already on." : "Keep awake is on.");
+            Record("Keep awake on", true);
+        }
+        else
+        {
+            _notify(wasOn ? "Keep awake is off." : "Keep awake is already off.");
+            Record("Keep awake off", true);
+        }
+    }
+
+    private void ReportKeepAwakeStatus()
+    {
+        if (_dryRun) DryRun("keepAwakeStatus");
+        var on = KeepAwakeService.ReportStatus();
+        _notify(on ? "Keep awake is on." : "Keep awake is off.");
+        Record(on ? "Keep awake on" : "Keep awake off", true);
     }
 
     // ----- media -----
