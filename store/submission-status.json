@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 1,
   "submissionId": "1152921505702815381",
-  "status": "Published — approved; live Store listing is still the original 0.38.0 submission. User is running Store 0.38.0; 0.50.0 is the next submission.",
+  "status": "Published — approved; live Store listing is still the original 0.38.0 submission. User runs Store 0.38.0. Direct install updated locally to 0.50.0 (from GitHub v0.50.0). 0.51.0 is the next Store submission.",
   "submittedAtLocal": "2026-12-24T08:33:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.38.0-x64.msix",
@@ -24,9 +24,9 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.50.0 (package + listing-050 copy + refreshed screenshots); submit Pro add-on once payout/tax complete. Use tools/usage-report.ps1 / Partner Center Analytics for installs & usage.",
+  "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.51.0 (upload 0.51 MSIX + listing-051 + refreshed screenshots incl System Quick controls); submit Pro add-on 9MTRVT81M9J5 once payout/tax complete.",
   "stage": "Published",
-  "stageNote": "Parent app approved/published (public Store API 26 Dec 2026: listing live, ReleaseDateUtc 2026-12-24T19:50:08Z, publisher Revolx, Free, 0 ratings; live listing copy still original 0.38.0). 0.48.0 and 0.49.0 were built but never uploaded. 0.50.0 (Home Quick controls brightness/volume/media/Keep awake, tray brightness, screen-brightness voice synonyms, keep-awake voice) is the next Store submission — upload MSIX + store/listing-050.md + refreshed screenshots. User is currently running the Store 0.38.0 build. Pro add-on 9MTRVT81M9J5 still not publicly listed (404 on 26 Dec); complete payout/tax, submit.",
+  "stageNote": "Parent app approved/published (public Store API 26 Dec 2026: live, ReleaseDateUtc 2026-12-24T19:50:08Z, publisher Revolx, Free, 0 ratings; live listing still 0.38.0). 0.48.0, 0.49.0 and 0.50.0 were built but never uploaded. 0.51.0 adds tray volume + Keep awake, Home quick timers + brightness presets, free volume status and an improvement; it is the next Store submission — upload MSIX + store/listing-051.md + refreshed screenshots. Direct app installed at C:\\Users\\Matt\\AppData\\Local\\Programs\\HexVoiceAssistant was updated to 0.50.0 (149? no: 169,200,025 bytes, SHA b15e…) and settings re-seeded SpeechEngine=hex, WakeSensitivity=strict, IgnoreSpeakerAudio=true (Store 0.38 had cleared them). Pro add-on 9MTRVT81M9J5 still not publicly listed (404 on 26 Dec); payout/tax last known incomplete.",
   "lastCheckedAtLocal": "2026-12-26T20:15:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
@@ -586,7 +586,7 @@
   },
   "release050": {
     "version": "0.50.0",
-    "state": "Merged root 0.50 worktree: unit 5303 passed; merged-root harnesses all pass except intermittent ui_run mic-chip focus (101/102 best); MSIX built, not uploaded; release pending commit/push/CI/tag",
+    "state": "v0.50.0 released 2026-12-26T08:04:34Z on GitHub Releases (EXE 169,200,025 bytes, SHA-256 b15e771e48b91c8dfd731b8959541fa4568e200c75b5d2cc3032965b97d1e808). Store MSIX 0.50.0 built (156,097,394 bytes, SHA-256 e493c1253cb6de7f358c2fbd273d685e05175cb5d4d24930a2363592ce0ffd0a) — NOT uploaded; user running Store 0.38.0; 0.50.0 is next Store submission.",
     "features": [
       "Home Quick controls (free): Brightness slider 0–100 + All displays toggle (DDC/CI active/all supported displays; read-back verified; off UI thread; 300ms debounce; unavailable text disables); Volume slider + Mute (default output); Previous/Play/Pause/Next media buttons; Keep this PC awake toggle + helper; free no Pro gate; brightness voice stays Pro. Logs QUICK_*; E2E-only fake env HEXVOICE_E2E_QUICK_CONTROLS_FAKE/BRIGHTNESS_FAKE/VOLUME_FAKE.",
       "Tray flyout 520×394 brightness row: sun icon + live Brightness N% (or —/unavailable) + Brightness down/up ±10 accessible buttons; read on open, apply active display off UI thread, disable pending/busy/unavailable; Free+Pro rows.",
@@ -631,6 +631,66 @@
       "Keep awake only prevents idle sleep/display-off; not lid/power button/battery/policy/explicit Sleep/Modern Standby; not persisted.",
       "No human mouse/audio session; no Store upload; user running Store 0.38; Pro add-on 404; payout/tax last known incomplete.",
       "Not rerun on 0.50: support_run, local_speech_run, utility_run, pro_run, settings_ux pending, system_page."
+    ]
+  },
+  "lastReleasedVersion": "0.50.0",
+  "lastReleasedAtUtc": "2026-12-26T08:04:34Z",
+  "release051": {
+    "version": "0.51.0",
+    "state": "Merged 0.51 root 44939b8 (plus System relocation merge); unit 5354 passed; merged-root harnesses quick 63/63, tray 31/31, ui_run 102/102, quiet 36/36, whats_new 12/12; system_page 232/232 and system_actions 49/49 on branches; MSIX built (156,096,750 bytes fec25d…); release pending",
+    "features": [
+      "Tray flyout Volume row (speaker, live Volume N%, Volume down/up ±10, Mute) + Keep awake toggle (same KeepAwakeService); tray grows; free; QUICK_VOLUME_READ/SET/MUTE, QUICK_KEEP_AWAKE_TRAY_TOGGLE.",
+      "Home Quick controls: Brightness presets 25/50/75/100 (same DDC/CI active/all displays path) and Quick timer 5/10/15/25 min + Cancel with live countdown (existing SystemTimerService via new VoiceAssistantService.StartTimerFromUi; TIMER_STARTED, notification, history, replacement; CancelTimerFromUi); free.",
+      "Free voice volume status: what’s my volume / volume level / volume status / how loud is it / is it muted / is the sound muted / is my volume muted / am i muted → “Volume is 42%.” / “Volume is muted.”; history Volume 42% / Volume muted; VOLUME_STATUS percent=42 muted=False|True; failure “I couldn’t read the volume.” + VOLUME_STATUS_FAILED; non-collision tests.",
+      "Improvement: mic-chip Enter/Space focus flake investigation (task-96); hopefully ui_run stable 102/102.",
+      "Placement: full Quick controls moved from Home to TOP of System (after Basic hint, before dashboard; visible Detailed+Basic); Home Open Quick controls shortcut + hint; reads/writes log source=system; no read before PAGE_SHOW System; Settings unchanged. quick_controls_run 63/63; system_page_run 232/232. Home card removed.",
+      "Mic-chip focus/scroll fix (c728026): LayoutPageCore preserves in-flight ScrollTarget; ApplyHexDictationDisplay restores combo focus if relayout takes it; RevealMicrophoneSettings retries focus once; HeaderMicChip swallows Enter/Space key-up. ui_run 102/102 twice on focus branch; merged post-move ui_run 102/102."
+    ],
+    "tests": {
+      "unit": 5354,
+      "coreUnit": 5340,
+      "uiUnitPreRelocation": 5317,
+      "focusUnit": 5303,
+      "merged": {
+        "quick_controls_run": 63,
+        "tray_flyout_run": 31,
+        "ui_run": 102,
+        "quiet_polish_run": 36,
+        "system_page_run": "232/232 (feature branch)",
+        "whats_new_run": 12,
+        "note": "All merged-root harnesses green except system_page_run was run on feature/0510-system before root docs/version merge; quick-run etc on merged root after merge."
+      },
+      "branch": {
+        "coreSystemActions": 49,
+        "uiQuick": 60,
+        "uiTray": 31,
+        "uiRun": 102,
+        "uiQuiet": 36,
+        "uiSystemPostMove": 232,
+        "quickPostMove": 63,
+        "focusUiRun": "102/102 twice"
+      },
+      "notRerun": [
+        "support_run",
+        "local_speech_run",
+        "utility_run",
+        "pro_run"
+      ]
+    },
+    "storePackage": {
+      "version": "0.51.0.0",
+      "path": "packaging/out/HexVoiceAssistant-0.51.0-x64.msix",
+      "bytes": 156096750,
+      "sha256": "fec25d23ae23c77ed76a85aed4b8c420cefd9fa5be65a3ec301c3df4f532886b",
+      "built": "2026-12-26 without E2eTestHooks (local dev-signed; Store re-signs)",
+      "state": "not uploaded"
+    },
+    "limits": [
+      "Real DDC/CI/Core Audio/media/SetThreadExecutionState not exercised in automation (fakes/dry-run).",
+      "Tray volume default output only; brightness active display unless All displays; quick timer label refreshes while System shown; one session-only timer.",
+      "Store upload blocked on Partner Center; user runs Store 0.38; direct app at 0.50 was launched 21:27; 0.51 to install.",
+      "system_page_run 232/232 on feature/0510-system; merged-root post-docs not rerun; quick/tray/ui/quiet/whats_new on merged root.",
+      "No human UI/audio session."
     ]
   }
 }

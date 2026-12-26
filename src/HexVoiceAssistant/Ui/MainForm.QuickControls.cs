@@ -5,7 +5,7 @@ using System.Windows.Forms;
 namespace HexVoiceAssistant;
 
 /// <summary>
-/// 0.50 Home Quick controls card + tray brightness row. Free for everyone: manual brightness (DDC/CI active display or
+/// 0.50/0.51 Quick controls card (now at the TOP of the System page, 0.51) + tray brightness/volume/Keep awake rows. Free for everyone: manual brightness (DDC/CI active display or
 /// all DDC/CI-capable displays), volume/mute, media transport and (after the core merge) keep awake. Hardware calls
 /// always run off the UI thread via Task.Run; brightness/volume slider edits are debounced (300 ms) latest-wins and
 /// programmatic reads never trigger writes. Harness builds get an in-memory fake via QuickControlsService.CreateDefault
@@ -29,6 +29,11 @@ internal sealed partial class MainForm
     private readonly ToggleSwitch _quickKeepAwakeToggle = new() { AccessibleName = "Keep this PC awake", Margin = new Padding(0, 1, 8, 0) };
     private Label _quickBrightnessValue = null!;
     private Label _quickVolumeValue = null!;
+    private Label _quickTimerLabel = null!;
+    private readonly List<ModernButton> _quickBrightnessPresetButtons = new();
+    private readonly List<ModernButton> _quickTimerButtons = new();
+    private ModernButton? _quickCancelTimerButton;
+    private System.Windows.Forms.Timer? _quickTimerTick;
     private bool _quickUiBuilt;
     private bool _quickBrightnessAvailable;
     private bool _quickVolumeAvailable;
@@ -36,7 +41,9 @@ internal sealed partial class MainForm
     private bool _quickVolumeSyncing;
     private bool _quickKeepAwakeSyncing;
     private bool _quickControlsRefreshInFlight;
-    private long _quickHomeLastRefreshAt;
+    private long _quickSystemLastRefreshAt;
+    private CardPanel? _systemQuickControlsCard;
+    private ModernButton? _quickControlsShortcutButton;
     private int _quickControlsRefreshGeneration;
     private int _quickVolumeGeneration;
     private LatestWinsDebouncer<QuickBrightnessRequest>? _quickBrightnessDebouncer;
@@ -47,14 +54,19 @@ internal sealed partial class MainForm
     private bool _trayBrightnessAvailable;
     private bool _trayBrightnessBusy;
     private int _trayBrightnessGeneration;
+    private int? _trayVolumePercent;
+    private bool _trayVolumeMuted;
+    private bool _trayVolumeAvailable;
+    private bool _trayVolumeBusy;
+    private int _trayVolumeGeneration;
 
-    /// <summary>Builds the Home Quick controls card. Inserted between the hero and the bottom two cards.</summary>
+    /// <summary>Builds the Quick controls card. 0.51: placed at the TOP of the System page (after the Basic hint row, before Live overview/dashboard); never duplicated on Home.</summary>
     private CardPanel BuildQuickControlsCard()
     {
         _quickControls ??= QuickControlsService.CreateDefault();
         var card = new CardPanel { Height = 400, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16), AccessibleName = "Quick controls" };
         var layout = NewCardLayout(card);
-        AddCardTitle(layout, "Quick controls", "Brightness, volume, media and sleep controls for this PC. All Quick controls are available on Free.");
+        AddCardTitle(layout, "Quick controls", "Brightness, volume, timers, media and sleep controls for this PC. All Quick controls are available on Free.");
 
         _quickBrightnessValue = MakeLabel("Brightness: —", 9.5F, FontStyle.Bold);
         _quickBrightnessValue.Margin = new Padding(0, 4, 16, 0);
@@ -79,6 +91,32 @@ internal sealed partial class MainForm
         _quickBrightnessSlider.ValueChanged += OnQuickBrightnessSliderChanged;
         _quickBrightnessSlider.Enabled = false;
         AddAutoRow(layout, _quickBrightnessSlider);
+
+        // 0.51: quick brightness presets (verified against All displays, through the same debounced QuickControlsService path).
+        var presetLabel = MakeLabel("Brightness presets", 8.75F, FontStyle.Regular, "muted");
+        presetLabel.Margin = new Padding(0, 0, 10, 4);
+        presetLabel.UseMnemonic = false;
+        var presetRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(0) };
+        presetRow.Controls.Add(presetLabel);
+        foreach (var percent in new[] { 25, 50, 75, 100 })
+        {
+            var presetValue = percent;
+            var presetButton = new ModernButton
+            {
+                Text = percent.ToString(CultureInfo.InvariantCulture) + "%",
+                AccessibleName = "Brightness " + percent.ToString(CultureInfo.InvariantCulture) + "%",
+                AccessibleDescription = "Set brightness to " + percent.ToString(CultureInfo.InvariantCulture) + " percent.",
+                Kind = ButtonKind.Secondary,
+                Size = new Size(60, 30),
+                Margin = new Padding(0, 0, 8, 6),
+                Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point),
+                Enabled = false,
+            };
+            presetButton.Click += (_, _) => OnQuickBrightnessPresetClicked(presetValue);
+            _quickBrightnessPresetButtons.Add(presetButton);
+            presetRow.Controls.Add(presetButton);
+        }
+        AddAutoRow(layout, presetRow);
 
         _quickVolumeValue = MakeLabel("Volume: —", 9.5F, FontStyle.Bold);
         _quickVolumeValue.Margin = new Padding(0, 4, 16, 0);
@@ -132,6 +170,56 @@ internal sealed partial class MainForm
         keepAwakeHelper.UseMnemonic = false;
         AddAutoRow(layout, keepAwakeHelper);
 
+        // 0.51: Quick timer (same single SystemTimerService timer as voice): 5/10/15/25 min + Cancel, live countdown.
+        var timerHeader = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 4, 0, 4), Padding = new Padding(0) };
+        var timerTitle = MakeLabel("Quick timer", 9.5F, FontStyle.Bold);
+        timerTitle.Margin = new Padding(0, 0, 14, 0);
+        timerTitle.UseMnemonic = false;
+        timerHeader.Controls.Add(timerTitle);
+        _quickTimerLabel = MakeLabel("No timer is running.", 9.5F, FontStyle.Bold);
+        _quickTimerLabel.Margin = new Padding(0, 0, 0, 0);
+        _quickTimerLabel.UseMnemonic = false;
+        _quickTimerLabel.AccessibleDescription = "Countdown for the active one-shot timer, or a note that no timer is running.";
+        timerHeader.Controls.Add(_quickTimerLabel);
+        AddAutoRow(layout, timerHeader);
+        var timerRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 4), Padding = new Padding(0) };
+        foreach (var minutes in new[] { 5, 10, 15, 25 })
+        {
+            var presetMinutes = minutes;
+            var timerButton = new ModernButton
+            {
+                Text = minutes.ToString(CultureInfo.InvariantCulture) + " min",
+                AccessibleName = minutes.ToString(CultureInfo.InvariantCulture) + " min",
+                AccessibleDescription = "Start a " + minutes.ToString(CultureInfo.InvariantCulture) + " minute timer.",
+                Kind = ButtonKind.Secondary,
+                Size = new Size(76, 32),
+                Margin = new Padding(0, 0, 8, 6),
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+            };
+            timerButton.Click += (_, _) => StartQuickTimer(presetMinutes);
+            _quickTimerButtons.Add(timerButton);
+            timerRow.Controls.Add(timerButton);
+        }
+        _quickCancelTimerButton = new ModernButton
+        {
+            Text = "Cancel timer",
+            AccessibleName = "Cancel timer",
+            Kind = ButtonKind.Secondary,
+            Size = new Size(110, 32),
+            Margin = new Padding(0, 0, 8, 6),
+            Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+            Enabled = false,
+        };
+        _quickCancelTimerButton.Click += (_, _) => CancelQuickTimer();
+        timerRow.Controls.Add(_quickCancelTimerButton);
+        AddAutoRow(layout, timerRow);
+        var timerNote = MakeLabel("One timer, shared with the System page and voice commands (for example, 'set a timer for 10 minutes').", 8.5F, FontStyle.Regular, "muted");
+        timerNote.AutoSize = true;
+        timerNote.MaximumSize = new Size(620, 0);
+        timerNote.Margin = new Padding(0, 0, 0, 6);
+        timerNote.UseMnemonic = false;
+        AddAutoRow(layout, timerNote);
+
         var note = MakeLabel("Manual controls only — nothing here needs Pro or sends anything to Hex. Brightness uses DDC/CI, so some monitors may not support it.", 8.5F, FontStyle.Regular, "muted");
         note.AutoSize = true;
         note.MaximumSize = new Size(620, 0);
@@ -144,9 +232,13 @@ internal sealed partial class MainForm
         _quickUiBuilt = true;
         KeepAwakeService.Changed += OnKeepAwakeServiceChanged;
         ApplyQuickKeepAwakeState(KeepAwakeService.IsEnabled);
+        _quickTimerTick = new System.Windows.Forms.Timer { Interval = 500 };
+        _quickTimerTick.Tick += (_, _) => UpdateQuickTimerUi();
+        _quickTimerTick.Start();
+        UpdateQuickTimerUi();
         VisibleChanged += (_, _) =>
         {
-            if (Visible && _interfaceReady && string.Equals(_currentPageName, "Home", StringComparison.Ordinal)) RefreshQuickControlsOnHomeVisible();
+            if (Visible && _interfaceReady && string.Equals(_currentPageName, "System", StringComparison.Ordinal)) RefreshQuickControlsOnSystemVisible();
         };
         return card;
     }
@@ -161,19 +253,19 @@ internal sealed partial class MainForm
         Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
     };
 
-    /// <summary>Called when Home becomes actually visible (startup post-show, sidebar navigation, restore from tray).</summary>
-    private void RefreshQuickControlsOnHomeVisible()
+    /// <summary>Called when System becomes actually visible (sidebar navigation, Home shortcut, restore from tray, view switch).</summary>
+    private void RefreshQuickControlsOnSystemVisible()
     {
         if (!_quickUiBuilt || _quickControls is null || IsDisposed || _shutdownStarted) return;
         if (!Visible || WindowState == FormWindowState.Minimized) return;
-        if (!string.Equals(_currentPageName, "Home", StringComparison.Ordinal)) return;
+        if (!string.Equals(_currentPageName, "System", StringComparison.Ordinal)) return;
         var now = Environment.TickCount64;
-        if (_quickControlsRefreshInFlight || now - _quickHomeLastRefreshAt < 400) return;
-        _quickHomeLastRefreshAt = now;
+        if (_quickControlsRefreshInFlight || now - _quickSystemLastRefreshAt < 400) return;
+        _quickSystemLastRefreshAt = now;
         RefreshQuickControlsUi();
     }
 
-    /// <summary>Refreshes brightness + volume from the OS asynchronously. Never blocks the UI thread and never runs at startup before Home is shown.</summary>
+    /// <summary>Refreshes brightness + volume from the OS asynchronously. Never blocks the UI thread and never runs before the System page is shown.</summary>
     private void RefreshQuickControlsUi()
     {
         if (!_quickUiBuilt || _quickControls is null || IsDisposed) return;
@@ -187,7 +279,9 @@ internal sealed partial class MainForm
         _quickAllDisplaysToggle.Enabled = false;
         _quickVolumeSlider.Enabled = false;
         _quickMuteToggle.Enabled = false;
+        foreach (var presetButton in _quickBrightnessPresetButtons) presetButton.Enabled = false;
         ApplyQuickKeepAwakeState(KeepAwakeService.IsEnabled);
+        UpdateQuickTimerUi();
         _ = ReadQuickControlsAsync(generation);
     }
 
@@ -197,12 +291,12 @@ internal sealed partial class MainForm
         if (service is null) return;
         try
         {
-            var brightness = await Task.Run(() => service.ReadBrightness(false, "home"));
+            var brightness = await Task.Run(() => service.ReadBrightness(false, "system"));
             if (IsDisposed || generation != _quickControlsRefreshGeneration) return;
             ApplyQuickBrightnessResult(brightness);
             var volume = await Task.Run(() =>
             {
-                return service.TryReadVolume(out var state, "home") ? state : null;
+                return service.TryReadVolume(out var state, "system") ? state : null;
             });
             if (IsDisposed || generation != _quickControlsRefreshGeneration) return;
             if (volume is VolumeState state) ApplyQuickVolumeState(state);
@@ -231,6 +325,7 @@ internal sealed partial class MainForm
             _quickBrightnessValue.Text = "Brightness: " + value.ToString(CultureInfo.InvariantCulture) + "%";
             _quickBrightnessSlider.Enabled = true;
             _quickAllDisplaysToggle.Enabled = true;
+            foreach (var presetButton in _quickBrightnessPresetButtons) presetButton.Enabled = true;
         }
         else SetQuickBrightnessUnavailable();
     }
@@ -241,6 +336,7 @@ internal sealed partial class MainForm
         _quickBrightnessValue.Text = QuickBrightnessUnavailableText;
         _quickBrightnessSlider.Enabled = false;
         _quickAllDisplaysToggle.Enabled = false;
+        foreach (var presetButton in _quickBrightnessPresetButtons) presetButton.Enabled = false;
     }
 
     private void ApplyQuickVolumeState(VolumeState state)
@@ -293,7 +389,7 @@ internal sealed partial class MainForm
     {
         var service = _quickControls;
         if (service is null || IsDisposed || !_quickBrightnessAvailable) return;
-        var result = await Task.Run(() => service.SetBrightness(request.Percent, request.AllMonitors, "home"));
+        var result = await Task.Run(() => service.SetBrightness(request.Percent, request.AllMonitors, "system"));
         if (IsDisposed || token.IsCancellationRequested) return;
         if (result.Success && result.Value is int value)
         {
@@ -303,6 +399,7 @@ internal sealed partial class MainForm
             _quickBrightnessValue.Text = "Brightness: " + value.ToString(CultureInfo.InvariantCulture) + "%";
             _quickBrightnessSlider.Enabled = true;
             _quickAllDisplaysToggle.Enabled = true;
+            foreach (var presetButton in _quickBrightnessPresetButtons) presetButton.Enabled = true;
         }
         else SetQuickBrightnessUnavailable();
     }
@@ -321,14 +418,14 @@ internal sealed partial class MainForm
     {
         var service = _quickControls;
         if (service is null || IsDisposed || !_quickVolumeAvailable) return;
-        var ok = await Task.Run(() => service.SetVolume(percent, "home"));
+        var ok = await Task.Run(() => service.SetVolume(percent, "system"));
         if (IsDisposed || token.IsCancellationRequested) return;
         if (!ok)
         {
             SetQuickVolumeUnavailable();
             return;
         }
-        var state = await Task.Run(() => service.TryReadVolume(out var current, "home") ? current : (VolumeState?)null);
+        var state = await Task.Run(() => service.TryReadVolume(out var current, "system") ? current : (VolumeState?)null);
         if (IsDisposed || token.IsCancellationRequested) return;
         if (state is VolumeState volume) ApplyQuickVolumeState(volume);
         else _quickVolumeValue.Text = "Volume: " + percent.ToString(CultureInfo.InvariantCulture) + "%";
@@ -341,7 +438,7 @@ internal sealed partial class MainForm
         if (service is null || IsDisposed) return;
         var want = _quickMuteToggle.Checked;
         var generation = ++_quickVolumeGeneration;
-        var ok = await Task.Run(() => service.SetMute(want, "home"));
+        var ok = await Task.Run(() => service.SetMute(want, "system"));
         if (IsDisposed || generation != _quickVolumeGeneration) return;
         if (!ok)
         {
@@ -349,7 +446,7 @@ internal sealed partial class MainForm
             AppLog.Warn("QUICK_MUTE_ROLLBACK: wanted=" + want);
             return;
         }
-        var state = await Task.Run(() => service.TryReadVolume(out var current, "home") ? current : (VolumeState?)null);
+        var state = await Task.Run(() => service.TryReadVolume(out var current, "system") ? current : (VolumeState?)null);
         if (IsDisposed || generation != _quickVolumeGeneration) return;
         if (state is VolumeState volume) ApplyQuickVolumeState(volume);
     }
@@ -360,6 +457,56 @@ internal sealed partial class MainForm
         if (service is null) return;
         var ok = service.SendMedia(key, action);
         if (!ok) AppLog.Warn("QUICK_MEDIA_FAILED: action=" + action);
+    }
+
+    // ----- 0.51 brightness presets (share the same debounced QuickControlsService path and All displays flag) -----
+
+    private void OnQuickBrightnessPresetClicked(int percent)
+    {
+        if (!_quickUiBuilt || !_quickBrightnessAvailable || _quickControls is null) return;
+        var value = Math.Clamp(percent, 0, 100);
+        _quickBrightnessSyncing = true;
+        try { _quickBrightnessSlider.Value = value; } finally { _quickBrightnessSyncing = false; }
+        _quickBrightnessValue.Text = "Brightness: " + value.ToString(CultureInfo.InvariantCulture) + "%";
+        AppLog.Info("QUICK_BRIGHTNESS_PRESET value=" + value.ToString(CultureInfo.InvariantCulture) + "; all=" + (_quickAllDisplaysToggle.Checked ? "True" : "False"));
+        ScheduleQuickBrightnessApply(value);
+    }
+
+    // ----- 0.51 Quick timer: same single SystemTimerService timer as voice and the System page -----
+
+    private void StartQuickTimer(int minutes)
+    {
+        if (minutes <= 0) return;
+        try
+        {
+            var started = _service.StartTimerFromUi(TimeSpan.FromMinutes(minutes));
+            if (!started) AppLog.Warn("QUICK_TIMER_START_FAILED: minutes=" + minutes.ToString(CultureInfo.InvariantCulture));
+            else AppLog.Info("QUICK_TIMER_START minutes=" + minutes.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("QUICK_TIMER_START_FAILED: " + ex.GetType().Name);
+        }
+        UpdateQuickTimerUi();
+    }
+
+    private void CancelQuickTimer()
+    {
+        try { _service.CancelTimerFromUi(); }
+        catch (Exception ex) { AppLog.Warn("QUICK_TIMER_CANCEL_FAILED: " + ex.GetType().Name); }
+        UpdateQuickTimerUi();
+    }
+
+    /// <summary>Live countdown (500 ms UI timer): 'Timer: 04:32 left.' while active, 'No timer is running.' otherwise; Cancel enabled only while active.</summary>
+    private void UpdateQuickTimerUi()
+    {
+        if (!_quickUiBuilt || _quickTimerLabel is null || _quickTimerLabel.IsDisposed || IsDisposed) return;
+        SystemTimerService.TimerSnapshot? timer = null;
+        try { timer = _service.CurrentTimer; } catch { }
+        var active = timer is not null;
+        var text = active ? "Timer: " + QuickControlsService.FormatTimerCountdown(timer!.Remaining) + " left." : "No timer is running.";
+        if (!string.Equals(_quickTimerLabel.Text, text, StringComparison.Ordinal)) _quickTimerLabel.Text = text;
+        if (_quickCancelTimerButton is not null && _quickCancelTimerButton.Enabled != active) _quickCancelTimerButton.Enabled = active;
     }
 
     // ----- keep awake (bound to the process-wide KeepAwakeService; voice and the toggle share one state) -----
@@ -377,6 +524,7 @@ internal sealed partial class MainForm
         if (!_quickUiBuilt || _quickKeepAwakeToggle.IsDisposed) return;
         _quickKeepAwakeSyncing = true;
         try { _quickKeepAwakeToggle.Checked = enabled; } finally { _quickKeepAwakeSyncing = false; }
+        if (_trayFlyout is { IsDisposed: false }) _trayFlyout.SetKeepAwakeState(enabled);
     }
 
     private async void OnQuickKeepAwakeToggleChanged(object? sender, EventArgs e)
@@ -398,6 +546,31 @@ internal sealed partial class MainForm
         ApplyQuickKeepAwakeState(actual);
     }
 
+    /// <summary>0.51 Home shortcut: open the System page (whatever Basic/Detailed view is active) and bring Quick controls into view.</summary>
+    private void OpenQuickControlsFromHome()
+    {
+        if (IsDisposed) return;
+        AppLog.Info("QUICK_CONTROLS_SHORTCUT: from=Home; to=System");
+        ShowPage("System");
+        RevealQuickControls();
+    }
+
+    /// <summary>Scrolls the System page so the Quick controls card is at the top of the viewport (same pattern as the mic-chip reveal).</summary>
+    private void RevealQuickControls()
+    {
+        if (_systemQuickControlsCard is null || _systemQuickControlsCard.IsDisposed || IsDisposed) return;
+        if (!_pages.TryGetValue("System", out var page) || page is null || !page.Visible || page.IsDisposed) return;
+        var cardTop = 0;
+        for (Control? control = _systemQuickControlsCard; control is not null && !ReferenceEquals(control, page); control = control.Parent)
+            cardTop += control.Top;
+        var viewport = page.ClientSize.Height;
+        var cardBottom = cardTop + _systemQuickControlsCard.Height;
+        if (viewport > 0 && (cardTop < 0 || cardBottom > viewport))
+        {
+            var contentTop = Math.Max(0, cardTop + page.ScrollOffset - 10);
+            page.AnimateScrollTo(contentTop);
+        }
+    }
     // ----- tray brightness row (active display; opens pending -> value/unavailable) -----
 
     private void BeginTrayBrightnessRead()
@@ -472,5 +645,128 @@ internal sealed partial class MainForm
             _trayBrightnessAvailable = false;
             _trayFlyout.SetBrightnessUnavailable();
         }
+    }
+
+    // ----- 0.51 tray volume row (active output; opens pending -> value / muted / unavailable) -----
+
+    private void BeginTrayVolumeRead()
+    {
+        if (_trayFlyout is null || _trayFlyout.IsDisposed || _quickControls is null || IsDisposed) return;
+        var generation = ++_trayVolumeGeneration;
+        _trayVolumePercent = null;
+        _trayVolumeMuted = false;
+        _trayVolumeAvailable = false;
+        _trayVolumeBusy = false;
+        _trayFlyout.SetVolumePending();
+        _ = ReadTrayVolumeAsync(generation);
+    }
+
+    private async Task ReadTrayVolumeAsync(int generation)
+    {
+        var service = _quickControls;
+        if (service is null) return;
+        var ok = false; VolumeState state = new(0, false);
+        try { ok = await Task.Run(() => { var read = service.TryReadVolume(out var value, "tray"); state = value; return read; }); }
+        catch (Exception ex) { AppLog.Warn("QUICK_CONTROLS_ERROR: tray volume read; " + ex.GetType().Name); }
+        if (IsDisposed || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        if (ok)
+        {
+            _trayVolumePercent = Math.Clamp(state.Percent, 0, 100);
+            _trayVolumeMuted = state.Muted;
+            _trayVolumeAvailable = true;
+            _trayFlyout.SetVolumeValue(_trayVolumePercent.Value, _trayVolumeMuted);
+        }
+        else
+        {
+            _trayVolumePercent = null;
+            _trayVolumeAvailable = false;
+            _trayFlyout.SetVolumeUnavailable();
+        }
+    }
+
+    private void OnTrayVolumeStepRequested(int delta)
+    {
+        if (_trayVolumeBusy || !_trayVolumeAvailable || _trayVolumePercent is not int current || _quickControls is null || IsDisposed) return;
+        var target = Math.Clamp(current + delta, 0, 100);
+        var generation = ++_trayVolumeGeneration;
+        _trayVolumeBusy = true;
+        _trayFlyout?.SetVolumeBusy(true);
+        _ = ApplyTrayVolumeAsync(target, generation);
+    }
+
+    private void OnTrayMuteToggleRequested()
+    {
+        if (_trayVolumeBusy || !_trayVolumeAvailable || _quickControls is null || IsDisposed) return;
+        var want = !_trayVolumeMuted;
+        var generation = ++_trayVolumeGeneration;
+        _trayVolumeBusy = true;
+        _trayFlyout?.SetVolumeBusy(true);
+        _ = ApplyTrayMuteAsync(want, generation);
+    }
+
+    private async Task ApplyTrayVolumeAsync(int target, int generation)
+    {
+        var service = _quickControls;
+        if (service is null) return;
+        var ok = false;
+        try { ok = await Task.Run(() => service.SetVolume(target, "tray")); }
+        catch (Exception ex) { AppLog.Warn("QUICK_CONTROLS_ERROR: tray volume set; " + ex.GetType().Name); }
+        if (IsDisposed || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        await FinishTrayVolumeChangeAsync(generation, ok);
+    }
+
+    private async Task ApplyTrayMuteAsync(bool muted, int generation)
+    {
+        var service = _quickControls;
+        if (service is null) return;
+        var ok = false;
+        try { ok = await Task.Run(() => service.SetMute(muted, "tray")); }
+        catch (Exception ex) { AppLog.Warn("QUICK_CONTROLS_ERROR: tray mute; " + ex.GetType().Name); }
+        if (IsDisposed || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        await FinishTrayVolumeChangeAsync(generation, ok);
+    }
+
+    /// <summary>After a tray volume/mute apply, read VolumeState back and show the live value (or unavailable on failure).</summary>
+    private async Task FinishTrayVolumeChangeAsync(int generation, bool applyOk)
+    {
+        var service = _quickControls;
+        _trayVolumeBusy = false;
+        if (service is null || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        var readOk = false; VolumeState state = new(0, false);
+        try { readOk = await Task.Run(() => { var read = service.TryReadVolume(out var value, "tray"); state = value; return read; }); }
+        catch (Exception ex) { AppLog.Warn("QUICK_CONTROLS_ERROR: tray volume readback; " + ex.GetType().Name); }
+        if (IsDisposed || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        if (applyOk && readOk)
+        {
+            _trayVolumePercent = Math.Clamp(state.Percent, 0, 100);
+            _trayVolumeMuted = state.Muted;
+            _trayVolumeAvailable = true;
+            _trayFlyout.SetVolumeValue(_trayVolumePercent.Value, _trayVolumeMuted);
+        }
+        else
+        {
+            _trayVolumePercent = null;
+            _trayVolumeAvailable = false;
+            _trayFlyout.SetVolumeUnavailable();
+        }
+    }
+
+    // ----- 0.51 tray Keep awake toggle (same KeepAwakeService + Changed sync as System/voice; dry-run aware) -----
+
+    private async void OnTrayKeepAwakeToggleRequested(bool want)
+    {
+        if (KeepAwakeService.IsEnabled == want) return;
+        AppLog.Info("QUICK_KEEP_AWAKE_TRAY_TOGGLE: want=" + (want ? "true" : "false"));
+        var dryRun = KeepAwakeService.IsDryRunRequested();
+        bool actual;
+        try { actual = await Task.Run(() => want ? KeepAwakeService.Enable(dryRun) : KeepAwakeService.Disable(dryRun)); }
+        catch (Exception ex)
+        {
+            AppLog.Warn("QUICK_KEEP_AWAKE_TRAY_FAILED: " + ex.GetType().Name);
+            actual = KeepAwakeService.IsEnabled;
+        }
+        if (IsDisposed) return;
+        ApplyQuickKeepAwakeState(actual);
+        if (_trayFlyout is { IsDisposed: false }) _trayFlyout.SetKeepAwakeState(actual);
     }
 }

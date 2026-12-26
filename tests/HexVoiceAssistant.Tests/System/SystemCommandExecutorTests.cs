@@ -2256,4 +2256,84 @@ public class SystemCommandExecutorTests
             KeepAwakeService.ResetForTests();
         }
     }
+
+    // ----- 0.51: free read-only volume status -----
+
+    [Fact]
+    public async Task VolumeStatus_UnmutedAndMuted_ReadStateAndReportWordingLogs()
+    {
+        var rig = new Rig().Build();
+        rig.Actions.Volume = 42;
+        rig.Actions.Muted = false;
+
+        await rig.RunAsync("what's my volume");
+        Assert.Empty(rig.Actions.Calls); // read-only: no adjust/set/mute call
+        Assert.Contains("Volume is 42%.", rig.Notifications);
+        Assert.Equal(("Volume 42%", true, (string?)null), rig.Records[^1]);
+        Assert.Contains("VOLUME_STATUS percent=42 muted=False", rig.Logs);
+        Assert.DoesNotContain("VOLUME_STATUS_FAILED", rig.Logs);
+        Assert.DoesNotContain("SYSTEM_ACTION_FAILED", string.Join("\n", rig.Logs));
+
+        rig.Actions.Muted = true;
+        await rig.RunAsync("is it muted");
+        Assert.Empty(rig.Actions.Calls);
+        Assert.Contains("Volume is muted (42%).", rig.Notifications);
+        Assert.Equal(("Volume muted (42%)", true, (string?)null), rig.Records[^1]);
+        Assert.Contains("VOLUME_STATUS percent=42 muted=True", rig.Logs);
+
+        rig.Actions.Muted = false;
+        rig.Actions.Volume = 0;
+        await rig.RunAsync("volume status");
+        Assert.Contains("Volume is 0%.", rig.Notifications);
+        Assert.Equal(("Volume 0%", true, (string?)null), rig.Records[^1]);
+        Assert.Contains("VOLUME_STATUS percent=0 muted=False", rig.Logs);
+
+        rig.Actions.Muted = true;
+        rig.Actions.Volume = 100;
+        await rig.RunAsync("am i muted");
+        Assert.Contains("Volume is muted (100%).", rig.Notifications);
+        Assert.Equal(("Volume muted (100%)", true, (string?)null), rig.Records[^1]);
+        Assert.Contains("VOLUME_STATUS percent=100 muted=True", rig.Logs);
+        Assert.Empty(rig.Actions.Calls);
+    }
+
+    [Fact]
+    public async Task VolumeStatus_ReadFailure_NotifiesAndLogsVolumeStatusFailed()
+    {
+        var rig = new Rig().Build();
+        rig.Actions.VolumeOk = false;
+        await rig.RunAsync("what's my volume");
+
+        Assert.Empty(rig.Actions.Calls);
+        Assert.Contains("I couldn't read the volume.", rig.Notifications);
+        Assert.False(rig.Records[^1].Success);
+        Assert.Equal("Couldn't read the volume", rig.Records[^1].Result);
+        Assert.Contains("VOLUME_STATUS_FAILED", rig.Logs);
+        Assert.DoesNotContain(rig.Logs, l => l.StartsWith("VOLUME_STATUS percent=", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Logs, l => l.StartsWith("SYSTEM_ACTION_FAILED", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Notifications, n => n.StartsWith("Volume is ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task VolumeStatus_DryRun_UsesSimulatedVolumeState_NoCoreAudioCall()
+    {
+        var rig = new Rig { DryRun = true }.Build();
+
+        await rig.RunAsync("what's my volume");
+        Assert.Empty(rig.Actions.Calls);
+        Assert.Contains("SYSTEM_ACTION_DRY_RUN: action=volumeStatus", rig.Logs);
+        Assert.Contains("VOLUME_STATUS percent=50 muted=False", rig.Logs);
+        Assert.Contains("Volume is 50%.", rig.Notifications);
+        Assert.Equal(("Volume 50%", true, (string?)null), rig.Records[^1]);
+
+        // Same executor: set 30 then mute -> status reports the simulated muted state (still no real Core Audio call).
+        await rig.RunAsync("set volume to 30 percent");
+        await rig.RunAsync("mute");
+        await rig.RunAsync("is it muted");
+        Assert.Empty(rig.Actions.Calls);
+        Assert.Contains("VOLUME_STATUS percent=30 muted=True", rig.Logs);
+        Assert.Contains("Volume is muted (30%).", rig.Notifications);
+        Assert.Equal(("Volume muted (30%)", true, (string?)null), rig.Records[^1]);
+        Assert.DoesNotContain("VOLUME_STATUS_FAILED", rig.Logs);
+    }
 }

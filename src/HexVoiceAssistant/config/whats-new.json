@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.51.0",
+      "title": "Tray volume & Keep awake, Home Quick timers and brightness presets — plus volume status by voice",
+      "changes": [
+        "Tray flyout: Volume controls and Keep awake toggle",
+        "System Quick timers: 5, 10, 15 or 25 minutes, live countdown and Cancel",
+        "System brightness presets: 25%, 50%, 75% and 100%",
+        "Say “what’s my volume?” or “is it muted?” for status",
+        "Quick controls now live on System (Home has a shortcut); all free"
+      ]
+    },
+    {
       "version": "0.50.0",
       "title": "Quick controls: screen brightness, volume and keep-awake — plus more natural brightness commands",
       "changes": [

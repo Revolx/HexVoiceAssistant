@@ -90,6 +90,11 @@ function Get-NamesText($window) {
     $parts = @(); for ($i = 0; $i -lt $all.Count; $i++) { $n = $all[$i].Current.Name; if ($n) { $parts += $n } }
     return ($parts -join " || ")
 }
+function Wait-NamesRegex($window, [string]$pattern, [int]$seconds = 12) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { try { $t = Get-NamesText $window; if ($t -match $pattern) { return $t } } catch { }; Start-Sleep -Milliseconds 180 }
+    return $null
+}
 function Set-Slider($window, [string]$name, [double]$value) {
     $s = Find-Slider $window $name; if (-not $s) { throw "slider not found: $name" }
     $rp = $s.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern); $rp.SetValue($value)
@@ -106,7 +111,7 @@ function Wait-ToggleState($window, [string]$name, [string]$want, [int]$seconds =
 function Count-Log([string]$pattern) { return ([regex]::Matches((Read-Text $script:CaseData.Log), $pattern)).Count }
 function New-Case([string]$name, [hashtable]$extraEnv = @{}) {
     foreach ($n in @("HEXVOICE_E2E_BRIGHTNESS_FAKE", "HEXVOICE_E2E_VOLUME_FAKE", "HEXVOICE_E2E_QUICK_CONTROLS_FAKE")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
-    foreach ($n in @("HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_PRO", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
+    foreach ($n in @("HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_PRO", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN", "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_MUTE_TIMER_SOUND", "HEXVOICE_E2E_MUTE_SOUNDS")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
     $root = Join-Path $base $name
     $data = Join-Path $root "data"
     New-Item -ItemType Directory -Force -Path $data, (Join-Path $root "install"), (Join-Path $root "desktop"), (Join-Path $root "startup"), (Join-Path $root "startmenu") | Out-Null
@@ -132,19 +137,26 @@ function Show-Tray($procId, [IntPtr]$mainHwnd) {
 $proc = $null; $hwnd = [IntPtr]::Zero
 try {
     # ================ Case A: fake brightness 60, volume 42, Free ================
-    $a = New-Case "fake" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="60"; HEXVOICE_E2E_VOLUME_FAKE="42,unmuted"; HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN="1" }
+    $a = New-Case "fake" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="60"; HEXVOICE_E2E_VOLUME_FAKE="42,unmuted"; HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN="1"; HEXVOICE_E2E_SYSTEM_TIMER_SECONDS="300"; HEXVOICE_E2E_MUTE_TIMER_SOUND="1" }
     $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
     $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
     Check "quick controls: main window opens" ($hwnd -ne [IntPtr]::Zero)
     $ui = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
-    $ready = Wait-NamesText $ui "*Quick controls*" 18
-    Check "quick controls: Home shows the new Quick controls card" ($null -ne $ready -and ($ready -like "*All Quick controls are available on Free.*")) (Get-NamesText $ui)
+    $homeReady = Wait-NamesText $ui "*Open Quick controls*" 18
+    $homeNames = Get-NamesText $ui
+    Check "0.51 Home shortcut: Home shows the small Open Quick controls button (not the card: no Brightness slider / All displays / timer on Home)" ($null -ne $homeReady -and ($homeNames -like "*Open Quick controls*") -and ($homeNames -like "*Brightness, volume, timers and Keep awake are in System.*") -and ($null -eq (Find-Slider $ui "Brightness")) -and ($null -eq (Find-CheckBox $ui "All displays"))) $homeNames
+    $logBeforeSystem = Read-Text $a.Log
+    Check "quick controls: no card brightness read before System is shown (Home startup)" ($logBeforeSystem -notmatch "QUICK_BRIGHTNESS_READ source=system" -and $logBeforeSystem -notmatch "QUICK_BRIGHTNESS_READ source=home")
+    Invoke-UiControl (Find-Button $ui "Open Quick controls")
+    $systemSub = Wait-NamesText $ui "*A live look at this PC.*" 18
+    $ready = Wait-NamesText $ui "*All Quick controls are available on Free.*" 18
+    Check "0.51 placement: Home shortcut opens the System page (title/subtitle) and shows the full Quick controls card there" ($null -ne $systemSub -and $null -ne $ready -and (Wait-Log "*PAGE_SHOW: page=System*" 8) -and (Wait-Log "*QUICK_CONTROLS_SHORTCUT: from=Home; to=System*" 6)) $systemSub
     $read60 = Wait-NamesText $ui "*Brightness: 60%*" 10
     $vol42 = Wait-NamesText $ui "*Volume: 42%*" 10
-    Check "quick controls: initial async read shows Brightness: 60% and Volume: 42%" ($null -ne $read60 -and $null -ne $vol42 -and (Wait-Log "*QUICK_BRIGHTNESS_READ source=home; all=False; ok=True; value=60*") -and (Wait-Log "*QUICK_VOLUME_READ source=home; ok=True; value=42; muted=False*")) $read60
+    Check "quick controls: initial async read on System shows Brightness: 60% and Volume: 42%" ($null -ne $read60 -and $null -ne $vol42 -and (Wait-Log "*QUICK_BRIGHTNESS_READ source=system; all=False; ok=True; value=60*") -and (Wait-Log "*QUICK_VOLUME_READ source=system; ok=True; value=42; muted=False*")) $read60
     $logText = Read-Text $a.Log
-    $pageIdx = $logText.IndexOf("PAGE_SHOW: page=Home"); $readIdx = $logText.IndexOf("QUICK_BRIGHTNESS_READ source=home")
-    Check "quick controls: no brightness read before PAGE_SHOW: page=Home (not at startup before Home is shown)" ($pageIdx -ge 0 -and $readIdx -gt $pageIdx) ("pageIdx=$pageIdx readIdx=$readIdx")
+    $pageIdx = $logText.IndexOf("PAGE_SHOW: page=System"); $readIdx = $logText.IndexOf("QUICK_BRIGHTNESS_READ source=system")
+    Check "quick controls: no System brightness read before PAGE_SHOW: page=System (not at startup on Home)" ($pageIdx -ge 0 -and $readIdx -gt $pageIdx -and $logBeforeSystem -notmatch "source=system") ("pageIdx=$pageIdx readIdx=$readIdx")
     Check "quick controls: card has Brightness and Volume UIA sliders with the fake initial values" ($null -ne (Find-Slider $ui "Brightness") -and $null -ne (Find-Slider $ui "Volume") -and [int](Find-Slider $ui "Brightness").GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value -eq 60 -and [int](Find-Slider $ui "Volume").GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value -eq 42)
     $allToggle = Find-CheckBox $ui "All displays"; $muteToggle = Find-CheckBox $ui "Mute"
     Check "quick controls: All displays (default off) and Mute toggles are accessible checkboxes" (($null -ne $allToggle) -and ($null -ne $muteToggle) -and (Get-ToggleState $allToggle) -eq "Off" -and (Get-ToggleState $muteToggle) -eq "Off") ("all=" + (Get-ToggleState $allToggle) + " mute=" + (Get-ToggleState $muteToggle))
@@ -156,27 +168,27 @@ try {
     # debounce + set brightness active display
     Set-Slider $ui "Brightness" 72
     $bright72 = Wait-NamesText $ui "*Brightness: 72%*" 8
-    $set72 = Wait-Log "*QUICK_BRIGHTNESS_SET source=home; value=72; all=False; ok=True; levels=72*" 10
+    $set72 = Wait-Log "*QUICK_BRIGHTNESS_SET source=system; value=72; all=False; ok=True; levels=72*" 10
     Check "quick controls: brightness slider change debounces then sets the active display and logs QUICK_BRIGHTNESS_SET" ($null -ne $bright72 -and $set72) $bright72
 
     Toggle-UiCheckbox $allToggle; Start-Sleep -Milliseconds 250
     $allOn = Get-ToggleState (Find-CheckBox $ui "All displays")
     Set-Slider $ui "Brightness" 80
-    $set80 = Wait-Log "*QUICK_BRIGHTNESS_SET source=home; value=80; all=True; ok=True; levels=80,80*" 12
+    $set80 = Wait-Log "*QUICK_BRIGHTNESS_SET source=system; value=80; all=True; ok=True; levels=80,80*" 12
     $bright80 = Wait-NamesText $ui "*Brightness: 80%*" 10
     Check "quick controls: All displays on sets every capable display (levels=80,80) and keeps the read-back value" (($allOn -eq "On") -and $set80 -and $null -ne $bright80) ("all=" + $allOn + " log=" + $set80)
 
     # volume + mute
     Set-Slider $ui "Volume" 55
     $vol55 = Wait-NamesText $ui "*Volume: 55%*" 8
-    $volSet = Wait-Log "*QUICK_VOLUME_SET source=home; value=55; ok=True*" 10
+    $volSet = Wait-Log "*QUICK_VOLUME_SET source=system; value=55; ok=True*" 10
     Check "quick controls: volume slider sets volume and shows Volume: 55%" ($null -ne $vol55 -and $volSet) $vol55
     $muteNow = Find-CheckBox $ui "Mute"; Invoke-UiControl $muteNow; Start-Sleep -Milliseconds 500
-    $muteOn = Wait-Log "*QUICK_MUTE source=home; muted=True; ok=True*" 8
+    $muteOn = Wait-Log "*QUICK_MUTE source=system; muted=True; ok=True*" 8
     $muteState = Get-ToggleState (Find-CheckBox $ui "Mute")
     Check "quick controls: Mute toggle reflects VolumeState.Muted and logs QUICK_MUTE" ($muteOn -and $muteState -eq "On") ("state=" + $muteState + " log=" + $muteOn)
     Invoke-UiControl (Find-CheckBox $ui "Mute"); Start-Sleep -Milliseconds 500
-    $muteOff = Wait-Log "*QUICK_MUTE source=home; muted=False; ok=True*" 8
+    $muteOff = Wait-Log "*QUICK_MUTE source=system; muted=False; ok=True*" 8
     Check "quick controls: unmuting flips back to Muted=False and the toggle to Off" ($muteOff -and (Get-ToggleState (Find-CheckBox $ui "Mute")) -eq "Off")
 
     # media
@@ -202,13 +214,42 @@ try {
     [QuickCap]::PostMessage($hwnd, 0x8350, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     $d = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $d -and (Count-Log "KEEP_AWAKE_ON") -le $voiceOnBefore) { Start-Sleep -Milliseconds 150 }
     $voiceOnState = Wait-ToggleState $ui "Keep this PC awake" "On" 8
-    Check "keep awake: a voice/background KeepAwakeService.Enable syncs the Home toggle to On via Changed -> BeginInvoke" (((Count-Log "KEEP_AWAKE_ON") -gt $voiceOnBefore) -and $voiceOnState -and (Wait-Log "*KEEP_AWAKE_TEST_TOGGLE*" 4)) ("state=" + $voiceOnState)
+    Check "keep awake: a voice/background KeepAwakeService.Enable syncs the System toggle to On via Changed -> BeginInvoke" (((Count-Log "KEEP_AWAKE_ON") -gt $voiceOnBefore) -and $voiceOnState -and (Wait-Log "*KEEP_AWAKE_TEST_TOGGLE*" 4)) ("state=" + $voiceOnState)
     [QuickCap]::PostMessage($hwnd, 0x8350, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
     $d = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $d -and (Count-Log "KEEP_AWAKE_OFF") -le $voiceOffBefore) { Start-Sleep -Milliseconds 150 }
     $voiceOffState = Wait-ToggleState $ui "Keep this PC awake" "Off" 8
-    Check "keep awake: a voice/background KeepAwakeService.Disable syncs the Home toggle back to Off" (((Count-Log "KEEP_AWAKE_OFF") -gt $voiceOffBefore) -and $voiceOffState) ("state=" + $voiceOffState)
+    Check "keep awake: a voice/background KeepAwakeService.Disable syncs the System toggle back to Off" (((Count-Log "KEEP_AWAKE_OFF") -gt $voiceOffBefore) -and $voiceOffState) ("state=" + $voiceOffState)
 
-    # ================ tray brightness row ================
+    # Quick timer: seeded via HEXVOICE_E2E_SYSTEM_TIMER_SECONDS=300; live countdown then 5/10/15/25 presets + Cancel.
+    $seedNames = Wait-NamesRegex $ui 'Timer: 0[0-5]:[0-5][0-9] left\.' 16
+    $seedCountdown = [regex]::Match([string]$seedNames, 'Timer: 0[0-5]:[0-5][0-9] left\.').Value
+    Check "quick timer: seeded existing SystemTimerService timer shows a live countdown label" ($null -ne $seedNames -and $seedCountdown -ne "") $seedCountdown
+    Start-Sleep -Milliseconds 1400
+    $tickNames = Get-NamesText $ui
+    $tickCountdown = [regex]::Match([string]$tickNames, 'Timer: 0[0-5]:[0-5][0-9] left\.').Value
+    Check "quick timer: countdown ticks down while System is visible" ($tickCountdown -ne "" -and $tickCountdown -ne $seedCountdown) ("before=$seedCountdown after=$tickCountdown")
+    $timerButtonsOk = ((Find-Button $ui "5 min") -ne $null) -and ((Find-Button $ui "10 min") -ne $null) -and ((Find-Button $ui "15 min") -ne $null) -and ((Find-Button $ui "25 min") -ne $null) -and ((Find-Button $ui "Cancel timer") -ne $null)
+    Check "quick timer: 5 min / 10 min / 15 min / 25 min presets and Cancel timer buttons are present" $timerButtonsOk
+    $cancelBtn = Find-Button $ui "Cancel timer"
+    Check "quick timer: Cancel timer is enabled while the seeded timer is active" ($null -ne $cancelBtn -and $cancelBtn.Current.IsEnabled)
+
+    Invoke-UiControl (Find-Button $ui "5 min")
+    $t5 = Wait-Log "*TIMER_STARTED seconds=300*source=quick-controls*" 8
+    $t5Label = Wait-NamesRegex $ui 'Timer: (05:00|04:5[0-9]) left\.' 8
+    Check "quick timer: 5 min starts the shared timer via StartTimerFromUi and shows ~05:00 left" ($t5 -and $null -ne $t5Label -and (Wait-Log "*QUICK_TIMER_START minutes=5*") -and (Wait-Log "*TIMER_STARTED seconds=300 replaced=true source=quick-controls*" 4)) $t5Label
+    Invoke-UiControl (Find-Button $ui "10 min"); $t10 = Wait-Log "*TIMER_STARTED seconds=600*source=quick-controls*" 8; $t10Label = Wait-NamesRegex $ui 'Timer: (10:00|09:5[0-9]) left\.' 8
+    Check "quick timer: 10 min replaces the active timer and shows ~10:00 left" ($t10 -and $null -ne $t10Label -and (Wait-Log "*TIMER_STARTED seconds=600 replaced=true source=quick-controls*" 4)) $t10Label
+    Invoke-UiControl (Find-Button $ui "15 min"); $t15 = Wait-Log "*TIMER_STARTED seconds=900*source=quick-controls*" 8; $t15Label = Wait-NamesRegex $ui 'Timer: (15:00|14:5[0-9]) left\.' 8
+    Check "quick timer: 15 min replaces the active timer and shows ~15:00 left" ($t15 -and $null -ne $t15Label) $t15Label
+    Invoke-UiControl (Find-Button $ui "25 min"); $t25 = Wait-Log "*TIMER_STARTED seconds=1500*source=quick-controls*" 8; $t25Label = Wait-NamesRegex $ui 'Timer: (25:00|24:5[0-9]) left\.' 8
+    Check "quick timer: 25 min replaces the active timer and shows ~25:00 left" ($t25 -and $null -ne $t25Label -and (Wait-Log "*TIMER_STARTED seconds=1500 replaced=true source=quick-controls*" 4)) $t25Label
+    Invoke-UiControl (Find-Button $ui "Cancel timer")
+    $timerCancelled = Wait-Log "*TIMER_CANCELLED*" 8
+    $timerNone = Wait-NamesText $ui "*No timer is running.*" 8
+    $cancelAfter = Find-Button $ui "Cancel timer"
+    Check "quick timer: Cancel timer cancels the shared timer, shows No timer is running. and disables Cancel" ($timerCancelled -and $null -ne $timerNone -and $null -ne $cancelAfter -and -not $cancelAfter.Current.IsEnabled) $timerNone
+
+    # ================ tray brightness + volume + Keep awake rows ================
     $flyH = Show-Tray $proc.Id $hwnd
     Check "tray brightness: flyout opens via the test hook" ($flyH -ne [IntPtr]::Zero)
     if ($flyH -ne [IntPtr]::Zero) {
@@ -231,15 +272,78 @@ try {
         $trayNames = Get-NamesText $fly
         $trayHeightOk = $true; try { $dr = $down.Current.BoundingRectangle; $ur = $up.Current.BoundingRectangle; $trayHeightOk = ($down.Current.IsOffscreen -eq $false -and $up.Current.IsOffscreen -eq $false -and $ur.Left -gt $dr.Left -and [Math]::Abs($ur.Top - $dr.Top) -lt 4) } catch { $trayHeightOk = $false }
         Check "tray brightness: row is visible/in bounds with down left of up and does not disturb existing tray actions/tiles" ($trayHeightOk -and ($trayNames -like "*Open Hex Voice Assistant*") -and ($trayNames -like "*Assistant status: Stopped*") -and ($trayNames -like "*Version v*")) $trayNames
+        # ----- 0.51 tray volume row -----
+        $trayVol = Wait-NamesText $fly "*Volume 55%*" 10
+        $trayVolRead = Wait-Log "*QUICK_VOLUME_READ source=tray; ok=True; value=55; muted=False*" 8
+        $vDown = Find-Button $fly "Volume down"; $vUp = Find-Button $fly "Volume up"; $vMute = Find-Button $fly "Mute"
+        Check "tray volume: async read shows Volume 55% with accessible Volume down / Volume up / Mute buttons" ($null -ne $trayVol -and $trayVolRead -and ($null -ne $vDown) -and ($null -ne $vUp) -and ($null -ne $vMute) -and $vDown.Current.IsEnabled -and $vUp.Current.IsEnabled -and $vMute.Current.IsEnabled) $trayVol
+        if ($vDown -and $vUp -and $vMute) {
+            Invoke-UiControl $vDown; Start-Sleep -Milliseconds 700
+            $volDownLog = Wait-Log "*QUICK_VOLUME_SET source=tray; value=45; ok=True*" 8
+            $vol45 = Wait-NamesText $fly "*Volume 45%*" 8
+            Check "tray volume: Volume down applies -10, logs QUICK_VOLUME_SET and reads back Volume 45%" ($volDownLog -and $null -ne $vol45 -and (Wait-Log "*QUICK_VOLUME_READ source=tray; ok=True; value=45; muted=False*" 8)) $vol45
+            Invoke-UiControl $vUp; Start-Sleep -Milliseconds 700
+            $volUpLog = Wait-Log "*QUICK_VOLUME_SET source=tray; value=55; ok=True*" 8
+            $vol55 = Wait-NamesText $fly "*Volume 55%*" 8
+            Check "tray volume: Volume up applies +10, logs QUICK_VOLUME_SET and reads back Volume 55%" ($volUpLog -and $null -ne $vol55) $vol55
+            Invoke-UiControl $vMute; Start-Sleep -Milliseconds 700
+            $muteTrayLog = Wait-Log "*QUICK_MUTE source=tray; muted=True; ok=True*" 8
+            $mutedLabel = Wait-NamesText $fly "*Volume 55% (muted)*" 8
+            $unmuteBtn = Find-Button $fly "Unmute"
+            Check "tray volume: Mute logs QUICK_MUTE, shows Volume 55% (muted) and flips the button to Unmute" ($muteTrayLog -and $null -ne $mutedLabel -and $null -ne $unmuteBtn -and $unmuteBtn.Current.IsEnabled) $mutedLabel
+            if ($unmuteBtn) { Invoke-UiControl $unmuteBtn; Start-Sleep -Milliseconds 700 }
+            $unmuteTrayLog = Wait-Log "*QUICK_MUTE source=tray; muted=False; ok=True*" 8
+            $unmutedLabel = Wait-NamesText $fly "*Volume 55%*" 8
+            Check "tray volume: Unmute logs QUICK_MUTE and restores Volume 55% with the Mute button" ($unmuteTrayLog -and $null -ne $unmutedLabel -and $null -ne (Find-Button $fly "Mute")) $unmutedLabel
+        }
+
+        # ----- 0.51 tray Keep awake toggle (same KeepAwakeService; Changed keeps Home + tray in sync) -----
+        $trayKeep = Find-CheckBox $fly "Keep this PC awake"
+        Check "tray keep awake: accessible Keep this PC awake toggle exists and starts Off" ($null -ne $trayKeep -and (Get-ToggleState $trayKeep) -eq "Off")
+        if ($trayKeep) {
+            $onBeforeTray = Count-Log "KEEP_AWAKE_ON"; $offBeforeTray = Count-Log "KEEP_AWAKE_OFF"
+            Invoke-UiControl $trayKeep; Start-Sleep -Milliseconds 600
+            $trayKeepOn = Wait-ToggleState $fly "Keep this PC awake" "On" 8
+            $homeKeepOn = Wait-ToggleState $ui "Keep this PC awake" "On" 8
+            Check "tray keep awake: clicking the tray toggle turns KeepAwakeService on, logs QUICK_KEEP_AWAKE_TRAY_TOGGLE, and syncs System + tray to On" ($trayKeepOn -and $homeKeepOn -and (Count-Log "KEEP_AWAKE_ON") -gt $onBeforeTray -and (Wait-Log "*QUICK_KEEP_AWAKE_TRAY_TOGGLE: want=true*" 4)) ("tray=" + $trayKeepOn + " home=" + $homeKeepOn)
+            Invoke-UiControl (Find-CheckBox $fly "Keep this PC awake"); Start-Sleep -Milliseconds 600
+            $trayKeepOff = Wait-ToggleState $fly "Keep this PC awake" "Off" 8
+            $homeKeepOff = Wait-ToggleState $ui "Keep this PC awake" "Off" 8
+            Check "tray keep awake: clicking again turns it off, logs the tray toggle and syncs System + tray to Off" ($trayKeepOff -and $homeKeepOff -and (Count-Log "KEEP_AWAKE_OFF") -gt $offBeforeTray -and (Wait-Log "*QUICK_KEEP_AWAKE_TRAY_TOGGLE: want=false*" 4)) ("tray=" + $trayKeepOff + " home=" + $homeKeepOff)
+            $onBeforeVoice = Count-Log "KEEP_AWAKE_ON"; $offBeforeVoice = Count-Log "KEEP_AWAKE_OFF"
+            [QuickCap]::PostMessage($hwnd, 0x8350, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds 700
+            $voiceTrayOn = Wait-ToggleState $fly "Keep this PC awake" "On" 8; $voiceHomeOn = Wait-ToggleState $ui "Keep this PC awake" "On" 8
+            Check "tray keep awake: a voice/background KeepAwakeService.Enable syncs both the tray and System toggles to On" ($voiceTrayOn -and $voiceHomeOn -and (Count-Log "KEEP_AWAKE_ON") -gt $onBeforeVoice)
+            [QuickCap]::PostMessage($hwnd, 0x8350, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep -Milliseconds 700
+            $voiceTrayOff = Wait-ToggleState $fly "Keep this PC awake" "Off" 8; $voiceHomeOff = Wait-ToggleState $ui "Keep this PC awake" "Off" 8
+            Check "tray keep awake: a voice/background KeepAwakeService.Disable syncs both the tray and System toggles to Off" ($voiceTrayOff -and $voiceHomeOff -and (Count-Log "KEEP_AWAKE_OFF") -gt $offBeforeVoice)
+        }
+
         $closeTray = Find-Button $fly "Close tray menu"; if ($closeTray) { Invoke-UiControl $closeTray; Start-Sleep -Milliseconds 450 }
-        $homeReadsBefore = ([regex]::Matches((Read-Text $a.Log), "QUICK_BRIGHTNESS_READ source=home")).Count
+        $homeReadsBefore = ([regex]::Matches((Read-Text $a.Log), "QUICK_BRIGHTNESS_READ source=system")).Count
         Invoke-UiControl (Find-Button $ui "Hands-free"); Start-Sleep -Milliseconds 600
         Invoke-UiControl (Find-Button $ui "Home"); Start-Sleep -Milliseconds 700
+        Invoke-UiControl (Find-Button $ui "Open Quick controls"); Start-Sleep -Milliseconds 700
         $d = (Get-Date).AddSeconds(8); $homeReadsAfter = $homeReadsBefore
-        while ((Get-Date) -lt $d -and $homeReadsAfter -le $homeReadsBefore) { $homeReadsAfter = ([regex]::Matches((Read-Text $a.Log), "QUICK_BRIGHTNESS_READ source=home")).Count; if ($homeReadsAfter -le $homeReadsBefore) { Start-Sleep -Milliseconds 150 } }
+        while ((Get-Date) -lt $d -and $homeReadsAfter -le $homeReadsBefore) { $homeReadsAfter = ([regex]::Matches((Read-Text $a.Log), "QUICK_BRIGHTNESS_READ source=system")).Count; if ($homeReadsAfter -le $homeReadsBefore) { Start-Sleep -Milliseconds 150 } }
         $homeAgain = Wait-NamesText $ui "*Brightness: 80%*" 8
         $homeVolume = Wait-NamesText $ui "*Volume: 55%*" 8
-        Check "quick controls: returning to Home (Hands-free -> Home) re-reads brightness/volume asynchronously and keeps the last values visible" ($homeReadsAfter -gt $homeReadsBefore -and $null -ne $homeAgain -and $null -ne $homeVolume) ("reads=" + $homeReadsBefore + "->" + $homeReadsAfter)
+        Check "quick controls: returning to System via the Home shortcut (Hands-free -> Home -> Open Quick controls) re-reads brightness/volume asynchronously and keeps the last values visible" ($homeReadsAfter -gt $homeReadsBefore -and $null -ne $homeAgain -and $null -ne $homeVolume) ("reads=" + $homeReadsBefore + "->" + $homeReadsAfter)
+
+    # 0.51 System brightness presets: 25/50/75/100 use the same debounced path and respect All displays (still On).
+    $presetsOk = $true; $presetDetail = @()
+    foreach ($p in @(25, 50, 75, 100)) {
+        $presetBtn = Find-Button $ui ("Brightness " + $p + "%")
+        if (-not $presetBtn) { $presetsOk = $false; $presetDetail += ("missing " + $p); continue }
+        Invoke-UiControl $presetBtn
+        $pLog = Wait-Log ("*QUICK_BRIGHTNESS_PRESET value=" + $p + "; all=True*") 8
+        $pSet = Wait-Log ("*QUICK_BRIGHTNESS_SET source=system; value=" + $p + "; all=True; ok=True; levels=" + $p + "," + $p + "*") 10
+        $pLabel = Wait-NamesText $ui ("*Brightness: " + $p + "%*") 8
+        if (-not ($pLog -and $pSet -and $null -ne $pLabel)) { $presetsOk = $false; $presetDetail += ("fail " + $p) }
+    }
+    Check "brightness presets: 25%/50%/75%/100% buttons set brightness through QUICK_BRIGHTNESS_SET with All displays (levels pair) and update the label" $presetsOk ($presetDetail -join ",")
+    $presetNames = Get-NamesText $ui
+    Check "brightness presets: all four accessible preset buttons are present (Brightness 25%/50%/75%/100%)" (($presetNames -like "*Brightness 25%*") -and ($presetNames -like "*Brightness 50%*") -and ($presetNames -like "*Brightness 75%*") -and ($presetNames -like "*Brightness 100%*"))
     }
     # Leave keep awake on, then exit: the shutdown path must release it (KEEP_AWAKE_OFF).
     $onBeforeExit = Count-Log "KEEP_AWAKE_ON"
@@ -248,23 +352,32 @@ try {
     $exitOnState = Wait-ToggleState $ui "Keep this PC awake" "On" 8
     $offBeforeExit = Count-Log "KEEP_AWAKE_OFF"
     Check "keep awake: on before exit (toggle On)" $exitOnState
-    $proc.Refresh(); Check "quick controls: app stays running through Home + tray brightness interactions" (-not $proc.HasExited)
+    $proc.Refresh(); Check "quick controls: app stays running through System + tray brightness interactions" (-not $proc.HasExited)
     Close-App $proc $hwnd; Start-Sleep -Milliseconds 700
     $offAfterExit = Count-Log "KEEP_AWAKE_OFF"
     Check "keep awake: exiting the app releases KeepAwakeService (KEEP_AWAKE_OFF logged during shutdown)" ($offAfterExit -gt $offBeforeExit) ("off=" + $offBeforeExit + "->" + $offAfterExit)
     $proc = $null; $hwnd = [IntPtr]::Zero
 
     # ================ Case B: brightness + volume unavailable ================
-    $b = New-Case "unavailable" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="unavailable"; HEXVOICE_E2E_VOLUME_FAKE="unavailable" }
+    $b = New-Case "unavailable" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="unavailable"; HEXVOICE_E2E_VOLUME_FAKE="unavailable"; HEXVOICE_E2E_SYSTEM_TIMER_SECONDS="20"; HEXVOICE_E2E_MUTE_TIMER_SOUND="1" }
     $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
     $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
     $ui = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $bHomeShortcut = Wait-NamesText $ui "*Open Quick controls*" 18
+    Check "quick controls unavailable: Home shortcut is present before navigating to System" ($null -ne $bHomeShortcut)
+    Invoke-UiControl (Find-Button $ui "Open Quick controls"); Start-Sleep -Milliseconds 700
     $unavailB = Wait-NamesText $ui "*Brightness unavailable on this display (DDC/CI)*" 18
     $unavailV = Wait-NamesText $ui "*Volume unavailable on this device*" 10
     Check "quick controls unavailable: exact brightness and volume unavailable states are shown" ($null -ne $unavailB -and $null -ne $unavailV) ("b=" + ($null -ne $unavailB) + " v=" + ($null -ne $unavailV))
+    # Quick timer expiry: HEXVOICE_E2E_SYSTEM_TIMER_SECONDS=12 seeds a short timer; when it fires the countdown returns to none.
+    $bTimerSeed = Wait-NamesRegex $ui 'Timer: 00:(0[1-9]|1[0-9]|20) left\.' 8
+    Check "quick timer expiry: seeded 20-second timer shows a short countdown" ($null -ne $bTimerSeed)
+    $bTimerNone = Wait-NamesText $ui "*No timer is running.*" 25
+    $bTimerFired = Wait-Log "*TIMER_FIRED seconds=20*" 25
+    Check "quick timer expiry: when it fires, the countdown returns to No timer is running. and TIMER_FIRED is logged" ($null -ne $bTimerNone -and $bTimerFired) (Read-Text $b.Log)
     $bSlider = Find-Slider $ui "Brightness"; $vSlider = Find-Slider $ui "Volume"; $allOff = Find-CheckBox $ui "All displays"; $muteOff = Find-CheckBox $ui "Mute"
     Check "quick controls unavailable: sliders, All displays and Mute are disabled" (($null -ne $bSlider -and -not $bSlider.Current.IsEnabled) -and ($null -ne $vSlider -and -not $vSlider.Current.IsEnabled) -and ($null -ne $allOff -and -not $allOff.Current.IsEnabled) -and ($null -ne $muteOff -and -not $muteOff.Current.IsEnabled))
-    Check "quick controls unavailable: logs metadata-only unsupported read reasons and does not crash" ((Wait-Log "*QUICK_BRIGHTNESS_READ source=home; all=False; ok=False; reason=unsupported*") -and (Wait-Log "*QUICK_VOLUME_READ source=home; ok=False*") -and ($null -eq (Find-Button $ui "Previous")) -eq $false) (Read-Text $b.Log)
+    Check "quick controls unavailable: logs metadata-only unsupported read reasons and does not crash" ((Wait-Log "*QUICK_BRIGHTNESS_READ source=system; all=False; ok=False; reason=unsupported*") -and (Wait-Log "*QUICK_VOLUME_READ source=system; ok=False*") -and ($null -eq (Find-Button $ui "Previous")) -eq $false) (Read-Text $b.Log)
     $proc.Refresh(); Check "quick controls unavailable: app still running after unavailable reads" (-not $proc.HasExited)
     $flyH2 = Show-Tray $proc.Id $hwnd
     if ($flyH2 -ne [IntPtr]::Zero) {
@@ -272,6 +385,11 @@ try {
         $trayUn = Wait-NamesText $fly2 "*Brightness unavailable*" 10
         $td = Find-Button $fly2 "Brightness down"; $tu = Find-Button $fly2 "Brightness up"
         Check "tray brightness unavailable: row shows Brightness unavailable and both step buttons are disabled" ($null -ne $trayUn -and $null -ne $td -and $null -ne $tu -and -not $td.Current.IsEnabled -and -not $tu.Current.IsEnabled) $trayUn
+        $trayVUn = Wait-NamesText $fly2 "*Volume unavailable*" 8
+        $vd = Find-Button $fly2 "Volume down"; $vu = Find-Button $fly2 "Volume up"; $vm = Find-Button $fly2 "Mute"
+        Check "tray volume unavailable: row shows Volume unavailable and down/up/mute buttons are disabled" ($null -ne $trayVUn -and $null -ne $vd -and $null -ne $vu -and $null -ne $vm -and -not $vd.Current.IsEnabled -and -not $vu.Current.IsEnabled -and -not $vm.Current.IsEnabled) $trayVUn
+        $trayKeep2 = Find-CheckBox $fly2 "Keep this PC awake"
+        Check "tray keep awake: toggle remains present and enabled when brightness/volume are unavailable" ($null -ne $trayKeep2 -and $trayKeep2.Current.IsEnabled)
     } else { Check "tray brightness unavailable: flyout opens" $false }
     $proc.Refresh(); Check "quick controls unavailable: app stays running through the unavailable tray row" (-not $proc.HasExited)
     Close-App $proc $hwnd; $proc = $null; $hwnd = [IntPtr]::Zero

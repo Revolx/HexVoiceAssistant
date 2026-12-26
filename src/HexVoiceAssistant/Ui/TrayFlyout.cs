@@ -55,10 +55,22 @@ internal sealed class TrayFlyout : Form
     private readonly TrayButton _brightnessDownButton;
     private readonly TrayButton _brightnessUpButton;
     private bool _brightnessAvailable;
+    private readonly Label _volumeIconLabel;
+    private readonly Label _volumeLabel;
+    private readonly TrayButton _volumeDownButton;
+    private readonly TrayButton _volumeUpButton;
+    private readonly TrayButton _muteButton;
+    private readonly ToggleSwitch _keepAwakeToggle;
+    private bool _keepAwakeSyncing;
 
     public event Action<string>? ActionRequested;
     /// <summary>0.50 tray brightness row: asks the owner to apply a ±10 step (latest wins, active display only).</summary>
     public event Action<int>? BrightnessStepRequested;
+    /// <summary>0.51 tray volume row: ±10 step and mute toggle requests; the owner applies them through QuickControlsService.</summary>
+    public event Action<int>? VolumeStepRequested;
+    public event Action? MuteToggleRequested;
+    /// <summary>0.51 tray Keep awake toggle request; bound to KeepAwakeService by the owner (Changed → SetKeepAwakeState).</summary>
+    public event Action<bool>? KeepAwakeToggleRequested;
     public event Action? Hidden;
 
     public TrayFlyout(ThemePalette palette, Image? brandImage, TrayFlyoutState state)
@@ -77,7 +89,7 @@ internal sealed class TrayFlyout : Form
         DoubleBuffered = true;
         BackColor = palette.CardBackground;
         ForeColor = palette.TextPrimary;
-        ClientSize = new Size(520, 394); // 0.50: +44 for the tray brightness quick row
+        ClientSize = new Size(520, 480); // 0.51: brightness + volume + Keep awake rows above the footer
         Padding = new Padding(0);
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
 
@@ -134,9 +146,9 @@ internal sealed class TrayFlyout : Form
         Controls.Add(_updateButton);
         Controls.Add(_exitButton);
 
-        _gearButton = NewIconButton("Tray settings", "\uE713", 16, 354);
-        _refreshButton = NewIconButton("Refresh tray status", "\uE72C", 50, 354);
-        _closeButton = NewIconButton("Close tray menu", "\uE711", 474, 354, danger: true);
+        _gearButton = NewIconButton("Tray settings", "\uE713", 16, 440);
+        _refreshButton = NewIconButton("Refresh tray status", "\uE72C", 50, 440);
+        _closeButton = NewIconButton("Close tray menu", "\uE711", 474, 440, danger: true);
         Controls.Add(_gearButton);
         Controls.Add(_refreshButton);
         Controls.Add(_closeButton);
@@ -179,10 +191,77 @@ internal sealed class TrayFlyout : Form
         Controls.Add(_brightnessDownButton);
         Controls.Add(_brightnessUpButton);
 
+        // 0.51: volume quick row (speaker icon + live value + -10/+10 + Mute/Unmute).
+        _volumeIconLabel = new Label
+        {
+            Text = "\uE767",
+            AutoSize = false,
+            Location = new Point(16, 344),
+            Size = new Size(26, 28),
+            Font = new Font("Segoe MDL2 Assets", 12F, FontStyle.Regular, GraphicsUnit.Point),
+            ForeColor = palette.TextSecondary,
+            BackColor = palette.CardBackground,
+            TextAlign = ContentAlignment.MiddleCenter,
+            UseMnemonic = false,
+            AccessibleName = "Volume",
+            AccessibleDescription = "Default output volume",
+        };
+        _volumeLabel = new Label
+        {
+            Text = "Volume —",
+            AutoSize = false,
+            Location = new Point(46, 344),
+            Size = new Size(330, 28),
+            Font = new Font("Segoe UI", 9.25F, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = palette.TextPrimary,
+            BackColor = palette.CardBackground,
+            TextAlign = ContentAlignment.MiddleLeft,
+            UseMnemonic = false,
+        };
+        _volumeDownButton = NewIconButton("Volume down", "\uE738", 390, 344);
+        _volumeUpButton = NewIconButton("Volume up", "\uE710", 430, 344);
+        _muteButton = NewIconButton("Mute", "\uE74F", 470, 344);
+        _volumeDownButton.Enabled = false;
+        _volumeUpButton.Enabled = false;
+        _muteButton.Enabled = false;
+        _volumeDownButton.Click += (_, _) => VolumeStepRequested?.Invoke(-10);
+        _volumeUpButton.Click += (_, _) => VolumeStepRequested?.Invoke(10);
+        _muteButton.Click += (_, _) => MuteToggleRequested?.Invoke();
+        Controls.Add(_volumeIconLabel);
+        Controls.Add(_volumeLabel);
+        Controls.Add(_volumeDownButton);
+        Controls.Add(_volumeUpButton);
+        Controls.Add(_muteButton);
+
+        // 0.51: Keep awake toggle row (shares KeepAwakeService with Home and voice; free).
+        _keepAwakeToggle = new ToggleSwitch
+        {
+            Location = new Point(16, 390),
+            Size = new Size(46, 26),
+            AccessibleName = "Keep this PC awake",
+            AccessibleDescription = "Stops Windows sleeping or turning off the display while this is on. Turn off, or exit the app, to let the PC sleep again.",
+        };
+        _keepAwakeToggle.CheckedChanged += OnKeepAwakeToggleCheckedChanged;
+        Controls.Add(_keepAwakeToggle);
+        var keepAwakeLabel = new Label
+        {
+            Text = "Keep this PC awake",
+            AutoSize = false,
+            Location = new Point(72, 388),
+            Size = new Size(360, 28),
+            Font = new Font("Segoe UI", 9.25F, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = palette.TextPrimary,
+            BackColor = palette.CardBackground,
+            TextAlign = ContentAlignment.MiddleLeft,
+            UseMnemonic = false,
+            AccessibleName = "Keep this PC awake label",
+        };
+        Controls.Add(keepAwakeLabel);
+
         _versionLabel = new Label
         {
             AutoSize = false,
-            Location = new Point(88, 358),
+            Location = new Point(88, 444),
             Size = new Size(380, 20),
             Font = new Font("Segoe UI", 8.5F, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = palette.TextSecondary,
@@ -276,7 +355,7 @@ internal sealed class TrayFlyout : Form
         UiDrawing.DrawRounded(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f),
             UiDrawing.Blend(_palette.CardBackground, _palette.TextSecondary, _palette.IsDark ? 0.34f : 0.26f), 16f, 1f);
         using var divider = new Pen(_palette.Divider, 1f);
-        g.DrawLine(divider, 16, 344, Width - 16, 344);
+        g.DrawLine(divider, 16, 430, Width - 16, 430);
     }
 
     /// <summary>Applies a state snapshot to the existing controls (used on open and by the refresh footer action).</summary>
@@ -411,6 +490,64 @@ internal sealed class TrayFlyout : Form
         _brightnessDownButton.Enabled = !busy;
         _brightnessUpButton.Enabled = !busy;
         Invalidate(true);
+    }
+
+    // ----- 0.51 volume row -----
+
+    public void SetVolumePending()
+    {
+        _volumeLabel.Text = "Volume —";
+        _volumeDownButton.Enabled = false;
+        _volumeUpButton.Enabled = false;
+        _muteButton.Enabled = false;
+        Invalidate(true);
+    }
+
+    /// <summary>Live volume label: 'Volume 42%' or 'Volume 42% (muted)'; enables down/up + Mute/Unmute.</summary>
+    public void SetVolumeValue(int percent, bool muted)
+    {
+        var clean = Math.Clamp(percent, 0, 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _volumeLabel.Text = "Volume " + clean + "%" + (muted ? " (muted)" : string.Empty);
+        _muteButton.Text = muted ? "Unmute" : "Mute";
+        _muteButton.Glyph = muted ? "\uE767" : "\uE74F";
+        _volumeDownButton.Enabled = true;
+        _volumeUpButton.Enabled = true;
+        _muteButton.Enabled = true;
+        Invalidate(true);
+    }
+
+    public void SetVolumeUnavailable()
+    {
+        _volumeLabel.Text = "Volume unavailable";
+        _volumeDownButton.Enabled = false;
+        _volumeUpButton.Enabled = false;
+        _muteButton.Enabled = false;
+        Invalidate(true);
+    }
+
+    public void SetVolumeBusy(bool busy)
+    {
+        _volumeDownButton.Enabled = !busy;
+        _volumeUpButton.Enabled = !busy;
+        _muteButton.Enabled = !busy;
+        Invalidate(true);
+    }
+
+    // ----- 0.51 Keep awake row -----
+
+    /// <summary>Sync the tray toggle from KeepAwakeService without raising KeepAwakeToggleRequested.</summary>
+    public void SetKeepAwakeState(bool enabled)
+    {
+        _keepAwakeSyncing = true;
+        try { if (_keepAwakeToggle.Checked != enabled) _keepAwakeToggle.Checked = enabled; }
+        finally { _keepAwakeSyncing = false; }
+        Invalidate(true);
+    }
+
+    private void OnKeepAwakeToggleCheckedChanged(object? sender, EventArgs e)
+    {
+        if (_keepAwakeSyncing) return;
+        KeepAwakeToggleRequested?.Invoke(_keepAwakeToggle.Checked);
     }
 }
 

@@ -28,6 +28,7 @@ public class ProFeaturePolicyTests
         (SystemCommandKind.Mute, null),
         (SystemCommandKind.Unmute, null),
         (SystemCommandKind.SetVolume, null),
+        (SystemCommandKind.VolumeStatus, null),
         (SystemCommandKind.Sleep, null),
         (SystemCommandKind.SignOut, null),
         (SystemCommandKind.Restart, null),
@@ -103,7 +104,7 @@ public class ProFeaturePolicyTests
         {
             SystemCommandKind.MediaPlayPause, SystemCommandKind.MediaNext, SystemCommandKind.MediaPrevious,
             SystemCommandKind.MediaStop, SystemCommandKind.VolumeUp, SystemCommandKind.VolumeDown,
-            SystemCommandKind.Mute, SystemCommandKind.Unmute, SystemCommandKind.SetVolume,
+            SystemCommandKind.Mute, SystemCommandKind.Unmute, SystemCommandKind.SetVolume, SystemCommandKind.VolumeStatus,
             SystemCommandKind.Sleep, SystemCommandKind.SignOut, SystemCommandKind.Restart, SystemCommandKind.Shutdown,
             SystemCommandKind.CancelShutdown, SystemCommandKind.Hibernate, SystemCommandKind.ShutdownScheduled,
             SystemCommandKind.RestartScheduled, SystemCommandKind.ScreenOff, SystemCommandKind.EmptyRecycleBin,

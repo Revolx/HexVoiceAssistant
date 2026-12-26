@@ -1173,7 +1173,10 @@ internal sealed partial class MainForm : Form
         {
             // ModernScrollPage never uses AutoScroll, so there is no native scrollbar to show or leave a white
             // ghost behind. Keep the current offset, re-fit the cards, then reapply it (clamped).
-            var scrollOffset = page.ScrollOffset;
+            // 0.51: an async relayout (for example the Hex dictation read completing right after Settings opens)
+            // must not cancel a page-scroll animation mid-flight. Continue to the in-flight target (clamped below)
+            // instead of freezing at the current intermediate offset.
+            var scrollOffset = page.IsScrollAnimating ? page.ScrollTarget : page.ScrollOffset;
             var fullWidth = page.ClientSize.Width;
             var viewportHeight = page.ClientSize.Height;
             if (fullWidth <= 0 || viewportHeight <= 0) return; // hidden page without bounds yet (pre-layout handles it)
@@ -1988,8 +1991,25 @@ internal sealed partial class MainForm : Form
         hero.Controls.Add(heroLayout);
         page.Controls.Add(hero);
 
-        // 0.50: Quick controls (Free): brightness, volume/mute, media and (after core merge) keep awake.
-        page.Controls.Add(BuildQuickControlsCard());
+        // 0.51: Quick controls moved to the TOP of the System page. Home keeps a small shortcut that opens System and scrolls to the card.
+        _quickControlsShortcutButton = new ModernButton
+        {
+            Text = "Open Quick controls",
+            AccessibleName = "Open Quick controls",
+            AccessibleDescription = "Open the System page and jump to Quick controls: brightness, volume, timers, media and Keep awake.",
+            Kind = ButtonKind.Link,
+            Size = new Size(190, 34),
+            Margin = new Padding(0, 0, 10, 4),
+            Font = new Font("Segoe UI", 9F, FontStyle.Bold, GraphicsUnit.Point),
+        };
+        _quickControlsShortcutButton.Click += (_, _) => OpenQuickControlsFromHome();
+        var quickShortcutRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Margin = new Padding(0, 0, 0, 12), Padding = new Padding(0) };
+        quickShortcutRow.Controls.Add(_quickControlsShortcutButton);
+        var quickShortcutHint = MakeLabel("Brightness, volume, timers and Keep awake are in System.", 8.75F, FontStyle.Regular, "muted");
+        quickShortcutHint.Margin = new Padding(0, 8, 0, 0);
+        quickShortcutHint.UseMnemonic = false;
+        quickShortcutRow.Controls.Add(quickShortcutHint);
+        page.Controls.Add(quickShortcutRow);
 
         var bottom = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Height = 254, Margin = new Padding(0, 0, 0, 16), Padding = new Padding(0) };
         bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -2626,8 +2646,13 @@ internal sealed partial class MainForm : Form
             _hexDictationValue.ForeColor = conflict ? _palette.Warning : _palette.Accent;
             _hexDictationRaw.Text = "Hex setting: " + (_hexDictationBinding ?? "none");
         }
+        // 0.51: this async completion can land immediately after the header mic chip focused the source combo;
+        // keep that focus through the forced relayout (focus loss here was the intermittent Enter/Space failure).
+        var comboHadFocus = _micSourceCombo.Focused;
         UpdatePushToTalkUi(_service.IsActive);
         RelayoutCurrentPage();
+        if (comboHadFocus && !_micSourceCombo.Focused && !_micSourceCombo.IsDisposed && _micSourceCombo.CanFocus)
+            _micSourceCombo.Focus();
     }
 
     /// <summary>Re-reads Hex's dictation_hotkey (coalesces concurrent reads; safe to fire from UI events).</summary>
@@ -2755,10 +2780,6 @@ internal sealed partial class MainForm : Form
                     case "Support":
                         RefreshSupportUi(); // 0.48: refresh the safe diagnostics snapshot; GitHub stats are NOT fetched here
                         break;
-                    case "Home":
-                        // 0.50: only when the window is actually visible (startup/minimized paths are handled after reveal/restore).
-                        if (_interfaceReady && Visible && WindowState != FormWindowState.Minimized) RefreshQuickControlsUi();
-                        break;
                 }
 
                 // Phase 2 - atomic swap: freeze redraw (WM_SETREDRAW) so the old page stays untouched until the new
@@ -2789,6 +2810,8 @@ internal sealed partial class MainForm : Form
                         // frame. The 0.5 s timer (started below) refreshes from there; Refresh now forces all caches.
                         if (!_systemPrimed) PrimeSystemPage();
                         else UpdateSystemTimersCard();
+                        // 0.51: Quick controls live at the top of System; read brightness/volume only AFTER PAGE_SHOW, when System is actually visible.
+                        if (_interfaceReady && Visible && WindowState != FormWindowState.Minimized) RefreshQuickControlsUi();
                         break;
                     case "Hands-free":
                         _pageTitle.Text = "Hands-free";
@@ -3123,6 +3146,10 @@ internal sealed partial class MainForm : Form
         _trayFlyout = new TrayFlyout(_palette, _brandImage, BuildTrayFlyoutState());
         _trayFlyout.ActionRequested += OnTrayFlyoutActionRequested;
         _trayFlyout.BrightnessStepRequested += OnTrayBrightnessStepRequested;
+        _trayFlyout.VolumeStepRequested += OnTrayVolumeStepRequested;
+        _trayFlyout.MuteToggleRequested += OnTrayMuteToggleRequested;
+        _trayFlyout.KeepAwakeToggleRequested += OnTrayKeepAwakeToggleRequested;
+        _trayFlyout.SetKeepAwakeState(KeepAwakeService.IsEnabled);
         _trayFlyout.Hidden += () => _trayFlyoutHiddenAt = Environment.TickCount64;
 
         _tray = new NotifyIcon
@@ -3182,6 +3209,7 @@ internal sealed partial class MainForm : Form
     {
         RefreshTrayFlyoutIfOpen();
         if (_trayFlyout is { Visible: true, IsDisposed: false }) BeginTrayBrightnessRead();
+        if (_trayFlyout is { Visible: true, IsDisposed: false }) BeginTrayVolumeRead();
         AppLog.Info("TRAY_ACTION: action=refresh; page=" + _currentPageName + "; visible=" + Visible);
     }
 
@@ -3191,6 +3219,8 @@ internal sealed partial class MainForm : Form
         if (IsDisposed || _shutdownStarted || _trayFlyout is null || _trayFlyout.IsDisposed) return;
         _trayFlyout.UpdateState(BuildTrayFlyoutState());
         BeginTrayBrightnessRead();
+        BeginTrayVolumeRead();
+        _trayFlyout.SetKeepAwakeState(KeepAwakeService.IsEnabled);
         if (UiTestMode.Quiet)
         {
             // Quiet harnesses run off-screen: keep the flyout off-screen too (visible to Win32/UIA, never to the user).
@@ -3262,6 +3292,8 @@ internal sealed partial class MainForm : Form
         if (IsDisposed || _shutdownStarted || _trayFlyout is null || _trayFlyout.IsDisposed) return;
         _trayFlyout.UpdateState(BuildTrayFlyoutState());
         BeginTrayBrightnessRead();
+        BeginTrayVolumeRead();
+        _trayFlyout.SetKeepAwakeState(KeepAwakeService.IsEnabled);
         var cursor = Cursor.Position;
         var area = Screen.FromPoint(cursor).WorkingArea;
         var x = Math.Clamp(cursor.X - _trayFlyout.Width, area.Left + 8, Math.Max(area.Left + 8, area.Right - _trayFlyout.Width - 8));

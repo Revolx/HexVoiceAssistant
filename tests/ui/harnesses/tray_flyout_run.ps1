@@ -190,6 +190,10 @@ try {
             $trayBright = Wait-NamesText $fly "*Brightness 60%*" 6
             $trayDown = Find-Button $fly "Brightness down"; $trayUp = Find-Button $fly "Brightness up"
             Check "tray flyout: 0.50 brightness row shows the async fake value Brightness 60% and accessible down/up buttons" (($null -ne $trayBright) -and ($null -ne $trayDown) -and ($null -ne $trayUp) -and $trayDown.Current.IsEnabled -and $trayUp.Current.IsEnabled) $trayBright
+            $trayVol = Wait-NamesText $fly "*Volume 42%*" 6
+            $trayVolDown = Find-Button $fly "Volume down"; $trayVolUp = Find-Button $fly "Volume up"; $trayMute = Find-Button $fly "Mute"
+            $trayKeep = Find-ByName $fly "Keep this PC awake"
+            Check "tray flyout: 0.51 volume row shows Volume 42% with accessible Volume down/up/Mute and a Keep this PC awake checkbox" (($null -ne $trayVol) -and ($null -ne $trayVolDown) -and ($null -ne $trayVolUp) -and ($null -ne $trayMute) -and ($null -ne $trayKeep) -and $trayKeep.Current.ControlType.ProgrammaticName -eq "ControlType.CheckBox") $trayVol
             $actionNames = @("Open Hex Voice Assistant", "Start assistant", "Stop assistant", "Commands...", "Settings...", "Check for updates", "Exit")
             $missingActions = @($actionNames | Where-Object { $null -eq (Find-Button $fly $_) })
             Check "tray flyout: all seven original tray actions are present as accessible buttons" ($missingActions.Count -eq 0) ("missing=" + ($missingActions -join ", "))

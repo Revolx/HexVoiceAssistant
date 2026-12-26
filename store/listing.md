@@ -2,7 +2,9 @@
 
 Use the values below in Partner Center. Screenshots and the 300×300 logo are generated into `store/screenshots/` and `store/listing-assets/` by `store/make-listing-assets.py`.
 
-## 0.50.0 is the current Store submission — use the complete copy in [listing-050.md](listing-050.md)
+## 0.51.0 is the current Store submission — use the complete copy in [listing-051.md](listing-051.md)
+
+**0.51.0 is the next Store submission; 0.48.0–0.50.0 were never uploaded.** Use [listing-051.md](listing-051.md) for the complete current copy (System Quick controls with brightness presets + Quick timers and a Home shortcut, tray brightness/volume/Keep awake rows, free volume status, plus all 0.39–0.50 features). The live Store listing is still 0.38.0 and the user runs Store 0.38.0; direct install has 0.50 (0.51 is the GitHub release). The 0.50 section below is historical.
 
 **0.50.0 is the next Store submission; 0.48.0 and 0.49.0 were never uploaded.** Use [listing-050.md](listing-050.md) for the complete current copy (short/long description, 20 bullets, What’s new 0.50.0, screenshots, certification notes): Home Quick controls (brightness/volume/media/Keep awake), tray brightness row, screen-brightness voice synonyms, keep-awake voice and all 0.39–0.49 features. The parent listing is live (released 24 Dec 2026 19:50 UTC) but still serves the original 0.38.0 copy; the user is running the Store 0.38.0 build. Pro add-on 9MTRVT81M9J5 is not publicly listed yet. The 0.49 section below is historical.
 
