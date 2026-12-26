@@ -14,6 +14,7 @@ public enum SystemCommandKind
     Mute,
     Unmute,
     SetVolume,
+    VolumeStatus,
     Sleep,
     SignOut,
     Restart,
@@ -246,6 +247,19 @@ public static class SystemCommandParser
     private static readonly Regex Mute = new(@"^mute(?:\s+(?:the\s+)?(?:volume|sound|audio|it))?$", RegexOptions.Compiled);
     private static readonly Regex Unmute = new(@"^unmute(?:\s+(?:the\s+)?(?:volume|sound|audio|it))?$", RegexOptions.Compiled);
     private static readonly Regex SetVolume = new(@"^(?:(?:set|change|turn)\s+)?(?:the\s+)?volume\s+(?:to\s+)?(\d{1,3})(?:\s*(?:%|percent))?$", RegexOptions.Compiled);
+    // 0.51: free, deterministic read-only volume status (current percent / muted). Apostrophes are optional:
+    // "what's my volume" normalises to "what s my volume"; "whats my volume" stays one word. Never matches volume
+    // up/down, mute/unmute, set volume, brightness or other built-ins.
+    private static readonly Regex VolumeStatus = new(
+        @"^(?:" +
+        @"what(?:s|\s+s|\s+is)\s+my\s+(?:volume|sound)(?:\s+(?:level|status))?" +
+        @"|what(?:s|\s+s|\s+is)\s+the\s+(?:volume|sound)(?:\s+(?:level|status))?" +
+        @"|(?:the\s+|my\s+)?(?:volume|sound)\s+(?:level|status)" +
+        @"|how\s+loud\s+is\s+(?:it|(?:the\s+|my\s+)?(?:volume|sound)|the\s+audio)" +
+        @"|is\s+(?:it|(?:the\s+|my\s+)?(?:volume|sound|audio|output))\s+muted" +
+        @"|am\s+i\s+muted" +
+        @")$",
+        RegexOptions.Compiled);
 
     private static readonly Regex Sleep = new(@"^(?:sleep|sleep\s+(?:the\s+|my\s+)?(?:computer|pc)|put\s+(?:the\s+|my\s+)?(?:computer|pc)\s+to\s+sleep|go\s+to\s+sleep)$", RegexOptions.Compiled);
     private static readonly Regex SignOut = new(@"^(?:sign\s+out|log\s+off|log\s+out)(?:\s+of\s+(?:windows|my\s+pc|this\s+pc|the\s+pc))?$", RegexOptions.Compiled);
@@ -530,6 +544,7 @@ public static class SystemCommandParser
         }
 
         // ---- volume ----
+        if (VolumeStatus.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.VolumeStatus); return true; }
         if (VolumeUp.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.VolumeUp); return true; }
         if (VolumeDown.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.VolumeDown); return true; }
         if (Mute.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Mute); return true; }
