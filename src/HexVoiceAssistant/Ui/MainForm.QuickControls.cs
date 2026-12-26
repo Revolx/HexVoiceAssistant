@@ -14,6 +14,8 @@ namespace HexVoiceAssistant;
 internal sealed partial class MainForm
 {
     private const int QuickControlsDebounceMs = 300;
+    /// <summary>Harness-only message: simulate a non-UI/voice thread toggling KeepAwakeService to test Changed → toggle sync.</summary>
+    private const int WmQuickKeepAwakeTestToggle = 0x8000 + 0x350;
     private const string QuickBrightnessUnavailableText = "Brightness unavailable on this display (DDC/CI)";
     private const string QuickVolumeUnavailableText = "Volume unavailable on this device";
 
@@ -24,6 +26,7 @@ internal sealed partial class MainForm
     private readonly QuickPercentSlider _quickVolumeSlider = new();
     private readonly ToggleSwitch _quickAllDisplaysToggle = new() { AccessibleName = "All displays", Margin = new Padding(0, 1, 8, 0) };
     private readonly ToggleSwitch _quickMuteToggle = new() { AccessibleName = "Mute", Margin = new Padding(0, 1, 8, 0) };
+    private readonly ToggleSwitch _quickKeepAwakeToggle = new() { AccessibleName = "Keep this PC awake", Margin = new Padding(0, 1, 8, 0) };
     private Label _quickBrightnessValue = null!;
     private Label _quickVolumeValue = null!;
     private bool _quickUiBuilt;
@@ -31,6 +34,7 @@ internal sealed partial class MainForm
     private bool _quickVolumeAvailable;
     private bool _quickBrightnessSyncing;
     private bool _quickVolumeSyncing;
+    private bool _quickKeepAwakeSyncing;
     private bool _quickControlsRefreshInFlight;
     private long _quickHomeLastRefreshAt;
     private int _quickControlsRefreshGeneration;
@@ -112,6 +116,22 @@ internal sealed partial class MainForm
         mediaRow.Controls.Add(nextButton);
         AddAutoRow(layout, mediaRow);
 
+        // 0.50 core merge: Keep awake is a Free control bound to the process-wide KeepAwakeService (voice also changes it).
+        _quickKeepAwakeToggle.CheckedChanged += OnQuickKeepAwakeToggleChanged;
+        var keepAwakeRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 0, 0, 2), Padding = new Padding(0) };
+        keepAwakeRow.Controls.Add(_quickKeepAwakeToggle);
+        var keepAwakeLabel = MakeLabel("Keep this PC awake", 9.5F, FontStyle.Bold);
+        keepAwakeLabel.Margin = new Padding(0, 5, 0, 0);
+        keepAwakeLabel.UseMnemonic = false;
+        keepAwakeRow.Controls.Add(keepAwakeLabel);
+        AddAutoRow(layout, keepAwakeRow);
+        var keepAwakeHelper = MakeLabel("Stops Windows sleeping or turning off the display while this is on. Turn off, or exit the app, to let the PC sleep again.", 8.5F, FontStyle.Regular, "muted");
+        keepAwakeHelper.AutoSize = true;
+        keepAwakeHelper.MaximumSize = new Size(620, 0);
+        keepAwakeHelper.Margin = new Padding(0, 0, 0, 6);
+        keepAwakeHelper.UseMnemonic = false;
+        AddAutoRow(layout, keepAwakeHelper);
+
         var note = MakeLabel("Manual controls only — nothing here needs Pro or sends anything to Hex. Brightness uses DDC/CI, so some monitors may not support it.", 8.5F, FontStyle.Regular, "muted");
         note.AutoSize = true;
         note.MaximumSize = new Size(620, 0);
@@ -122,6 +142,8 @@ internal sealed partial class MainForm
         _quickAllDisplaysToggle.CheckedChanged += OnQuickAllDisplaysChanged;
         _quickMuteToggle.CheckedChanged += OnQuickMuteChanged;
         _quickUiBuilt = true;
+        KeepAwakeService.Changed += OnKeepAwakeServiceChanged;
+        ApplyQuickKeepAwakeState(KeepAwakeService.IsEnabled);
         VisibleChanged += (_, _) =>
         {
             if (Visible && _interfaceReady && string.Equals(_currentPageName, "Home", StringComparison.Ordinal)) RefreshQuickControlsOnHomeVisible();
@@ -165,6 +187,7 @@ internal sealed partial class MainForm
         _quickAllDisplaysToggle.Enabled = false;
         _quickVolumeSlider.Enabled = false;
         _quickMuteToggle.Enabled = false;
+        ApplyQuickKeepAwakeState(KeepAwakeService.IsEnabled);
         _ = ReadQuickControlsAsync(generation);
     }
 
@@ -337,6 +360,42 @@ internal sealed partial class MainForm
         if (service is null) return;
         var ok = service.SendMedia(key, action);
         if (!ok) AppLog.Warn("QUICK_MEDIA_FAILED: action=" + action);
+    }
+
+    // ----- keep awake (bound to the process-wide KeepAwakeService; voice and the toggle share one state) -----
+
+    private void OnKeepAwakeServiceChanged(bool enabled)
+    {
+        // Changed is raised on the calling thread (voice executor worker or our Task.Run); always marshal to the UI thread.
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(new Action(() => ApplyQuickKeepAwakeState(enabled))); }
+        catch (InvalidOperationException) { } // includes ObjectDisposedException
+    }
+
+    private void ApplyQuickKeepAwakeState(bool enabled)
+    {
+        if (!_quickUiBuilt || _quickKeepAwakeToggle.IsDisposed) return;
+        _quickKeepAwakeSyncing = true;
+        try { _quickKeepAwakeToggle.Checked = enabled; } finally { _quickKeepAwakeSyncing = false; }
+    }
+
+    private async void OnQuickKeepAwakeToggleChanged(object? sender, EventArgs e)
+    {
+        if (_quickKeepAwakeSyncing) return;
+        var want = _quickKeepAwakeToggle.Checked;
+        if (KeepAwakeService.IsEnabled == want) return;
+        var dryRun = KeepAwakeService.IsDryRunRequested();
+        AppLog.Info("QUICK_KEEP_AWAKE_TOGGLE: want=" + (want ? "true" : "false"));
+        bool actual;
+        try { actual = await Task.Run(() => want ? KeepAwakeService.Enable(dryRun) : KeepAwakeService.Disable(dryRun)); }
+        catch (Exception ex)
+        {
+            AppLog.Warn("QUICK_KEEP_AWAKE_FAILED: " + ex.GetType().Name);
+            actual = KeepAwakeService.IsEnabled;
+        }
+        if (IsDisposed) return;
+        // The Changed event also marshals the new state here; re-sync from the service as the single source of truth.
+        ApplyQuickKeepAwakeState(actual);
     }
 
     // ----- tray brightness row (active display; opens pending -> value/unavailable) -----

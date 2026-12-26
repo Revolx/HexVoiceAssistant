@@ -1098,6 +1098,21 @@ internal sealed partial class MainForm : Form
     /// </summary>
     protected override void WndProc(ref Message m)
     {
+#if HEXVOICE_E2E_TEST_HOOKS
+        // 0.50 quick-controls harness seam: toggle KeepAwakeService from a background thread (the same way the voice
+        // executor calls it) so the UI's Changed → BeginInvoke → toggle sync can be asserted without speaking.
+        if (m.Msg == WmQuickKeepAwakeTestToggle)
+        {
+            _ = Task.Run(() =>
+            {
+                try { KeepAwakeService.Toggle(KeepAwakeService.IsDryRunRequested()); }
+                catch (Exception ex) { AppLog.Warn("KEEP_AWAKE_TEST_TOGGLE_FAILED: " + ex.GetType().Name); }
+            });
+            AppLog.Info("KEEP_AWAKE_TEST_TOGGLE");
+            m.Result = IntPtr.Zero;
+            return;
+        }
+#endif
         // 0.47 quiet-harness seam: re-show the tray flyout without a real notification-area click (only when the
         // existing tray preview switch is set). Lets the harness exercise every flyout action repeatedly, off-screen.
         if (m.Msg == TrayFlyout.WmTrayTestShow

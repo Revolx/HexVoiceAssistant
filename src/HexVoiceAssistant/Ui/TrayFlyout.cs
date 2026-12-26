@@ -134,13 +134,12 @@ internal sealed class TrayFlyout : Form
         Controls.Add(_updateButton);
         Controls.Add(_exitButton);
 
-        _gearButton = NewIconButton("Tray settings", "\uE713", 16, 310);
+        _gearButton = NewIconButton("Tray settings", "\uE713", 16, 354);
         _refreshButton = NewIconButton("Refresh tray status", "\uE72C", 50, 354);
         _closeButton = NewIconButton("Close tray menu", "\uE711", 474, 354, danger: true);
         Controls.Add(_gearButton);
         Controls.Add(_refreshButton);
         Controls.Add(_closeButton);
-        _gearButton.Location = new Point(16, 354);
 
         // 0.50: compact brightness quick row (sun icon + live value + -10/+10 buttons), above the footer divider.
         _brightnessIconLabel = new Label

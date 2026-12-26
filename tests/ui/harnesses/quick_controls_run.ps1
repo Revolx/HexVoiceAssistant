@@ -98,6 +98,12 @@ function Get-ToggleState($el) {
     if (-not $el) { return "missing" }
     return $el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString()
 }
+function Wait-ToggleState($window, [string]$name, [string]$want, [int]$seconds = 8) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { if ((Get-ToggleState (Find-CheckBox $window $name)) -eq $want) { return $true }; Start-Sleep -Milliseconds 160 }
+    return $false
+}
+function Count-Log([string]$pattern) { return ([regex]::Matches((Read-Text $script:CaseData.Log), $pattern)).Count }
 function New-Case([string]$name, [hashtable]$extraEnv = @{}) {
     foreach ($n in @("HEXVOICE_E2E_BRIGHTNESS_FAKE", "HEXVOICE_E2E_VOLUME_FAKE", "HEXVOICE_E2E_QUICK_CONTROLS_FAKE")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
     foreach ($n in @("HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_PRO", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
@@ -126,7 +132,7 @@ function Show-Tray($procId, [IntPtr]$mainHwnd) {
 $proc = $null; $hwnd = [IntPtr]::Zero
 try {
     # ================ Case A: fake brightness 60, volume 42, Free ================
-    $a = New-Case "fake" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="60"; HEXVOICE_E2E_VOLUME_FAKE="42,unmuted" }
+    $a = New-Case "fake" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="60"; HEXVOICE_E2E_VOLUME_FAKE="42,unmuted"; HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN="1" }
     $proc = Start-Process -FilePath $Exe -ArgumentList "--portable" -PassThru
     $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
     Check "quick controls: main window opens" ($hwnd -ne [IntPtr]::Zero)
@@ -178,6 +184,30 @@ try {
     $mediaPrev = Wait-Log "*QUICK_MEDIA action=previous; ok=True*" 8; $mediaPlay = Wait-Log "*QUICK_MEDIA action=play-pause; ok=True*" 8; $mediaNext = Wait-Log "*QUICK_MEDIA action=next; ok=True*" 8
     Check "quick controls: media buttons send Previous / Play/Pause / Next through the fake and log QUICK_MEDIA" ($mediaPrev -and $mediaPlay -and $mediaNext)
 
+    # keep awake: toggle bound to KeepAwakeService (dry-run; no SetThreadExecutionState)
+    $keepToggle = Find-CheckBox $ui "Keep this PC awake"
+    $keepNames = Get-NamesText $ui
+    Check "keep awake: accessible Keep this PC awake toggle starts Off with the exact helper copy" (($null -ne $keepToggle) -and (Get-ToggleState $keepToggle) -eq "Off" -and ($keepNames -like "*Stops Windows sleeping or turning off the display while this is on. Turn off, or exit the app, to let the PC sleep again.*")) $keepNames
+    if ($keepToggle) { Invoke-UiControl $keepToggle }
+    $keepOnByToggle = Wait-Log "*KEEP_AWAKE_ON*" 8
+    $keepOnState = Wait-ToggleState $ui "Keep this PC awake" "On" 8
+    Check "keep awake: clicking the toggle turns KeepAwakeService on (KEEP_AWAKE_ON, toggle On)" ($keepOnByToggle -and $keepOnState) ("state=" + $keepOnState)
+    Invoke-UiControl (Find-CheckBox $ui "Keep this PC awake")
+    $keepOffByToggle = Wait-Log "*KEEP_AWAKE_OFF*" 8
+    $keepOffState = Wait-ToggleState $ui "Keep this PC awake" "Off" 8
+    Check "keep awake: clicking again turns KeepAwakeService off (KEEP_AWAKE_OFF, toggle Off)" ($keepOffByToggle -and $keepOffState) ("state=" + $keepOffState)
+
+    # Voice/executor calls KeepAwakeService from a background thread; the Changed event must marshal to the UI toggle.
+    $voiceOnBefore = Count-Log "KEEP_AWAKE_ON"; $voiceOffBefore = Count-Log "KEEP_AWAKE_OFF"
+    [QuickCap]::PostMessage($hwnd, 0x8350, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $d = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $d -and (Count-Log "KEEP_AWAKE_ON") -le $voiceOnBefore) { Start-Sleep -Milliseconds 150 }
+    $voiceOnState = Wait-ToggleState $ui "Keep this PC awake" "On" 8
+    Check "keep awake: a voice/background KeepAwakeService.Enable syncs the Home toggle to On via Changed -> BeginInvoke" (((Count-Log "KEEP_AWAKE_ON") -gt $voiceOnBefore) -and $voiceOnState -and (Wait-Log "*KEEP_AWAKE_TEST_TOGGLE*" 4)) ("state=" + $voiceOnState)
+    [QuickCap]::PostMessage($hwnd, 0x8350, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $d = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $d -and (Count-Log "KEEP_AWAKE_OFF") -le $voiceOffBefore) { Start-Sleep -Milliseconds 150 }
+    $voiceOffState = Wait-ToggleState $ui "Keep this PC awake" "Off" 8
+    Check "keep awake: a voice/background KeepAwakeService.Disable syncs the Home toggle back to Off" (((Count-Log "KEEP_AWAKE_OFF") -gt $voiceOffBefore) -and $voiceOffState) ("state=" + $voiceOffState)
+
     # ================ tray brightness row ================
     $flyH = Show-Tray $proc.Id $hwnd
     Check "tray brightness: flyout opens via the test hook" ($flyH -ne [IntPtr]::Zero)
@@ -211,8 +241,18 @@ try {
         $homeVolume = Wait-NamesText $ui "*Volume: 55%*" 8
         Check "quick controls: returning to Home (Hands-free -> Home) re-reads brightness/volume asynchronously and keeps the last values visible" ($homeReadsAfter -gt $homeReadsBefore -and $null -ne $homeAgain -and $null -ne $homeVolume) ("reads=" + $homeReadsBefore + "->" + $homeReadsAfter)
     }
+    # Leave keep awake on, then exit: the shutdown path must release it (KEEP_AWAKE_OFF).
+    $onBeforeExit = Count-Log "KEEP_AWAKE_ON"
+    [QuickCap]::PostMessage($hwnd, 0x8350, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    $d = (Get-Date).AddSeconds(8); while ((Get-Date) -lt $d -and (Count-Log "KEEP_AWAKE_ON") -le $onBeforeExit) { Start-Sleep -Milliseconds 150 }
+    $exitOnState = Wait-ToggleState $ui "Keep this PC awake" "On" 8
+    $offBeforeExit = Count-Log "KEEP_AWAKE_OFF"
+    Check "keep awake: on before exit (toggle On)" $exitOnState
     $proc.Refresh(); Check "quick controls: app stays running through Home + tray brightness interactions" (-not $proc.HasExited)
-    Close-App $proc $hwnd; Start-Sleep -Milliseconds 500; $proc = $null; $hwnd = [IntPtr]::Zero
+    Close-App $proc $hwnd; Start-Sleep -Milliseconds 700
+    $offAfterExit = Count-Log "KEEP_AWAKE_OFF"
+    Check "keep awake: exiting the app releases KeepAwakeService (KEEP_AWAKE_OFF logged during shutdown)" ($offAfterExit -gt $offBeforeExit) ("off=" + $offBeforeExit + "->" + $offAfterExit)
+    $proc = $null; $hwnd = [IntPtr]::Zero
 
     # ================ Case B: brightness + volume unavailable ================
     $b = New-Case "unavailable" @{ HEXVOICE_E2E_BRIGHTNESS_FAKE="unavailable"; HEXVOICE_E2E_VOLUME_FAKE="unavailable" }
