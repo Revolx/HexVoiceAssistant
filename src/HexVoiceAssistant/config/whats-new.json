@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.50.0",
+      "title": "Quick controls: screen brightness, volume and keep-awake — plus more natural brightness commands",
+      "changes": [
+        "Home Quick controls: screen brightness, volume, mute and Keep awake",
+        "Brightness controls in the tray flyout with the live level",
+        "Say “screen brightness up”, “set screen brightness to 50%” or “brighten the screen”",
+        "Keep awake by voice: “keep awake”, “allow sleep” and status",
+        "Quick controls are free; brightness by voice stays Pro"
+      ]
+    },
+    {
       "version": "0.49.0",
       "title": "Speaker-guard hardening, wake-paused feedback and diagnostics fixes",
       "changes": [
