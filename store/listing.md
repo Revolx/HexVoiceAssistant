@@ -2,6 +2,10 @@
 
 Use the values below in Partner Center. Screenshots and the 300×300 logo are generated into `store/screenshots/` and `store/listing-assets/` by `store/make-listing-assets.py`.
 
+## 0.50.0 is the current Store submission — use the complete copy in [listing-050.md](listing-050.md)
+
+**0.50.0 is the next Store submission; 0.48.0 and 0.49.0 were never uploaded.** Use [listing-050.md](listing-050.md) for the complete current copy (short/long description, 20 bullets, What’s new 0.50.0, screenshots, certification notes): Home Quick controls (brightness/volume/media/Keep awake), tray brightness row, screen-brightness voice synonyms, keep-awake voice and all 0.39–0.49 features. The parent listing is live (released 24 Dec 2026 19:50 UTC) but still serves the original 0.38.0 copy; the user is running the Store 0.38.0 build. Pro add-on 9MTRVT81M9J5 is not publicly listed yet. The 0.49 section below is historical.
+
 ## 0.49.0 is the current Store submission — use the complete copy in [listing-049.md](listing-049.md)
 
 **0.49.0 is the next Store submission; 0.48.0 was never uploaded.** Use [listing-049.md](listing-049.md) for the full current copy (short/long description, 20 bullets, What’s new 0.49.0, screenshots, certification notes). It adds the 0.49 speaker-guard hardening (first audible sample, wake-only/empty-caption bypass, wake-paused status), the corrected safe diagnostics fields (Wake matching, Speaker guard), privacy wording fixes and download-stats hardening on top of the 0.48 copy. The parent is live (still showing 0.38 copy); Pro add-on 9MTRVT81M9J5 is not publicly listed yet. The 0.48 section below is historical.

@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 1,
   "submissionId": "1152921505702815381",
-  "status": "Published — approved; live Store listing (original 0.38.0 submission); 0.49.0 is the next submission",
+  "status": "Published — approved; live Store listing is still the original 0.38.0 submission. User is running Store 0.38.0; 0.50.0 is the next submission.",
   "submittedAtLocal": "2026-12-24T08:33:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.38.0-x64.msix",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.49.0 (package + listing-049 copy + refreshed screenshots); then submit Pro add-on when payout/tax complete. Use tools/usage-report.ps1 / Partner Center Analytics for installs & usage.",
+  "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.50.0 (package + listing-050 copy + refreshed screenshots); submit Pro add-on once payout/tax complete. Use tools/usage-report.ps1 / Partner Center Analytics for installs & usage.",
   "stage": "Published",
-  "stageNote": "Parent app approved and published (public Store API check 26 Dec 2026: listing live, released 2026-12-24T19:50:08Z, publisher Revolx, Free, 0 ratings; live listing copy is still the original 0.38.0). 0.48.0 was built but never uploaded; 0.49.0 is now the upload target (package + store/listing-049.md copy + refreshed screenshots). Pro add-on 9MTRVT81M9J5 still not publicly listed (404 on 26 Dec); parent is live — complete payout/tax and submit.",
-  "lastCheckedAtLocal": "2026-12-26T18:50:00+13:00",
+  "stageNote": "Parent app approved/published (public Store API 26 Dec 2026: listing live, ReleaseDateUtc 2026-12-24T19:50:08Z, publisher Revolx, Free, 0 ratings; live listing copy still original 0.38.0). 0.48.0 and 0.49.0 were built but never uploaded. 0.50.0 (Home Quick controls brightness/volume/media/Keep awake, tray brightness, screen-brightness voice synonyms, keep-awake voice) is the next Store submission — upload MSIX + store/listing-050.md + refreshed screenshots. User is currently running the Store 0.38.0 build. Pro add-on 9MTRVT81M9J5 still not publicly listed (404 on 26 Dec); complete payout/tax, submit.",
+  "lastCheckedAtLocal": "2026-12-26T20:15:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -582,6 +582,55 @@
       "Real GitHub browser/API not exercised (dry-run recorder + fixtures); no human mouse/audio session.",
       "0.49 full extended suite not rerun after merge (extended ran on 0.48 main; core 0.49 harnesses listed). pro_redeem owner-key roundtrip not rerun (0.46 verified 53/53); 0.49 run 36/36 without key.",
       "MSIX not uploaded; live Store listing copy still 0.38; Pro add-on not listed; payout/tax last known incomplete (verify)."
+    ]
+  },
+  "release050": {
+    "version": "0.50.0",
+    "state": "Merged root 0.50 worktree: unit 5303 passed; merged-root harnesses all pass except intermittent ui_run mic-chip focus (101/102 best); MSIX built, not uploaded; release pending commit/push/CI/tag",
+    "features": [
+      "Home Quick controls (free): Brightness slider 0–100 + All displays toggle (DDC/CI active/all supported displays; read-back verified; off UI thread; 300ms debounce; unavailable text disables); Volume slider + Mute (default output); Previous/Play/Pause/Next media buttons; Keep this PC awake toggle + helper; free no Pro gate; brightness voice stays Pro. Logs QUICK_*; E2E-only fake env HEXVOICE_E2E_QUICK_CONTROLS_FAKE/BRIGHTNESS_FAKE/VOLUME_FAKE.",
+      "Tray flyout 520×394 brightness row: sun icon + live Brightness N% (or —/unavailable) + Brightness down/up ±10 accessible buttons; read on open, apply active display off UI thread, disable pending/busy/unavailable; Free+Pro rows.",
+      "Screen-brightness voice synonyms (Pro, same DDC/CI): screen/display/monitor brightness up/down; increase/raise/decrease/lower/turn up/turn down; brighten/dim the screen; set/change/turn [the/my] [screen|display|monitor] brightness [to] N [percent]; screen brightness 50; brightness on my screen to 50; what’s my screen brightness; screen brightness level/status; how bright is my monitor; all-monitors/screens/displays suffix; non-collision with screen-off/volume/sleep/topmost.",
+      "KeepAwakeService (free): public static IsEnabled, Enable/Disable/Toggle (idempotent, return state), Changed(event, calling thread), ReportStatus, DisableForShutdown; SetThreadExecutionState on ONE dedicated HexKeepAwake worker thread (per-thread flag); cross-thread safe; process lifetime only/no persistence/no admin/power-plan change; dry-run HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN=1 or system-actions dry-run; logs KEEP_AWAKE_ON/OFF/STATUS. Voice keep-awake commands on/off/status (free); executor notify/history/failure; +152 core unit cases; system_actions_run 46/46.",
+      "Home Keep awake toggle binds KeepAwakeService (Changed→BeginInvoke; voice sync), exits call DisableForShutdown; UI tests quick_controls_run 35/35, tray_flyout_run 30/30, ui_run 102/102, quiet_polish_run 36/36; TrayFlyoutTests updated; QuickControlsServiceTests 10.",
+      "Docs/version 0.50.0; README/USAGE/TROUBLESHOOTING/PRIVACY/SECURITY/DEVELOPMENT/TESTING/RELEASES/UPDATES; store/listing-050.md; whats-new 0.50.0. Store note: user running Store 0.38.0; 0.48/0.49 never uploaded; 0.50 is next upload."
+    ],
+    "tests": {
+      "unit": 5303,
+      "newNet": 163,
+      "merged": {
+        "quick_controls_run": 35,
+        "tray_flyout_run": 30,
+        "whats_new_run": 12,
+        "ui_run": "102/102 branch; 101/102 merged-root reruns (mic-chip focus timing)",
+        "settings_ux_run": 145,
+        "system_actions_run": 46,
+        "note": "ui_run passed 102/102 on feature/0500-ui; merged root reruns best 101/102 — intermittent mic-chip keyboard focus timing check (Enter/Space), pre-existing from 0.46 era; attempts to harden focus were reverted to the tested branch code."
+      },
+      "branch": {
+        "coreUnit": 5292,
+        "uiUnitBeforeMerge": 5150,
+        "coreSystemActions": 46,
+        "uiQuick": 35,
+        "uiTray": 30,
+        "uiRun": 102,
+        "uiQuietPolite": 36
+      }
+    },
+    "storePackage": {
+      "version": "0.50.0.0",
+      "path": "packaging/out/HexVoiceAssistant-0.50.0-x64.msix",
+      "bytes": 156097394,
+      "sha256": "e493c1253cb6de7f358c2fbd273d685e05175cb5d4d24930a2363592ce0ffd0a",
+      "built": "2026-12-26 without E2eTestHooks (local, signed dev cert)",
+      "state": "not uploaded"
+    },
+    "limits": [
+      "Real DDC/CI brightness writes, real volume/mute/media keys and real SetThreadExecutionState calls were not exercised in automation — fakes/dry-run seams; unit tests cover KeepAwake platform & QuickControls fake.",
+      "Manual brightness active display; all-displays opt-in; laptop/virtual may be unsupported; tray active only.",
+      "Keep awake only prevents idle sleep/display-off; not lid/power button/battery/policy/explicit Sleep/Modern Standby; not persisted.",
+      "No human mouse/audio session; no Store upload; user running Store 0.38; Pro add-on 404; payout/tax last known incomplete.",
+      "Not rerun on 0.50: support_run, local_speech_run, utility_run, pro_run, settings_ux pending, system_page."
     ]
   }
 }

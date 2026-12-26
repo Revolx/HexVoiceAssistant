@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.49.0** on Windows. It covers installing and first-run setup, the nine pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.50.0** on Windows. It covers installing and first-run setup, the nine pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -586,7 +586,7 @@ History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, 
 
 ## Brightness and display by voice
 
-0.31.0 controls monitor brightness through the monitor's **DDC/CI** controls on the **monitor containing the foreground window** (falling back to the primary monitor). No confirmation is needed. If a monitor does not expose brightness control (or the read fails), the app says so instead of pretending: *This monitor doesn't support brightness control.* / *I couldn't change the brightness.*
+0.31.0 controls monitor brightness through the monitor's **DDC/CI** controls on the **monitor containing the foreground window** (falling back to the primary monitor). 0.50 adds natural **screen / display / monitor brightness** wording and the free **Quick controls** slider + tray buttons (below); **brightness by voice remains Pro**. No confirmation is needed. If a monitor does not expose brightness control (or the read fails), the app says so instead of pretending: *This monitor doesn't support brightness control.* / *I couldn't change the brightness.*
 
 | Say | What happens |
 | --- | --- |
@@ -595,8 +595,29 @@ History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, 
 | **Set brightness to 50%** (any 0–100; also *brightness 50*, *brightness to 50 percent*, *set the brightness to 50%*) | Sets the active monitor to that exact level (clamped 0–100). |
 | **What's my brightness?**, **Brightness level**, **Brightness status**, **What's the brightness?** | Reads the current level: e.g. *Brightness is 100%.* |
 | *…on all monitors* — e.g. **Brightness up on all monitors**, **Set brightness on all monitors to 50%**, **Set all monitors brightness to 50%** | Applies the step/set to every physical monitor that supports DDC/CI; unsupported ones are reported rather than silently skipped. |
+| **Screen / display / monitor brightness** (0.50) — **Screen brightness up**, **Display brightness down**, **Increase screen brightness**, **Turn display brightness up**, **Brighten the screen**, **Dim the screen**, **Set screen brightness to 50%**, **Screen brightness 50**, **What’s my screen brightness?**, **Screen brightness level**; add **on all monitors/screens/displays** | Same DDC/CI brightness actions (Pro-gated like the older brightness phrases). “Brighten the screen” = brightness up; “dim the screen” = brightness down; “set screen/display brightness to N%” sets the active display; all-monitor forms apply to every supported display. |
 
 Results are verified by reading the level back and shown in the tray notification and Home history: e.g. **Brightness 60%** / **Brightness up: 60%**; logs `BRIGHTNESS_UP`, `BRIGHTNESS_DOWN`, `SET_BRIGHTNESS value=60`, `BRIGHTNESS_STATUS percent=60`; failures log `BRIGHTNESS_FAILED`. **Turn off the screen** is now listed under display alongside brightness: **Turn off the screen / monitor(s) / displays**, **Screen off** — no confirmation, any key/mouse wakes; `SCREEN_OFF`, history **Screen off** (see the display section above).
+
+## Quick controls and Keep awake (0.50.0)
+
+The **Quick controls** card on **Home** puts the everyday controls in one place. **These manual controls are free** (brightness by voice stays a Pro feature; existing Pro limits are otherwise unchanged).
+
+- **Brightness** — slider 0–100 with a live **Brightness: 72%** label and an optional **All displays** toggle (off = the active display, i.e. the display with the foreground window / app window; on = every physical monitor that supports DDC/CI). It reads the current level when Home is shown, runs DDC/CI off the UI thread, and debounces slider changes (~300 ms) before setting the level; the value is read back to verify. Unsupported/failed displays show a clear unavailable state and disable the slider instead of pretending. Metadata logs: QUICK_BRIGHTNESS_READ, QUICK_BRIGHTNESS_SET value=… all=… ok=….
+- **Volume** — slider 0–100 with a live **Volume: 42%** label and a **Mute** toggle for the default Windows output (Core Audio), read on page show and written off the UI thread; disabled/unavailable state if there is no usable output. Logs QUICK_VOLUME_SET, QUICK_MUTE.
+- **Media** — **Previous**, **Play/Pause** and **Next** buttons send the standard Windows media keys to the current media app (same as the voice controls).
+- **Keep awake** — toggle **Keep this PC awake**: stops Windows sleeping or turning off the display while on. It uses Windows `SetThreadExecutionState` (no power-plan change, no admin); a single worker thread owns the flag so voice and UI toggles share one state. It is **not saved across restarts** and is released when you turn it off or exit Hex. Helper: “Stops Windows sleeping or turning off the display while this is on. Turn off, or exit the app, to let the PC sleep again.”
+- When the assistant or a voice command changes Keep awake, the Home toggle follows; values refresh when Home is shown.
+
+**Keep awake by voice (0.50.0).** Free.
+
+| Say | What happens |
+| --- | --- |
+| **Keep awake**, **Keep my PC awake**, **Keep the PC awake**, **Keep my computer awake**, **Keep the computer awake**, **Stay awake**, **Prevent sleep**, **Keep the screen on**, **Keep my screen on**, **Stop the PC from sleeping** | Turns Keep awake on; history/notification e.g. **Keeping this PC awake** / **Keep awake on**; log KEEP_AWAKE_ON. |
+| **Allow sleep**, **Let the PC sleep**, **Let my computer sleep**, **Let the computer sleep**, **Stop keeping awake**, **Stop keep awake**, **Disable keep awake**, **Stop keeping the PC awake**, **You can sleep now** | Turns it off; log KEEP_AWAKE_OFF. |
+| **Are you keeping the PC awake?**, **Is keep awake on?**, **Keep awake status**, **Am I keeping the PC awake?** | Reports on/off; log KEEP_AWAKE_STATUS on=true/false. |
+
+`SetThreadExecutionState` is per-thread in Windows; the service marshals the call to one dedicated worker thread so enabling from voice (background thread) and disabling from the Home toggle (UI thread) — or vice versa — really releases the request. The flag clears when Hex exits. It does not change power plans, sleep timeouts, or Windows Update settings. Test/dry-run seam: HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN=1 (or the existing system-actions dry-run) toggles state/logs without calling Windows; real calls are harmless and released on exit.
 
 ## Calculator and web search by voice
 
