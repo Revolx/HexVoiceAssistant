@@ -566,8 +566,9 @@ internal sealed partial class MainForm
         // Checking for updates never touches the microphone or the assistant, so it is allowed while the assistant
         // is active (hands-free users should be able to re-check any time, including when up to date). Only a
         // staged "Restart to update" still needs the assistant stopped; uninstall keeps using canMaintain.
-        // 0.38: in Store mode Check Store updates is enabled even though IsRunningInstalled() is false, and it is
-        // always allowed while the assistant runs (there is never an in-app staged/restarting update).
+        // 0.52: in Store mode Check for updates is enabled even though IsRunningInstalled() is false, and it is
+        // always allowed while the assistant runs (there is never an in-app staged/restarting update). It checks the
+        // Store API in place and never opens the Store update panel automatically.
         var canCheckUpdates = (installed || store) && !_maintenanceBusy && !_updateFlowRunning && !_shutdownStarted
             && (_pendingUpdatePath is null || !active);
         var canChangeSettings = !_maintenanceBusy && !_shutdownStarted;

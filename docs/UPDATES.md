@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.47.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.52.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -9,7 +9,7 @@ See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls 
 - **Updates live inside the app.** Version, progress, errors, the ready state, and release notes all appear in the single **version card** at the top of **Updates**. There are no update popups, choice dialogs, separate update cards, or close prompts.
 - **Installed copies only.** In-app update installation is not available in **--portable** mode.
 - **Launch checks are on by default** for installed copies. When a newer release exists, the app downloads and verifies it in the background, stages it, and installs it when you fully exit — or immediately through **Restart to update**.
-- **Manual checks** use **Updates → Check for updates**. They download through the same verified path.
+- **Manual checks** use **Updates → Check for updates**. In the direct build they download through the same verified path. In the **Microsoft Store build**, the button checks the Store package-update API in place and never opens the Store automatically; an available update shows an optional **Open Microsoft Store** button.
 - **Nothing restarts by itself.** The staged update installs when you exit, or when you choose **Restart to update** (in Updates, the main Updates button, or the tray menu).
 - **A staged update survives minimize-to-tray.** Closing the window with minimize-to-tray on hides the app and keeps the update ready; use tray → **Exit** or **Restart to update** to install it.
 
@@ -152,9 +152,21 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.52.0 release notes
+
+**0.52.0 — current release**
+
+**Store update checks stay in the app — no Store panel opens by itself.**
+
+- **Microsoft Store build: Check for updates in place (0.52.0).** The Store build no longer opens `ms-windows-store://downloadsandupdates` when you click **Check for updates**. It now asks the Microsoft Store package-update API (`Windows.Services.Store.StoreContext.GetAppAndOptionalStorePackageUpdatesAsync`) whether a newer version is available and reports the result in the same Updates version card. No GitHub request, download, EXE replacement or restart happens in the Store build, and startup checks remain off there.
+- **Clear results, and Store only when you choose it.** A newer version shows **A newer version is available in the Microsoft Store.** with an optional **Open Microsoft Store** button; that button is the only action that opens Microsoft Store → Library → Get updates. No updates shows **You are up to date (v0.52.0).**; an API/network failure shows a friendly warning and leaves **Check for updates** ready to retry. No popup, no forced Store window. The tray menu runs the same check.
+- **Direct/GitHub build unchanged.** Updates still download from GitHub Releases, verify, stage and install on exit or **Restart to update**. The Store build has no Restart to update / Downloading state.
+- **Copy and tests (0.52.0).** StoreMode note/button text updated; new `StoreUpdateService` with in-process test seam and a UI-harness fake (available / up-to-date / failed). Unit **5368 passed, 0 failed**; `store_mode_run` **34/34**; `whats_new_run` **13/13**; `update_check_run` **17/17** (direct GitHub flow unchanged).
+- **Limits (0.52.0).** The real Windows Store package-update API path is only available in a Store-installed package; local automation uses the fake seam, so a live Store update notification is for the packaged Store build to confirm after publishing. The Store reports an update exists (not a target version number), so the UI says “A newer version is available” rather than naming a version. Store-installed app update checks use the Store account/network.
+
 ## 0.51.0 release notes
 
-**0.51.0 — current release**
+**0.51.0 — previous release**
 
 **Tray volume & Keep awake, System Quick timers and brightness presets — plus volume status by voice (and a mic-chip focus reliability improvement).**
 

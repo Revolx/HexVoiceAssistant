@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.52.0",
+      "title": "Store update checks without opening the Store",
+      "changes": [
+        "Microsoft Store build: Check for updates now checks for a newer version right in Updates",
+        "Checking stays in the app — the Store update panel no longer opens automatically",
+        "A newer version shows an update-available message and an optional Open Microsoft Store button",
+        "Otherwise you see You are up to date; the Microsoft Store installs updates automatically"
+      ]
+    },
+    {
       "version": "0.51.0",
       "title": "Tray volume & Keep awake, Home Quick timers and brightness presets — plus volume status by voice",
       "changes": [

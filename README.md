@@ -6,7 +6,7 @@
 
 A Windows voice-command app with a live System dashboard, hardware specs and driver checks. Hold **Ctrl + Alt** and speak, or use opt-in **Hands-free** with a wake phrase — then control apps, windows, media, volume, power, brightness, screenshots, web search, a calculator and Windows tools. Speech is recognised entirely on this PC by the app's own bundled local engine — no Hex app, sign-in, local API or cloud service. Ships as one self-contained WinForms EXE; no separate .NET runtime, installer package or admin rights.
 
-**Current version:** **0.51.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
+**Current version:** **0.52.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
 ![System page in Detailed view: live KPI tiles, CPU graph, per-core heat grid, memory/GPU/disk cards and processes](docs/images/system-page.png)
 
@@ -46,6 +46,7 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 - **Screenshots your way (Pro).** **Take a screenshot** prompts you to pick a screen, All monitors, ShareX or Cancel — with an optional **Copy to clipboard instead of saving**. Delayed, all-monitor and clipboard commands stay one phrase away. **Settings → Screenshots** chooses Built-in or ShareX and whether to ask first. The **Quick actions → Take a screenshot** button follows the same choice; if **ShareX** is not installed, choosing it opens the GitHub download page instead of failing.
 - **A look and feel of its own.** Seven themes plus Custom (colour wheel, single colour or two-colour gradient); the app's own microphone mark in the titlebar, sidebar and page header; themed controls and scrollbars; tray icon; Start with Windows; portable mode. **Settings** now has a **Jump to** bar (Shortcuts, Listening, Screenshots, Application, App actions, Sounds & notifications, Advanced) and a Back to top button so you do not have to scroll to find a section. Dragging the window shows a scaled snapshot preview, and page switches/startup/maximize use prewarmed, atomic swaps instead of skeleton boxes. **Startup loading** now animates on its own UI thread, so the “Getting things ready…” screen stays smooth while pages are prewarmed behind it.
 - **Updates in place.** One version card handles checks while listening, download, **Restart to update** and short **What's new** notes. Updates replace only the EXE in the existing install folder — path, shortcuts, settings and data stay put.
+- **Microsoft Store update checks.** In the Store edition, **Check for updates** asks the Microsoft Store whether a newer version is available and reports the result in the Updates card without opening the Store. If one exists, an optional **Open Microsoft Store** button appears; installation stays with the Store.
 
 <img src="docs/images/system-basic.png" width="850" alt="System page in Basic view: live overview, CPU graph, memory, processes and system specs">
 

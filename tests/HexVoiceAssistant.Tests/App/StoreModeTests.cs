@@ -60,13 +60,20 @@ public class StoreModeTests
     public void StoreUpdatesUri_AndStoreCopy_AreTheExpectedStoreValues()
     {
         Assert.Equal("ms-windows-store://downloadsandupdates", StoreMode.StoreUpdatesUri);
-        Assert.Equal("Check Store updates", StoreMode.UpdatesButtonText);
+        Assert.Equal("Check for updates", StoreMode.UpdatesButtonText);
+        Assert.Equal("Open Microsoft Store", StoreMode.OpenStoreButtonText);
         Assert.Equal("Updates are handled by the Microsoft Store.", StoreMode.UpdatesInitialStatus);
+        Assert.Equal("Checking the Microsoft Store for a newer version...", StoreMode.UpdatesCheckingStatus);
+        Assert.Equal("A newer version is available in the Microsoft Store.", StoreMode.UpdatesAvailableStatus);
+        Assert.Contains("Could not check the Microsoft Store", StoreMode.UpdatesCheckFailedStatus);
         Assert.Equal("Start with Windows is not available in the Microsoft Store build yet.", StoreMode.StartupUnavailableNote);
         Assert.Equal("Start with Windows isn't available in the Microsoft Store build.", StoreMode.SignInUnavailableSummary);
         Assert.Contains("Windows Settings", StoreMode.UninstallNote);
         Assert.Contains("Microsoft Store", StoreMode.UninstallNote);
         Assert.Contains("Microsoft Store", StoreMode.UpdatesNote);
+        Assert.Contains("Check for updates", StoreMode.UpdatesNote);
+        Assert.Contains("does not open the Store", StoreMode.UpdatesNote);
+        Assert.DoesNotContain("Check Store updates", StoreMode.UpdatesNote);
     }
 
     [Fact]

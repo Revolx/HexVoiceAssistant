@@ -19,10 +19,14 @@ internal static class StoreMode
 
     // Exact Store-mode copy shared by the Updates page, Settings and Hands-free.
     internal const string UpdatesInitialStatus = "Updates are handled by the Microsoft Store.";
-    internal const string UpdatesNote = "The Microsoft Store installs updates automatically. Use Check Store updates to open Microsoft Store → Library → Get updates.";
-    internal const string UpdatesOpeningStatus = "Updates for the Microsoft Store version are delivered by the Microsoft Store. Opening Microsoft Store → Library → Get updates...";
+    internal const string UpdatesNote = "The Microsoft Store installs updates automatically. Check for updates to see whether a newer version is available — checking stays in the app and does not open the Store.";
+    internal const string UpdatesCheckingStatus = "Checking the Microsoft Store for a newer version...";
+    internal const string UpdatesAvailableStatus = "A newer version is available in the Microsoft Store.";
+    internal const string UpdatesCheckFailedStatus = "Could not check the Microsoft Store for a newer version. Try again later.";
+    internal const string UpdatesOpeningStatus = "Opening Microsoft Store → Library → Get updates...";
     internal const string UpdatesOpenFailedStatus = "Could not open Microsoft Store. Open Microsoft Store → Library → Get updates to update Hex Voice Assistant.";
-    internal const string UpdatesButtonText = "Check Store updates";
+    internal const string UpdatesButtonText = "Check for updates";
+    internal const string OpenStoreButtonText = "Open Microsoft Store";
     internal const string StartupUnavailableNote = "Start with Windows is not available in the Microsoft Store build yet.";
     internal const string SignInUnavailableSummary = "Start with Windows isn't available in the Microsoft Store build.";
     internal const string UninstallNote = "To uninstall Hex Voice Assistant, use Windows Settings → Apps → Installed apps, or the Microsoft Store.";
@@ -63,7 +67,10 @@ internal static class StoreMode
         string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_OPEN_URL_DRY_RUN"), "1", StringComparison.Ordinal) ||
         string.Equals(Environment.GetEnvironmentVariable("HEXVOICE_E2E_STORE_OPEN_DRY_RUN"), "1", StringComparison.Ordinal);
 
-    /// <summary>Opens the Microsoft Store downloads/updates page. Test seams only log OPEN_URL_DRY_RUN and open nothing.</summary>
+    /// <summary>
+    /// Opens the Microsoft Store downloads/updates page, only when the user explicitly chooses Open Microsoft Store.
+    /// Test seams only log OPEN_URL_DRY_RUN and open nothing. Checking for updates never calls this.
+    /// </summary>
     internal static bool OpenUpdatesPage()
     {
         if (IsOpenDryRun())
