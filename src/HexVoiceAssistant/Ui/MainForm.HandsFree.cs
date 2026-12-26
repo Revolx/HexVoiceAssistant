@@ -108,7 +108,18 @@ internal sealed partial class MainForm
             page.AnimateScrollTo(contentTop);
         }
         if (!_micSourceCombo.IsHandleCreated) _ = _micSourceCombo.Handle;
-        _micSourceCombo.Focus();
+        if (!_micSourceCombo.Focus() && IsHandleCreated)
+        {
+            // A pending async refresh can briefly disable the picker while this reveal runs. Retry on the next
+            // message-loop turn while the Settings page is still visible and the combo has become focusable.
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed || _micSourceCombo.IsDisposed || _micSourceCombo.Focused) return;
+                if (!_micSourceCombo.Visible || !_micSourceCombo.Enabled || !_micSourceCombo.CanFocus) return;
+                if (!_pages.TryGetValue("Settings", out var page) || !page.Visible) return;
+                _micSourceCombo.Focus();
+            }));
+        }
     }
 
     private void BuildHandsFreePage()
@@ -1305,6 +1316,19 @@ internal sealed partial class MainForm
                 return;
             }
             base.OnKeyDown(e);
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            // Enter is activated by WinForms' dialog-key path and Space by OnKeyDown; swallow the matching key-up
+            // so the base Button never treats it as a second activation or moves focus after the shortcut ran.
+            if (e.KeyCode is Keys.Enter or Keys.Space)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                return;
+            }
+            base.OnKeyUp(e);
         }
 
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hovered = true; Invalidate(); }

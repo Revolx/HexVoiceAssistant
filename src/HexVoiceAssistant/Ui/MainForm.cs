@@ -1173,7 +1173,10 @@ internal sealed partial class MainForm : Form
         {
             // ModernScrollPage never uses AutoScroll, so there is no native scrollbar to show or leave a white
             // ghost behind. Keep the current offset, re-fit the cards, then reapply it (clamped).
-            var scrollOffset = page.ScrollOffset;
+            // 0.51: an async relayout (for example the Hex dictation read completing right after Settings opens)
+            // must not cancel a page-scroll animation mid-flight. Continue to the in-flight target (clamped below)
+            // instead of freezing at the current intermediate offset.
+            var scrollOffset = page.IsScrollAnimating ? page.ScrollTarget : page.ScrollOffset;
             var fullWidth = page.ClientSize.Width;
             var viewportHeight = page.ClientSize.Height;
             if (fullWidth <= 0 || viewportHeight <= 0) return; // hidden page without bounds yet (pre-layout handles it)
@@ -2626,8 +2629,13 @@ internal sealed partial class MainForm : Form
             _hexDictationValue.ForeColor = conflict ? _palette.Warning : _palette.Accent;
             _hexDictationRaw.Text = "Hex setting: " + (_hexDictationBinding ?? "none");
         }
+        // 0.51: this async completion can land immediately after the header mic chip focused the source combo;
+        // keep that focus through the forced relayout (focus loss here was the intermittent Enter/Space failure).
+        var comboHadFocus = _micSourceCombo.Focused;
         UpdatePushToTalkUi(_service.IsActive);
         RelayoutCurrentPage();
+        if (comboHadFocus && !_micSourceCombo.Focused && !_micSourceCombo.IsDisposed && _micSourceCombo.CanFocus)
+            _micSourceCombo.Focus();
     }
 
     /// <summary>Re-reads Hex's dictation_hotkey (coalesces concurrent reads; safe to fire from UI events).</summary>
