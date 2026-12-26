@@ -215,4 +215,18 @@ public class QuickControlsServiceTests
         await Task.Delay(200);
         Assert.Equal(new[] { 4, 5 }, applied);
     }
+
+    [Theory]
+    [InlineData(0, "00:00")]
+    [InlineData(-3, "00:00")]
+    [InlineData(1, "00:01")]
+    [InlineData(59.1, "01:00")]
+    [InlineData(65, "01:05")]
+    [InlineData(272, "04:32")]
+    [InlineData(300, "05:00")]
+    [InlineData(1500, "25:00")]
+    public void FormatTimerCountdown_ShowsMmSsRoundedUp(double seconds, string expected)
+    {
+        Assert.Equal(expected, QuickControlsService.FormatTimerCountdown(TimeSpan.FromSeconds(seconds)));
+    }
 }

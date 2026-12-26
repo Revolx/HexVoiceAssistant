@@ -3123,6 +3123,10 @@ internal sealed partial class MainForm : Form
         _trayFlyout = new TrayFlyout(_palette, _brandImage, BuildTrayFlyoutState());
         _trayFlyout.ActionRequested += OnTrayFlyoutActionRequested;
         _trayFlyout.BrightnessStepRequested += OnTrayBrightnessStepRequested;
+        _trayFlyout.VolumeStepRequested += OnTrayVolumeStepRequested;
+        _trayFlyout.MuteToggleRequested += OnTrayMuteToggleRequested;
+        _trayFlyout.KeepAwakeToggleRequested += OnTrayKeepAwakeToggleRequested;
+        _trayFlyout.SetKeepAwakeState(KeepAwakeService.IsEnabled);
         _trayFlyout.Hidden += () => _trayFlyoutHiddenAt = Environment.TickCount64;
 
         _tray = new NotifyIcon
@@ -3182,6 +3186,7 @@ internal sealed partial class MainForm : Form
     {
         RefreshTrayFlyoutIfOpen();
         if (_trayFlyout is { Visible: true, IsDisposed: false }) BeginTrayBrightnessRead();
+        if (_trayFlyout is { Visible: true, IsDisposed: false }) BeginTrayVolumeRead();
         AppLog.Info("TRAY_ACTION: action=refresh; page=" + _currentPageName + "; visible=" + Visible);
     }
 
@@ -3191,6 +3196,8 @@ internal sealed partial class MainForm : Form
         if (IsDisposed || _shutdownStarted || _trayFlyout is null || _trayFlyout.IsDisposed) return;
         _trayFlyout.UpdateState(BuildTrayFlyoutState());
         BeginTrayBrightnessRead();
+        BeginTrayVolumeRead();
+        _trayFlyout.SetKeepAwakeState(KeepAwakeService.IsEnabled);
         if (UiTestMode.Quiet)
         {
             // Quiet harnesses run off-screen: keep the flyout off-screen too (visible to Win32/UIA, never to the user).
@@ -3262,6 +3269,8 @@ internal sealed partial class MainForm : Form
         if (IsDisposed || _shutdownStarted || _trayFlyout is null || _trayFlyout.IsDisposed) return;
         _trayFlyout.UpdateState(BuildTrayFlyoutState());
         BeginTrayBrightnessRead();
+        BeginTrayVolumeRead();
+        _trayFlyout.SetKeepAwakeState(KeepAwakeService.IsEnabled);
         var cursor = Cursor.Position;
         var area = Screen.FromPoint(cursor).WorkingArea;
         var x = Math.Clamp(cursor.X - _trayFlyout.Width, area.Left + 8, Math.Max(area.Left + 8, area.Right - _trayFlyout.Width - 8));
