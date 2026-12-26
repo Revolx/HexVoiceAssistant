@@ -34,7 +34,15 @@ function Check([string]$name, [bool]$cond, $detail = "") {
     [void]$results.Add(@{ n=$name; ok=$cond; d=$detail })
     Write-Host (("PASS " + $name) + $(if ($cond) { "" } else { " :: " + $detail }))
 }
-function Read-Text([string]$p) { if (Test-Path -LiteralPath $p) { return [System.IO.File]::ReadAllText($p) } else { return "" } }
+function Read-Text([string]$p) {
+    if (-not (Test-Path -LiteralPath $p)) { return "" }
+    # Share read/write/delete so polling this log never makes AppLog drop a line or fails mid-write.
+    try {
+        $share = [System.IO.FileShare]([int][System.IO.FileShare]::ReadWrite -bor [int][System.IO.FileShare]::Delete)
+        $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        try { $sr = New-Object System.IO.StreamReader($fs); try { return $sr.ReadToEnd() } finally { $sr.Dispose() } } finally { $fs.Dispose() }
+    } catch { return "" }
+}
 function Read-Json([string]$p) { if (-not (Test-Path -LiteralPath $p)) { return $null }; try { return (Get-Content -Raw -LiteralPath $p | ConvertFrom-Json) } catch { return $null } }
 function Read-Jsonl([string]$p) {
     $out = @()
@@ -45,7 +53,7 @@ function Read-Jsonl([string]$p) {
 
 # Clear every test override that could leak between cases, then opt into quiet isolated UI mode.
 $allTestVars = @(
-    "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_SPEECH_ENGINE", "HEXVOICE_E2E_HEX_INSTALLED",
+    "HEXVOICE_HEX_PATH", "HEXVOICE_HEX_API_CONFIG", "HEX_APPLICATION_SUPPORT_DIR", "HEXVOICE_E2E_SPEECH_ENGINE", "HEXVOICE_E2E_HEX_INSTALLED", "HEXVOICE_E2E_SPEAKER_PEAK",
     "HEX_E2E_CLI_LOG", "HEX_E2E_MARKER", "HEX_E2E_SETTINGS_STATE", "HEX_E2E_DEVICES",
     "HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT", "HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT", "HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO",
     "HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES", "HEXVOICE_MIC_TEST_FAKE", "HEXVOICE_MIC_TEST_DEVICE", "HEXVOICE_MIC_TEST_FAKE_SECONDS",
@@ -197,7 +205,7 @@ try {
     $wakeScriptPath = Join-Path $base "wake-robustness-script.json"
     $wakeScriptJson = '{"sessions":[{"final":"Hey Rev, what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Hey rev"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Hey rev what is 12 times 8"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]},{"final":"Red, what is 9 times 9","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Red"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Red what is 9 times 9"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]},{"final":"Rev, what is 6 times 7","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"what is 6 times 7"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"what is 6 times 7"},{"atMs":1500,"rmsDb":-95,"peakDb":-95}]},{"final":"hello there open notepad","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"hello there open notepad"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"hello there open notepad"},{"atMs":1500,"rmsDb":-95,"peakDb":-95}]}]}'
     [System.IO.File]::WriteAllText($wakeScriptPath, $wakeScriptJson, $utf8)
-    $wake = New-Case "local-wake-robustness" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+    $wake = New-Case "local-wake-robustness" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; WakeSensitivity="broad"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
         HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $wakeScriptPath
         HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
     }
@@ -245,7 +253,7 @@ try {
     $pttHfScriptPath = Join-Path $base "hands-free-ptt-script.json"
     $pttHfScriptJson = '{"sessions":[{"final":"Hey rev, what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Hey rev"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Hey rev what is 12 times 8"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]},{"final":"","steps":[]},{"final":"Red, what is 9 times 9","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Red"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Red what is 9 times 9"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]}]}'
     [System.IO.File]::WriteAllText($pttHfScriptPath, $pttHfScriptJson, $utf8)
-    $hfptt = New-Case "local-handsfree-ptt" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+    $hfptt = New-Case "local-handsfree-ptt" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; WakeSensitivity="broad"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
         HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $pttHfScriptPath
         HEXVOICE_E2E_LOCAL_SPEECH_PTT_TEXT = "what is 6 times 7"
         HEXVOICE_E2E_LOCAL_SPEECH_PTT_AUTO = "1"
@@ -307,7 +315,7 @@ try {
     $r45ScriptPath = Join-Path $base "wake-recovery-045-script.json"
     $r45ScriptJson = '{"sessions":[{"final":"Rev what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Right."},{"atMs":750,"rmsDb":-28,"peakDb":-14,"partial":"Rev what is 12 times 8"},{"atMs":1300,"rmsDb":-28,"peakDb":-14,"partial":"Rev what is 12 times 8"},{"atMs":1600,"rmsDb":-95,"peakDb":-95}]},{"final":"Reverend what is 9 times 9","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Reverend"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Reverend what is 9 times 9"},{"atMs":1700,"rmsDb":-95,"peakDb":-95}]},{"final":"Rev what is 6 times 7 rev what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"what is 6 times 7 rev what is 12 times 8"},{"atMs":900,"rmsDb":-28,"peakDb":-14,"partial":"what is 6 times 7 rev what is 12 times 8"},{"atMs":1200,"rmsDb":-95,"peakDb":-95}]},{"final":"Rev. Rev. what is 8 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"Rev. Rev. what is 8 times 8"},{"atMs":1000,"rmsDb":-28,"peakDb":-14,"partial":"Rev. Rev. what is 8 times 8"},{"atMs":1500,"rmsDb":-95,"peakDb":-95}]},{"final":"hello there open notepad","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"hello there open notepad"},{"atMs":900,"rmsDb":-28,"peakDb":-14,"partial":"hello there open notepad"},{"atMs":1200,"rmsDb":-95,"peakDb":-95}]}]}'
     [System.IO.File]::WriteAllText($r45ScriptPath, $r45ScriptJson, $utf8)
-    $r45 = New-Case "local-wake-recovery-045" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+    $r45 = New-Case "local-wake-recovery-045" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="rev"; StopPhrase="stop listening"; WakeSensitivity="broad"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
         HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $r45ScriptPath
         HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
     }
@@ -537,6 +545,124 @@ try {
             $namesText = Get-NamesText $ui
             Check "legacy Hex: local-only mic copy is not shown" ($namesText -notlike "*The built-in local speech engine uses*") $namesText
         }
+    }
+    finally { Stop-App $p }
+
+    # ------------------------------------------------------------------ 6) 0.48 wake precision: Strict default blocks fuzzy/look-alike wakes, exact "bot" wakes
+    $botScriptPath = Join-Path $base "wake-strict-bot-048.json"
+    $botScriptJson = '{"sessions":[{"final":"both open calculator","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"both open calculator"},{"atMs":900,"rmsDb":-95,"peakDb":-95}]},{"final":"bottle open calculator","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"bottle open calculator"},{"atMs":900,"rmsDb":-95,"peakDb":-95}]},{"final":"what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"bot what is 12 times 8"},{"atMs":900,"rmsDb":-95,"peakDb":-95}]},{"final":"what is 9 times 9","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"hey bot what is 9 times 9"},{"atMs":900,"rmsDb":-95,"peakDb":-95}]}]}'
+    [System.IO.File]::WriteAllText($botScriptPath, $botScriptJson, $utf8)
+    $botCase = New-Case "wake-strict-bot-048" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="bot"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $botScriptPath
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+        HEXVOICE_E2E_SPEAKER_PEAK = "0"
+    }
+    $p = $null
+    try {
+        $p = Start-App
+        $d = (Get-Date).AddSeconds(70)
+        while ((Get-Date) -lt $d) {
+            $log = Read-Text $botCase.Log
+            if (([regex]::Matches($log, 'CALCULATOR ok=true')).Count -ge 2) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        $p.Refresh()
+        $log = Read-Text $botCase.Log
+        $calcCount = ([regex]::Matches($log, 'CALCULATOR ok=true')).Count
+        $wakeCount = ([regex]::Matches($log, 'WAKE_MATCH: source=partial;')).Count
+        $botSettings = Read-Json (Join-Path $botCase.Data "app-settings.json")
+        Check "wake strict bot: app stayed running" (-not $p.HasExited) $(if ($p.HasExited) { "exit=" + $p.ExitCode } else { "" })
+        Check "wake strict bot: profile had no WakeSensitivity key (default Strict) and no IgnoreSpeakerAudio key (default on)" (($null -eq $botSettings.WakeSensitivity -or $botSettings.WakeSensitivity -eq "strict") -and ($null -eq $botSettings.IgnoreSpeakerAudio -or $botSettings.IgnoreSpeakerAudio -eq $true)) ($botSettings | ConvertTo-Json -Compress)
+        Check "wake strict bot: both- and bottle- utterances were discarded with no wake (2 base-final no-wake discards)" (([regex]::Matches($log, 'HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake')).Count -eq 2) $log
+        Check "wake strict bot: only the exact 'bot ...' and lead-in 'hey bot ...' utterances woke (2 WAKE_MATCH)" ($wakeCount -eq 2) ("count=" + $wakeCount + "; log=" + $log)
+        Check "wake strict bot: WAKE_MATCH logs sensitivity=strict, exact+lead-in flags, and never fuzzy=yes" (($log -like "*WAKE_MATCH: source=partial; fuzzy=no; leadin=no*; sensitivity=strict*") -and ($log -like "*WAKE_MATCH: source=partial; fuzzy=no; leadin=yes*; sensitivity=strict*") -and ($log -notlike "*fuzzy=yes*")) $log
+        Check "wake strict bot: both exact wakes executed the calculator command (CALCULATOR ok x2)" ($calcCount -eq 2) ("count=" + $calcCount + "; log=" + $log)
+        Check "wake strict bot: the speaker guard with a zero peak stayed quiet (no SPEAKER_GUARD logs)" ($log -notlike "*SPEAKER_GUARD*" -and $log -notlike "*WAKE_SUPPRESSED*") $log
+        Check "wake strict bot: no transcript text in the activity log" ($log -notmatch "both open|bottle|what is 12 times 8|what is 9 times 9|hey bot") $log
+        $mainH = Wait-Window $p.Id "Hex Voice Assistant" 15
+        if ($mainH -ne [IntPtr]::Zero) {
+            $ui = [System.Windows.Automation.AutomationElement]::FromHandle($mainH)
+            $nav = Find-ByName $ui "Hands-free"
+            if ($nav) { Invoke-UiControl $nav }
+            Start-Sleep -Milliseconds 900
+            $namesText = Get-NamesText $ui
+            Check "wake strict bot UI: Hands-free page shows the wake phrase card" ($null -ne (Find-ByName $ui "Wake and stop phrases")) $namesText
+            $modeText = Wait-NamesText $ui "*Strict: only the exact phrase*" 10
+            Check "wake strict bot UI: Wake matching helper is Strict and quotes the current 'bot' phrase" ($null -ne $modeText -and $modeText -like '*Strict: only the exact phrase*"bot"*') $namesText
+            $tip = Wait-NamesText $ui '*Short wake phrases like*"bot"*are easy to confuse*Strict is on*' 8
+            Check "wake strict bot UI: short-wake advisory tip appears for 'bot' and says Strict is on" ($null -ne $tip) $namesText
+            $dash = [char]0x2014
+            $strictLabel = "Strict $dash exact phrase only (recommended)"
+            $wakeCombo = Find-ComboBox $ui "Wake matching"
+            $wakeSel = $null
+            if ($wakeCombo) { try { $sel = $wakeCombo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection(); if ($sel -and $sel.Length -gt 0 -and $sel[0].Current.Name) { $wakeSel = $sel[0].Current.Name } } catch { }; if (-not $wakeSel) { try { $wakeSel = $wakeCombo.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { } }; if (-not $wakeSel) { try { $ch = [IntPtr]$wakeCombo.Current.NativeWindowHandle; if ($ch -ne [IntPtr]::Zero) { $ix = [int][UiTestNative]::SendMessage($ch, 0x0147, [IntPtr]::Zero, [IntPtr]::Zero); if ($ix -ge 0) { $sb = New-Object System.Text.StringBuilder 512; [UiTestNative]::SendMessage($ch, 0x0148, [IntPtr]$ix, $sb) | Out-Null; $wakeSel = $sb.ToString() } } } catch { } } }
+            Check "wake strict bot UI: Wake matching combo defaults to Strict - exact phrase only (recommended)" ($wakeSel -eq $strictLabel) ("selected=" + $wakeSel)
+            $guardCheck = Find-CheckBox $ui "Ignore speaker playback while listening"
+            $guardState = $null
+            if ($guardCheck) { try { $guardState = $guardCheck.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString() } catch { } }
+            Check "wake strict bot UI: speaker playback guard checkbox exists and is ON by default" ($null -ne $guardCheck -and $guardState -eq "On") ("state=" + $guardState)
+            $guardText = Wait-NamesText $ui "*Music, videos or other audio playing on this PC*" 8
+            Check "wake strict bot UI: speaker guard helper text is present" ($null -ne $guardText) $namesText
+        }
+    }
+    finally { Stop-App $p }
+
+    # ------------------------------------------------------------------ 7) 0.48 speaker playback echo guard: peak high suppresses wake; clear resumes; disabled setting ignores the seam
+    $guardScriptPath = Join-Path $base "speaker-guard-048.json"
+    # The suppressed first utterance's voice levels keep repeating until the 900 ms quiet step. After the gate clears
+    # (harness writes peak 0) those residual voice levels become passive activity, and the 1.5 s reset grace can end
+    # the attempt; so the post-clear wake snapshot comes at 1500 ms (different text + lead-in) to wake before that.
+    $guardScriptJson = '{"sessions":[{"final":"what is 12 times 8","steps":[{"atMs":0,"rmsDb":-90,"peakDb":-90},{"atMs":300,"rmsDb":-28,"peakDb":-14,"partial":"bot what is 12 times 8"},{"atMs":900,"rmsDb":-95,"peakDb":-95},{"atMs":1500,"rmsDb":-28,"peakDb":-14,"partial":"hey bot what is 12 times 8"},{"atMs":2200,"rmsDb":-95,"peakDb":-95}]}]}'
+    [System.IO.File]::WriteAllText($guardScriptPath, $guardScriptJson, $utf8)
+    $peakFile = Join-Path $base "speaker-peak-048.txt"
+    [System.IO.File]::WriteAllText($peakFile, "0.4", $utf8)
+    $guardCase = New-Case "speaker-guard-048" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="bot"; StopPhrase="stop listening"; SilenceGraceMilliseconds=1250; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $guardScriptPath
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+        HEXVOICE_E2E_SPEAKER_PEAK = $peakFile
+    }
+    $p = $null
+    try {
+        $p = Start-App
+        $activeLog = Wait-Log $guardCase.Log "*SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict*" 25
+        Check "speaker guard: audible default-render peak opens the gate while passive (suppress-wake, strict)" ($null -ne $activeLog) (Read-Text $guardCase.Log)
+        Check "speaker guard: WAKE_SUPPRESSED reason=speaker-audio is logged" ($null -ne (Wait-Log $guardCase.Log "*WAKE_SUPPRESSED: reason=speaker-audio*" 8)) (Read-Text $guardCase.Log)
+        # Speaker audio stops: write a zero peak to the seam file; the gate holds ~600 ms and then clears.
+        [System.IO.File]::WriteAllText($peakFile, "0", $utf8)
+        $clearLog = Wait-Log $guardCase.Log "*SPEAKER_GUARD: state=clear; peak=*" 15
+        Check "speaker guard: gate clears after the hold when the peak drops (state=clear)" ($null -ne $clearLog) (Read-Text $guardCase.Log)
+        $d = (Get-Date).AddSeconds(35)
+        while ((Get-Date) -lt $d) {
+            $log = Read-Text $guardCase.Log
+            if ($log -like "*CALCULATOR ok=true*" -and $log -like "*WAKE_MATCH: source=partial*") { break }
+            Start-Sleep -Milliseconds 250
+        }
+        $p.Refresh()
+        $log = Read-Text $guardCase.Log
+        $clearAt = $log.IndexOf("SPEAKER_GUARD: state=clear")
+        $wakeAt = $log.IndexOf("WAKE_MATCH: source=partial")
+        Check "speaker guard: after clear, the normal wake path works (WAKE_MATCH after state=clear)" ($wakeAt -gt $clearAt -and $wakeAt -ge 0) ("clear=" + $clearAt + "; wake=" + $wakeAt + "; log=" + $log)
+        Check "speaker guard: the resumed wake logs sensitivity=strict (lead-in 'hey bot ...' wake)" ($log -like "*WAKE_MATCH: source=partial; fuzzy=no; leadin=yes*; sensitivity=strict*") $log
+        Check "speaker guard: the post-clear wake ran the calculator command (CALCULATOR ok x1)" (([regex]::Matches($log, 'CALCULATOR ok=true')).Count -eq 1) $log
+        Check "speaker guard: the audible utterance was never matched (one WAKE_MATCH only, no wake before clear)" (([regex]::Matches($log, 'WAKE_MATCH:')).Count -eq 1) $log
+        Check "speaker guard: suppression metadata only (no transcript text in the activity log)" ($log -notmatch "what is 12 times 8|bot what") $log
+    }
+    finally { Stop-App $p }
+
+    $guardOffCase = New-Case "speaker-guard-off-048" (Base-Settings @{ StartAssistantOnLaunch=$true; ActivationMode="OpenMic"; WakePhrase="bot"; StopPhrase="stop listening"; SilenceGraceMilliseconds=500; IgnoreSpeakerAudio=$false; HandsFreeConsentVersion="1"; HandsFreeConsentAcceptedAtUtc="2026-12-18T00:00:00+00:00" }) @{
+        HEXVOICE_E2E_LOCAL_SPEECH_HANDSFREE_SCRIPT = $guardScriptPath
+        HEXVOICE_E2E_LOCAL_SPEECH_MIC_DEVICES = $fakeMics
+        HEXVOICE_E2E_SPEAKER_PEAK = "0.4"
+    }
+    $p = $null
+    try {
+        $p = Start-App
+        $log = Wait-Log $guardOffCase.Log "*CALCULATOR ok=true*" 35
+        $p.Refresh()
+        $log = Read-Text $guardOffCase.Log
+        Check "speaker guard off: with IgnoreSpeakerAudio=false a high peak does not suppress the wake (CALCULATOR ok)" ($log -like "*CALCULATOR ok=true*") $log
+        Check "speaker guard off: the meter seam was not consulted (no SPEAKER_GUARD or WAKE_SUPPRESSED logs)" ($log -notlike "*SPEAKER_GUARD*" -and $log -notlike "*WAKE_SUPPRESSED*") $log
+        Check "speaker guard off: WAKE_MATCH still logs sensitivity=strict" ($log -like "*WAKE_MATCH: source=partial; fuzzy=no; leadin=no*; sensitivity=strict*") $log
     }
     finally { Stop-App $p }
 }

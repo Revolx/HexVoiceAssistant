@@ -37,6 +37,7 @@ internal sealed partial class MainForm : Form
     private readonly NavButton _navAppearance = new() { Text = "Appearance", Glyph = "\uE790" };
     private readonly NavButton _navCommands = new() { Text = "Commands", Glyph = "\uE765" };
     private readonly NavButton _navUpdates = new() { Text = "Updates", Glyph = "\uE895" };
+    private readonly NavButton _navSupport = new() { Text = "Support", Glyph = "\uE897" };
     private readonly NavButton _navSettings = new() { Text = "Settings", Glyph = "\uE713" };
 
     private readonly ModernButton _githubButton = new() { Text = "GitHub", Kind = ButtonKind.Link, Size = new Size(60, 26), Margin = new Padding(0), Font = new Font("Segoe UI", 8.75F, FontStyle.Bold, GraphicsUnit.Point) };
@@ -673,14 +674,14 @@ internal sealed partial class MainForm : Form
         var navFlow = new FlowLayoutPanel
         {
             Location = new Point(12, 94),
-            Size = new Size(196, 400),
+            Size = new Size(196, 460), // 0.48: room for the Support nav item before Settings
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             Margin = new Padding(0),
             Padding = new Padding(0),
             Tag = "sidebar",
         };
-        var navButtons = new[] { _navHome, _navSystem, _navHandsFree, _navAppearance, _navCommands, _navPro, _navUpdates, _navSettings };
+        var navButtons = new[] { _navHome, _navSystem, _navHandsFree, _navAppearance, _navCommands, _navPro, _navUpdates, _navSupport, _navSettings };
         foreach (var nav in navButtons)
         {
             nav.Size = new Size(196, 44);
@@ -694,6 +695,7 @@ internal sealed partial class MainForm : Form
         _navCommands.Click += (_, _) => ShowPage("Commands");
         _navPro.Click += (_, _) => ShowPage("Pro");
         _navUpdates.Click += (_, _) => ShowPage("Updates");
+        _navSupport.Click += (_, _) => ShowPage("Support");
         _navSettings.Click += (_, _) => ShowPage("Settings");
         _sidebar.Controls.Add(navFlow);
     }
@@ -715,6 +717,8 @@ internal sealed partial class MainForm : Form
         LogLoadingStage("page-Pro", timing);
         BuildUpdatesPage();
         LogLoadingStage("page-Updates", timing);
+        BuildSupportPage();
+        LogLoadingStage("page-Support", timing);
         BuildSettingsPage();
         LogLoadingStage("page-Settings", timing);
     }
@@ -2730,6 +2734,9 @@ internal sealed partial class MainForm : Form
                         RefreshScreenshotSettingsUi(); // 0.35: re-detect ShareX each time Settings opens
                         RefreshSoundsUi(); // 0.44: reset the Sounds card from saved state each time Settings opens
                         break;
+                    case "Support":
+                        RefreshSupportUi(); // 0.48: refresh the safe diagnostics snapshot; GitHub stats are NOT fetched here
+                        break;
                 }
 
                 // Phase 2 - atomic swap: freeze redraw (WM_SETREDRAW) so the old page stays untouched until the new
@@ -2778,9 +2785,13 @@ internal sealed partial class MainForm : Form
                         _pageSubtitle.Text = "Remove the free limits and unlock Routines, alerts and backups.";
                         RefreshProUi();
                         break;
-case "Updates":
+                    case "Updates":
                         _pageTitle.Text = "Updates";
                         _pageSubtitle.Text = "Keep Hex Voice Assistant current.";
+                        break;
+                    case "Support":
+                        _pageTitle.Text = "Support";
+                        _pageSubtitle.Text = "Help, feedback and diagnostics.";
                         break;
                     case "Settings":
                         _pageTitle.Text = "Settings";
@@ -2799,6 +2810,7 @@ case "Updates":
                 _navCommands.Selected = pageName == "Commands";
                 _navPro.Selected = pageName == "Pro";
                 _navUpdates.Selected = pageName == "Updates";
+                _navSupport.Selected = pageName == "Support";
                 _navSettings.Selected = pageName == "Settings";
 
                 // Update every dynamic label first; the single layout pass below then measures the fresh content.

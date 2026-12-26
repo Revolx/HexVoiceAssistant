@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest an improvement for Hex Voice Assistant.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. GitHub Issues are **public** and need a free GitHub account. Please do not include wake/stop phrases, microphone names, Pro codes, transcripts, logs, usernames or file paths.
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      description: Describe the feature or improvement you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful?
+      description: What problem would it solve, or what would it make easier?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything else?
+      description: Optional examples, alternatives or screenshots. Please do not include private details.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this idea has not already been requested.
+          required: true
+        - label: I did not include private details such as wake/stop phrases, microphone names, Pro codes, transcripts, logs, usernames or file paths.
+          required: true

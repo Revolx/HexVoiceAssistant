@@ -66,12 +66,17 @@ public static class HandsFreeDiagnostics
     /// An allowed attention lead-in the wake phrase does not start with ("hey rev ...", "okay rev ...") is skipped
     /// first, so a near miss after it still counts; a lead-in on its own does not.
     /// Unrelated speech ("hello there", "what time is it", "the computer is slow") does not qualify.
+    /// 0.48: <paramref name="wakeSensitivity"/> narrows the notice to match the wake matcher. Strict only treats an
+    /// exact first wake word / a proper prefix of it as a near miss (so "both"/"bots"/"bottle" no longer nag for the
+    /// wake "bot"); Balanced keeps the fuzzy edit-distance rules; Broad also treats words that start with the whole
+    /// wake as near misses. Omitted/null keeps the legacy Broad behaviour for existing callers/tests.
     /// </summary>
-    public static bool LooksLikeWakeAttempt(string? wakePhrase, string? heardText)
+    public static bool LooksLikeWakeAttempt(string? wakePhrase, string? heardText, string? wakeSensitivity = null)
     {
         var wake = VoiceCommandText.Normalize(wakePhrase);
         var heard = VoiceCommandText.Normalize(heardText);
         if (wake.Length == 0 || heard.Length == 0) return false;
+        var sensitivity = HandsFreeSettings.NormalizeOptionWakeSensitivity(wakeSensitivity);
         var wakeWords = wake.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var heardWords = heard.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (wakeWords.Length == 0 || heardWords.Length == 0) return false;
@@ -93,10 +98,15 @@ public static class HandsFreeDiagnostics
 
         // Started with the wake word: "hey ..." / "hey" for "hey computer", "rev ..." for "rev".
         if (string.Equals(heardFirst, wakeFirst, StringComparison.Ordinal)) return true;
-        // The first word is a prefix of the wake word ("comp" for "computer"), or starts with the whole wake word
-        // ("revolution" for "rev" - the wake matcher needs a word boundary so this is a near miss).
+        // The first word is a prefix of the wake word ("comp" for "computer"): a real near miss in every mode.
         if (heardFirst.Length >= 3 && wakeFirst.StartsWith(heardFirst, StringComparison.Ordinal)) return true;
-        if (wakeFirst.Length >= 3 && heardFirst.StartsWith(wakeFirst, StringComparison.Ordinal)) return true;
+        // 0.48 Strict: no edit-distance or look-alike near misses. For wake "bot", "both"/"bots"/"bottle"/
+        // "bother" stay quiet instead of showing the no-wake notice.
+        if (sensitivity == HandsFreeSettings.WakeSensitivityStrict) return false;
+        // Broad only: words that start with the whole wake word ("revolution" for "rev" - the wake matcher needs
+        // a word boundary, and only Broad has the short-wake prefix family that wakes such words).
+        if (sensitivity == HandsFreeSettings.WakeSensitivityBroad
+            && wakeFirst.Length >= 3 && heardFirst.StartsWith(wakeFirst, StringComparison.Ordinal)) return true;
         // Typos in the first wake word: one edit for short words ("rev" <- "ref"/"red"), two for longer ones.
         if (LevenshteinWithin(heardFirst, wakeFirst, wakeFirst.Length <= 4 ? 1 : 2)) return true;
         // Multi-word wake phrase: allow a one-edit near miss across the opening words ("they computer" for

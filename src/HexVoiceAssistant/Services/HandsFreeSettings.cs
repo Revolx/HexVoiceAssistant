@@ -12,6 +12,17 @@ public static class HandsFreeSettings
     public const string DefaultWakePhrase = "hey computer";
     public const string DefaultStopPhrase = "stop listening";
 
+    // 0.48 wake sensitivity. "strict" (default for settings/new installs) = exact phrase only (case/punctuation/
+    // spacing-insensitive, whole-word, optional attention lead-ins). "balanced" = the old fuzzy near-homophone
+    // tolerance (1 edit for 3-5 letters, 2 edits for 6+, doubled-letter squeeze) but no short-wake prefix family.
+    // "broad" = old fuzzy tolerance plus the 0.45 prefix family (words that start with a short wake, up to 5 added
+    // letters). Direct HandsFreeOptions callers keep the legacy Broad default; the persisted setting defaults to Strict.
+    public const string WakeSensitivityStrict = "strict";
+    public const string WakeSensitivityBalanced = "balanced";
+    public const string WakeSensitivityBroad = "broad";
+    public const string DefaultWakeSensitivity = WakeSensitivityStrict;
+    public const string LegacyWakeSensitivity = WakeSensitivityBroad;
+
     // Auto-endpoint: how long hands-free waits after speech stops before finishing the current command. The
     // default is 1250 ms since 0.47.0 (500 ms in 0.25.0-0.46.x; 750 ms in 0.24.x); the slider lets people who
     // get cut off raise it up to 10 s. SettingsStore migrates the old defaults for profiles that predate each
@@ -28,6 +39,31 @@ public static class HandsFreeSettings
 
     public static string NormalizeMode(string? mode) =>
         string.Equals(mode?.Trim(), OpenMic, StringComparison.OrdinalIgnoreCase) ? OpenMic : PushToTalk;
+
+    /// <summary>
+    /// Normalizes the persisted 0.48 wake-sensitivity setting: "balanced" and "broad" (case/space insensitive)
+    /// are kept; missing, empty or unknown values fall back to the safe default <see cref="WakeSensitivityStrict"/>.
+    /// </summary>
+    public static string NormalizeWakeSensitivity(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.Equals(trimmed, WakeSensitivityBalanced, StringComparison.OrdinalIgnoreCase)) return WakeSensitivityBalanced;
+        if (string.Equals(trimmed, WakeSensitivityBroad, StringComparison.OrdinalIgnoreCase)) return WakeSensitivityBroad;
+        return WakeSensitivityStrict;
+    }
+
+    /// <summary>
+    /// Normalizes a <see cref="HandsFreeOptions.WakeSensitivity"/> value for direct policy/runner callers: an omitted,
+    /// empty or unknown value keeps the legacy Broad default so existing low-level code/tests keep their behaviour;
+    /// only explicit "strict"/"balanced" narrows matching. Settings go through <see cref="NormalizeWakeSensitivity"/>.
+    /// </summary>
+    public static string NormalizeOptionWakeSensitivity(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.Equals(trimmed, WakeSensitivityStrict, StringComparison.OrdinalIgnoreCase)) return WakeSensitivityStrict;
+        if (string.Equals(trimmed, WakeSensitivityBalanced, StringComparison.OrdinalIgnoreCase)) return WakeSensitivityBalanced;
+        return WakeSensitivityBroad;
+    }
 
     public static string NormalizeWakePhrase(string? phrase)
     {
@@ -71,12 +107,56 @@ public static class HandsFreeSettings
         return words.Length == 1 && normalized.Length <= 8;
     }
 
-    /// <summary>The themed tip shown under the wake-phrase field for a risky phrase, or null when the phrase is fine.</summary>
-    public static string? WakePhraseTip(string? phrase)
+    /// <summary>Display label for one "Wake matching" combo option (0.48).</summary>
+    public static string WakeSensitivityOptionLabel(string? sensitivity) => NormalizeWakeSensitivity(sensitivity) switch
+    {
+        WakeSensitivityBalanced => "Balanced — allow close spellings",
+        WakeSensitivityBroad => "Broad — allow look-alike words",
+        _ => "Strict — exact phrase only (recommended)",
+    };
+
+    /// <summary>Short name for status/log copy: "Strict", "Balanced" or "Broad".</summary>
+    public static string WakeSensitivityName(string? sensitivity) => NormalizeWakeSensitivity(sensitivity) switch
+    {
+        WakeSensitivityBalanced => "Balanced",
+        WakeSensitivityBroad => "Broad",
+        _ => "Strict",
+    };
+
+    /// <summary>
+    /// Helper line under the "Wake matching" combo. Examples are built from the current wake phrase so the
+    /// difference between Strict, Balanced and Broad is clear for whatever phrase is configured.
+    /// </summary>
+    public static string WakeSensitivityHint(string? wakePhrase, string? sensitivity)
+    {
+        var wake = CollapseWhitespace(wakePhrase).Trim();
+        if (wake.Length == 0) wake = DefaultWakePhrase;
+        var normalized = VoiceCommandText.Normalize(wake);
+        var single = normalized.Length > 0 && normalized.IndexOf(' ') < 0;
+        var leadIn = single ? " (or with a lead-in such as \"hey " + wake + "\")" : string.Empty;
+        return NormalizeWakeSensitivity(sensitivity) switch
+        {
+            WakeSensitivityBalanced =>
+                "Balanced: \"" + wake + "\"" + leadIn + " wakes, plus close spellings with 1-2 letters different. Look-alike words that only start with it do not.",
+            WakeSensitivityBroad =>
+                "Broad: \"" + wake + "\"" + leadIn + " wakes, plus close spellings and look-alike words that start with it.",
+            _ => "Strict: only the exact phrase \"" + wake + "\"" + leadIn + " wakes. Close spellings and look-alike words are ignored.",
+        };
+    }
+
+    /// <summary>
+    /// The themed tip shown under the wake-phrase field for a risky phrase, or null when the phrase is fine.
+    /// Since 0.48 the tip also reflects the wake-matching mode: Strict is on by default, while Balanced/Broad
+    /// deliberately allow close spellings and are called out as easier to confuse for short one-word wakes.
+    /// </summary>
+    public static string? WakePhraseTip(string? phrase, string? wakeSensitivity = null)
     {
         if (!IsRiskyWakePhrase(phrase)) return null;
         var display = CollapseWhitespace(phrase).Trim();
-        return "Tip: a short one-word wake phrase like \"" + display + "\" can be matched by ordinary speech; a distinctive two-word phrase works best.";
+        var mode = NormalizeWakeSensitivity(wakeSensitivity);
+        return mode == WakeSensitivityStrict
+            ? "Short wake phrases like \"" + display + "\" are easy to confuse; Strict is on — consider a two-word phrase like \"hey " + display + "\"."
+            : "Short wake phrases like \"" + display + "\" are easy to confuse in " + WakeSensitivityName(mode) + " mode; Strict is recommended — consider a two-word phrase like \"hey " + display + "\".";
     }
 
     public static bool IsConsentCurrent(AppSettings settings) =>

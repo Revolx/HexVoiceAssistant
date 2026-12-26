@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 1,
   "submissionId": "1152921505702815381",
-  "status": "In certification (Certification stage)",
+  "status": "Published — approved; live Store listing (original 0.38.0 submission)",
   "submittedAtLocal": "2026-12-24T08:33:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.38.0-x64.msix",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Partner Center > Apps and games > Hex Voice Assistant > Application overview; monitor certification email / status. When certified, Store re-signs the package and auto-publishes (no hold).",
-  "stage": "Certification",
-  "stageNote": "Pre-processing complete; Partner Center shows Certification as active and Publishing pending",
-  "lastCheckedAtLocal": "2026-12-24T12:51:00+13:00",
+  "nextCheck": "Partner Center → Apps and games → Hex Voice Assistant → submit 0.48.0 (package + updated listing-048 copy + refreshed screenshots); Pro add-on 9MTRVT81M9J5 is not publicly listed yet (Store API 404 on 26 Dec) — submit it now the parent is live, after payout/tax are complete. Then use tools/usage-report.ps1 / Partner Center Analytics for installs & usage.",
+  "stage": "Published",
+  "stageNote": "Parent app approved and published. Public Store API on 26 Dec 2026: listing live, released 2026-12-24T19:50:08Z, updated 2026-12-24T19:49:57Z, publisher Revolx, Free, 0 ratings. Live listing copy is still the original 0.38.0 copy (says separate Hex app required; no local speech). 0.48.0 is the next Store submission — upload the 0.48.0 MSIX and replace listing copy with store/listing-048.md.",
+  "lastCheckedAtLocal": "2026-12-26T17:16:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -461,5 +461,64 @@
       "status": "built locally, not uploaded; release ignores E2eTestHooks"
     },
     "blockers": "Unchanged: 0.38.0 In certification (last checked 24 Dec 12:51 NZDT); Pro add-on Not submitted; payout/tax incomplete; add-on description/listing updates pending"
+  },
+  "publishedListing": {
+    "status": "Live",
+    "closed": "approved/published",
+    "releasedUtc": "2026-12-24T19:50:08Z",
+    "lastUpdatedUtc": "2026-12-24T19:49:57Z",
+    "publisher": "Revolx",
+    "price": "Free",
+    "rating": 0,
+    "ratingCount": 0,
+    "productId": "9P78DSH18B13",
+    "url": "https://apps.microsoft.com/detail/9P78DSH18B13",
+    "listingCopyObserved": "0.38.0 original (requires separate Hex app; does not mention bundled local speech)",
+    "checkedAtLocal": "2026-12-26T17:16:00+13:00"
+  },
+  "release048": {
+    "version": "0.48.0",
+    "state": "All branches merged in root 0.48 worktree; unit 5124 passed; merged-root harnesses all passed: support_run 33/33, tray_flyout_run 28/28, whats_new_run 12/12, local_speech_run 139/139 (after a harness log-read lock fix), ui_run 102/102, settings_ux_run 145/145, utility_run 41/41, system_actions_run 42/42, pro_run 45/45, system_page_run 230/230; MSIX built locally 156,078,549 bytes SHA-256 9ec96d0877b6904e5dffef85ec216e9b34ec075efccda2cd5cc4f68ad4f68f26 — not uploaded/submitted",
+    "features": [
+      "Wake matching Strict by default (exact wake only; optional lead-ins; no fuzzy/squeeze/prefix-family); Balanced (old fuzzy, no prefix family); Broad (old fuzzy+prefix family); AppSettings.WakeSensitivity default strict; HandsFreeRunner always passes setting; UI combo + dynamic helper + short-wake tip + mode-aware near-miss; WAKE_MATCH appends sensitivity; 118 wake tests.",
+      "Speaker playback guard default on (AppSettings.IgnoreSpeakerAudio true): Core Audio IAudioMeterInformation default-render peak meter only; threshold 0.02, attack 100 ms, hold 600 ms; passive partial/level/base-final paths suppressed while gated; awake commands unaffected; no loopback capture/recording/network; unavailable fallback; logs SPEAKER_GUARD/WAKE_SUPPRESSED; HEXVOICE_E2E_SPEAKER_PEAK only under E2eTestHooks; UI toggle in Hands-free Privacy & audio; local_speech 139/139 incl guard cases; real host peak 0.346 observed.",
+      "Support page between Updates and Settings: Report a problem/Request a feature/Browse issues prefilled public GitHub URLs (never auto-posted; GitHub account required; not anonymous); safe diagnostics allowlist incl wake matching & speaker guard, no wake/stop phrase, mic, Pro code, transcripts, logs, usernames, paths; Copy diagnostics; explicit Refresh GitHub downloads (public API, EXE-only, downloads not users, no Store installs); GitHub issue templates; support_run 33/33; ui_run 102/102; system_page 230/230.",
+      "Owner analytics: docs/ANALYTICS.md + tools/usage-report.ps1 (read-only; PowerShell 7); snapshot 26 Dec 17:16 NZDT: 238 EXE downloads across 54 releases, v0.47=3, views 29/8 uniques, clones 2,184/492, Store live released 24 Dec 19:50 UTC rating 0, Pro add-on 404, 0 open issues/1 open PR; no telemetry added; Store installs/usage only Partner Center.",
+      "Microsoft Store parent approved/published (public listing live; original 0.38 copy); 0.48.0 next submission with store/listing-048.md complete copy; Pro add-on not publicly listed (404) — submit after payout/tax; MSIX built locally, not uploaded."
+    ],
+    "tests": {
+      "unit": 5124,
+      "new": 143,
+      "merged": {
+        "support_run": 33,
+        "tray_flyout_run": 28,
+        "whats_new_run": 12,
+        "ui_run": 102,
+        "settings_ux_run": 145,
+        "utility_run": 41,
+        "system_actions_run": 42,
+        "pro_run": 45,
+        "local_speech_rerun": "139/139 passed after share-safe Read-Text",
+        "system_page_run": 230
+      }
+    },
+    "storePackage": {
+      "path": "packaging/out/HexVoiceAssistant-0.48.0-x64.msix",
+      "bytes": 156078549,
+      "sha256": "9ec96d0877b6904e5dffef85ec216e9b34ec075efccda2cd5cc4f68ad4f68f26",
+      "version": "0.48.0.0",
+      "identity": "Revolx.HexVoiceAssistant",
+      "signedWithLocalDevCertThumb": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
+      "built": "2026-12-26",
+      "status": "built locally, not uploaded; release ignores E2eTestHooks"
+    },
+    "limits": [
+      "Core Audio real meter path not automated; compile verified, real host peak 0.346 observed once; E2E builds default seam quiet 0 and guard harness uses seam.",
+      "Speaker guard overall default-render peak not per app; quiet <~0.02 doesn't pause; awake commands unaffected; wake spoken over audible audio not detected by design.",
+      "Strict wake is exact; if engine transcribes close variant, choose Balanced/Broad or longer two-word wake.",
+      "Real GitHub issue opening and real GitHub API downloads not exercised (dry-run recorder + fixtures).",
+      "Not rerun on 0.48: pro_gates, pro_limits, pro_redeem, routines, custom_theme_gate, e2e, quiet_polish, audio_info, resize_perf.",
+      "No human mouse/audio session; MSIX not uploaded; Store live listing copy still 0.38; Pro add-on not listed; payout/tax last known incomplete (verify)."
+    ]
   }
 }

@@ -20,7 +20,9 @@ public class HexLocalApiClientTests
 
     private static readonly HexLocalApiOptions TestOptions = new()
     {
-        RequestTimeout = TimeSpan.FromMilliseconds(400),
+        // 0.48: 400 ms was too tight for loaded CI (malformed-body/read cases intermittently reported timeout);
+        // the explicit timeout test still overrides this to 120 ms.
+        RequestTimeout = TimeSpan.FromMilliseconds(1500),
         StartTimeout = TimeSpan.FromMilliseconds(800),
         FinishTimeout = TimeSpan.FromMilliseconds(800),
         HeartbeatInterval = TimeSpan.FromSeconds(30),
