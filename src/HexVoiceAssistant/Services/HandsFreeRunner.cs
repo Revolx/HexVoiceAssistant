@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace HexVoiceAssistant;
 
 /// <summary>
@@ -31,7 +33,10 @@ internal sealed class HandsFreeRunner
     private readonly Action<double>? _levelReport;
     private readonly Action<HandsFreeWakeDiagnostic>? _wakeDiagnostic;
     private readonly bool _legacyHex;
+    private readonly SpeakerActivityGate? _speakerGate;
+    private readonly Func<double?>? _speakerPeak;
     private bool _startNextSessionAwake;
+    private static readonly TimeSpan SpeakerPollInterval = TimeSpan.FromMilliseconds(100);
 
     public HandsFreeRunner(
         HandsFreeOptions options,
@@ -41,7 +46,8 @@ internal sealed class HandsFreeRunner
         Action<string> notify,
         Action<double>? levelReport = null,
         Action<HandsFreeWakeDiagnostic>? wakeDiagnostic = null,
-        bool legacyHex = true)
+        bool legacyHex = true,
+        Func<double?>? speakerPeak = null)
     {
         _options = options;
         _client = client;
@@ -51,6 +57,14 @@ internal sealed class HandsFreeRunner
         _levelReport = levelReport;
         _wakeDiagnostic = wakeDiagnostic;
         _legacyHex = legacyHex;
+        // 0.48 speaker playback echo guard: only created when the setting is on. A test-injected peak provider wins;
+        // otherwise the default provider is the Core Audio default-render peak meter (or the HEXVOICE_E2E_SPEAKER_PEAK
+        // seam). When the setting is off the meter is never constructed or read.
+        if (options.IgnoreSpeakerAudio)
+        {
+            _speakerPeak = speakerPeak ?? SpeakerPlaybackGuard.CreatePeakProvider();
+            _speakerGate = new SpeakerActivityGate();
+        }
     }
 
     /// <summary>Raises a transient, privacy-safe wake diagnostic (outcome + local time + wake phrase only).</summary>
@@ -63,7 +77,11 @@ internal sealed class HandsFreeRunner
             settings.StopPhrase,
             TimeSpan.FromMilliseconds(HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceMilliseconds)),
             ResetGrace,
-            MaxUtterance: MaxUtterance);
+            MaxUtterance: MaxUtterance,
+            // 0.48: production/runner default is Strict (the persisted default); Balanced/Broad are explicit opt-ins.
+            WakeSensitivity: HandsFreeSettings.NormalizeWakeSensitivity(settings.WakeSensitivity),
+            // 0.48: speaker playback echo guard is on by default via the persisted setting.
+            IgnoreSpeakerAudio: settings.IgnoreSpeakerAudio);
 
     /// <summary>Preflight used by StartAsync so missing Hex/local-API/streaming support fails before listening starts.</summary>
     public static async Task ProbeAsync(IHexDictationClient client, CancellationToken token, bool legacyHex = true)
@@ -204,6 +222,63 @@ internal sealed class HandsFreeRunner
         var lastCaption = string.Empty;
         var lastCaptionAt = DateTimeOffset.MinValue;
         string? endedCode = null;
+        // 0.48 speaker playback echo guard state (only meaningful when the setting was on and a gate exists).
+        var speakerGuardActive = _speakerGate?.IsActive ?? false;
+        var lastSpeakerPollAt = DateTimeOffset.MinValue;
+        var speakerUnavailableLogged = false;
+
+        string FormatSpeakerPeak(double? peak) => peak is { } value && double.IsFinite(value)
+            ? value.ToString("0.###", CultureInfo.InvariantCulture)
+            : "n/a";
+
+        // Polls the default-render peak (about every 100 ms during a session; forced before a base-final check) and
+        // drives the pure SpeakerActivityGate. Logs transition metadata only - never transcript text. Returns true
+        // while speaker audio is considered audible.
+        bool PollSpeakerGuard(bool force = false)
+        {
+            if (_speakerGate is null || _speakerPeak is null) return false;
+            var now = DateTimeOffset.UtcNow;
+            if (!force && now - lastSpeakerPollAt < SpeakerPollInterval) return speakerGuardActive;
+            lastSpeakerPollAt = now;
+            var wasActive = _speakerGate.IsActive;
+            var peak = _speakerPeak();
+            if (peak is null)
+            {
+                if (!speakerUnavailableLogged)
+                {
+                    speakerUnavailableLogged = true;
+                    AppLog.Warn(SpeakerPlaybackGuard.UnavailableLog);
+                }
+                _speakerGate.Reset();
+                speakerGuardActive = false;
+                if (wasActive) AppLog.Info("SPEAKER_GUARD: state=clear; peak=n/a; action=resume-wake");
+                return false;
+            }
+
+            var active = _speakerGate.Update(peak, now);
+            speakerGuardActive = active;
+            if (active && !wasActive)
+            {
+                if (policy.IsAwake)
+                {
+                    // Already awake: speaker audio must not cut off a command in progress; commands keep working.
+                    AppLog.Info("SPEAKER_GUARD: state=active; peak=" + FormatSpeakerPeak(peak) + "; action=awake-keep");
+                }
+                else
+                {
+                    // Discard any passive attempt in progress so speaker audio can never wake the phrase.
+                    policy.Reset();
+                    AppLog.Info("SPEAKER_GUARD: state=active; peak=" + FormatSpeakerPeak(peak) + "; action=suppress-wake; sensitivity=" + policy.WakeSensitivity);
+                    AppLog.Info("WAKE_SUPPRESSED: reason=speaker-audio");
+                }
+            }
+            else if (!active && wasActive)
+            {
+                AppLog.Info("SPEAKER_GUARD: state=clear; peak=" + FormatSpeakerPeak(peak) + "; action=resume-wake");
+            }
+
+            return speakerGuardActive;
+        }
 
         void ReportError(string message, string logDetail) =>
             throw new HandsFreeFatalException(message, logDetail);
@@ -226,6 +301,16 @@ internal sealed class HandsFreeRunner
         // cancel path (Hex's FinishAsync is part of the Hex handoff flow).
         async Task<bool> FinishPassiveAttemptWithBaseAsync()
         {
+            // 0.48: speaker audio became audible - never run the passive base-final wake check on a transcript that
+            // may be speaker playback. Cancel the capture instead and wait for the guard to clear.
+            if (speakerGuardActive || PollSpeakerGuard(force: true))
+            {
+                AppLog.Info("HANDSFREE_DISCARDED: reason=speaker-audio; detail=base-no-wake");
+                await CancelQuietlyAsync(session).ConfigureAwait(false);
+                policy.Reset();
+                return true;
+            }
+
             AppLog.Info("HANDSFREE_BASE_FINAL: partials=" + (lastPartialProgressAt == DateTimeOffset.MinValue ? "none" : "seen"));
             _report(AssistantState.Transcribing, "Transcribing...");
             string transcript;
@@ -251,11 +336,20 @@ internal sealed class HandsFreeRunner
 
             if (token.IsCancellationRequested) return true;
 
+            // 0.48: the capture finished, but speaker audio became audible while it ran (or is still audible). Skip
+            // the base-final passive wake check entirely so playback can never wake the phrase.
+            if (speakerGuardActive || PollSpeakerGuard(force: true))
+            {
+                AppLog.Info("HANDSFREE_DISCARDED: reason=speaker-audio; detail=base-no-wake");
+                policy.Reset();
+                return true;
+            }
+
             var final = policy.ExtractFinal(transcript, out var fuzzy, out var leadIn, out var family);
             if (final.HasWake)
             {
                 AppLog.Info("WAKE_MATCH: source=base-final; fuzzy=" + (fuzzy ? "yes" : "no") + "; leadin=" + (leadIn ? "yes" : "no")
-                    + "; family=" + (family ? "yes" : "no"));
+                    + "; family=" + (family ? "yes" : "no") + "; sensitivity=" + policy.WakeSensitivity);
                 ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.WakeHeard);
                 if (final.Command.Length == 0)
                 {
@@ -288,8 +382,8 @@ internal sealed class HandsFreeRunner
 
             AppLog.Info("HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake");
             // Near-miss notice gate: in-memory snapshot/final only; the diagnostic and log carry no text.
-            if (HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, lastHeardSnapshot)
-                || HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, transcript))
+            if (HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, lastHeardSnapshot, policy.WakeSensitivity)
+                || HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, transcript, policy.WakeSensitivity))
                 ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.NoWake);
             policy.Reset();
             return true;
@@ -322,7 +416,7 @@ internal sealed class HandsFreeRunner
                     // ambient speech stays log-only so the UI does not nag while just listening. The diagnostic
                     // carries the outcome, wake phrase and local time only - never the pre-wake transcript.
                     if (string.Equals(action.Reason, "no-wake", StringComparison.Ordinal)
-                        && HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, lastHeardSnapshot))
+                        && HandsFreeDiagnostics.LooksLikeWakeAttempt(_options.WakePhrase, lastHeardSnapshot, policy.WakeSensitivity))
                         ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.NoWake);
                     await CancelQuietlyAsync(session).ConfigureAwait(false);
                     policy.Reset();
@@ -390,6 +484,10 @@ internal sealed class HandsFreeRunner
 
         while (!token.IsCancellationRequested)
         {
+            // 0.48: poll the default-render peak about every 100 ms and drive the speaker activity gate. A gate that
+            // opens while passive discards the attempt and suppresses wake matching until the hold time has passed.
+            PollSpeakerGuard();
+
             while (session.Events.TryRead(out var ev))
             {
                 var now = DateTimeOffset.UtcNow;
@@ -402,21 +500,33 @@ internal sealed class HandsFreeRunner
                         if (!string.Equals(snapshot, lastPartialSnapshot, StringComparison.Ordinal))
                         {
                             lastPartialSnapshot = snapshot;
-                            var normalizedLength = VoiceCommandText.Normalize(snapshot).Length;
-                            if (normalizedLength > 0)
+                            if (speakerGuardActive && !policy.IsAwake)
                             {
-                                lastPartialProgressAt = now;
-                                lastHeardSnapshot = snapshot;
-                                if (firstPartialAt == DateTimeOffset.MinValue)
+                                // 0.48 speaker guard: passive snapshots are ignored while speaker audio is audible.
+                                // Only the dedupe marker above is kept, so this snapshot is not replayed after release.
+                            }
+                            else
+                            {
+                                var normalizedLength = VoiceCommandText.Normalize(snapshot).Length;
+                                if (normalizedLength > 0)
                                 {
-                                    firstPartialAt = now;
-                                    // 0.45 timing metadata: how long after this listening session started the
-                                    // first non-empty partial arrived. Length only - never transcript text.
-                                    AppLog.Info("HANDSFREE_FIRST_PARTIAL: afterMs=" + (long)(now - sessionStartedAt).TotalMilliseconds
-                                        + "; chars=" + normalizedLength);
+                                    lastPartialProgressAt = now;
+                                    lastHeardSnapshot = snapshot;
+                                    if (firstPartialAt == DateTimeOffset.MinValue)
+                                    {
+                                        firstPartialAt = now;
+                                        // 0.45 timing metadata: how long after this listening session started the
+                                        // first non-empty partial arrived. Length only - never transcript text.
+                                        AppLog.Info("HANDSFREE_FIRST_PARTIAL: afterMs=" + (long)(now - sessionStartedAt).TotalMilliseconds
+                                            + "; chars=" + normalizedLength);
+                                    }
                                 }
                             }
                         }
+                        // 0.48 speaker guard: never feed a passive partial into wake matching while speaker audio is
+                        // audible (no OnPartial, no mismatch latch, no wake/near-miss update). An awake session is not
+                        // suppressed: commands already awake keep working unchanged.
+                        if (speakerGuardActive && !policy.IsAwake) break;
                         var awakeBeforePartial = policy.IsAwake;
                         var mismatchBeforePartial = policy.HasMismatch;
                         var partialAction = policy.OnPartial(stable, tentative, now);
@@ -430,7 +540,8 @@ internal sealed class HandsFreeRunner
                                 + "; recovered=" + (mismatchBeforePartial ? "yes" : "no")
                                 + "; wakeAfterFirstPartialMs=" + (firstPartialAt == DateTimeOffset.MinValue
                                     ? -1
-                                    : (long)(now - firstPartialAt).TotalMilliseconds));
+                                    : (long)(now - firstPartialAt).TotalMilliseconds)
+                                + "; sensitivity=" + policy.WakeSensitivity);
                             ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.WakeHeard);
                         }
                         if (await HandleActionAsync(partialAction, fromPartial: true).ConfigureAwait(false)) return;
@@ -438,6 +549,9 @@ internal sealed class HandsFreeRunner
 
                     case HexLevelEvent level:
                         _levelReport?.Invoke(NormalizeLevel(level.RmsDb, level.PeakDb));
+                        // 0.48 speaker guard: do not feed level activity to the policy while passive and audible
+                        // (levels cannot match a wake by themselves, but a passive attempt must stay discarded).
+                        if (speakerGuardActive && !policy.IsAwake) break;
                         if (level.RmsDb >= _options.VoiceRmsDb || level.PeakDb >= _options.VoicePeakDb)
                         {
                             if (!voiceSeen || now - lastVoiceAt > TimeSpan.FromSeconds(1.5)) voiceBoutStart = now;
@@ -467,6 +581,9 @@ internal sealed class HandsFreeRunner
             // fail with a clear error instead of leaving the user talking to a silent caption.
             var watchdogNow = DateTimeOffset.UtcNow;
             if (voiceSeen
+                // 0.48: while the speaker guard is suppressing passive wake detection, speaker audio may keep the
+                // input level up without producing partials; that is expected and must not fail the session.
+                && !(speakerGuardActive && !policy.IsAwake)
                 && watchdogNow - lastVoiceAt <= TimeSpan.FromSeconds(1.5)
                 && watchdogNow - voiceBoutStart > PartialWatchdog
                 && lastPartialProgressAt < voiceBoutStart)
@@ -477,7 +594,8 @@ internal sealed class HandsFreeRunner
                 return;
             }
 
-            if (await HandleActionAsync(policy.Tick(DateTimeOffset.UtcNow), fromPartial: false).ConfigureAwait(false)) return;
+            if (!(speakerGuardActive && !policy.IsAwake)
+                && await HandleActionAsync(policy.Tick(DateTimeOffset.UtcNow), fromPartial: false).ConfigureAwait(false)) return;
             await Task.Delay(TickInterval, token).ConfigureAwait(false);
         }
     }

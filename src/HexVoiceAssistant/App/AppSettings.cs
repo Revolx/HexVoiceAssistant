@@ -41,6 +41,14 @@ public sealed class AppSettings
     public string ActivationMode { get; set; } = HandsFreeSettings.PushToTalk;
     public string WakePhrase { get; set; } = HandsFreeSettings.DefaultWakePhrase;
     public string StopPhrase { get; set; } = HandsFreeSettings.DefaultStopPhrase;
+    // 0.48 wake matching: "strict" (default for existing and new profiles: exact normalized phrase only),
+    // "balanced" (old fuzzy near-homophone tolerance, no prefix family) or "broad" (old fuzzy + prefix family).
+    // Persisted as "WakeSensitivity"; missing/unknown values normalize to Strict. Read when hands-free starts.
+    public string WakeSensitivity { get; set; } = HandsFreeSettings.DefaultWakeSensitivity;
+    // 0.48 speaker playback echo guard: when true (default), wake detection pauses while audio is audible on the
+    // default render endpoint (Core Audio peak meter), so music/videos on this PC cannot trigger the wake phrase.
+    // Commands from a session that is already awake keep working. Persisted as "IgnoreSpeakerAudio"; default true.
+    public bool IgnoreSpeakerAudio { get; set; } = true;
     // Auto-endpoint after speech stops (ms). The old "SilenceGraceSeconds" key is ignored on load on purpose:
     // existing 3-10 s presets do not carry over. New installs default to 1250 ms since 0.47.0 (500 ms in
     // 0.25.0-0.46.x, 750 ms in 0.24.x); SettingsStore one-time migrations move the old defaults to the new one
@@ -183,6 +191,7 @@ public static class SettingsStore
         settings.ActivationMode = HandsFreeSettings.NormalizeMode(settings.ActivationMode);
         settings.WakePhrase = HandsFreeSettings.NormalizeWakePhrase(settings.WakePhrase);
         settings.StopPhrase = HandsFreeSettings.NormalizeStopPhrase(settings.StopPhrase);
+        settings.WakeSensitivity = HandsFreeSettings.NormalizeWakeSensitivity(settings.WakeSensitivity);
         settings.SilenceGraceMilliseconds = HandsFreeSettings.NormalizeSilenceGrace(settings.SilenceGraceMilliseconds);
         settings.FloatingBubblePosition = OverlayPosition.Normalize(settings.FloatingBubblePosition);
         settings.ScreenshotTool = ScreenshotSettings.NormalizeTool(settings.ScreenshotTool);

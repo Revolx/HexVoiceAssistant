@@ -53,6 +53,9 @@ public class AppSettingsTests
         Assert.Null(settings.HandsFreeConsentAcceptedAtUtc);
         // 0.46: the speech engine setting defaults to the bundled local engine.
         Assert.Equal("local", settings.SpeechEngine);
+        // 0.48: wake precision defaults to Strict exact-phrase matching and the speaker echo guard defaults on.
+        Assert.Equal("strict", settings.WakeSensitivity);
+        Assert.True(settings.IgnoreSpeakerAudio);
     }
 
     [Fact]
@@ -93,6 +96,81 @@ public class AppSettingsTests
 
             File.WriteAllText(path, "{\"SpeechEngine\": \"Hex\"}");
             Assert.Equal("hex", SettingsStore.Load().SpeechEngine);
+        });
+    }
+
+    [Fact]
+    public void WakeSensitivity_DefaultsStrict_AndNormalizesOnlyKnownModes()
+    {
+        Assert.Equal("strict", new AppSettings().WakeSensitivity);
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, SettingsFileName);
+            foreach (var (raw, expected) in new[]
+                     {
+                         ("strict", "strict"), ("STRICT", "strict"), ("balanced", "balanced"), ("  Balanced  ", "balanced"),
+                         ("broad", "broad"), ("BROAD", "broad"), ("bogus", "strict"), ("", "strict"), ("   ", "strict"),
+                     })
+            {
+                File.WriteAllText(path, "{\"WakeSensitivity\":\"" + raw + "\"}");
+                Assert.Equal(expected, SettingsStore.Load().WakeSensitivity);
+            }
+
+            SettingsStore.Save(new AppSettings { WakeSensitivity = "broad" });
+            Assert.Contains("\"WakeSensitivity\": \"broad\"", File.ReadAllText(path), StringComparison.Ordinal);
+            Assert.Equal("broad", SettingsStore.Load().WakeSensitivity);
+        });
+    }
+
+    [Fact]
+    public void WakeSensitivity_MissingOrNullInOldProfiles_LoadsStrict()
+    {
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, SettingsFileName);
+            File.WriteAllText(path, LegacySettingsJson);
+            Assert.Equal("strict", SettingsStore.Load().WakeSensitivity);
+
+            File.WriteAllText(path, "{\"WakeSensitivity\": null}");
+            Assert.Equal("strict", SettingsStore.Load().WakeSensitivity);
+
+            File.WriteAllText(path, "{\"WakeSensitivity\": \"Broad\"}");
+            Assert.Equal("broad", SettingsStore.Load().WakeSensitivity);
+        });
+    }
+
+    [Fact]
+    public void IgnoreSpeakerAudio_DefaultsTrue_AndRoundTripsThroughTheIgnoreSpeakerAudioKey()
+    {
+        Assert.True(new AppSettings().IgnoreSpeakerAudio);
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, SettingsFileName);
+
+            SettingsStore.Save(new AppSettings { IgnoreSpeakerAudio = false });
+            Assert.Contains("\"IgnoreSpeakerAudio\": false", File.ReadAllText(path), StringComparison.Ordinal);
+            Assert.False(SettingsStore.Load().IgnoreSpeakerAudio);
+
+            SettingsStore.Save(new AppSettings { IgnoreSpeakerAudio = true });
+            Assert.Contains("\"IgnoreSpeakerAudio\": true", File.ReadAllText(path), StringComparison.Ordinal);
+            Assert.True(SettingsStore.Load().IgnoreSpeakerAudio);
+        });
+    }
+
+    [Fact]
+    public void IgnoreSpeakerAudio_MissingInOldSettings_DefaultsToTrue_AndFalseIsPreserved()
+    {
+        WithTempDataRoot(root =>
+        {
+            var path = Path.Combine(root, SettingsFileName);
+            File.WriteAllText(path, LegacySettingsJson);
+            Assert.True(SettingsStore.Load().IgnoreSpeakerAudio);
+
+            File.WriteAllText(path, "{\"IgnoreSpeakerAudio\": false}");
+            Assert.False(SettingsStore.Load().IgnoreSpeakerAudio);
+
+            File.WriteAllText(path, "{\"IgnoreSpeakerAudio\": true}");
+            Assert.True(SettingsStore.Load().IgnoreSpeakerAudio);
         });
     }
 

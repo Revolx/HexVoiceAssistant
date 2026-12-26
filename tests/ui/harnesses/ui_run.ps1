@@ -182,6 +182,52 @@ try {
     Check "the moved microphone, silence grace and bubble controls are no longer on Hands-free" (($null -eq (Find-Slider "Silence grace")) -and ($null -eq (Find-CheckBox "Compact volume bubble (less intrusive)")) -and ($null -eq (Find-Combo "Microphone source")) -and ($null -eq (Find-ByName "Floating bubble")))
     Check "Hands-free points to Settings for microphone, silence grace and bubble" (($null -ne (Find-ByName "Microphone, silence grace and bubble options are in Settings.")) -and ($null -ne (Find-VisibleInvokable "Open Settings")))
 
+    # ----- 0.48: Wake matching (Strict default / Balanced / Broad) + speaker playback echo guard (default on) -----
+    $dash = [char]0x2014
+    $strictLabel = "Strict $dash exact phrase only (recommended)"
+    $balancedLabel = "Balanced $dash allow close spellings"
+    $broadLabel = "Broad $dash allow look-alike words"
+    $wakeCombo = Find-Combo "Wake matching"
+    Check "Hands-free shows the Wake matching combo" ($null -ne $wakeCombo)
+    if ($wakeCombo) {
+        $wcSel = $null
+        try { $wcSelItems = $wakeCombo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection(); if ($wcSelItems -and $wcSelItems.Length -gt 0 -and $wcSelItems[0].Current.Name) { $wcSel = $wcSelItems[0].Current.Name } } catch { }
+        if (-not $wcSel) { try { $wcSel = $wakeCombo.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { } }
+        if (-not $wcSel) { try { $wch = [IntPtr]$wakeCombo.Current.NativeWindowHandle; if ($wch -ne [IntPtr]::Zero) { $wix = [int][UiTestNative]::SendMessage($wch, 0x0147, [IntPtr]::Zero, [IntPtr]::Zero); if ($wix -ge 0) { $wsb = New-Object System.Text.StringBuilder 512; [UiTestNative]::SendMessage($wch, 0x0148, [IntPtr]$wix, $wsb) | Out-Null; $wcSel = $wsb.ToString() } } } catch { } }
+        Check "Wake matching combo defaults to Strict - exact phrase only (recommended)" ($wcSel -eq $strictLabel) ("selected=" + $wcSel)
+        $wcHwnd = [IntPtr]$wakeCombo.Current.NativeWindowHandle
+        $strictHelper = 'Strict: only the exact phrase "hey computer" wakes. Close spellings and look-alike words are ignored.'
+        Check "Wake matching helper explains Strict for the current wake phrase" ($null -ne (Find-ByName $strictHelper)) ("helper=" + ($null -ne (Find-ByName $strictHelper)))
+        $wcIdx = [UiTestNative]::ComboSelect($wcHwnd, $balancedLabel)
+        $bs = Wait-Settings { param($x) $x.WakeSensitivity -eq "balanced" } 8
+        Check "selecting Balanced saves WakeSensitivity=balanced immediately (no Save phrases needed)" ($wcIdx -ge 0 -and $bs) ((Read-Settings | ConvertTo-Json -Compress))
+        Start-Sleep -Milliseconds 400
+        $balancedHelper = 'Balanced: "hey computer" wakes, plus close spellings with 1-2 letters different. Look-alike words that only start with it do not.'
+        Check "Wake matching helper updates to Balanced for the current wake phrase" ($null -ne (Find-ByName $balancedHelper)) ("helper=" + ($null -ne (Find-ByName $balancedHelper)))
+        $wcIdx2 = [UiTestNative]::ComboSelect($wcHwnd, $broadLabel)
+        $bw = Wait-Settings { param($x) $x.WakeSensitivity -eq "broad" } 8
+        Check "selecting Broad saves WakeSensitivity=broad immediately" ($wcIdx2 -ge 0 -and $bw) ((Read-Settings | ConvertTo-Json -Compress))
+        [UiTestNative]::ComboSelect($wcHwnd, $strictLabel) | Out-Null
+        $bs2 = Wait-Settings { param($x) $x.WakeSensitivity -eq "strict" } 8
+        Check "selecting Strict again saves WakeSensitivity=strict" $bs2 ((Read-Settings | ConvertTo-Json -Compress))
+    }
+    $guardCheck = Find-CheckBox "Ignore speaker playback while listening"
+    $guardToggleState = $null
+    if ($guardCheck) { try { $guardToggleState = $guardCheck.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString() } catch { } }
+    Check "speaker playback guard checkbox exists and is ON by default" ($null -ne $guardCheck -and $guardToggleState -eq "On") ("state=" + $guardToggleState)
+    $speakerHelperFound = $false
+    $allNodes = $script:win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    for ($i = 0; $i -lt $allNodes.Count; $i++) { $n = $allNodes[$i].Current.Name; if ($n -like "*Music, videos or other audio playing on this PC*" -and $n -like "*trigger the wake phrase*" -and $n -like "*Wake detection pauses while system audio is audible*" -and $n -like "*commands already awake still work.*") { $speakerHelperFound = $true; break } }
+    Check "speaker playback guard helper text is on the page" $speakerHelperFound
+    if ($guardCheck) {
+        Toggle-UiCheckbox $guardCheck
+        $gs = Wait-Settings { param($x) $x.IgnoreSpeakerAudio -eq $false } 8
+        Check "unchecking the speaker guard saves IgnoreSpeakerAudio=false immediately" $gs ((Read-Settings | ConvertTo-Json -Compress))
+        Toggle-UiCheckbox (Find-CheckBox "Ignore speaker playback while listening")
+        $gs2 = Wait-Settings { param($x) $x.IgnoreSpeakerAudio -eq $true } 8
+        Check "re-checking the speaker guard saves IgnoreSpeakerAudio=true immediately" $gs2 ((Read-Settings | ConvertTo-Json -Compress))
+    }
+
     # ----- Settings is the home for the Microphone, Silence grace and Floating bubble cards (0.32) -----
     Invoke-Visible "Open Settings" | Out-Null
     Start-Sleep -Milliseconds 800
@@ -449,7 +495,8 @@ try {
     Invoke-Visible "Hands-free" | Out-Null
     Start-Sleep -Milliseconds 700
     # ----- Risky one-word wake phrase: advisory tip only (saving is never blocked), clears on reset -----
-    $tipText = 'Tip: a short one-word wake phrase like "test" can be matched by ordinary speech; a distinctive two-word phrase works best.'
+    # 0.48 Strict default: the advisory tip reflects the saved wake-matching mode (Strict is on by default).
+    $tipText = 'Short wake phrases like "test" are easy to confuse; Strict is on ' + [char]0x2014 + ' consider a two-word phrase like "hey test".'
     Check "no wake-phrase tip for the default two-word wake phrase" ($null -eq (Find-ByName $tipText))
     $wakeEdit = Find-Edit "Wake phrase"; Set-UiValue $wakeEdit "test"
     Start-Sleep -Milliseconds 250

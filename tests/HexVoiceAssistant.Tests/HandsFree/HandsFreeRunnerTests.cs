@@ -86,6 +86,245 @@ public class HandsFreeRunnerTests
         Assert.Equal(TimeSpan.FromMilliseconds(1250), options.SilenceGrace);
     }
 
+    // ------------------------------------------------------------------ 0.48 wake sensitivity + speaker guard
+
+    [Fact]
+    public void OptionsFromSettings_MapsWakeSensitivity_StrictByDefault_AndSpeakerGuardOnByDefault()
+    {
+        var defaults = HandsFreeRunner.OptionsFromSettings(new AppSettings { WakePhrase = "bot" });
+        Assert.Equal("strict", defaults.WakeSensitivity);
+        Assert.True(defaults.IgnoreSpeakerAudio);
+
+        Assert.Equal("balanced", HandsFreeRunner.OptionsFromSettings(new AppSettings { WakeSensitivity = "balanced" }).WakeSensitivity);
+        Assert.Equal("broad", HandsFreeRunner.OptionsFromSettings(new AppSettings { WakeSensitivity = "broad" }).WakeSensitivity);
+        Assert.Equal("strict", HandsFreeRunner.OptionsFromSettings(new AppSettings { WakeSensitivity = "bogus" }).WakeSensitivity);
+        Assert.False(HandsFreeRunner.OptionsFromSettings(new AppSettings { IgnoreSpeakerAudio = false }).IgnoreSpeakerAudio);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_StrictDefault_RejectsBoth_AndWakesOnExactBot()
+    {
+        await using var scope = new RunnerScope();
+        var rejected = scope.Client.Enqueue("both open chrome");
+        rejected.EmitPartial("both open chrome");
+        var accepted = scope.Client.Enqueue("open chrome");
+        accepted.EmitPartial("bot open chrome");
+        scope.Start(Options(wake: "bot") with { WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict }, legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open chrome", command);
+        Assert.Equal(new[] { "open chrome" }, scope.Recorder.Commands);
+        var log = scope.Log;
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake", log);
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no; family=no; recovered=no", log);
+        Assert.Contains("; sensitivity=strict", log);
+        Assert.DoesNotContain("both", log); // never logs transcript text
+        Assert.DoesNotContain("fuzzy=yes", log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_StrictBaseFinal_BlocksBoth_AndAcceptsBotWithSensitivityMetadata()
+    {
+        await using var scope = new RunnerScope();
+        // No partials: voice activity alone reaches the local base-final passive check.
+        var rejected = scope.Client.Enqueue("both open chrome");
+        rejected.EmitLevel(-20, -10);
+        var accepted = scope.Client.Enqueue("bot open chrome");
+        accepted.EmitLevel(-20, -10);
+        scope.Start(Options(wake: "bot") with { WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict }, legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open chrome", command);
+        Assert.Equal(new[] { "open chrome" }, scope.Recorder.Commands);
+        var log = scope.Log;
+        Assert.Contains("HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake", log);
+        Assert.Contains("WAKE_MATCH: source=base-final; fuzzy=no; leadin=no; family=no; sensitivity=strict", log);
+        Assert.DoesNotContain("fuzzy=yes", log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_BalancedWake_AcceptsBoth_AndLogsSensitivity()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open chrome");
+        session.EmitPartial("both open chrome");
+        scope.Start(Options(wake: "bot") with { WakeSensitivity = HandsFreeSettings.WakeSensitivityBalanced }, legacyHex: false);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open chrome", command);
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=yes; leadin=no; family=no; recovered=no", scope.Log);
+        Assert.Contains("; sensitivity=balanced", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_Strict_CloseSpellingDoesNotEmitTheNoWakeNearMissNotice()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("both open calculator");
+        session.EmitPartial("both open calculator");
+        scope.Start(Options(wake: "bot") with { WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict }, legacyHex: false);
+
+        await WaitForLogAsync(scope, "HANDSFREE_DISCARDED: reason=no-wake; detail=base-no-wake");
+        await Task.Delay(150);
+
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH", scope.Log);
+        Assert.Empty(scope.Diagnostics); // Strict: "both" is not treated as a plausible wake attempt.
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_SuppressesPassiveWake_ThenWakesAfterClear()
+    {
+        await using var scope = new RunnerScope();
+        double? peak = 0.4;
+        var session = scope.Client.Enqueue("open chrome");
+        scope.Start(
+            Options(wake: "bot", silenceSeconds: 0.25, resetSeconds: 0.25) with
+            {
+                WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict,
+                IgnoreSpeakerAudio = true,
+            },
+            legacyHex: false,
+            speakerPeak: () => peak);
+
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
+        await WaitForLogAsync(scope, "WAKE_SUPPRESSED: reason=speaker-audio");
+
+        // The exact wake phrase arrives while the speaker peak is high: it must never wake or run a command.
+        session.EmitPartial("bot open chrome");
+        await Task.Delay(450);
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_FINISHED", scope.Log);
+
+        // Speaker audio stops: the gate holds ~600 ms, then clears and normal wake matching resumes.
+        peak = 0.0;
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=clear");
+        session.EmitLevel(-28, -14);
+        session.EmitPartial("bot open chrome");
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+        Assert.Equal("open chrome", command);
+        var log = scope.Log;
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no; family=no; recovered=no", log);
+        Assert.Contains("; sensitivity=strict", log);
+        Assert.Equal(1, log.Split("WAKE_SUPPRESSED: reason=speaker-audio", StringSplitOptions.None).Length - 1);
+        Assert.Equal(1, log.Split("SPEAKER_GUARD: state=active", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("bot open chrome", log); // metadata only, never transcript text
+    }
+
+    [Fact]
+    public async Task RunAsync_LegacyHex_SpeakerGuard_SuppressesWakeWhilePeakHigh()
+    {
+        await using var scope = new RunnerScope();
+        double? peak = 0.4;
+        var session = scope.Client.Enqueue("");
+        scope.Start(
+            Options(wake: "bot", silenceSeconds: 0.25, resetSeconds: 0.25) with
+            {
+                WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict,
+                IgnoreSpeakerAudio = true,
+            },
+            legacyHex: true,
+            speakerPeak: () => peak);
+
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=suppress-wake; sensitivity=strict");
+        session.EmitPartial("bot open calculator");
+        await Task.Delay(450);
+
+        // Legacy Hex hands-free uses the same runner guard: the partial never reaches the policy, so there is no
+        // wake, no discard/cancel and no command while speaker audio is audible.
+        Assert.Empty(scope.Recorder.Commands);
+        Assert.DoesNotContain("WAKE_MATCH", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_DISCARDED", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_BASE_FINAL", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_DoesNotSuppressAnAwakeCommand()
+    {
+        await using var scope = new RunnerScope();
+        double? peak = 0.0;
+        var session = scope.Client.Enqueue("");
+        scope.Start(
+            Options(wake: "bot", silenceSeconds: 1.0, resetSeconds: 0.25) with
+            {
+                WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict,
+                IgnoreSpeakerAudio = true,
+            },
+            legacyHex: false,
+            speakerPeak: () => peak);
+
+        await Task.Delay(150); // let the initial polls settle while quiet
+        session.EmitPartial("bot open chrome");
+        await WaitForLogAsync(scope, "WAKE_MATCH: source=partial");
+
+        // Speaker audio becomes audible only after the command is already awake: the command must still complete.
+        peak = 0.4;
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: state=active; peak=0.4; action=awake-keep");
+        session.EmitPartial("bot open chrome now");
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open chrome now", command);
+        Assert.DoesNotContain("WAKE_SUPPRESSED", scope.Log);
+        Assert.Contains("action=awake-keep", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuard_Unavailable_LogsOnce_AndFallsBackToStrictMatching()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue("open chrome");
+        scope.Start(
+            Options(wake: "bot", silenceSeconds: 0.25, resetSeconds: 0.25) with
+            {
+                WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict,
+                IgnoreSpeakerAudio = true,
+            },
+            legacyHex: false,
+            speakerPeak: () => null);
+        await WaitForLogAsync(scope, "SPEAKER_GUARD: unavailable");
+        session.EmitPartial("bot open chrome");
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open chrome", command);
+        var log = scope.Log;
+        Assert.Equal(1, log.Split("SPEAKER_GUARD: unavailable; reason=no-meter; action=listen-without-guard", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("WAKE_SUPPRESSED", log);
+        Assert.Contains("WAKE_MATCH: source=partial; fuzzy=no; leadin=no", log);
+        Assert.Contains("; sensitivity=strict", log);
+    }
+
+    [Fact]
+    public async Task RunAsync_SpeakerGuardDisabled_DoesNotReadTheMeter_AndWakeStillWorks()
+    {
+        await using var scope = new RunnerScope();
+        var calls = 0;
+        Func<double?> provider = () => { Interlocked.Increment(ref calls); return 0.4; };
+        var session = scope.Client.Enqueue("open chrome");
+        session.EmitPartial("bot open chrome");
+        scope.Start(
+            Options(wake: "bot", silenceSeconds: 0.25, resetSeconds: 0.25) with
+            {
+                WakeSensitivity = HandsFreeSettings.WakeSensitivityStrict,
+                IgnoreSpeakerAudio = false,
+            },
+            legacyHex: false,
+            speakerPeak: provider);
+
+        var command = await scope.Recorder.First.WaitAsync(Wait);
+
+        Assert.Equal("open chrome", command);
+        Assert.Equal(0, Volatile.Read(ref calls));
+        Assert.DoesNotContain("SPEAKER_GUARD", scope.Log);
+        Assert.DoesNotContain("WAKE_SUPPRESSED", scope.Log);
+    }
+
     // ------------------------------------------------------------------ fakes and helpers
 
     private sealed class DataRoot : IDisposable
@@ -107,7 +346,20 @@ public class HandsFreeRunnerTests
             get
             {
                 var path = Path.Combine(Root, "logs", "activity.log");
-                return File.Exists(path) ? File.ReadAllText(path) : string.Empty;
+                if (!File.Exists(path)) return string.Empty;
+                try
+                {
+                    // AppLog appends with FileShare.Read; a plain File.ReadAllText would hold the file without write
+                    // sharing and make AppLog silently drop a line that races with this poll. Share ReadWrite so
+                    // WaitForLogAsync never causes a dropped log line.
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream);
+                    return reader.ReadToEnd();
+                }
+                catch (IOException)
+                {
+                    return string.Empty;
+                }
             }
         }
 
@@ -245,7 +497,7 @@ public class HandsFreeRunnerTests
             get { lock (_diagnostics) return _diagnostics.ToArray(); }
         }
 
-        public void Start(HandsFreeOptions options, bool legacyHex = true)
+        public void Start(HandsFreeOptions options, bool legacyHex = true, Func<double?>? speakerPeak = null)
         {
             _cts = new CancellationTokenSource();
             var runner = new HandsFreeRunner(
@@ -255,7 +507,8 @@ public class HandsFreeRunnerTests
                 (command, _) => { Recorder.Add(command); return Task.CompletedTask; },
                 _ => { },
                 wakeDiagnostic: diagnostic => { lock (_diagnostics) _diagnostics.Add(diagnostic); },
-                legacyHex: legacyHex);
+                legacyHex: legacyHex,
+                speakerPeak: speakerPeak);
             _runTask = runner.RunAsync(_cts.Token);
         }
 

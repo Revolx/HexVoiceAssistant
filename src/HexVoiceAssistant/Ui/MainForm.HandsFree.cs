@@ -42,6 +42,12 @@ internal sealed partial class MainForm
     private Label _howBody = null!;
     private Label _howNote = null!;
     private Label _wakeTipLabel = null!;
+    // 0.48 wake precision: persisted wake-matching mode (Strict default / Balanced / Broad) and the speaker
+    // playback echo guard toggle (default on).
+    private ModernComboBox _wakeSensitivityCombo = null!;
+    private Label _wakeSensitivityHint = null!;
+    private readonly ToggleSwitch _speakerGuardToggle = new();
+    private bool _wakeSensitivityUiBuilt;
 
     // Transient, privacy-safe wake feedback (outcome + time only). Set from the runner's diagnostic event and
     // cleared by its expiry timer or by the next wake/recording/stop. Shown ONLY in the Hands-free page's status
@@ -170,7 +176,9 @@ internal sealed partial class MainForm
         grid.AddCard(modeCard);
 
         // ----- wake and stop phrases: directly after the mode card so they stay in the top area -----
-        var phraseCard = new CardPanel { Height = 250, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        // 0.48: the "Wake matching" row sits AFTER the Save phrases buttons so the wake/stop fields and Save keep
+        // their previous position (above the fold at 1080x760); the card grows downward to host it.
+        var phraseCard = new CardPanel { Height = 338, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var phraseLayout = NewCardLayout(phraseCard);
         AddCompactCardTitle(phraseLayout, "Wake and stop phrases", "Saved changes apply the next time the assistant starts.");
 
@@ -202,12 +210,29 @@ internal sealed partial class MainForm
         _savePhrasesButton.Click += OnSavePhrasesClicked;
         _resetPhrasesButton.Click += OnResetPhrasesClicked;
         AddAutoRow(phraseLayout, MakeButtonRow(_savePhrasesButton, _resetPhrasesButton));
+
+        // 0.48 wake sensitivity: Strict (default, exact phrase only), Balanced (close spellings) or Broad
+        // (look-alike words). Saved immediately; applies the next time the assistant starts.
+        _wakeSensitivityCombo = new ModernComboBox { Name = "WakeSensitivityCombo", AccessibleName = "Wake matching" };
+        _wakeSensitivityCombo.Items.AddRange(new object[]
+        {
+            HandsFreeSettings.WakeSensitivityOptionLabel(HandsFreeSettings.WakeSensitivityStrict),
+            HandsFreeSettings.WakeSensitivityOptionLabel(HandsFreeSettings.WakeSensitivityBalanced),
+            HandsFreeSettings.WakeSensitivityOptionLabel(HandsFreeSettings.WakeSensitivityBroad),
+        });
+        _wakeSensitivityCombo.SelectedIndexChanged += OnWakeSensitivityChanged;
+        _wakeSensitivityUiBuilt = true;
+        AddAutoRow(phraseLayout, MakeWakeSensitivityRow());
         grid.AddCard(phraseCard);
 
         // ----- privacy links card (last in the logical order) -----
-        var privacyCard = new CardPanel { Height = 130, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
+        var privacyCard = new CardPanel { Height = 204, Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0) };
         var privacyLayout = NewCardLayout(privacyCard);
         AddCompactCardTitle(privacyLayout, "Privacy & audio", "Audio is processed locally on this PC. Pre-wake speech is discarded, transcripts are not saved, and the microphone stays open only while hands-free is on and the assistant is running.", 34);
+        // 0.48 speaker playback echo guard (default on): pause wake detection while this PC is playing audio.
+        _speakerGuardToggle.AccessibleName = "Ignore speaker playback while listening";
+        _speakerGuardToggle.CheckedChanged += OnIgnoreSpeakerAudioChanged;
+        AddAutoRow(privacyLayout, MakeSpeakerGuardRow());
         _privacyInfoButton.Click += (_, _) => ShowHandsFreeInfo();
         AddAutoRow(privacyLayout, MakeButtonRow(_privacyInfoButton));
         grid.AddCard(privacyCard);
@@ -456,6 +481,7 @@ internal sealed partial class MainForm
         }
         _settings.WakePhrase = wake;
         _settings.StopPhrase = stop;
+        _settings.WakeSensitivity = WakeSensitivityFromLabel(_wakeSensitivityCombo.SelectedItem as string);
         SaveSettings();
         _wakePhraseBox.Text = wake;
         _stopPhraseBox.Text = stop;
@@ -467,10 +493,106 @@ internal sealed partial class MainForm
     {
         _settings.WakePhrase = HandsFreeSettings.DefaultWakePhrase;
         _settings.StopPhrase = HandsFreeSettings.DefaultStopPhrase;
+        _settings.WakeSensitivity = HandsFreeSettings.DefaultWakeSensitivity;
         SaveSettings();
         _wakePhraseBox.Text = _settings.WakePhrase;
         _stopPhraseBox.Text = _settings.StopPhrase;
         SetPhraseStatus("Defaults restored. Applies next time.", "success");
+        RefreshHandsFreeUi();
+    }
+
+    /// <summary>Maps a "Wake matching" combo option label back to its persisted "strict"/"balanced"/"broad" value.</summary>
+    private static string WakeSensitivityFromLabel(string? label)
+    {
+        if (string.Equals(label, HandsFreeSettings.WakeSensitivityOptionLabel(HandsFreeSettings.WakeSensitivityBalanced), StringComparison.Ordinal))
+            return HandsFreeSettings.WakeSensitivityBalanced;
+        if (string.Equals(label, HandsFreeSettings.WakeSensitivityOptionLabel(HandsFreeSettings.WakeSensitivityBroad), StringComparison.Ordinal))
+            return HandsFreeSettings.WakeSensitivityBroad;
+        return HandsFreeSettings.WakeSensitivityStrict;
+    }
+
+    /// <summary>
+    /// "Wake matching" combo row: title + dynamic helper text on the left (built from the current wake phrase),
+    /// the combo on the right. Same rhythm as the Settings combo rows.
+    /// </summary>
+    private Panel MakeWakeSensitivityRow()
+    {
+        var panel = new Panel { Height = 78, Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 2) };
+        var titleLabel = MakeLabel("Wake matching", 9.5F, FontStyle.Bold);
+        titleLabel.Location = new Point(0, 1);
+        _wakeSensitivityHint = MakeLabel(string.Empty, 8.5F, FontStyle.Regular, "muted");
+        _wakeSensitivityHint.AutoSize = false;
+        _wakeSensitivityHint.Location = new Point(0, 22);
+        _wakeSensitivityHint.Height = 44;
+        _wakeSensitivityHint.UseMnemonic = false;
+        _wakeSensitivityCombo.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _wakeSensitivityCombo.Size = new Size(330, 40);
+        _wakeSensitivityCombo.Location = new Point(Math.Max(0, panel.Width - _wakeSensitivityCombo.Width), 12);
+        panel.Controls.Add(_wakeSensitivityHint);
+        panel.Controls.Add(titleLabel);
+        panel.Controls.Add(_wakeSensitivityCombo);
+        panel.Resize += (_, _) =>
+        {
+            _wakeSensitivityCombo.Left = Math.Max(0, panel.ClientSize.Width - _wakeSensitivityCombo.Width);
+            _wakeSensitivityCombo.Top = 12;
+            _wakeSensitivityHint.Width = Math.Max(140, panel.ClientSize.Width - _wakeSensitivityCombo.Width - 16);
+        };
+        return panel;
+    }
+
+    /// <summary>
+    /// 0.48 speaker playback echo guard toggle row: "Ignore speaker playback while listening" with the helper
+    /// explaining that music/videos on this PC cannot trigger the wake phrase (already-awake commands keep working).
+    /// </summary>
+    private Panel MakeSpeakerGuardRow()
+    {
+        var panel = new Panel { Height = 66, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 4) };
+        var titleLabel = MakeLabel("Ignore speaker playback while listening", 9.5F, FontStyle.Bold);
+        titleLabel.Location = new Point(0, 1);
+        var descriptionLabel = MakeLabel(
+            "Music, videos or other audio playing on this PC won’t trigger the wake phrase. Wake detection pauses while system audio is audible; commands already awake still work.",
+            8.5F, FontStyle.Regular, "muted");
+        descriptionLabel.AutoSize = false;
+        descriptionLabel.Location = new Point(0, 22);
+        descriptionLabel.Height = 40;
+        descriptionLabel.UseMnemonic = false;
+        _speakerGuardToggle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _speakerGuardToggle.Location = new Point(Math.Max(0, panel.Width - _speakerGuardToggle.Width), 13);
+        panel.Controls.Add(descriptionLabel);
+        panel.Controls.Add(titleLabel);
+        panel.Controls.Add(_speakerGuardToggle);
+        panel.Resize += (_, _) =>
+        {
+            _speakerGuardToggle.Left = Math.Max(0, panel.ClientSize.Width - _speakerGuardToggle.Width);
+            _speakerGuardToggle.Top = 13;
+            descriptionLabel.Width = Math.Max(140, panel.ClientSize.Width - _speakerGuardToggle.Width - 16);
+        };
+        return panel;
+    }
+
+    /// <summary>Persists the "Wake matching" choice immediately; it applies the next time the assistant starts.</summary>
+    private void OnWakeSensitivityChanged(object? sender, EventArgs e)
+    {
+        if (_handsFreeUiSyncing || !_wakeSensitivityUiBuilt) return;
+        var selected = WakeSensitivityFromLabel(_wakeSensitivityCombo.SelectedItem as string);
+        if (string.Equals(selected, _settings.WakeSensitivity, StringComparison.Ordinal)) return;
+        _settings.WakeSensitivity = selected;
+        SaveSettings();
+        AppLog.Info("WAKE_SENSITIVITY_SETTING: value=" + selected);
+        SetPhraseStatus("Saved. Applies next time.", "success");
+        RefreshHandsFreeUi();
+    }
+
+    /// <summary>Persists the 0.48 speaker playback echo guard toggle immediately; applies the next assistant start.</summary>
+    private void OnIgnoreSpeakerAudioChanged(object? sender, EventArgs e)
+    {
+        if (_handsFreeUiSyncing) return;
+        var ignore = _speakerGuardToggle.Checked;
+        if (_settings.IgnoreSpeakerAudio == ignore) return;
+        _settings.IgnoreSpeakerAudio = ignore;
+        SaveSettings();
+        AppLog.Info("SPEAKER_GUARD_SETTING: ignoreSpeakerAudio=" + (ignore ? "true" : "false"));
+        SetPhraseStatus("Saved. Applies next time.", "success");
         RefreshHandsFreeUi();
     }
 
@@ -501,7 +623,7 @@ internal sealed partial class MainForm
 
     private DialogResult ShowHandsFreeDialog(bool informational)
     {
-        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational, HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceMilliseconds));
+        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational, HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceMilliseconds), _settings.WakeSensitivity, _settings.IgnoreSpeakerAudio);
         // A tray Start can prompt while the window is hidden; keep the dialog on screen in that case.
         if (!Visible || WindowState == FormWindowState.Minimized) dialog.StartPosition = FormStartPosition.CenterScreen;
         return dialog.ShowDialog(this);
@@ -511,7 +633,7 @@ internal sealed partial class MainForm
     {
         // The audio explanation is informational only: enabling hands-free is the single mode toggle's job, and
         // that toggle owns the consent dialog. There is deliberately no second "Turn on hands-free" action here.
-        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational: true, HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceMilliseconds));
+        using var dialog = new HandsFreeConsentDialog(_palette, _settings.WakePhrase, _settings.StopPhrase, informational: true, HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceMilliseconds), _settings.WakeSensitivity, _settings.IgnoreSpeakerAudio);
         if (!Visible || WindowState == FormWindowState.Minimized) dialog.StartPosition = FormStartPosition.CenterScreen;
         dialog.ShowDialog(this);
     }
@@ -559,6 +681,17 @@ internal sealed partial class MainForm
             _stopPhraseBox.Enabled = canEdit;
             _savePhrasesButton.Enabled = canEdit;
             _resetPhrasesButton.Enabled = canEdit;
+            // 0.48: Wake matching (Strict default) + speaker playback echo guard (default on). Both apply the next
+            // time the assistant starts, so they are disabled while the assistant is running.
+            _wakeSensitivityCombo.Enabled = canEdit;
+            var wakeMode = HandsFreeSettings.NormalizeWakeSensitivity(_settings.WakeSensitivity);
+            var wakeModeLabel = HandsFreeSettings.WakeSensitivityOptionLabel(wakeMode);
+            var wakeModeIndex = _wakeSensitivityCombo.IndexOfLabel(wakeModeLabel);
+            if (wakeModeIndex >= 0 && _wakeSensitivityCombo.SelectedIndex != wakeModeIndex) _wakeSensitivityCombo.SelectedIndex = wakeModeIndex;
+            _wakeSensitivityHint.Text = HandsFreeSettings.WakeSensitivityHint(_settings.WakePhrase, wakeMode);
+            _wakeSensitivityCombo.AccessibleDescription = "Choose how closely speech must match the wake phrase. Current: " + HandsFreeSettings.WakeSensitivityName(wakeMode) + ".";
+            _speakerGuardToggle.Checked = _settings.IgnoreSpeakerAudio;
+            _speakerGuardToggle.Enabled = canEdit;
             var graceMilliseconds = HandsFreeSettings.NormalizeSilenceGrace(_settings.SilenceGraceMilliseconds);
             _silenceGraceSlider.Enabled = canEdit;
             if (_silenceGraceSlider.Value != graceMilliseconds) _silenceGraceSlider.Value = graceMilliseconds;
@@ -596,8 +729,9 @@ internal sealed partial class MainForm
             }
             _modeHint.Text = modeHintText;
 
-            // Advisory wake-phrase tip for a single short word (e.g. "test"); based on the saved phrase.
-            var wakeTip = HandsFreeSettings.WakePhraseTip(_settings.WakePhrase);
+            // Advisory wake-phrase tip for a single short word (e.g. "test" / "bot"); based on the saved phrase and
+            // the saved wake-matching mode (0.48: Strict is recommended for short one-word wakes).
+            var wakeTip = HandsFreeSettings.WakePhraseTip(_settings.WakePhrase, _settings.WakeSensitivity);
             var showWakeTip = wakeTip is not null;
             if (showWakeTip && !string.Equals(_wakeTipLabel.Text, wakeTip, StringComparison.Ordinal)) _wakeTipLabel.Text = wakeTip!;
             if (_wakeTipLabel.Visible != showWakeTip) _wakeTipLabel.Visible = showWakeTip;
