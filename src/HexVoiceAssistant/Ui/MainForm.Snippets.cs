@@ -144,7 +144,7 @@ internal sealed partial class MainForm
 
         AddAutoRow(layout, MakeSnippetParagraph(
             "By voice: \"save my email as you@example.com\" · \"save this as my email\" (uses clipboard text) · " +
-            "\"insert my email\" / \"paste my address\" / \"use my signature\" · \"copy my email\" · \"delete my email\". " +
+            "\"insert my email\" / \"paste my address\" / \"insert my signature\" · \"copy my email\" · \"delete my email\". " +
             "Enter in the name box, Ctrl+Enter in the text box, or the buttons above also save."));
 
         _snippetListTitle = MakeLabel("Saved snippets", 10F, FontStyle.Bold);
@@ -260,7 +260,7 @@ internal sealed partial class MainForm
         AddAutoRow(layout, heading);
         AddAutoRow(layout, MakeSnippetParagraph(
             "Snippets: \"save this as my email\" (uses clipboard text) · \"save my email as you@example.com\" · \"save snippet signature: Best regards\" · " +
-            "\"insert my email\" / \"paste my address\" / \"use my signature\" · \"copy my email\" · \"delete snippet my email\"."));
+            "\"insert my email\" / \"paste my address\" / \"insert my signature\" · \"copy my email\" · \"delete snippet my email\"."));
         AddAutoRow(layout, MakeSnippetParagraph(
             "Notes: \"note that the parcel is at the door\" · \"remember that ...\" · \"add a note ...\" · \"what are my notes?\" / \"read my notes\" · " +
             "\"delete note 2\" · \"delete the last note\" · \"delete the note about the parcel\"."));

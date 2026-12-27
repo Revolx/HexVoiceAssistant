@@ -346,6 +346,9 @@ public class System053SystemTogglesTests
     [InlineData("hey computer, switch audio to headphones please", "headphones")]
     [InlineData("switch audio to headphones for me", "headphones")]
     [InlineData("switches audio to headphones", "headphones")]
+    [InlineData("switch to headphones", "headphones")]
+    [InlineData("switch to my speakers", "my speakers")]
+    [InlineData("change to headphones", "headphones")]
     public void AudioOutputSwitchPhrases_CaptureDeviceQuery(string transcript, string expectedQuery)
     {
         var command = Parse(transcript);

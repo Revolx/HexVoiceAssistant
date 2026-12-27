@@ -28,5 +28,7 @@
   </Applications>
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
+    <!-- 0.53: WinRT Windows.Devices.Radios (Wi-Fi / Bluetooth status and on/off) needs the radios device capability. -->
+    <DeviceCapability Name="radios" />
   </Capabilities>
 </Package>

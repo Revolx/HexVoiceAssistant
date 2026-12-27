@@ -632,6 +632,7 @@ public static class SystemCommandParser
         @"|(?:switch|change|set|move|route|send|put)\s+" + AudioDeterminer + @"(?:output|playback)(?:\s+device)?\s+to\s+(?<device>.+)" +
         @"|use\s+(?<device>.+?)\s+(?:for\s+(?:audio|sound|playback)|as\s+(?:the\s+|my\s+)?(?:audio\s+|sound\s+)?(?:output|output\s+device|playback\s+device))" +
         @"|use\s+(?<device>.+)" +
+        @"|(?:switch|change)\s+to\s+(?<device>(?=(?:the\s+|my\s+|our\s+|a\s+)?(?:headphones?|headset|earphones?|earbuds?|airpods?|speakers?|sound\s?bar|hdmi|tv|display\s+audio|bluetooth|usb\s+audio|realtek)\b).+)" +
         @")$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 

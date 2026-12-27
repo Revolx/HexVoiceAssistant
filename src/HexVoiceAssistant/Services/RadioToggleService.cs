@@ -64,8 +64,8 @@ internal sealed class WindowsRadioActions : IRadioActions
         token.ThrowIfCancellationRequested();
         try
         {
-            var denied = MapAccess(await Radio.RequestAccessAsync());
-            if (denied is not null) return new RadioResult(denied.Value);
+            // Reading radio state needs no permission (and may run off the UI thread where a consent prompt would be
+            // wrong). Only SetAsync requests access; the packaged manifest declares the radios capability.
             var radio = FindRadio(await Radio.GetRadiosAsync(), kind);
             if (radio is null) return new RadioResult(RadioOutcome.NotFound);
             var state = MapState(radio.State);

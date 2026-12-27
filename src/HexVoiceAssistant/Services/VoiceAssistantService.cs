@@ -1117,10 +1117,10 @@ public sealed class VoiceAssistantService : IDisposable
         await RunPushToTalkTranscriptAsync(transcript, token).ConfigureAwait(false);
     }
 
-    /// <summary>Shared push-to-talk tail: logs HEARD, executes the transcript and returns to listening.</summary>
-    private async Task RunPushToTalkTranscriptAsync(string transcript, CancellationToken token)
+    /// <summary>Shared push-to-talk tail: logs HEARD (privacy-safe for snippets/notes), executes the transcript and returns to listening.</summary>
+    internal async Task RunPushToTalkTranscriptAsync(string transcript, CancellationToken token)
     {
-        AppLog.Info("HEARD: " + transcript);
+        AppLog.Info("HEARD: " + RedactTranscriptForLog(transcript));
         SetState(AssistantState.Processing, "Command: " + Shorten(transcript, 160));
         try
         {
@@ -1138,6 +1138,17 @@ public sealed class VoiceAssistantService : IDisposable
 
         if (!token.IsCancellationRequested)
             SetState(AssistantState.Listening, "Listening - hold " + _pushToTalkChord.Display + " to speak.");
+    }
+
+    /// <summary>
+    /// 0.53 privacy: push-to-talk HEARD logs must never carry note content, snippet text or note-search words. The
+    /// snippet/note parser returns privacy-safe history wording for those kinds; every other transcript stays as-is.
+    /// </summary>
+    internal static string RedactTranscriptForLog(string transcript)
+    {
+        var command = SnippetNoteCommandParser.Parse(transcript);
+        if (command.Kind == SnippetNoteCommandKind.None) return transcript;
+        return string.IsNullOrWhiteSpace(command.HistoryTranscript) ? "snippet/note command (content hidden)" : command.HistoryTranscript;
     }
 
     /// <summary>

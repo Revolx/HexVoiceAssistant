@@ -11,7 +11,7 @@ public enum SnippetNoteCommandKind
     SaveSnippetFromClipboard,
     /// <summary>"save my email as you@example.com" / "save snippet signature: ..." — name + text spoken together.</summary>
     SaveSnippet,
-    /// <summary>"insert my email" / "paste my address" / "use my signature" — clipboard write + Ctrl+V into the focused app.</summary>
+    /// <summary>"insert my email" / "paste my address" — clipboard write + Ctrl+V into the focused app. ("use <name>" is reserved for audio output devices.)</summary>
     InsertSnippet,
     /// <summary>"copy my email" — write the snippet text to the clipboard without pasting.</summary>
     CopySnippet,
@@ -52,7 +52,7 @@ public sealed record SnippetNoteCommand(
 /// lead-ins are removed. Snippet names normalize case/punctuation through <see cref="VoiceCommandText.Normalize"/>.
 ///
 /// Snippets: "save this as NAME" (clipboard text), "save NAME as TEXT", "save snippet NAME as TEXT" /
-/// "save snippet NAME: TEXT", "save snippet NAME" (clipboard), "insert/paste/use/type/write NAME", "copy NAME"
+/// "save snippet NAME: TEXT", "save snippet NAME" (clipboard), "insert/paste/type/write NAME", "copy NAME"
 /// (also "... to the clipboard"), "delete/remove snippet NAME", "delete NAME", "what are my snippets?".
 /// Notes: "note that TEXT", "remember that TEXT", "remember TEXT", "add/make/take/write a note TEXT|: TEXT",
 /// "note down TEXT", "what are my notes?", "read my notes", "delete note 2", "delete the last note",
@@ -66,9 +66,11 @@ public static class SnippetNoteCommandParser
     private static readonly Regex WakeWord = new(@"^(?:hey computer|okay computer|ok computer|computer)(?:\s*[,;:]\s*|\s+)", Options);
     private static readonly Regex PoliteLeadIn = new(@"^(?:(?:please|can you|could you|would you|i want you to|i need you to)(?:\s*[,;:]\s*|\s+))+", Options);
     private static readonly Regex TrailingSoftener = new(@"(?:\s+(?:for me|please))+\s*[.!?]?\s*$", Options);
+    // For dictated note content, trim only trailing "please" politeness (with optional comma). "for me" is kept.
+    private static readonly Regex NoteTrailingPlease = new(@"(?:\s*,\s*please|\s+please)+\s*[.!?]?\s*$", Options);
 
     private static readonly Regex AddNoteRegex = new(
-        @"^(?:(?:make|take|write|add|save|create)\s+(?:(?:a|me|this|a\s+quick)\s+)?note|note(?:\s+down)?|remember)(?:\s+(?:that|about|saying|to\s+say|to\s+self))?\s*[:\-\u2013\u2014,]?\s*(?<content>.*)$",
+        @"^(?:(?:make|take|write|add|save|create)\s+(?:(?:a|me|this|a\s+quick)\s+)?note(?!\w)|note(?:\s+down)?(?!\w)|remember(?!\w))(?:\s+(?:that|about|saying|to\s+say|to\s+self))?\s*[:\-\u2013\u2014,]?\s*(?<content>.*)$",
         Options);
 
     private static readonly Regex SaveFromClipboardRegex = new(
@@ -85,7 +87,7 @@ public static class SnippetNoteCommandParser
         @"^(?:save|store)\s+(?<name>.+?)(?:\s+as\s+|\s*:\s*|\s*=\s*)(?<content>.+)$", Options);
 
     private static readonly Regex InsertSnippetRegex = new(
-        @"^(?:insert|paste|use|type|write|add|put|drop)\s+(?:(?:the|a|an)\s+)?(?:snippet\s+)?(?<name>.+?)(?:\s+(?:here|there|now|in\s+here|in(?:to)?\s+(?:the\s+|my\s+|this\s+)?(?:(?:currently\s+|current\s+|focused\s+|active\s+)*)(?:app|window|field|box|text\s*box|text\s*field|document)))?$",
+        @"^(?:insert|paste|type|write|add|put|drop)\s+(?:(?:the|a|an)\s+)?(?:snippet\s+)?(?<name>.+?)(?:\s+(?:here|there|now|in\s+here|in(?:to)?\s+(?:the\s+|my\s+|this\s+)?(?:(?:currently\s+|current\s+|focused\s+|active\s+)*)(?:app|window|field|box|text\s*box|text\s*field|document)))?$",
         Options);
 
     // "put/copy X on the clipboard" must be checked before the insert form (which also accepts "put X here").
@@ -291,6 +293,9 @@ public static class SnippetNoteCommandParser
         var text = transcript.Replace('\u2019', '\'').Replace('\u2018', '\'').Trim();
         text = WakeWord.Replace(text, string.Empty);
         text = PoliteLeadIn.Replace(text, string.Empty);
+        // Do not trim "for me" out of dictated note content; only trailing "please" is wrapper politeness.
+        // "note that she bought a gift for me" must keep its final words.
+        if (AddNoteRegex.IsMatch(text)) return NoteTrailingPlease.Replace(text, string.Empty).Trim();
         text = TrailingSoftener.Replace(text, string.Empty);
         return text.Trim();
     }

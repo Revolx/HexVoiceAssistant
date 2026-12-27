@@ -137,7 +137,7 @@ public class SnippetNoteParserTests
     [InlineData("insert my email here", "my email")]
     [InlineData("insert my email in the focused app", "my email")]
     [InlineData("paste my address", "my address")]
-    [InlineData("use my signature", "my signature")]
+    [InlineData("insert my signature", "my signature")]
     [InlineData("type my email", "my email")]
     [InlineData("write my signature", "my signature")]
     [InlineData("insert the snippet called my email", "my email")]
@@ -357,5 +357,27 @@ public class SnippetNoteParserTests
         var words = SnippetNoteCommandParser.Parse("delete note 12 about the parcel");
         Assert.Equal(0, words.NoteNumber);
         Assert.Equal("12 about the parcel", words.Name);
+    }
+
+    [Theory]
+    [InlineData("notepad")]
+    [InlineData("notes")]
+    [InlineData("take notes")]
+    [InlineData("notebook")]
+    [InlineData("remembering to call mom")]
+    public void NoteCommands_DoNotMatchWordPrefixes(string transcript)
+    {
+        Assert.Equal(SnippetNoteCommandKind.None, SnippetNoteCommandParser.Parse(transcript).Kind);
+    }
+
+    [Theory]
+    [InlineData("note that she bought a gift for me", "she bought a gift for me")]
+    [InlineData("remember that the parcel is at the door, please", "the parcel is at the door")]
+    [InlineData("note she left a key for me", "she left a key for me")]
+    public void NoteContent_PreservesTrailingSoftenerWords(string transcript, string expectedContent)
+    {
+        var command = SnippetNoteCommandParser.Parse(transcript);
+        Assert.Equal(SnippetNoteCommandKind.AddNote, command.Kind);
+        Assert.Equal(expectedContent, command.Content);
     }
 }

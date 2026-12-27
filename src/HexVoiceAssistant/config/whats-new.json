@@ -1,6 +1,17 @@
 {
   "versions": [
     {
+      "version": "0.53.0",
+      "title": "Per-app volume, screen reading, system toggles, snippets & notes — plus quiet Store checks",
+      "changes": [
+        "Per-app volume by voice: mute Chrome, set Spotify to 30%, or ask what’s Chrome’s volume? (all audio too) — free",
+        "Pro screen reading: read this screen or copy text from this screen; choose a monitor or the active window; OCR runs locally",
+        "Wi-Fi and Bluetooth on/off/status, audio output status/list/switch; night light and focus assist open their Settings pages — free",
+        "Snippets & voice notes: save clipboard text as a snippet, insert or copy it by voice, note that …; new Snippets & notes page — free",
+        "Store build: optional quiet update check at launch adds a dot to Updates; toggle in Automatic checks; still never opens the Store"
+      ]
+    },
+    {
       "version": "0.52.0",
       "title": "Store update checks without opening the Store",
       "changes": [

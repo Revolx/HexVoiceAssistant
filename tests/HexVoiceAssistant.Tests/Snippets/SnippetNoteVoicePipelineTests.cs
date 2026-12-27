@@ -200,4 +200,28 @@ public class SnippetNoteVoicePipelineTests
             Assert.DoesNotContain("SNIPPET_", log);
         });
     }
+
+    [Fact]
+    public async Task PushToTalkHeardLog_NeverCarriesNoteContentOrSnippetText()
+    {
+        await WithFreePipelineAsync(async (service, recorded, notified) =>
+        {
+            // Prime the real catalog exactly as the PTT start path does before a transcript arrives.
+            await service.RunTranscriptForTestAsync("what are my notes?");
+            recorded.Clear();
+            notified.Clear();
+            await service.RunPushToTalkTranscriptAsync("note that the parcel is at the door", CancellationToken.None);
+            await service.RunPushToTalkTranscriptAsync("save my email as secret@example.com", CancellationToken.None);
+            await service.RunPushToTalkTranscriptAsync("delete the note about the parcel", CancellationToken.None);
+
+            var log = File.ReadAllText(AppPaths.ActivityLogPath);
+            Assert.Contains("HEARD: add a note (content hidden)", log);
+            Assert.Contains("HEARD: save snippet \"my email\" (text hidden)", log);
+            Assert.Contains("HEARD: delete note (details hidden)", log);
+            Assert.DoesNotContain("parcel", log, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("secret@example.com", log, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(recorded, entry => entry.Transcript == "add a note (content hidden)");
+            Assert.DoesNotContain(recorded, entry => entry.Transcript.Contains("parcel", StringComparison.OrdinalIgnoreCase));
+        });
+    }
 }
