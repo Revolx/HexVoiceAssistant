@@ -79,6 +79,41 @@ public static class SpeechEnginePolicy
         }
     }
 
+    /// <summary>
+    /// 0.55: updates the cached startup preference for THIS run (marking it as read) so the Settings UI and any
+    /// later <see cref="Resolve()"/> call agree with the engine the service switched to after an automatic
+    /// no-live-text fallback. Does not write app-settings.json; see <see cref="PersistFallbackPreference"/>.
+    /// </summary>
+    public static void SetStartupPreference(string? preference)
+    {
+        lock (PreferenceGate)
+        {
+            _startupPreference = NormalizePreference(preference);
+            _startupPreferenceRead = true;
+        }
+    }
+
+    /// <summary>
+    /// 0.55: persists SpeechEngine="local" after the automatic Hex -> built-in hands-free fallback so the next
+    /// launch starts on the bundled engine instead of repeating the no-partials error. Keeps every other saved
+    /// setting. Returns true when the saved preference was updated and false when the settings file could not be
+    /// written; never throws. An environment/test override still wins over the saved preference at Resolve time.
+    /// </summary>
+    public static bool PersistFallbackPreference()
+    {
+        try
+        {
+            var settings = SettingsStore.Load();
+            settings.SpeechEngine = LocalValue;
+            SettingsStore.Save(settings);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     /// <summary>True when the Hex CLI exists on this PC (HEXVOICE_HEX_PATH, %APPDATA%\hex\bin, or PATH).</summary>
     public static bool HexInstalled()
     {

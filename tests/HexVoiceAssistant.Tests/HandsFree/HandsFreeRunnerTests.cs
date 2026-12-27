@@ -712,8 +712,9 @@ public class HandsFreeRunnerTests
     {
         private readonly List<(AssistantState State, string Message)> _reports = new();
         private readonly List<HandsFreeWakeDiagnostic> _diagnostics = new();
+        private readonly List<string> _notifications = new();
         private CancellationTokenSource? _cts;
-        private Task _runTask = Task.CompletedTask;
+        private Task<HandsFreeRunOutcome> _runTask = Task.FromResult(HandsFreeRunOutcome.Completed);
 
         public DataRoot Root { get; } = new();
 
@@ -722,6 +723,9 @@ public class HandsFreeRunnerTests
         public Recorder Recorder { get; } = new();
 
         public string Log => Root.LogText;
+
+        /// <summary>The runner task, so a test can await (and assert) the run outcome.</summary>
+        public Task<HandsFreeRunOutcome> RunTask => _runTask;
 
         public (AssistantState State, string Message)[] Reports
         {
@@ -733,7 +737,13 @@ public class HandsFreeRunnerTests
             get { lock (_diagnostics) return _diagnostics.ToArray(); }
         }
 
-        public void Start(HandsFreeOptions options, bool legacyHex = true, Func<double?>? speakerPeak = null)
+        public string[] Notifications
+        {
+            get { lock (_notifications) return _notifications.ToArray(); }
+        }
+
+        public void Start(HandsFreeOptions options, bool legacyHex = true, Func<double?>? speakerPeak = null,
+            bool allowLocalFallbackOnNoPartials = false)
         {
             _cts = new CancellationTokenSource();
             var runner = new HandsFreeRunner(
@@ -741,10 +751,11 @@ public class HandsFreeRunnerTests
                 Client,
                 (state, message) => { lock (_reports) _reports.Add((state, message)); },
                 (command, _) => { Recorder.Add(command); return Task.CompletedTask; },
-                _ => { },
+                notification => { lock (_notifications) _notifications.Add(notification); },
                 wakeDiagnostic: diagnostic => { lock (_diagnostics) _diagnostics.Add(diagnostic); },
                 legacyHex: legacyHex,
-                speakerPeak: speakerPeak);
+                speakerPeak: speakerPeak,
+                allowLocalFallbackOnNoPartials: allowLocalFallbackOnNoPartials);
             _runTask = runner.RunAsync(_cts.Token);
         }
 
@@ -1411,5 +1422,103 @@ public class HandsFreeRunnerTests
         var command = await scope.Recorder.First.WaitAsync(Wait);
 
         Assert.Equal("reverse camera", command);
+    }
+
+    // ------------------------------------------------------------------ 0.55 no-partials watchdog -> local fallback
+
+    [Fact]
+    public void DecideNoPartialsAction_OnlyLegacyHexWithALocalFallbackTargetHandsOff()
+    {
+        Assert.Equal(HandsFreeNoPartialsAction.FallbackToLocal, HandsFreeRunner.DecideNoPartialsAction(legacyHex: true, localFallbackAvailable: true));
+        Assert.Equal(HandsFreeNoPartialsAction.ReportError, HandsFreeRunner.DecideNoPartialsAction(legacyHex: true, localFallbackAvailable: false));
+        Assert.Equal(HandsFreeNoPartialsAction.ReportError, HandsFreeRunner.DecideNoPartialsAction(legacyHex: false, localFallbackAvailable: true));
+        Assert.Equal(HandsFreeNoPartialsAction.ReportError, HandsFreeRunner.DecideNoPartialsAction(legacyHex: false, localFallbackAvailable: false));
+    }
+
+    [Fact]
+    public async Task RunAsync_LegacyHex_NoPartials_WithFallback_ReturnsFallbackOutcome_WithoutError()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue(string.Empty);
+        scope.Start(Options(), legacyHex: true, allowLocalFallbackOnNoPartials: true);
+
+        await EmitVoiceLevelsAsync(session, TimeSpan.FromSeconds(7.5));
+        var outcome = await scope.RunTask.WaitAsync(Wait);
+
+        Assert.Equal(HandsFreeRunOutcome.FallbackToLocalOnNoPartials, outcome);
+        Assert.Equal(0, session.FinishCount);
+        Assert.Equal(0, session.CancelCount); // the session is disposed (the host's client disposal cancels it) - never finished
+        Assert.DoesNotContain(scope.Reports, report => report.State == AssistantState.Error);
+        Assert.DoesNotContain(scope.Notifications, notification => notification.Contains("Live text is not available", StringComparison.Ordinal));
+        Assert.DoesNotContain("HANDSFREE_ERROR", scope.Log);
+        Assert.DoesNotContain("[ERROR]", scope.Log);
+        Assert.DoesNotContain("Live text is not available", scope.Log);
+        Assert.Contains("HANDSFREE_NO_PARTIALS: legacy=hex; action=local-fallback", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_Local_NoPartials_StillReportsTheExistingLocalError()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue(string.Empty);
+        // Even with the fallback flag set, the local engine must keep its existing local no-partials error.
+        scope.Start(Options(), legacyHex: false, allowLocalFallbackOnNoPartials: true);
+
+        await EmitVoiceLevelsAsync(session, TimeSpan.FromSeconds(7.5));
+        var outcome = await scope.RunTask.WaitAsync(Wait);
+
+        Assert.Equal(HandsFreeRunOutcome.Completed, outcome);
+        Assert.Contains(scope.Reports, report => report.State == AssistantState.Error
+            && report.Message.Contains("Live captions are not keeping up with the local speech engine", StringComparison.Ordinal));
+        Assert.Contains(scope.Notifications, notification => notification.Contains("Live captions are not keeping up with the local speech engine", StringComparison.Ordinal));
+        Assert.Contains("HANDSFREE_ERROR: no-partials", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_NO_PARTIALS", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_LegacyHex_NoPartials_WithoutFallbackTarget_KeepsTheExistingHexError()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue(string.Empty);
+        scope.Start(Options(), legacyHex: true);
+
+        await EmitVoiceLevelsAsync(session, TimeSpan.FromSeconds(7.5));
+        var outcome = await scope.RunTask.WaitAsync(Wait);
+
+        Assert.Equal(HandsFreeRunOutcome.Completed, outcome);
+        Assert.Contains("HANDSFREE_ERROR: no-partials", scope.Log);
+        Assert.Contains(scope.Reports, report => report.State == AssistantState.Error
+            && report.Message.Contains("Live text is not available for the current Hex speech model", StringComparison.Ordinal));
+        Assert.DoesNotContain("HANDSFREE_NO_PARTIALS", scope.Log);
+    }
+
+    [Fact]
+    public async Task RunAsync_LegacyHex_PartialProgress_SuppressesTheNoPartialsFallback()
+    {
+        await using var scope = new RunnerScope();
+        var session = scope.Client.Enqueue(string.Empty);
+        scope.Start(Options(), legacyHex: true, allowLocalFallbackOnNoPartials: true);
+
+        // A non-empty partial marks progress for this voice bout, so a long bout is NOT the no-partials condition.
+        session.EmitLevel(-22, -8);
+        session.EmitPartial("hello there");
+        await EmitVoiceLevelsAsync(session, TimeSpan.FromSeconds(7.5));
+
+        Assert.False(scope.RunTask.IsCompleted);
+        Assert.Contains("HANDSFREE_FIRST_PARTIAL", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_NO_PARTIALS", scope.Log);
+        Assert.DoesNotContain("HANDSFREE_ERROR", scope.Log);
+        Assert.DoesNotContain(scope.Reports, report => report.State == AssistantState.Error);
+    }
+
+    /// <summary>Emits voiced level frames every 200 ms (no partials) for at least the 6 s watchdog.</summary>
+    private static async Task EmitVoiceLevelsAsync(FakeDictationSession session, TimeSpan duration)
+    {
+        var started = DateTime.UtcNow;
+        while (DateTime.UtcNow - started < duration)
+        {
+            session.EmitLevel(-22, -8);
+            await Task.Delay(200);
+        }
     }
 }
