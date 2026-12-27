@@ -4,7 +4,7 @@ Quiet, isolated end-to-end UI harnesses for the real WinForms app. The default s
 
 These are UI harnesses, not unit tests. Headless logic tests live in `tests/HexVoiceAssistant.Tests`; see `docs/TESTING.md`.
 
-> **0.55 verification (latest counts):** `system_overview_055_run` **45/45**, `watchdog_run` **40/40**, `whats_new_run` **16/16**, `commands_run` **109/109**, `tray_flyout_run` **32/32**, `tray_menu_run` **12/12**, `local_speech_run` **146/146**, `store_mode_run` **42/42**, `system_page_run` **232/232**; full unit-suite count **pending final verification** (see [docs/TESTING.md](../../docs/TESTING.md)).
+> **0.55 verification (final counts):** CI unit **6637 passed, 0 failed, 0 skipped** (CI run 52078650273; authoritative; a local default run was 6636 passed + 1 `ScriptedSpeech` timeout caused by live speaker audio, and the same test passes with the E2E speaker-peak seam=0); `system_overview_055_run` **45/45**, `watchdog_run` **40/40**, `whats_new_run` **16/16**, `commands_run` **109/109**, `tray_flyout_run` **32/32**, `tray_menu_run` **12/12**, `local_speech_run` **146/146**, `store_mode_run` **42/42**, `system_page_run` **232/232** (an integrated run briefly hit 231/232 only because a pre-existing harness `^\d{1,3}$` Threads regex rejected a browser at 1,238 threads; the harness regex now accepts >999 threads — no app change). See [docs/TESTING.md](../../docs/TESTING.md).
 
 ## Requirements
 
