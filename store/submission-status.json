@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 4,
   "submissionId": "1152921505702848323",
-  "status": "In certification — Submission 4 for 0.53.0 (pre-processing; publishes automatically on pass). 0.52.0 is live in the Store; HexVoiceAssistantPro is in the Store.",
+  "status": "Live — 0.53.0 published in the Microsoft Store (Submission 4, 27 Dec 2026); 0.52.0 was previous; HexVoiceAssistantPro is in the Store.",
   "submittedAtLocal": "2026-12-27T14:17:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.53.0-x64.msix",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Monitor Submission 4 certification (0.53.0). 0.52.0 is live; Pro add-on is in the Store.",
-  "stage": "In certification",
-  "stageNote": "0.53.0 Submission 4 (1152921505702848323) created 27 Dec 2026; 0.53 MSIX uploaded and validated (0.52 removed after save); Store listing What’s new updated to 0.53; submitted for certification → Pre-processing. Store presence Submission 3 (0.52.0) is live (Partner Center: “Congrats! Your product is now updated.”). Pro add-on Submission 1 is in the Store.",
-  "lastCheckedAtLocal": "2026-12-27T14:18:00+13:00",
+  "nextCheck": "Optionally verify the Store-installed app updates to 0.53.0 and smoke-test real radio/audio/OCR paths; monitor Store update.",
+  "stage": "Published",
+  "stageNote": "Partner Center overview now shows “Congrats! Your product is now updated.” Store presence Submission 4 (0.53.0) is live (27 Dec 2026, checked 14:57 NZDT); 0.52.0 was Submission 3. At the 14:57 check, Get-AppxPackage still reported installed 0.51.0.0 — Windows Store will update it automatically. 0.53 MSIX uploaded/validated; Store listing What’s new updated; Pro add-on in the Store.",
+  "lastCheckedAtLocal": "2026-12-27T14:57:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -467,8 +467,8 @@
     "ratingCount": 0,
     "productId": "9P78DSH18B13",
     "url": "https://apps.microsoft.com/detail/9P78DSH18B13",
-    "listingCopyObserved": "0.52.0 live (Submission 3); 0.53.0 Submission 4 in certification with updated What’s new",
-    "checkedAtLocal": "2026-12-27T14:18:00+13:00"
+    "listingCopyObserved": "0.53.0 live in Store (Submission 4); 0.53 What’s new; 0.52 was Submission 3",
+    "checkedAtLocal": "2026-12-27T14:57:00+13:00"
   },
   "release048": {
     "version": "0.48.0",
@@ -716,7 +716,7 @@
   },
   "release053": {
     "version": "0.53.0",
-    "state": "Merged PR #78 (f728453), tag v0.53.0; GitHub release published 27 Dec 2026; MSIX built; Store Submission 4 in certification (pre-processing).",
+    "state": "Merged PR #78 (f728453), tag v0.53.0; GitHub release published 27 Dec 2026; MSIX built; Store Submission 4 published 27 Dec 2026 — 0.53.0 is live.",
     "features": [
       "Per-app volume and mute by voice over Windows Core Audio sessions (free; all-audio fallback; read-back; no-session/ambiguous messages).",
       "Pro on-device screen reading (OCR): read this screen / copy text from this screen, monitor/active-window picker, result dialog; local OCR, no text logged, temp capture deleted; “screen reading (OCR)” Pro gate.",
@@ -738,7 +738,7 @@
       "bytes": 156182814,
       "sha256": "4f7a782ffb780f7e6d8cf17308d031638aa6521c77e8e9d801012fc386ca22bc",
       "built": "2026-12-27 without E2eTestHooks (local dev-signed; Store re-signs); manifest includes DeviceCapability radios",
-      "state": "uploaded to Submission 4 — validated; submitted for certification, pre-processing"
+      "state": "uploaded to Submission 4 — validated; published 27 Dec 2026"
     },
     "limits": [
       "Real OS write boundaries (radio set, default audio endpoint switch, Core Audio SimpleAudioVolume set, real OCR capture/dialog/clipboard/paste) are exercised through fakes/dry-run/injected seams, not against live OS state; read-only probes and synthetic OCR smoke passed. On-device smoke after publishing is the remaining manual check."
