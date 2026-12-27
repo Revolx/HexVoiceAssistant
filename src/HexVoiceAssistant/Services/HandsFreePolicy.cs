@@ -132,6 +132,18 @@ public sealed record HandsFreeCommandResult(bool HasWake, string Command, string
 /// indefinitely.
 /// </para>
 /// <para>
+/// <b>Attention-word variants.</b> When the configured wake phrase itself begins with an attention word
+/// (<c>hey</c>, <c>okay</c>, <c>ok</c>, <c>hi</c> or <c>hello</c>), any other attention word from that set
+/// before the same core phrase also wakes: for <c>hey computer</c>, <c>okay computer</c>,
+/// <c>ok computer</c>, <c>hi computer</c> and <c>hello computer</c> all wake, strip the attention word and
+/// core phrase, and report <see cref="LastWakeMatchedLeadIn"/> as <c>true</c> without marking the exact
+/// core as fuzzy or prefix-family. A bare core (<c>computer</c>), filler words (<c>um computer</c>,
+/// <c>so computer</c>, <c>uh computer</c>), and a repeated attention word (<c>hey hey computer</c>) do not
+/// wake. The core phrase follows the configured wake sensitivity: Strict requires it exactly, Balanced
+/// adds its fuzzy near-homophones, and Broad also allows its short-wake prefix family. Wakes not starting
+/// with an attention word keep the existing lead-in rules.
+/// </para>
+/// <para>
 /// <b>Partial snapshots.</b> <see cref="OnPartial"/> takes the current recognition snapshot: the
 /// stable finalized prefix and the tentative hypothesis. They are combined as
 /// <c>normalize(stable + " " + tentative)</c>. While awake, the wake prefix is stripped when it is
@@ -215,6 +227,13 @@ public sealed class HandsFreePolicy
     private readonly int _wakeFuzzyTolerance;
     private readonly int _wakeFirstWordLength;
     private readonly int _wakePrefixFamilyMaxLength;
+    private readonly string? _wakeAttentionWord;
+    private readonly string _wakeCoreCompact;
+    private readonly string _wakeCoreSqueezed;
+    private readonly int _wakeCoreFuzzyTolerance;
+    private readonly int _wakeCorePrefixFamilyMaxLength;
+    private readonly int _wakeCoreFirstWordLength;
+    private readonly HashSet<string> _exactWakeSpellings;
     private readonly HashSet<string> _leadIns;
     private readonly string? _stop;
     private readonly TimeSpan _silenceGrace;
@@ -278,6 +297,35 @@ public sealed class HandsFreePolicy
         _wakePrefixFamilyMaxLength = _wakeSensitivity == HandsFreeSettings.WakeSensitivityBroad ? HandsFreeWakeText.PrefixFamilyMaxLength(_wakeCompact) : 0;
         var firstSpace = wake.IndexOf(' ');
         _wakeFirstWordLength = firstSpace < 0 ? wake.Length : firstSpace;
+        _exactWakeSpellings = new HashSet<string>(StringComparer.Ordinal) { _wakeCompact };
+        _wakeAttentionWord = null;
+        _wakeCoreCompact = string.Empty;
+        _wakeCoreSqueezed = string.Empty;
+        _wakeCoreFuzzyTolerance = 0;
+        _wakeCorePrefixFamilyMaxLength = 0;
+        _wakeCoreFirstWordLength = 0;
+        if (firstSpace > 0 && HandsFreeWakeText.IsAttentionWord(wake.Substring(0, firstSpace)))
+        {
+            // 0.54 attention-word variants: when the configured wake phrase starts with an attention word
+            // ("hey computer"), any other common attention word before the same core phrase also wakes
+            // ("okay computer", "ok computer", "hi computer", "hello computer"). The core phrase follows the
+            // configured wake sensitivity, so Strict still requires the core exactly. Bare "computer" and
+            // filler words ("um computer", "so computer", "uh computer") are not variants.
+            _wakeAttentionWord = wake.Substring(0, firstSpace);
+            var core = wake.Substring(firstSpace + 1);
+            _wakeCoreCompact = core.Replace(" ", string.Empty);
+            _wakeCoreSqueezed = HandsFreeWakeText.Squeeze(_wakeCoreCompact);
+            _wakeCoreFuzzyTolerance = _wakeSensitivity == HandsFreeSettings.WakeSensitivityStrict ? 0 : HandsFreeWakeText.FuzzyTolerance(_wakeCoreCompact);
+            _wakeCorePrefixFamilyMaxLength = _wakeSensitivity == HandsFreeSettings.WakeSensitivityBroad ? HandsFreeWakeText.PrefixFamilyMaxLength(_wakeCoreCompact) : 0;
+            var coreFirstSpace = core.IndexOf(' ');
+            _wakeCoreFirstWordLength = coreFirstSpace < 0 ? core.Length : coreFirstSpace;
+            foreach (var attentionWord in HandsFreeWakeText.AttentionWords)
+            {
+                if (!string.Equals(attentionWord, _wakeAttentionWord, StringComparison.Ordinal))
+                    _exactWakeSpellings.Add(attentionWord + _wakeCoreCompact);
+            }
+        }
+
         _leadIns = new HashSet<string>(StringComparer.Ordinal);
         foreach (var leadIn in HandsFreeWakeText.LeadIns)
         {
@@ -311,7 +359,8 @@ public sealed class HandsFreePolicy
 
     /// <summary>
     /// True when the most recent live wake match skipped an allowed attention lead-in ("hey", "okay", ...).
-    /// Metadata only; cleared by <see cref="Reset"/>.
+    /// or used another attention word before the configured core phrase ("okay computer" for "hey computer").
+    /// False for the exact configured phrase. Metadata only; cleared by <see cref="Reset"/>.
     /// </summary>
     public bool LastWakeMatchedLeadIn { get; private set; }
 
@@ -381,7 +430,7 @@ public sealed class HandsFreePolicy
                 LastWakeMatchedLeadIn = wake.LeadIn;
                 LastWakeMatchedPrefixFamily = wake.PrefixFamily;
                 _wakeIsPrefixFamily = wake.PrefixFamily;
-                _wakeVariant = MatchedWakeCompact(words, wake.AfterWord);
+                _wakeVariant = wake.MatchedCompact;
                 return UpdateAwakeText(combined, nowUtc);
             }
 
@@ -448,6 +497,8 @@ public sealed class HandsFreePolicy
     /// and <c>heypc</c>. The leading lead-ins and wake are removed and, when configured, everything
     /// from the first whole-word stop phrase onward is cut. The remaining normalized text is returned
     /// as-is; polite lead-ins are left for <see cref="VoiceCommandParser.Parse"/> to handle.
+    /// When the wake phrase begins with an attention word, another common attention word before the same
+    /// core phrase also matches (for example <c>okay computer</c> for <c>hey computer</c>).
     /// </summary>
     /// <param name="transcript">Final transcript, or <c>null</c>.</param>
     /// <returns>
@@ -459,14 +510,16 @@ public sealed class HandsFreePolicy
 
     /// <summary>
     /// Same as <see cref="ExtractFinal(string?)"/>, also reporting privacy-safe match metadata: whether
-    /// the start-of-transcript wake match needed fuzzy tolerance and/or skipped an attention lead-in.
+    /// the start-of-transcript wake match needed fuzzy tolerance and/or skipped an attention lead-in
+    /// (including using an alternative attention word before the configured core phrase).
     /// </summary>
     public HandsFreeCommandResult ExtractFinal(string? transcript, out bool fuzzy, out bool leadIn) =>
         ExtractFinal(transcript, out fuzzy, out leadIn, out _);
 
     /// <summary>
     /// Same as <see cref="ExtractFinal(string?, out bool, out bool)"/>, also reporting whether the wake matched
-    /// through the short-wake prefix family (for example "Reverend" for "rev"). Metadata only.
+    /// through the short-wake prefix family (for example "Reverend" for "rev"). Metadata only; an exact
+    /// attention-word variant such as "okay computer" for "hey computer" reports no fuzzy or prefix family.
     /// </summary>
     public HandsFreeCommandResult ExtractFinal(string? transcript, out bool fuzzy, out bool leadIn, out bool prefixFamily)
     {
@@ -487,7 +540,7 @@ public sealed class HandsFreePolicy
         // Repeated leading wake words and retry boundaries ("rev play spotify rev play spotify") are stripped
         // here too; the reset base-final check goes through this same method.
         var familyWake = match.PrefixFamily || _wakeIsPrefixFamily;
-        var variant = match.PrefixFamily ? MatchedWakeCompact(words, match.AfterWord) : _wakeVariant;
+        var variant = match.PrefixFamily ? match.MatchedCompact : _wakeVariant;
         var command = NormalizePostWakeCommand(words, match.AfterWord, familyWake, variant, out _);
         return BuildFinalResult(command);
     }
@@ -524,7 +577,7 @@ public sealed class HandsFreePolicy
         if (match.Match == WakeMatch.Full)
         {
             var familyWake = match.PrefixFamily || _wakeIsPrefixFamily;
-            var variant = match.PrefixFamily ? MatchedWakeCompact(words, match.AfterWord) : _wakeVariant;
+            var variant = match.PrefixFamily ? match.MatchedCompact : _wakeVariant;
             command = NormalizePostWakeCommand(words, match.AfterWord, familyWake, variant, out _);
         }
         else
@@ -610,8 +663,17 @@ public sealed class HandsFreePolicy
         Full,
     }
 
-    /// <summary>Result of matching the wake phrase at a word boundary: where it ends and how it matched.</summary>
-    private readonly record struct WakeCandidate(WakeMatch Match, int AfterWord, bool Fuzzy, bool LeadIn, bool PrefixFamily = false);
+    /// <summary>
+    /// Result of matching the wake phrase at a word boundary: where it ends, how it matched, and the compact
+    /// spelling that actually matched (<see cref="MatchedCompact"/>) so retry boundaries can compare it exactly.
+    /// </summary>
+    private readonly record struct WakeCandidate(
+        WakeMatch Match,
+        int AfterWord,
+        bool Fuzzy,
+        bool LeadIn,
+        bool PrefixFamily = false,
+        string MatchedCompact = "");
 
     private static string[] SplitWords(string normalized) =>
         normalized.Length == 0 ? Array.Empty<string>() : normalized.Split(' ');
@@ -620,22 +682,31 @@ public sealed class HandsFreePolicy
         startWord >= words.Length ? string.Empty : string.Join(" ", words, startWord, words.Length - startWord);
 
     /// <summary>
-    /// Matches the configured wake phrase at the word boundary <paramref name="startWord"/>: directly,
-    /// or after one or more allowed attention lead-ins ("hey", "okay", ...). Matching ignores spaces
-    /// inside the wake phrase, so <c>hey pc</c> matches <c>hey p c</c> and <c>heypc</c>, and requires a
-    /// word boundary so <c>heypcopen</c> never matches. A wake of at least three letters tolerates one
-    /// edit (two from six letters on) for near-homophones ("red" / "ref" / "revs" for "rev"); the
-    /// tolerated edits are substitutions or extra letters, so dropping letters from the wake ("hey p",
-    /// "re") never wakes. A proper prefix of the wake (or of an allowed lead-in) waits for more text.
+    /// Matches the configured wake phrase at the word boundary <paramref name="startWord"/>: directly, as an
+    /// attention-word alias, or after one or more allowed attention lead-ins ("hey", "okay", ...). Matching
+    /// ignores spaces inside the wake phrase, so <c>hey pc</c> matches <c>hey p c</c> and <c>heypc</c>, and
+    /// requires a word boundary so <c>heypcopen</c> never matches. A wake of at least three letters tolerates
+    /// one edit (two from six letters on) for near-homophones ("red" / "ref" / "revs" for "rev"); the tolerated
+    /// edits are substitutions or extra letters, so dropping letters from the wake ("hey p", "re") never wakes.
+    /// When the wake begins with an attention word, another attention word before the same core phrase also
+    /// matches ("okay computer" for "hey computer"). A proper prefix of the wake or core (or of an allowed
+    /// lead-in) waits for more text.
     /// </summary>
     private WakeCandidate MatchWake(string[] words, int startWord)
     {
         if (startWord >= words.Length) return new WakeCandidate(WakeMatch.None, 0, false, false);
 
+        // 0.54 attention-word alias: when the configured wake starts with an attention word ("hey computer"),
+        // another common attention word may replace it before the same core phrase ("okay computer"). This is
+        // checked before the generic matcher so an exact-core alias such as "hi computer" is reported as a
+        // lead-in variant rather than a fuzzy spelling of the whole configured phrase in Balanced/Broad.
+        var alias = MatchAttentionAlias(words, startWord);
+        if (alias.Match != WakeMatch.None) return alias;
+
         var direct = MatchWakeDirect(words, startWord);
         if (direct.Match != WakeMatch.None) return direct;
 
-        // One or more attention lead-ins may precede the wake phrase. A lead-in is only allowed when the
+        // One or more attention lead-ins may precede the full wake phrase. A lead-in is only allowed when the
         // wake phrase itself does not start with it, so "hey computer" still matches directly.
         var word = startWord;
         while (word < words.Length && _leadIns.Contains(words[word]))
@@ -645,7 +716,7 @@ public sealed class HandsFreePolicy
 
             var afterLeadIn = MatchWakeDirect(words, word);
             if (afterLeadIn.Match == WakeMatch.Full)
-                return new WakeCandidate(WakeMatch.Full, afterLeadIn.AfterWord, afterLeadIn.Fuzzy, true);
+                return new WakeCandidate(WakeMatch.Full, afterLeadIn.AfterWord, afterLeadIn.Fuzzy, true, false, afterLeadIn.MatchedCompact);
             if (afterLeadIn.Match == WakeMatch.Prefix)
                 return new WakeCandidate(WakeMatch.Prefix, 0, false, true);
         }
@@ -658,36 +729,72 @@ public sealed class HandsFreePolicy
         return new WakeCandidate(WakeMatch.None, 0, false, false);
     }
 
-    private WakeCandidate MatchWakeDirect(string[] words, int startWord)
+    /// <summary>
+    /// 0.54: matches an alternative attention word followed by the configured wake's core phrase, for example
+    /// "okay computer" / "hi computer" for "hey computer". The configured leading attention word cannot be
+    /// repeated as a substitute ("hey hey computer" stays unmatched), and filler words are not attention words.
+    /// </summary>
+    private WakeCandidate MatchAttentionAlias(string[] words, int startWord)
+    {
+        if (_wakeAttentionWord is null || startWord >= words.Length) return new WakeCandidate(WakeMatch.None, 0, false, false);
+
+        var attention = words[startWord];
+        if (!HandsFreeWakeText.IsAttentionWord(attention)
+            || string.Equals(attention, _wakeAttentionWord, StringComparison.Ordinal))
+            return new WakeCandidate(WakeMatch.None, 0, false, false);
+
+        var core = MatchPhraseDirect(words, startWord + 1, _wakeCoreCompact, _wakeCoreSqueezed,
+            _wakeCoreFuzzyTolerance, _wakeCorePrefixFamilyMaxLength, _wakeCoreFirstWordLength);
+        if (core.Match == WakeMatch.Prefix)
+            return new WakeCandidate(WakeMatch.Prefix, 0, false, true);
+        if (core.Match != WakeMatch.Full)
+            return new WakeCandidate(WakeMatch.None, 0, false, false);
+
+        return new WakeCandidate(WakeMatch.Full, core.AfterWord, core.Fuzzy, true, core.PrefixFamily,
+            attention + core.MatchedCompact);
+    }
+
+    private WakeCandidate MatchWakeDirect(string[] words, int startWord) =>
+        MatchPhraseDirect(words, startWord, _wakeCompact, _wakeSqueezed, _wakeFuzzyTolerance,
+            _wakePrefixFamilyMaxLength, _wakeFirstWordLength);
+
+    /// <summary>
+    /// Matches one normalized phrase compact (the configured wake phrase, or its core phrase for an attention
+    /// word alias) at <paramref name="startWord"/>. Matching ignores spaces inside the phrase, accepts fuzzy
+    /// near-homophones when <paramref name="fuzzyTolerance"/> is positive and the short-wake prefix family
+    /// when <paramref name="prefixFamilyMaxLength"/> is positive. A proper prefix waits for more text.
+    /// </summary>
+    private static WakeCandidate MatchPhraseDirect(string[] words, int startWord, string phraseCompact,
+        string phraseSqueezed, int fuzzyTolerance, int prefixFamilyMaxLength, int firstWordLength)
     {
         var count = words.Length - startWord;
         if (count <= 0) return new WakeCandidate(WakeMatch.None, 0, false, false);
 
-        // 1) Exact match on the space-free wake, shortest span first (so "hey p c" wins over a shorter
+        // 1) Exact match on the space-free phrase, shortest span first (so "hey p c" wins over a shorter
         //    fuzzy prefix).
         var compact = new StringBuilder();
         for (var k = 1; k <= count; k++)
         {
             compact.Append(words[startWord + k - 1]);
-            if (compact.Length == _wakeCompact.Length && compact.ToString() == _wakeCompact)
-                return new WakeCandidate(WakeMatch.Full, startWord + k, false, false);
-            if (compact.Length > _wakeCompact.Length) break;
+            if (compact.Length == phraseCompact.Length && compact.ToString() == phraseCompact)
+                return new WakeCandidate(WakeMatch.Full, startWord + k, false, false, false, compact.ToString());
+            if (compact.Length > phraseCompact.Length) break;
         }
 
-        // 2) A proper prefix of the wake waits for the rest of the phrase.
+        // 2) A proper prefix of the phrase waits for the rest of it.
         compact.Clear();
         for (var k = startWord; k < words.Length; k++) compact.Append(words[k]);
-        if (compact.Length < _wakeCompact.Length && _wakeCompact.StartsWith(compact.ToString(), StringComparison.Ordinal))
+        if (compact.Length < phraseCompact.Length && phraseCompact.StartsWith(compact.ToString(), StringComparison.Ordinal))
             return new WakeCandidate(WakeMatch.Prefix, 0, false, false);
 
-        // 3) Fuzzy near-homophones. Only candidate spans at least as long as the wake (after collapsing
+        // 3) Fuzzy near-homophones. Only candidate spans at least as long as the phrase (after collapsing
         //    doubled letters) are considered: substitutions and extra letters, never dropped ones.
-        if (_wakeFuzzyTolerance > 0)
+        if (fuzzyTolerance > 0)
         {
-            // The first word must be at least as long as the wake's first word (and at least three letters):
+            // The first word must be at least as long as the phrase's first word (and at least three letters):
             // a stray short token before the wake ("x hey computer") is not swallowed as a fuzzy insertion.
             // This keeps fuzzy matching anchored to the start of the utterance (or after a lead-in).
-            var firstWordMinimum = Math.Min(3, _wakeFirstWordLength);
+            var firstWordMinimum = Math.Min(3, firstWordLength);
             if (words[startWord].Length < firstWordMinimum)
                 return new WakeCandidate(WakeMatch.None, 0, false, false);
 
@@ -698,10 +805,10 @@ public sealed class HandsFreePolicy
             {
                 candidate.Append(words[startWord + k - 1]);
                 var squeezed = HandsFreeWakeText.Squeeze(candidate.ToString());
-                if (squeezed.Length < 3 || squeezed.Length < _wakeSqueezed.Length) continue;
-                if (squeezed.Length - _wakeSqueezed.Length > _wakeFuzzyTolerance) continue;
-                var distance = HandsFreeWakeText.EditDistance(squeezed, _wakeSqueezed);
-                if (distance > _wakeFuzzyTolerance) continue;
+                if (squeezed.Length < 3 || squeezed.Length < phraseSqueezed.Length) continue;
+                if (squeezed.Length - phraseSqueezed.Length > fuzzyTolerance) continue;
+                var distance = HandsFreeWakeText.EditDistance(squeezed, phraseSqueezed);
+                if (distance > fuzzyTolerance) continue;
                 if (distance < bestDistance || (distance == bestDistance && k > bestWords))
                 {
                     bestDistance = distance;
@@ -713,24 +820,24 @@ public sealed class HandsFreePolicy
             {
                 var matched = new StringBuilder();
                 for (var k = 0; k < bestWords; k++) matched.Append(words[startWord + k]);
-                var fuzzy = !string.Equals(matched.ToString(), _wakeCompact, StringComparison.Ordinal);
-                return new WakeCandidate(WakeMatch.Full, startWord + bestWords, fuzzy, false);
+                var fuzzy = !string.Equals(matched.ToString(), phraseCompact, StringComparison.Ordinal);
+                return new WakeCandidate(WakeMatch.Full, startWord + bestWords, fuzzy, false, false, matched.ToString());
             }
         }
 
         // 4) 0.45 short-wake prefix family: tiny.en frequently completes a short wake to a longer word that
-        //    starts with the full wake ("Reverend", "Revrent", "review" for "rev"). Only a single-word wake of
-        //    three or four letters gets this, only a single candidate word, and only up to five extra letters
+        //    starts with the whole wake ("Reverend", "Revrent", "review" for "rev"). Only a phrase of three or
+        //    four letters gets this, only a single candidate word, and only up to five extra letters
         //    ("reverend"/"revrent" match; "revelation"/"revolution" do not). The word boundary is still
         //    required: "reverend open notepad" wakes, "revopen" stays unmatched.
-        if (_wakePrefixFamilyMaxLength > 0)
+        if (prefixFamilyMaxLength > 0)
         {
             var firstWord = HandsFreeWakeText.Squeeze(words[startWord]);
-            if (firstWord.Length > _wakeSqueezed.Length
-                && firstWord.Length <= _wakePrefixFamilyMaxLength
-                && firstWord.StartsWith(_wakeSqueezed, StringComparison.Ordinal))
+            if (firstWord.Length > phraseSqueezed.Length
+                && firstWord.Length <= prefixFamilyMaxLength
+                && firstWord.StartsWith(phraseSqueezed, StringComparison.Ordinal))
             {
-                return new WakeCandidate(WakeMatch.Full, startWord + 1, true, false, true);
+                return new WakeCandidate(WakeMatch.Full, startWord + 1, true, false, true, words[startWord]);
             }
         }
 
@@ -740,9 +847,9 @@ public sealed class HandsFreePolicy
     /// <summary>
     /// Finds a wake phrase after the start of the utterance (at any later word boundary) and returns the
     /// word index just past the LAST one, or -1. Used to drop ambient pre-wake text from an awake session's
-    /// final transcript (and to skip over a repeated wake attempt). Applies the same fuzzy and lead-in rules
-    /// as a start-of-utterance match; a prefix-family variant only counts when this session woke through
-    /// that variant, so "reverse camera" is not mistaken for the wake "rev".
+    /// final transcript (and to skip over a repeated wake attempt). Applies the same fuzzy, attention-variant
+    /// and lead-in rules as a start-of-utterance match; a prefix-family variant only counts when this session
+    /// woke through that variant, so "reverse camera" is not mistaken for the wake "rev".
     /// </summary>
     private int FindEmbeddedWakeAfterWord(string[] words, bool familyWake, string variant)
     {
@@ -753,9 +860,8 @@ public sealed class HandsFreePolicy
             if (match.Match != WakeMatch.Full) continue;
             if (match.PrefixFamily)
             {
-                var matched = MatchedWakeCompact(words, match.AfterWord);
                 var allowed = familyWake
-                    || (variant.Length > 0 && string.Equals(matched, variant, StringComparison.Ordinal));
+                    || (variant.Length > 0 && string.Equals(match.MatchedCompact, variant, StringComparison.Ordinal));
                 if (!allowed) continue;
             }
             found = match.AfterWord; // keep the LAST occurrence: a later wake marks a retry boundary
@@ -838,7 +944,7 @@ public sealed class HandsFreePolicy
     {
         var words = SplitWords(combined);
         var wake = words.Length == 0 ? default : MatchWake(words, 0);
-        var usableStartWake = wake.Match == WakeMatch.Full && IsUsableAwakeStartWake(words, wake);
+        var usableStartWake = wake.Match == WakeMatch.Full && IsUsableAwakeStartWake(wake);
         // While awake the wake prefix is stripped only when the snapshot still starts with it; repeated
         // leading wake words and later retry boundaries are stripped from the command text, and the stop
         // phrase is cut. A rolling snapshot like "rev play spotify rev play spotify" therefore yields
@@ -859,26 +965,13 @@ public sealed class HandsFreePolicy
         return new HandsFreeAction(HandsFreeActionKind.None, string.Empty, null, _caption);
     }
 
-    private bool IsUsableAwakeStartWake(string[] words, WakeCandidate match)
+    private bool IsUsableAwakeStartWake(WakeCandidate match)
     {
         if (match.Match != WakeMatch.Full) return false;
         if (!match.PrefixFamily) return true;
         if (_wakeIsPrefixFamily) return true;
         return _wakeVariant.Length > 0
-            && string.Equals(MatchedWakeCompact(words, match.AfterWord), _wakeVariant, StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// The compact spelling of the wake span ending at <paramref name="afterWord"/>: words are taken backwards
-    /// until they cover the configured wake length. Used only for equality checks against the configured wake
-    /// and the session's wake variant; it is never written to a log.
-    /// </summary>
-    private string MatchedWakeCompact(string[] words, int afterWord)
-    {
-        var builder = new StringBuilder();
-        for (var i = afterWord - 1; i >= 0 && builder.Length < _wakeCompact.Length; i--)
-            builder.Insert(0, words[i]);
-        return builder.ToString();
+            && string.Equals(match.MatchedCompact, _wakeVariant, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -895,9 +988,8 @@ public sealed class HandsFreePolicy
             if (match.Match != WakeMatch.Full) break;
             if (match.PrefixFamily)
             {
-                var matched = MatchedWakeCompact(words, match.AfterWord);
                 var allowed = familyWake
-                    || (variant.Length > 0 && string.Equals(matched, variant, StringComparison.Ordinal));
+                    || (variant.Length > 0 && string.Equals(match.MatchedCompact, variant, StringComparison.Ordinal));
                 if (!allowed) break;
             }
             afterWord = match.AfterWord;
@@ -909,9 +1001,10 @@ public sealed class HandsFreePolicy
     /// <summary>
     /// Finds the word index just past the LAST later standalone wake token inside command text: the user
     /// repeated the wake after an attempt ("rev play spotify rev play spotify"), so only text after the last
-    /// retry boundary is the command. Only an exact wake spelling (or the session's own matched variant) cuts
-    /// here - a fuzzy near-homophone inside a command ("rev open red dead redemption") is left alone, and a
-    /// trailing wake token with no text after it is not treated as a boundary.
+    /// retry boundary is the command. Only an exact wake spelling - the configured phrase or an exact
+    /// attention-word alias such as "okay computer" for "hey computer" - or the session's own matched variant
+    /// cuts here; a fuzzy near-homophone inside a command ("rev open red dead redemption") is left alone, and
+    /// a trailing wake token with no text after it is not treated as a boundary.
     /// </summary>
     private int FindLastRetryBoundary(string[] words, string variant)
     {
@@ -920,15 +1013,25 @@ public sealed class HandsFreePolicy
         {
             var match = MatchWake(words, start);
             if (match.Match != WakeMatch.Full || match.AfterWord >= words.Length) continue;
-            var matched = MatchedWakeCompact(words, match.AfterWord);
-            var allowed = string.Equals(matched, _wakeCompact, StringComparison.Ordinal)
-                || (variant.Length > 0 && string.Equals(matched, variant, StringComparison.Ordinal));
+            var allowed = IsExactWakeMatchSpelling(match)
+                || (variant.Length > 0 && string.Equals(match.MatchedCompact, variant, StringComparison.Ordinal));
             if (!allowed) continue;
             if (match.AfterWord > found) found = match.AfterWord;
         }
 
         return found;
     }
+
+    /// <summary>
+    /// True when a full match is one of the exact wake spellings: the configured phrase or an exact
+    /// attention-word alias ("okay computer" for "hey computer"). Fuzzy near-homophones and prefix-family
+    /// look-alikes are not exact spellings.
+    /// </summary>
+    private bool IsExactWakeMatchSpelling(WakeCandidate match) =>
+        match.Match == WakeMatch.Full
+        && !match.Fuzzy
+        && !match.PrefixFamily
+        && _exactWakeSpellings.Contains(match.MatchedCompact);
 
     /// <summary>
     /// Builds the normalized post-wake command from <paramref name="words"/> starting at
@@ -958,15 +1061,58 @@ public sealed class HandsFreePolicy
             text = CutToCommand(JoinWords(commandWords, againAfter));
         }
 
-        // A trailing wake word with no text after it ("rev play spotify rev") is a retry cue, not command text.
-        // Only an exact wake spelling or the session's own matched variant is trimmed.
+        // A trailing wake phrase with no text after it ("rev play spotify rev", "okay computer open chrome hi
+        // computer") is a retry cue, not command text. Only an exact wake spelling (including an exact
+        // attention-word alias) or the session's own matched variant is trimmed; fuzzy near-homophones and
+        // prefix-family look-alikes are left alone.
         var trailingWords = SplitWords(text);
         var kept = trailingWords.Length;
-        while (kept > 0 && IsWakeWordSpelling(trailingWords[kept - 1], variant)) kept--;
+        while (kept > 0)
+        {
+            if (IsWakeWordSpelling(trailingWords[kept - 1], variant))
+            {
+                kept--;
+                continue;
+            }
+
+            var phraseStart = FindTrailingWakePhraseStart(trailingWords, kept, familyWake, variant);
+            if (phraseStart < 0) break;
+            kept = phraseStart;
+        }
+
         if (kept != trailingWords.Length)
             text = kept == 0 ? string.Empty : string.Join(" ", trailingWords, 0, kept);
 
         return text.Trim();
+    }
+
+    /// <summary>
+    /// Returns the start index of a whole wake phrase (configured spelling, exact attention-word alias or the
+    /// session's matched variant) that ends exactly at <paramref name="kept"/> in <paramref name="words"/>, or
+    /// -1. The latest such phrase wins, matching the retry-boundary rule.
+    /// </summary>
+    private int FindTrailingWakePhraseStart(string[] words, int kept, bool familyWake, string variant)
+    {
+        for (var start = kept - 1; start >= 0; start--)
+        {
+            var match = MatchWake(words, start);
+            if (match.Match != WakeMatch.Full || match.AfterWord != kept) continue;
+            if (match.PrefixFamily)
+            {
+                var allowed = familyWake
+                    || (variant.Length > 0 && string.Equals(match.MatchedCompact, variant, StringComparison.Ordinal));
+                if (!allowed) continue;
+            }
+            else if (!IsExactWakeMatchSpelling(match)
+                     && !(variant.Length > 0 && string.Equals(match.MatchedCompact, variant, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            return start;
+        }
+
+        return -1;
     }
 
     private bool IsWakeWordSpelling(string word, string variant) =>
@@ -983,6 +1129,16 @@ internal static class HandsFreeWakeText
 {
     /// <summary>Common attention words that may precede the wake phrase without being part of the command.</summary>
     public static readonly string[] LeadIns = { "hey", "okay", "ok", "hi", "hello", "um", "uh", "so" };
+
+    /// <summary>
+    /// Natural attention words that can open a wake phrase ("hey computer") or replace that opening word
+    /// before the same core phrase ("okay computer", "hi computer"). Filler words ("um", "uh", "so") are
+    /// lead-ins for other wakes but are not attention-word substitutes.
+    /// </summary>
+    public static readonly string[] AttentionWords = { "hey", "okay", "ok", "hi", "hello" };
+
+    /// <summary>True when <paramref name="word"/> is one of <see cref="AttentionWords"/>.</summary>
+    public static bool IsAttentionWord(string word) => Array.IndexOf(AttentionWords, word) >= 0;
 
     /// <summary>True when <paramref name="wake"/> starts with <paramref name="leadIn"/> as a whole word.</summary>
     public static bool WakeStartsWithLeadIn(string wake, string leadIn) =>

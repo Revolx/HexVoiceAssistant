@@ -153,4 +153,31 @@ public class HandsFreeDiagnosticsTests
     {
         Assert.Equal(expected, HandsFreeDiagnostics.LooksLikeWakeAttempt(wake, heard, sensitivity));
     }
+
+    [Theory]
+    // 0.54 attention-word variants: a near miss after a substitute attention word ("okay computor" for
+    // "hey computer") surfaces the notice the same way one after the configured word ("hey computor") does.
+    [InlineData("hey computer", "okay comp", "strict", true)]
+    [InlineData("hey computer", "okay compute", "strict", true)]
+    [InlineData("hey computer", "hello compu", "strict", true)]
+    [InlineData("hey computer", "okay computor", "strict", false)]
+    [InlineData("hey computer", "okay computerx", "strict", false)]
+    [InlineData("hey computer", "hi computor", "balanced", true)]
+    [InlineData("hey computer", "okay computor", "balanced", true)]
+    [InlineData("hey computer", "okay computor", "broad", true)]
+    [InlineData("hey computer", "okay computerx", "balanced", true)]
+    [InlineData("hey computer", "okay where is the weather", "strict", false)]
+    [InlineData("hey computer", "okay where is the weather", "broad", false)]
+    [InlineData("hey computer", "um computer", "balanced", false)]
+    [InlineData("hey computer", "so computor", "balanced", false)]
+    [InlineData("hey computer", "uh computerx", "broad", false)]
+    [InlineData("hey hex", "okay hexa", "balanced", true)]
+    [InlineData("hey hex", "okay hexes", "balanced", false)]
+    [InlineData("hey hex", "okay hexes", "broad", true)]
+    [InlineData("hey hex", "okay hexagon", "broad", true)]
+    [InlineData("hey hex", "okay where", "broad", false)]
+    public void LooksLikeWakeAttempt_FlagsNearMissesAfterSubstituteAttentionWords(string wake, string heard, string sensitivity, bool expected)
+    {
+        Assert.Equal(expected, HandsFreeDiagnostics.LooksLikeWakeAttempt(wake, heard, sensitivity));
+    }
 }
