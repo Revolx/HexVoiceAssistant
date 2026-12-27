@@ -1,6 +1,6 @@
 # Using Hex Voice Assistant
 
-This is the user guide for **Hex Voice Assistant 0.52.0** on Windows. It covers installing and first-run setup, the nine pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
+This is the user guide for **Hex Voice Assistant 0.53.0** on Windows. It covers installing and first-run setup, the ten pages in the app, push-to-talk and hands-free listening, the command editor, microphone and bubble options, startup behavior, and uninstall.
 
 For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and microphone](PRIVACY.md), and [Troubleshooting](TROUBLESHOOTING.md).
 
@@ -9,7 +9,7 @@ For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and micr
 - [Requirements](#requirements)
 - [Local speech](#local-speech-0410)
 - [Install and first run](#install-and-first-run)
-- [The eight pages](#the-eight-pages)
+- [The ten pages](#the-ten-pages)
 - [App actions (beta)](#app-actions-beta-0440)
 - [Sounds & notifications](#sounds--notifications-0440)
 - [Home and push-to-talk](#home-and-push-to-talk)
@@ -19,10 +19,14 @@ For separate guides, see [Updates and What's new](UPDATES.md), [Privacy and micr
 - [Appearance](#appearance)
 - [Commands](#commands)
 - [Voice controls for media, volume, power, windows, system, info and timers](#voice-controls-for-media-volume-power-windows-system-info-and-timers)
+- [Per-app volume and mute](#per-app-volume-and-mute-0530)
 - [Window control by voice](#window-control-by-voice)
-- [Screenshot tools by voice](#screenshot-tools-by-voice)
 - [System tools by voice](#system-tools-by-voice)
+- [Wi-Fi, Bluetooth and audio outputs](#wi-fi-bluetooth-and-audio-outputs-0530)
+- [Screenshot tools by voice](#screenshot-tools-by-voice)
+- [Screen reading (OCR)](#screen-reading-ocr-0530)
 - [Brightness and display by voice](#brightness-and-display-by-voice)
+- [Snippets and voice notes](#snippets-and-voice-notes-0530)
 - [Calculator and web search by voice](#calculator-and-web-search-by-voice)
 - [System info and timers by voice](#system-info-and-timers-by-voice)
 - [System page](#system-page)
@@ -94,11 +98,11 @@ HexVoiceAssistant.exe --portable
 - In-app update installation and Start with Windows require the installed copy and are unavailable in portable mode.
 - Push-to-talk and hands-free both work with the bundled local speech engine; hands-free still requires opt-in consent. No Hex app is needed.
 
-### Microsoft Store build (MSIX, 0.52.0)
+### Microsoft Store build (MSIX, 0.53.0)
 
 A **Microsoft Store edition** can be packaged and submitted as MSIX from the repo’s `packaging/` folder — see [Microsoft Store build](STORE.md) for the account, identity and submission steps. Store-installed apps are re-signed by Microsoft, so they do **not** show the SmartScreen “Unknown publisher” prompt. The Store edition behaves slightly differently from the direct installer:
 
-- **Updates are managed by the Microsoft Store.** Startup GitHub update checks are skipped; **Check for updates** asks the Microsoft Store whether a newer version is available and reports the result in the Updates card **without opening the Store** — an update-available message, **You are up to date**, or a friendly failure. If a newer version exists, an optional **Open Microsoft Store** button appears; only that button opens Microsoft Store → Library → Get updates (`ms-windows-store://downloadsandupdates`). No GitHub download or in-place EXE replacement runs in the Store build. The tray item runs the same check. The version card and **What’s new** still work.
+- **Updates are managed by the Microsoft Store.** Startup GitHub update checks are skipped. **Check for updates** asks the Microsoft Store whether a newer version is available and reports the result in the Updates card **without opening the Store** — an update-available message, **You are up to date**, or a friendly failure. If a newer version exists, an optional **Open Microsoft Store** button appears; only that button opens Microsoft Store → Library → Get updates (`ms-windows-store://downloadsandupdates`). No GitHub download or in-place EXE replacement runs in the Store build. The tray item runs the same check. **0.53:** the **Automatic checks** card and **Check for updates when this app opens** toggle are now available in the Store build too — at launch it quietly asks the Store whether a newer version exists and adds a dot to **Updates** (no popup, no Store window). The version card and **What’s new** still work.
 - **No custom installer, install-location dialog, shortcuts registry entries or custom uninstaller.** The Store handles installation, the Start Menu entry, updates and uninstall. The first-run licence consent still appears.
 - **Start with Windows is hidden** in the Store build for now (replaced by a muted note). Use the direct-download edition if you need it today.
 - **The custom Uninstall button is hidden**; Settings → Advanced points to Windows Settings → Apps → Installed apps, or the Microsoft Store. Open logs still works.
@@ -124,9 +128,9 @@ A **Microsoft Store edition** can be packaged and submitted as MSIX from the rep
 
 Other helper-only switches (for example --parent-pid, --no-launch, and --remove-data) are passed by the app itself and are not needed for normal use. In the packaged Microsoft Store build, `--portable` is treated as a normal launch and the update/uninstall helper modes are ignored (the Store manages those).
 
-## The eight pages
+## The ten pages
 
-The sidebar has eight pages and a footer with GitHub, License, and the current version.
+The sidebar has ten pages and a footer with GitHub, License, and the current version.
 
 | Page | What it is for |
 | --- | --- |
@@ -135,8 +139,9 @@ The sidebar has eight pages and a footer with GitHub, License, and the current v
 | **Hands-free** | Listening mode, wake and stop phrases, **Wake matching** (Strict/Balanced/Broad), **Ignore speaker playback while listening**, silence grace, consent, floating bubble and position, microphone source, and hear-yourself test. |
 | **Appearance** | Seven-theme gallery. Changes apply and save immediately. |
 | **Commands** | In-app editor for phrases, aliases, launch targets, and close processes, with search and installed-app picking. |
+| **Snippets & notes** | (0.53) Save, insert, copy and delete reusable text snippets and quick voice notes; add, edit or delete them on the page. Free and local. |
 | **Pro** | Free/Pro status, **Unlock Pro - $9.99** / **Refresh licence** (Microsoft Store build), free-vs-Pro limits, and the entry points for Voice Routines, System alerts and command profiles & backup. |
-| **Updates** | The single version card, automatic-check setting, download progress, Restart to update, and What's new. |
+| **Updates** | The single version card, **Automatic checks** setting (including the quiet Store launch check since 0.53), download progress, Restart to update, and What's new. |
 | **Support** | Report a problem / request a feature on GitHub (prefilled, public issue — needs a GitHub account; nothing is posted automatically), browse issues, copy safe diagnostics, and refresh GitHub download stats. |
 | **Settings** | Startup and behavior toggles, **Open logs**, and **Advanced → Uninstall Hex Voice Assistant...**. |
 
@@ -153,7 +158,7 @@ The core app is free. **Hex Voice Assistant Pro** is an optional one-time purcha
 | Recent voice commands: **2 most recent entries** (up to 20 kept in memory this session; **See Pro**) | **Pro history limit** setting: **20 recent commands** (default) or **Unlimited** until the app exits (in memory; up to 5,000) |
 | **2 Detailed System view previews** in total; after that System opens **Basic** | **Unlimited Detailed System views** — all System cards |
 | Voice Routines, System alerts and command profiles & backup are locked | All three unlocked |
-| Screenshots by voice, window control by voice, brightness/display by voice and App actions are locked | All four unlocked |
+| Screenshots by voice, window control by voice, brightness/display by voice, screen reading (OCR) and App actions are locked | All five unlocked |
 
 - **Pro badge (0.45.0):** when Pro is unlocked, a small **PRO** pill appears next to the **Hex** wordmark at the top of the sidebar; it is hidden on Free and appears/disappears as soon as entitlement changes (redeem, Refresh licence, Store check). Screen readers see “Pro status: Pro” when unlocked (or “Pro status: Free” when hidden), with the description “Pro is unlocked on this PC.”
 - **Voice Routines (Pro):** open **Pro → Manage routines…** to create a named routine with up to 10 trigger phrases and up to 15 ordered steps (for example: set volume to 30, open notepad, lock). Say a trigger phrase from push-to-talk or Hands-free; each step runs through the normal command pipeline in order. **0.46 — scheduled routines:** each routine can have a schedule — **Off**, **Once** (date + time) or **Daily** (time) — set in the routine editor; trigger phrases become optional when a schedule is set (a routine needs at least one trigger phrase or a schedule). Scheduled routines run automatically **while Hex Voice Assistant is open** (in-app timer only — no Windows Task Scheduler, service or background process), at local wall-clock time to the minute. A missed occurrence catches up once on the next tick; a Once routine runs once and records its occurrence, Daily runs once per local day. Editing a completed/past Once does not re-run it; retiming it to the future does. **Add action** in the editor appends a step: **Open application** (choose one of your configured Commands apps — inserts `launch <app name>`), **Common tasks** (56 presets: lock, sleep, sign out, restart/shut down, media, volume, folders, tools, Windows settings, screenshots, window/display actions) or **Custom command** (free text, structurally validated). Only configured Commands apps are offered. Steps still run in order; confirmations a task normally requires (e.g. sleep/restart/shut down) still appear. Routines cannot call other routines. Trigger matching is exact after normalising case, punctuation and spacing; routine triggers win over built-in/custom commands. Schedules run only while Pro is unlocked; if Pro lapses, scheduled routines stop. Managed from **Manage routines**.
@@ -531,10 +536,28 @@ These commands are built into the app and work **offline with no local AI model 
 
 **Confirmations are mandatory for power actions.** Sleep, sign out, restart and shut down never run straight from speech: a themed confirmation dialog names the action, warns that unsaved work may be lost, and asks you to choose **Shut down** / **Restart** / **Sleep** / **Sign out** or **Cancel**. Restart and shut down then show *"Shutting down in 5 seconds. Say cancel shutdown to stop it."* (or *"Restarting in 5 seconds…"*); **Cancel shutdown** runs `shutdown /a`. If the assistant is stopped while the confirmation is open, the action is cancelled. A cancelled confirmation changes nothing. **Lock my computer** remains immediate (existing behaviour).
 
-**Volume details.** `Volume up`/`down` change the default playback device by ±10%; the exact `Set volume to N` command rounds to whole percent. This is the system master volume for whichever output is currently the default in Windows — not per-app volume, and there is no output-device picker. If no output device is available the app says it could not change the volume instead of failing silently. Volume and media actions never record or send audio.
+**Volume details.** `Volume up`/`down` change the default playback device by ±10%; the exact `Set volume to N` command rounds to whole percent. This is the system master volume for whichever output is currently the default in Windows. For one app’s audio see [Per-app volume and mute](#per-app-volume-and-mute-0530); to change the default output device by voice see [Wi-Fi, Bluetooth and audio outputs](#wi-fi-bluetooth-and-audio-outputs-0530). If no output device is available the app says it could not change the volume instead of failing silently. Volume and media actions never record or send audio.
 
 **No local model / no network.** These features need nothing installed beyond the app: the phrases above are matched locally and turned into standard Windows media keys, Core Audio volume changes, or fixed `shutdown.exe` / power calls. They do not use a language model, the internet, or an audio recording. Open-ended requests (e.g. "play a particular song by name", "set Discord to 50%", "turn on Wi-Fi") are outside these built-in controls and would need a separate app API or a local AI integration; they are not silently guessed.
 
+
+## Per-app volume and mute (0.53.0)
+
+**Free.** Per-app volume and mute control the Windows volume mixer — the audio sessions Windows reports for apps that are using a playback device (Core Audio, across active render endpoints). They are separate from the default-output commands above: **mute**, **volume up**, **set volume to 30%** and **what’s my volume?** still control the system master volume, while the phrases below name an app.
+
+| Say | What happens |
+| --- | --- |
+| **Mute Chrome**, **Mute Chrome’s audio**, **Mute the audio for Chrome**, **Silence Spotify**, **Mute all audio**, **Mute everything** | Mutes every audio session of that app (or every session at once). |
+| **Unmute Chrome**, **Unmute Chrome’s audio**, **Unmute all audio** | Unmutes that app’s sessions. |
+| **Set Spotify volume to 30%**, **Set Spotify to 30%**, **Set the volume for Spotify to 30**, **Change Chrome volume to 50**, **Spotify volume 30** | Sets the app’s sessions to that exact percentage (clamped to 0–100). |
+| **Turn Chrome up**, **Turn Chrome down**, **Turn Chrome’s volume up/down**, **Increase Chrome volume**, **Raise the volume for Chrome**, **Lower Spotify volume** | Steps the app’s volume by ±10 percentage points (clamped to 0–100). |
+| **What’s Chrome’s volume?**, **What is the volume of Chrome?**, **How loud is Chrome?**, **Chrome volume status**, **Is Chrome muted?**, **Is the volume for Chrome muted?** | Reads the app’s sessions back: **Chrome volume is 30%.** or **Chrome is muted (30%).** |
+| **Mute everything**, **Unmute all audio**, **Turn up all audio**, **Set all audio to 50%** | Targets every open audio session. With no sessions at all, “all audio” falls back to the normal system master-volume command. |
+
+- **How it resolves the app.** The spoken name is matched against the process and display names Windows reports for audio sessions (and your Commands app entries, including aliases and configured process names), then by whole-word containment. **Every** session of the winning app is read and changed together — Chrome’s several tab streams count as one app. A tie between different apps is reported (“I found more than one app with an audio session matching …”) and nothing changes.
+- **Read-back, not just requested values.** After a change the sessions are read again and the notification/history show the actual state, e.g. **Chrome volume is 30%.** / history **Chrome volume 30%**, **Chrome muted (30%)**. If an app’s sessions disagree, each value is listed (**Chrome volume: 30%, 50%.**). Partial failures add **Some audio sessions didn’t respond.**; a failed read-back says so instead of claiming success.
+- **Friendly no-session message.** If the app is not currently using audio you get **“I couldn’t find an audio session for Chrome. It may not be playing audio right now.”** — open the app or start playback and ask again. A Core Audio read failure says **“I couldn’t read the app audio sessions.”**
+- **Logs / history (metadata only).** `APP_VOLUME_MUTE`, `APP_VOLUME_UNMUTE`, `APP_VOLUME_UP`, `APP_VOLUME_DOWN`, `APP_VOLUME_SET`, `APP_VOLUME_STATUS` carry the app name, session count and read-back values (e.g. `APP_VOLUME_SET app=Chrome sessions=1 percent=30 muted=False`); failures log `APP_VOLUME_NO_SESSION`, `APP_VOLUME_AMBIGUOUS`, `APP_VOLUME_FAILED`, `APP_VOLUME_READBACK_FAILED` or `APP_VOLUME_READ_FAILED`. No audio content is read or recorded, and session IDs are never logged.
 
 ## Window control by voice
 
@@ -567,6 +590,24 @@ History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, 
 
 **Empty Recycle Bin** / **Empty the Recycle Bin** / **Clear Recycle Bin** always ask first in a themed danger confirmation. Confirming permanently deletes everything in the Recycle Bin; **Cancel** does nothing. Success: **Recycle Bin emptied.** (`EMPTY_RECYCLE_BIN` log); errors are reported. **Hibernate** / **Hibernate this PC** also asks first (like Sleep) and then hibernates Windows (`SYSTEM_HIBERNATE`); if hibernation is disabled on your PC, a clear failure is shown and nothing else happens.
 
+## Wi-Fi, Bluetooth and audio outputs (0.53.0)
+
+**Free.** These use Windows’ own radio and audio-device APIs — no extra service, no network.
+
+| Say | What happens |
+| --- | --- |
+| **Wi-Fi status**, **What’s my Wi-Fi status?**, **Is Wi-Fi on?**, **What’s my Wi-Fi state?** | Reads the Wi-Fi radio: **Wi-Fi is on.** / **Wi-Fi is off.** / **Wi-Fi is disabled on this PC.** Log `WIFI_STATUS state=on` / `state=off` / `state=disabled`. |
+| **Turn on Wi-Fi**, **Turn Wi-Fi on**, **Switch on Wi-Fi**, **Enable Wi-Fi**, **Wi-Fi on** | Turns the Wi-Fi radio on; **turn off Wi-Fi**, **disable Wi-Fi**, **Wi-Fi off** turns it off. Already on/off: **Wi-Fi is already on.** / **already off.** Logs `WIFI_ON`, `WIFI_OFF`, `WIFI_ON_FAILED reason=…`. |
+| **Bluetooth status**, **Is Bluetooth on?** / **Turn on Bluetooth**, **Turn Bluetooth off**, **Disable Bluetooth**, **Bluetooth off** | The same actions for the Bluetooth radio (`BLUETOOTH_STATUS`, `BLUETOOTH_ON`, `BLUETOOTH_OFF`). |
+| **What’s my audio output?**, **Which audio output is active?**, **What’s the default playback device?**, **Audio output status**, **What am I listening on?** | Names the default output: **The active audio output is Speakers (Realtek…).** Log `AUDIO_OUTPUT_STATUS devices=N default=N`. |
+| **List audio outputs**, **Show playback devices**, **What audio outputs are available?** | Lists the output devices, marking the active one: **Audio outputs: Speakers (Realtek…), Headphones (active).** Log `AUDIO_OUTPUT_LIST …`. |
+| **Switch audio output to Headphones**, **Change audio output to Speakers**, **Set the default audio output to …**, **Route audio to …**, **Use headphones as output**, **Use speakers**, **Switch to headphones**, **Switch to my speakers** (common audio-device nouns only — “switch to <app>” still launches apps) | Switches the default playback device (console, multimedia and communications defaults), then reads it back: **Default audio output is now Headphones.**; already active: **… is already the active audio output.** Needs a name that matches one output; no match lists the available names, and an ambiguous match asks for the full device name. Log `AUDIO_OUTPUT_SWITCH matched=1` with `changed=true` / `changed=false`, failures `AUDIO_OUTPUT_SWITCH_FAILED reason=…`. |
+| **Turn on night light** / **Turn off the night light** / **Night light** / **Is night light on?**; **Focus assist**, **Do not disturb**, **DND**, **Quiet hours** on/off/status | Windows has **no public Night light or Focus assist toggle**, so these honestly open the real Settings pages instead of pretending: **Windows doesn’t offer a direct Night light toggle, so I’m opening Night light settings — switch it there.** (`ms-settings:nightlight`) or **… Focus assist and Do not disturb settings …** (`ms-settings:quiethours`). Log `SETTINGS_TOGGLE_INTENT key=nightlight` (or `key=focusassist`) + `OPEN_SETTINGS_PAGE …`. |
+
+- **Radio notes.** Wi-Fi/Bluetooth use the WinRT radio API. Windows may ask for permission the first time (“Let apps access your radios”); a denial says **Windows denied radio access. Check Privacy > Radios in Windows settings and try again.** Missing hardware says **I couldn’t find a Wi-Fi radio on this PC.**; disabled hardware says it is disabled; every change is read back and a mismatch is reported (`read-back-mismatch`), never claimed as success. Status, on/off and errors are logged with metadata only.
+- **Audio output notes.** Uses the default render endpoint list (NAudio) and the Windows policy-configuration API to set the default; no new package, admin or network. If Windows refuses, the app says **Windows didn’t let me change the default audio output.** and leaves the current output untouched. Names are matched loosely (case, punctuation and common words such as “headphones” / “speakers”).
+- **These are voice commands** — there is no new Wi-Fi/Bluetooth/output switch card in 0.53. **Open Wi-Fi settings** / **Open Bluetooth settings** keep their existing Settings-page behaviour, as do **Open night light settings** / **Open focus assist settings** (those use the ordinary “Opening …” wording).
+
 ## Screenshot tools by voice
 
 **Take a screenshot** / **Screenshot** / **Capture screen** now opens the **screen prompt** (0.32.0): a themed dialog titled **Take a screenshot** asks *What should I capture?* and offers each physical screen in OS order (primary marked, with its resolution), **All monitors**, **ShareX** when detected, and **Cancel**. Enter chooses the first screen; arrow keys/Tab move between choices; Esc/X cancels. The chosen screen is captured using its own bounds (not just the foreground monitor); cancelled means no file and *Screenshot cancelled.* (log `SCREENSHOT_CANCELLED`). If a display disappeared before the capture, you get a clear *That screen is no longer available. Try again.* and nothing is captured. The prompt is skipped in dry-run/test mode.
@@ -584,6 +625,21 @@ History/log examples: **Maximized Spotify (running)**, **Snapped Chrome left**, 
 - **Take a screenshot in 5 seconds**, **Screenshot in 10 seconds**, **Take a screenshot after 5 seconds**, **Capture the screen in 1 minute** — waits (seconds or minutes; 1–600 s), shows *Screenshot in 5 seconds...*, then captures the active monitor (no prompt). Scheduling another replaces the pending one (*Screenshot rescheduled for 10 seconds.*). **Cancel screenshot** / **Cancel the screenshot timer** stops a pending delayed capture (*Screenshot cancelled.*, or *No screenshot is scheduled.*). Screenshot logs: `SCREENSHOT_SCHEDULED`, `SCREENSHOT_CANCELLED`, `SCREENSHOT_SAVED`. Works while other commands run and while the assistant is stopped.
 - **Take a screenshot of all monitors** / **Screenshot all monitors** / **Screenshot all screens** — captures the whole virtual desktop (all monitors as one image) to `Pictures\HexVoiceAssistant\Screenshot yyyy-MM-dd HH-mm-ss (all monitors).png`; log `SCREENSHOT_SAVED monitors=all`; no prompt.
 - **Copy screenshot to clipboard** / **Copy a screenshot** / **Screenshot to clipboard** — captures the active monitor and puts the image on the Windows clipboard, notifies **Screenshot copied to clipboard.**, logs `SCREENSHOT_CLIPBOARD`, and writes no file. If the clipboard is busy, a clear failure is shown; nothing crashes.
+
+## Screen reading (OCR, 0.53.0)
+
+**Pro.** On-device screen reading turns text visible on screen into text you can copy. It is gated as **screen reading (OCR)**: on Free, the command is blocked before any capture or dialog and shows the Pro upsell (“That’s a Pro feature: screen reading (OCR). Unlock Pro on the Pro page, or redeem a Pro code there.”).
+
+| Say | What happens |
+| --- | --- |
+| **Read this screen**, **Read the screen**, **Read my screen**, **Read the text on this screen**, **Read all the text on the current display**, **Read what’s on my screen**, **What’s on my screen?**, **Tell me what’s on my screen** | Opens a themed source picker (**Read this screen** / *What should I read?*): one button per physical monitor plus **Active window** (the window that was active before the picker opened), and **Cancel**. Captures that source, recognises the text locally, then shows a read-only **Recognized text** dialog with a scrollable text box; **Copy text** (or Enter in the text box) copies everything, **Close** (Esc) closes. History/log record counts and outcome only. |
+| **Copy text from this screen**, **Copy all text on this screen**, **Copy this screen’s text**, **Copy the contents of the screen**, **Copy what’s on my screen**, **Copy everything on my screen to the clipboard** | Same picker and local OCR, then puts the recognised text straight on the clipboard and notifies **Text copied to clipboard.** (history **Screen text copied**). |
+
+- **Picker and capture.** Each screen button is labelled like the screenshot prompt (e.g. *Screen 1 (Primary) — 2560 × 1440*), and **Active window** reads the foreground window captured before the prompt opened (its bounds, clipped to the screen). The monitor/window is re-resolved against the current display list before capture. High-DPI monitors are captured at physical pixels; images larger than the Windows OCR limit are downscaled for recognition.
+- **Recognised text** comes from Windows’ built-in **Windows.Media.Ocr** on this PC. It is not uploaded, no service or model download is used, and the text is never written to the activity log, history detail or a file. The only places the text exists are the result dialog and — if you choose **Copy text** / the copy command — the Windows clipboard. The result is read-only; **Copy text** shows **Copied to clipboard.** (or a clipboard-busy message), **Enter** copies and **Esc** closes.
+- **The temporary capture is deleted.** The screen is saved to a uniquely named PNG under `%TEMP%\HexVoiceAssistant\ocr\screen-read-<guid>.png`, used for OCR, and removed in a `finally` block even on failure/cancel (a cleanup failure logs `SCREEN_READ_TEMP_CLEANUP_FAILED`); no capture path is logged, no image is kept and nothing goes to Pictures or the screenshot folder.
+- **Outcomes and honest failures.** No text: **I didn’t find any text on that screen.** (`SCREEN_READ_NO_TEXT`); success logs `SCREEN_READ_OCR_OK source=activeWindow|screen=N lines=… chars=…` and read-mode dialogs `SCREEN_READ_SHOWN …`; cancelling the picker/dialog logs `SCREEN_READ_CANCELLED stage=…`. Failures log `SCREEN_READ_FAILED stage=… reason=…`: no screen/active window, capture failure, clipboard busy, OCR unavailable (**Windows OCR isn’t available on this PC.**), missing OCR language pack (**Windows OCR needs a language pack. Add one in Windows Settings under Language, then try again.**), or an OCR/dialog error. Recognised text is never in any of those logs or history entries.
+- **OCR language** follows the Windows OCR languages installed for the user profile (Windows Settings → Language & region → Language options → OCR). English is usually present on Windows 11; add an OCR language pack if the message asks for one.
 
 ## Brightness and display by voice
 
@@ -623,6 +679,34 @@ The **Quick controls** card on the **System** page puts the everyday controls in
 | **Are you keeping the PC awake?**, **Is keep awake on?**, **Keep awake status**, **Am I keeping the PC awake?** | Reports on/off; log KEEP_AWAKE_STATUS on=true/false. |
 
 `SetThreadExecutionState` is per-thread in Windows; the service marshals the call to one dedicated worker thread so enabling from voice (background thread) and disabling from the System toggle (UI thread) — or vice versa — really releases the request. The flag clears when Hex exits. It does not change power plans, sleep timeouts, or Windows Update settings. Test/dry-run seam: HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN=1 (or the existing system-actions dry-run) toggles state/logs without calling Windows; real calls are harmless and released on exit.
+
+## Snippets and voice notes (0.53.0)
+
+**Free.** Snippets are reusable pieces of text you save once and insert or copy later. Voice notes are quick reminders — “note that …” — kept in the same local library. Both live in `%LOCALAPPDATA%\HexVoiceAssistant\snippets-notes.json` on this PC only, and the new **Snippets & notes** sidebar page (between Commands and Pro) is where you add, edit and delete them.
+
+**Snippets by voice**
+
+| Say | What happens |
+| --- | --- |
+| **Save this as my email**, **Save this as my address**, **Save the clipboard as my signature** | Uses the text currently on the Windows clipboard and saves it as a snippet with that name. If the clipboard has no text: **The clipboard has no text to save. Copy the text first, then say “save this as my email” again.** |
+| **Save my email as you@example.com**, **Save the snippet signature: Best regards** | Saves the spoken name and text together (forms: “save NAME as TEXT”, “save NAME: TEXT”, “save snippet NAME as TEXT”). |
+| **Insert my email**, **Paste my address**, **Type my email here**, **Insert snippet my email** | Puts the snippet text on the clipboard and sends Ctrl+V to the focused app (the window that was active when the command ran). If the paste fails, the text stays on the clipboard: **… press Ctrl+V to paste it.** |
+| **Copy my email**, **Copy my email to the clipboard**, **Copy snippet my email** | Puts the snippet text on the clipboard without pasting. |
+| **Delete snippet my email**, **Delete my email snippet**, **Remove snippet my email** | Deletes that snippet (no confirmation; the page also has Delete buttons). |
+| **What are my snippets?**, **List my snippets**, **Show my snippets** | Reads out the saved snippet names (never their text). |
+
+**Notes by voice**
+
+| Say | What happens |
+| --- | --- |
+| **Note that the parcel is at the door**, **Remember that …**, **Add a note …**, **Write a note: …**, **Note down …** | Saves a quick note. **Saved note 3.** / history **Added a note**. |
+| **What are my notes?**, **Read my notes**, **Show my notes** | Reads the saved notes back, numbered in saved order. Reading notes shows them only in the notification, never in history detail. |
+| **Delete note 2**, **Delete the last note**, **Delete the note about the parcel**, **Delete the parcel note** | Deletes one note by number, last, or a few words that match it. Ambiguous words list the matching numbers and change nothing. **Delete all notes** / **clear all snippets** is refused: **I won’t delete all snippets or notes by voice. Open Snippets & notes to manage or remove them.** |
+
+- **New page — Snippets & notes.** Sidebar between **Commands** and **Pro**, title **Snippets & notes**. The **Snippets** card lists saved snippets with **Edit** / **Delete** and an add/edit form (name, multiline text, **Add snippet** / **Save snippet changes**, **Cancel**); the **Voice notes** card lists numbered notes with **Edit** / **Delete** and a multiline note editor (**Add note** / **Save note changes**). Edits from voice and the page share the same validated store, and the page reloads when opened so new items appear. A load failure shows a themed recovery card with **Try again** and **Reset saved snippets & notes** (confirmation required; that deletes everything and starts a fresh file). A **By voice & privacy** card repeats the example phrases.
+- **The file and its limits.** One JSON document (`schemaVersion` 1) with `snippets` (`id`, `name`, `content`) and `notes` (`id`, `content`); written atomically (same-folder temp file + replace) and validated on every load/save. Caps: up to **200 snippets** and **500 notes**; snippet names up to 60 characters; snippet text up to 4,000 characters; notes up to 2,000 characters. Invalid or corrupt content shows a friendly error instead of being partially applied.
+- **Privacy.** Snippet text and note content never go to the activity log or history detail — logs carry names (snippets), counts and outcomes only (`SNIPPET_SAVED name=… source=spoken|clipboard`, `SNIPPET_INSERTED name=…`, `SNIPPET_COPIED name=…`, `SNIPPET_DELETED name=…`, `NOTE_ADDED count=…`, `NOTES_READ count=…`, `NOTE_DELETED operation=… index=…`). Recent-command history for a spoken note shows safe wording instead of the note text. Bulk delete is refused. Inserting uses the clipboard and Ctrl+V in the focused app — no network, no account.
+- **Not Pro.** All snippet and note commands and the page are free; they are not gated.
 
 ## Calculator and web search by voice
 
@@ -705,6 +789,8 @@ The sidebar footer also has the GitHub and License buttons, and the current vers
 
 Updates are built into the installed app and use GitHub Releases for Revolx/HexVoiceAssistant. Everything — version, progress, errors, the ready state, and release notes — lives inside the single **version card** at the top of **Updates**; there are no update popups, choice dialogs, or close prompts. The main button becomes **Restart to update** when a verified update is staged, and **Check for updates when this app opens** is on by default for installed copies. Closing to the tray leaves a staged update waiting; a full exit or **Restart to update** applies it. A small What's new summary can appear inside the same version card after an update. **Check for updates stays available while the assistant is running (0.28.0)** and after “You are up to date”, so you can recheck any time without interrupting listening; only **Restart to update** needs the assistant stopped (or exit to install). Updates stay in place: only `HexVoiceAssistant.exe` in the existing install folder is replaced — the install path, shortcuts, settings and command data do not move.
 
+**Store automatic check at launch (0.53.0).** In the Microsoft Store build, **Check for updates when this app opens** (in the **Automatic checks** card on Updates; on for installed copies and switchable in both builds) runs a quiet availability check at launch. It asks Microsoft Store whether a newer version is available; if so, a small dot appears on the sidebar **Updates** item (its accessible name says “Updates - update available”) and the card shows the update-available message with the optional **Open Microsoft Store** button. There is no popup, no Store window and no download; a failed automatic check stays quiet and leaves the initial card copy. Manual **Check for updates** works as before, and only **Open Microsoft Store** opens Microsoft Store → Library → Get updates. The direct/GitHub build keeps its download, verify, stage and restart flow.
+
 See [Updates and What's new](UPDATES.md) for the full update model, asset and verification details, skipped-version changelogs, and update troubleshooting.
 
 ## Settings, startup, and tray
@@ -722,7 +808,7 @@ Settings are saved for the current Windows user. They survive updates and reinst
 | Local speech / microphone source | System default | Since 0.41, voice uses the app's bundled local speech engine; there is no Hex dictation shortcut control. The microphone source is the app's own setting in **Settings → Microphone** and applies to push-to-talk and hands-free capture. |
 | Minimize to system tray when closed | On | When on, closing the window hides it to the notification area; the tray icon brings it back. If an update is pending, closing hides to the tray with a balloon saying the update is ready — no prompt. Use tray → Exit or Restart to update to install. When off, closing exits and installs any staged update. |
 | Start listening when this app opens | Off | Starts listening when the app opens: hands-free if that mode is selected and consent is current, otherwise push-to-talk. Called **Start assistant when this app opens** in v0.9.x. |
-| Check for updates when this app opens | On for installed copies | Checks GitHub on launch and, when a newer release exists, downloads and verifies it in the background. It installs when you exit or via Restart to update, never restarting by itself. Disabled in portable mode. |
+| Check for updates when this app opens | On for installed copies | **Direct build:** checks GitHub on launch and, when a newer release exists, downloads and verifies it in the background; it installs when you exit or via Restart to update, never restarting by itself. **Microsoft Store build (0.53):** quietly asks the Store whether a newer version is available at launch and puts a dot on **Updates** when there is one — no popup, no Store window, no download; a failed automatic check stays quiet. Disabled in portable mode. |
 | Start with Windows (runs minimized to the tray) | Off | Installed copy only. Adds or removes a Startup-folder shortcut that launches the installed EXE with --minimized. No registry entry or administrator rights are needed. Combine it with **Start listening when this app opens** to listen at sign-in. |
 | Screenshot tool | Built-in | **Settings → Screenshots.** Built-in or ShareX (when detected). ShareX makes immediate and delayed Take a screenshot launch ShareX's region capture; all-monitors and clipboard stay built-in. `ScreenshotTool` (0.33.0). |
 | Ask what to capture | On | **Settings → Screenshots.** On: immediate Take a screenshot shows the per-screen/All monitors/ShareX/Cancel prompt (Built-in tool). Off: captures the active monitor directly. Disabled while tool=ShareX. `ScreenshotAskWhatToCapture` (0.33.0). |

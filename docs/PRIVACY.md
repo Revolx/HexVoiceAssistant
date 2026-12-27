@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.52.0**.
+Current version: **0.53.0**.
 
 ## How speech is handled at a glance
 
@@ -59,6 +59,15 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 
 **Short wake phrases — historical (0.45.0; Broad mode only since 0.48.0).** The old tolerant short-wake rules matched close recognizer spellings and one longer word that begins with the whole wake plus up to five letters — for example **rev** matched “review”, “reverse”, “revenue” and “Reverend”; **test** matched “testing”, “tested” and “testament”. This could make short wake phrases more reliable, but also made them more likely to be triggered by ordinary speech, so **0.48 made Strict the default**: Strict matches only the exact wake phrase (plus optional attention lead-ins) and none of the look-alike words above. **Balanced** permits close spellings (edit-distance) but no look-alike longer words; **Broad** is the explicit opt-in that restores the 0.45 fuzzy + prefix-family behaviour. Choose a distinctive wake phrase (a two-word phrase works best). Repeated/retry wake tokens are stripped from the command, not logged.
+
+## Per-app volume, screen reading, radios, audio outputs and snippets (0.53.0)
+
+- **Per-app volume and mute stay local and read only session metadata.** “mute Chrome”, “set Spotify volume to 30%”, “what’s Chrome’s volume?” and “all audio” use Windows Core Audio (WASAPI) render sessions. The app reads each session’s process/display name, volume level and mute flag to find the app and report the read-back state; it never reads audio content, records playback or keeps session identifiers. Logs and history carry the app name, session count and volume/muted values only (`APP_VOLUME_*`).
+- **Screen reading (OCR, Pro) runs on this PC.** “read this screen” / “copy text from this screen” capture the chosen monitor or the active window captured before the prompt into a temporary PNG under `%TEMP%\HexVoiceAssistant\ocr\`, recognise text with Windows’ built-in **Windows.Media.Ocr**, and delete the capture in a `finally` block (a cleanup failure logs `SCREEN_READ_TEMP_CLEANUP_FAILED`). Recognised text is returned only to the result dialog and, when you choose **Copy text** / the copy command, the Windows clipboard. It is never uploaded, saved to a file, written to the activity log, history detail or diagnostics, and no OCR service or model download is used. Logs carry source, line/character counts, scaling and outcome only (`SCREEN_READ_OCR_OK` / `SHOWN` / `NO_TEXT` / `CANCELLED` / `FAILED`). The picker lists monitors and the active window; it does not read window titles. On Free the command is blocked before any capture or dialog.
+- **Wi-Fi/Bluetooth and audio-output commands call local Windows APIs only.** “turn on Wi-Fi” / “turn off Bluetooth” / status use the WinRT Radio API (`Windows.Devices.Radios.Radio`: access check, radio list, state read/set, read-back). Audio output status/list/switch enumerate active render endpoints with NAudio and set the default through the local `IPolicyConfig` policy API. They run only on an explicit voice command; no network, admin rights or new account is involved. Logs carry device counts/indices and outcome metadata only — never Wi-Fi passwords, network names or audio content. Windows may ask for radio permission (Privacy > Radios); a denial is reported and nothing is changed.
+- **Night light / Focus assist shortcuts open Settings; they are not silent toggles.** These phrases only open the fixed `ms-settings:nightlight` / `ms-settings:quiethours` pages after the command, with wording that says Settings is opening. No preference is read or changed by the app.
+- **Snippets and voice notes are stored only on this PC.** The library is `%LOCALAPPDATA%\HexVoiceAssistant\snippets-notes.json` (`schemaVersion` 1; snippets and notes with ids). It contains the snippet text and note content you save, so treat it as personal data: it is not uploaded, is **not included in command-profile backup export**, and is not written to the activity log. Logs and history keep snippet names, counts and outcome only; note content and the words used to search for a note are not logged. Insert puts the snippet on the clipboard and sends Ctrl+V to the focused app (on paste failure the text stays on the clipboard so you can paste it manually). Caps: 200 snippets, 500 notes, 60-character snippet names, 4,000-character snippet text, 2,000-character notes; the file is validated on load and written atomically. Deleting everything by voice is refused.
+- **No new network.** None of these features contacts a server; the only new endpoint is the optional Microsoft Store package-update check in the Store build (the Store API through Microsoft Store — no GitHub request, and no download in the Store build).
 
 ## Tray volume, quick timers, brightness presets and volume status (0.51.0)
 
@@ -263,6 +272,7 @@ The **Sounds & notifications** settings (Play sounds, Sound style, a chosen cust
 
 - **No telemetry and no cloud service.** The app does not collect analytics or send speech or usage data to this project or any third party.
 - **GitHub is contacted only for updates.** The app requests the latest release from GitHub for update checks (on launch when enabled, and on manual checks) and downloads an approved update from the release assets. Update checks identify the app with its user agent (`HexVoiceAssistant/<version>`).
+- **Microsoft Store update checks (0.52–0.53).** In the Microsoft Store build, **Check for updates** and the optional quiet launch check (0.53) call the Microsoft Store package-update API through Microsoft Store. No GitHub request is made and no update is downloaded by the app in that build; the Store handles installation and updates.
 - **Speech is local; transcription uses no network.** Audio is captured and transcribed on this PC by the app's bundled local speech engine (Whisper.net/whisper.cpp CPU inference with the bundled OpenAI Whisper `tiny.en` and `base.en` models). The models are embedded in the app and extracted locally to `%LOCALAPPDATA%\HexVoiceAssistant\speech-models` on first use. No Hex app, CLI, sign-in, local API, account or cloud speech service is involved; no audio, partial transcript or final transcript is sent anywhere, and transcription makes no network request.
 - **No Hex loopback traffic (0.41+).** The app does not connect to Hex's local API on 127.0.0.1, does not read Hex discovery files or tokens, and does not change Hex settings or shortcuts. (Versions ≤0.40 did; see the historical notes below.)
 - **No speech-processing backend of its own.** The app matches transcripts locally against built-in actions, configured commands, and exact Start Menu app names. There is no AI/LLM interpretation of arbitrary commands.
@@ -279,6 +289,7 @@ The **Sounds & notifications** settings (Play sounds, Sound style, a chosen cust
 | What's new release-note summaries | Embedded in the EXE from src\HexVoiceAssistant\config\whats-new.json. No network is needed. |
 | Legacy Hex files (≤0.40 only) | %LOCALAPPDATA%\HexVoiceAssistant\hex-shortcut-backup.json and hex-hud-restore.txt may remain from an older version; 0.41 does not create or use them and they can be deleted. |
 | Command mappings | %LOCALAPPDATA%\HexVoiceAssistant\applications.json — managed in the app; JSON for reference/advanced recovery. |
+| Snippets and voice notes (0.53) | %LOCALAPPDATA%\HexVoiceAssistant\snippets-notes.json — one local JSON library (`schemaVersion` 1) holding your saved snippets (`id`, `name`, `content`) and quick voice notes (`id`, `content`). Never uploaded or logged; not included in command-profile backup export; removed with the data folder (including the uninstaller’s Remove everything option). |
 | Default command mappings | src\HexVoiceAssistant\config\applications.json — tracked in Git and embedded in the EXE, not user data. |
 | Activity log | %LOCALAPPDATA%\HexVoiceAssistant\logs\activity.log — rotated to activity.log.1 on startup when it exceeds about 2 MB (2,000,000 bytes). Push-to-talk can record heard/unmatched transcripts; hands-free records metadata, executed actions, and sanitized errors, not the transcript. The live caption is not written to the log. |
 | Recent voice commands | In memory only — never written to app-settings.json, a history file, or the activity log. Cleared with Clear or when the app exits. |
@@ -286,6 +297,7 @@ The **Sounds & notifications** settings (Play sounds, Sound style, a chosen cust
 | Start Menu shortcut (Windows Search) | %APPDATA%\Microsoft\Windows\Start Menu\Programs\Hex Voice Assistant.lnk — created on install/update, repaired on installed launch if missing, removed on uninstall. |
 | Startup shortcut (Start with Windows) | %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Hex Voice Assistant.lnk |
 | Installed apps registration | HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant — DisplayName, Publisher, version, icon, InstallLocation (chosen folder), UninstallString → `"<chosen folder>\HexVoiceAssistant.exe" --uninstall`, estimated size, install date. Created/refreshed on install/update/launch; removed on uninstall. |
+| Screen-reading temp capture (OCR, Pro, 0.53) | %TEMP%\HexVoiceAssistant\ocr\screen-read-<guid>.png — one short-lived PNG of the chosen monitor or pre-window active window, used only for on-device OCR and deleted in a `finally` block after the command (even on failure or cancel). Recognised text is never stored there or anywhere else. If the app is killed mid-command a leftover file is safe to delete. |
 | Update staging | %TEMP%\HexVoiceAssistant-update-* — the verified download and the update helper run from here; leftovers older than a day are cleaned up on later launches. |
 | Uninstall helper | %TEMP%\HexVoiceAssistant-uninstall-* — the helper runs from here; leftovers older than a day are cleaned up on later launches. |
 | Single-file runtime cache | %TEMP%\.net\HexVoiceAssistant — extracted .NET runtime; caches for old builds older than a day are cleaned up on later launches. |
@@ -299,15 +311,15 @@ Nothing in the per-user data folder belongs in the repository. 0.41 does not rea
 **Recommended: uninstall.** Use **Windows Settings → Apps → Installed apps → Hex Voice Assistant → Uninstall**, or **Settings → Advanced → Uninstall Hex Voice Assistant...** in the app. The uninstall dialog has a **Remove everything, including my settings, command mappings, and logs** toggle:
 
 - **Off (default):** removes only the app, its shortcuts, registry entry, and install-location pointer. The data folder %LOCALAPPDATA%\HexVoiceAssistant stays, so a later reinstall reuses settings, mappings, logs, consent, and What's new state.
-- **On:** also deletes %LOCALAPPDATA%\HexVoiceAssistant, including settings, command mappings, activity logs, the extracted speech models (and any legacy Hex shortcut backup), and any pending What's new marker. The dialog warns that this cannot be undone.
+- **On:** also deletes %LOCALAPPDATA%\HexVoiceAssistant, including settings, command mappings, **snippets and notes (`snippets-notes.json`)**, activity logs, the extracted speech models (and any legacy Hex shortcut backup), and any pending What's new marker. The dialog warns that this cannot be undone.
 
 If uninstall fails, or if you ran only in portable mode, remove what applies to you after closing the app:
 
 1. Delete the install folder shown in the uninstall dialog and Installed apps entry (default: %LOCALAPPDATA%\Programs\HexVoiceAssistant).
-2. Delete %LOCALAPPDATA%\HexVoiceAssistant to remove settings, command mappings, logs, consent, extracted speech models, and the pending What's new marker.
+2. Delete %LOCALAPPDATA%\HexVoiceAssistant to remove settings, command mappings, **snippets and notes (`snippets-notes.json`)**, logs, consent, extracted speech models, and the pending What's new marker.
 3. Remove the three shortcuts: the Desktop Hex Voice Assistant.lnk, %APPDATA%\Microsoft\Windows\Start Menu\Programs\Hex Voice Assistant.lnk, and %APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Hex Voice Assistant.lnk, if present.
 4. Remove the per-user registry key HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\HexVoiceAssistant.
-5. Optionally delete leftover %TEMP%\HexVoiceAssistant-update-*, %TEMP%\HexVoiceAssistant-uninstall-*, and %TEMP%\.net\HexVoiceAssistant folders after the app is closed. They are also cleaned up automatically when older than a day.
+5. Optionally delete leftover %TEMP%\HexVoiceAssistant-update-*, %TEMP%\HexVoiceAssistant-uninstall-*, %TEMP%\HexVoiceAssistant\ocr\ and %TEMP%\.net\HexVoiceAssistant folders after the app is closed. Update/uninstall/runtime leftovers are also cleaned up automatically when older than a day; an OCR capture is normally deleted by the command itself.
 6. If you use push-to-talk and want the app to stop logging transcripts, delete the activity log (or clear the data folder) — otherwise it remains on disk. Recent voice commands need no cleanup beyond exiting the app.
 
 **Portable mode:** nothing was installed. Delete HexVoiceAssistant.exe (and any versioned copy) and, if you want your settings and logs gone, delete %LOCALAPPDATA%\HexVoiceAssistant.
