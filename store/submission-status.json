@@ -7,15 +7,15 @@
   "packageFamilyName": "Revolx.HexVoiceAssistant_qxc3jn0q7r664",
   "storeUrl": "https://apps.microsoft.com/detail/9P78DSH18B13",
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
-  "submissionNumber": 3,
-  "submissionId": "1152921505702847819",
-  "status": "0.52.0 is live in the Store; HexVoiceAssistantPro is in the Store; 0.53.0 is merged on the feature branch with release and Store submission pending.",
-  "submittedAtLocal": "2026-12-27T12:33:00+13:00",
+  "submissionNumber": 4,
+  "submissionId": "1152921505702848323",
+  "status": "In certification — Submission 4 for 0.53.0 (pre-processing; publishes automatically on pass). 0.52.0 is live in the Store; HexVoiceAssistantPro is in the Store.",
+  "submittedAtLocal": "2026-12-27T14:17:00+13:00",
   "autoPublishAfterCertification": true,
-  "package": "packaging/out/HexVoiceAssistant-0.52.0-x64.msix",
-  "packageVersion": "0.52.0.0",
-  "packageSizeBytes": 156106831,
-  "packageSha256": "324ed5539f6b8e1eaeef376534f0033e2d4edc305ca131f318ea71fc9d0dc0c1",
+  "package": "packaging/out/HexVoiceAssistant-0.53.0-x64.msix",
+  "packageVersion": "0.53.0.0",
+  "packageSizeBytes": 156182814,
+  "packageSha256": "4f7a782ffb780f7e6d8cf17308d031638aa6521c77e8e9d801012fc386ca22bc",
   "devCertificateThumbprint": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
   "storeListing": "English (United States)",
   "ageRatings": "ESRB Everyone; IARC 3+; PEGI 3; USK Everyone; Microsoft 3+",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Release v0.53.0, build the 0.53 MSIX, upload and submit the 0.53 Store update.",
-  "stage": "0.52 live — 0.53 release pending",
-  "stageNote": "Partner Center overview now shows “Congrats! Your product is now updated.” for 0.52.0 (Store presence Submission 3, published 27 Dec 2026). 0.51.0 was Submission 2. 0.53.0 is integrated and documented in C:\\HexVoiceAssistant on feature/0530-integration; its MSIX/Store submission and this status will be updated after release.",
-  "lastCheckedAtLocal": "2026-12-27T14:15:00+13:00",
+  "nextCheck": "Monitor Submission 4 certification (0.53.0). 0.52.0 is live; Pro add-on is in the Store.",
+  "stage": "In certification",
+  "stageNote": "0.53.0 Submission 4 (1152921505702848323) created 27 Dec 2026; 0.53 MSIX uploaded and validated (0.52 removed after save); Store listing What’s new updated to 0.53; submitted for certification → Pre-processing. Store presence Submission 3 (0.52.0) is live (Partner Center: “Congrats! Your product is now updated.”). Pro add-on Submission 1 is in the Store.",
+  "lastCheckedAtLocal": "2026-12-27T14:18:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -467,8 +467,8 @@
     "ratingCount": 0,
     "productId": "9P78DSH18B13",
     "url": "https://apps.microsoft.com/detail/9P78DSH18B13",
-    "listingCopyObserved": "0.52.0 live in Store (Submission 3); 0.51 screenshots/copy updated",
-    "checkedAtLocal": "2026-12-27T14:15:00+13:00"
+    "listingCopyObserved": "0.52.0 live (Submission 3); 0.53.0 Submission 4 in certification with updated What’s new",
+    "checkedAtLocal": "2026-12-27T14:18:00+13:00"
   },
   "release048": {
     "version": "0.48.0",
@@ -712,6 +712,36 @@
     "limits": [
       "Real Store package-update API path requires a Store-installed package; harness uses a fake seam and the live path will be confirmed in the Store package.",
       "Store reports only that an update exists (no target version number), so the copy says “a newer version”."
+    ]
+  },
+  "release053": {
+    "version": "0.53.0",
+    "state": "Merged PR #78 (f728453), tag v0.53.0; GitHub release published 27 Dec 2026; MSIX built; Store Submission 4 in certification (pre-processing).",
+    "features": [
+      "Per-app volume and mute by voice over Windows Core Audio sessions (free; all-audio fallback; read-back; no-session/ambiguous messages).",
+      "Pro on-device screen reading (OCR): read this screen / copy text from this screen, monitor/active-window picker, result dialog; local OCR, no text logged, temp capture deleted; “screen reading (OCR)” Pro gate.",
+      "Wi-Fi/Bluetooth on/off/status via WinRT Radio (MSIX radios DeviceCapability); audio output status/list/switch (NAudio + IPolicyConfig); honest night light / Focus assist Settings shortcuts.",
+      "Local snippets and voice notes: snippets-notes.json, new Snippets & notes page, save from clipboard/spoken text, insert/copy, note that…, read/delete by voice; PTT HEARD logs redacted.",
+      "Store auto-check: optional quiet launch Store availability check, Updates badge, Automatic checks toggle; no Store auto-open/GitHub updater in Store build."
+    ],
+    "tests": {
+      "unit": 6409,
+      "features_053_run": 67,
+      "store_mode_run": 42,
+      "whats_new_run": 14,
+      "ui_run": 102,
+      "settings_ux_run": 145
+    },
+    "storePackage": {
+      "version": "0.53.0.0",
+      "path": "packaging/out/HexVoiceAssistant-0.53.0-x64.msix",
+      "bytes": 156182814,
+      "sha256": "4f7a782ffb780f7e6d8cf17308d031638aa6521c77e8e9d801012fc386ca22bc",
+      "built": "2026-12-27 without E2eTestHooks (local dev-signed; Store re-signs); manifest includes DeviceCapability radios",
+      "state": "uploaded to Submission 4 — validated; submitted for certification, pre-processing"
+    },
+    "limits": [
+      "Real OS write boundaries (radio set, default audio endpoint switch, Core Audio SimpleAudioVolume set, real OCR capture/dialog/clipboard/paste) are exercised through fakes/dry-run/injected seams, not against live OS state; read-only probes and synthetic OCR smoke passed. On-device smoke after publishing is the remaining manual check."
     ]
   }
 }
