@@ -236,7 +236,7 @@ if (-not $SkipBuild) {
         Invoke-DotnetPublish "Publish HexVoiceAssistant" @(
             "publish", $appProject, "-c", "Release", "-r", "win-x64", "--self-contained", "true",
             "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true",
-            "-p:IncludeAllContentForSelfExtract=true", "-p:EnableCompressionInSingleFile=true",
+            "-p:IncludeAllContentForSelfExtract=false", "-p:EnableCompressionInSingleFile=true",
             "-p:E2eTestHooks=true",
             "-o", $appDir, "--nologo", "-v:minimal"
         )

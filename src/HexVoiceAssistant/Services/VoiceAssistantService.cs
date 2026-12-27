@@ -874,8 +874,10 @@ public sealed class VoiceAssistantService : IDisposable
     }
 
     /// <summary>
-    /// Creates the bundled local speech runtime (shared by push-to-talk and hands-free) and preflights the bundled
-    /// Whisper model(s) for the selected mode. Scripted test seams skip model extraction entirely.
+    /// Creates the bundled local speech runtime (shared by push-to-talk and hands-free) and preflights the selected
+    /// mode by verifying the embedded Whisper model resource(s) in memory and extracting the four embedded win-x64
+    /// Whisper native libraries (~2.1 MiB). No model copy is written to speech-models. Scripted test seams skip
+    /// all model/native preparation entirely.
     /// </summary>
     private async Task PrepareLocalSpeechAsync(CancellationToken token)
     {
@@ -886,8 +888,9 @@ public sealed class VoiceAssistantService : IDisposable
         {
             try
             {
-                await SpeechModels.EnsureAsync(SpeechModelKind.BaseEnglish, token).ConfigureAwait(false);
-                if (handsFree) await SpeechModels.EnsureAsync(SpeechModelKind.TinyEnglish, token).ConfigureAwait(false);
+                await SpeechModels.VerifyEmbeddedAsync(SpeechModelKind.BaseEnglish, token).ConfigureAwait(false);
+                if (handsFree) await SpeechModels.VerifyEmbeddedAsync(SpeechModelKind.TinyEnglish, token).ConfigureAwait(false);
+                await Task.Run(() => SpeechNativeLibraries.EnsureExtracted(), token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
