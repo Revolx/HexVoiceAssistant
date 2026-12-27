@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 5,
   "submissionId": "1152921505702848767",
-  "status": "In certification — Submission 5 for 0.54.0 (pre-processing; publishes automatically on pass). 0.53.0 is live in the Microsoft Store; HexVoiceAssistantPro is in the Store.",
+  "status": "In publishing — Submission 5 for 0.54.0 has passed certification and is publishing; 0.53.0 is live in the Microsoft Store until it completes.",
   "submittedAtLocal": "2026-12-27T17:19:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.54.0-x64.msix",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 8,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Monitor Submission 5 certification (0.54.0). 0.53.0 is live; Pro add-on is in the Store.",
-  "stage": "In certification",
-  "stageNote": "0.54.0 Submission 5 (1152921505702848767) created 27 Dec 2026; 0.54 MSIX uploaded/validated (0.53 removed after save); Store listing rewritten (short 169 chars, long 8,651 chars), 8 new 1920×1080 screenshots uploaded in order and old 5 removed, What’s new 0.54 set; submitted for certification → Pre-processing at ~17:19 NZDT. Store presence Submission 4 (0.53.0) is live.",
-  "lastCheckedAtLocal": "2026-12-27T17:20:00+13:00",
+  "nextCheck": "Confirm 0.54.0 publishing completes in Partner Center and public Store metadata shows the 0.54 listing; then update docs to live and verify the installed Store app.",
+  "stage": "In publishing — certification passed",
+  "stageNote": "0.54.0 Submission 5 (1152921505702848767) passed certification and is now in publishing (Publishing Status 4; Partner Center: “Your product has passed the certification process. It has started publishing and will be available in the Store shortly.”) 0.53.0 remains live until 0.54.0 publishes. Package/listing/screenshots submitted.",
+  "lastCheckedAtLocal": "2026-12-27T18:12:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -769,5 +769,6 @@
     "limits": [
       "Wake variants: fillers before an alias not accepted; non-strict core tolerance derived from core length. Real non-zero audio on a non-default endpoint not live-tested; read-only probe read 6 endpoints & aggregation tested. Store screenshots 8: Home, Hands-free, Commands, Snippets & notes, System Quick controls, Updates, Support, Pro; Pro shot is clean Free/upsell state; OCR transient dialog not separately pictured."
     ]
-  }
+  },
+  "certificationPassedAtLocal": "2026-12-27T17:46:00+13:00"
 }
