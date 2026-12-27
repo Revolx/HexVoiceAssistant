@@ -226,6 +226,12 @@ public class HandsFreeSettingsTests
         Assert.Contains("\"hey computer\"", multi);
         Assert.DoesNotContain("hey hey computer", multi);
 
+        // 0.54: an attention-leading wake mentions the natural attention-word variant.
+        Assert.Contains("attention-word variant such as \"okay computer\"", multi);
+        Assert.Contains("attention-word variant such as \"okay computer\"", HandsFreeSettings.WakeSensitivityHint("hey computer", "balanced"));
+        Assert.Contains("attention-word variant such as \"okay computer\"", HandsFreeSettings.WakeSensitivityHint("hey computer", "broad"));
+        Assert.DoesNotContain("attention-word variant", strict);
+
         // Empty phrase falls back to the default wake phrase for examples.
         Assert.Contains("\"hey computer\"", HandsFreeSettings.WakeSensitivityHint("", "strict"));
     }

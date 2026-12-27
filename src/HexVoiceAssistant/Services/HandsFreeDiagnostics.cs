@@ -81,6 +81,16 @@ public static class HandsFreeDiagnostics
         var heardWords = heard.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (wakeWords.Length == 0 || heardWords.Length == 0) return false;
 
+        // 0.54 attention-word variants: when the wake starts with an attention word ("hey computer"), a
+        // different attention word before the same core ("okay computer") is also a wake spelling. A near miss
+        // after that substitute word should surface the notice just like one after the configured word.
+        if (wakeWords.Length >= 2
+            && HandsFreeWakeText.IsAttentionWord(wakeWords[0])
+            && HandsFreeWakeText.IsAttentionWord(heardWords[0])
+            && !string.Equals(heardWords[0], wakeWords[0], StringComparison.Ordinal)
+            && LooksLikeCoreAttempt(wakeWords, heardWords, sensitivity))
+            return true;
+
         // Skip attention lead-ins the wake phrase does not start with ("hey rev ..."), so a near miss after the
         // lead-in still surfaces the notice. A lead-in alone is not a wake attempt.
         var heardStart = 0;
@@ -118,6 +128,36 @@ public static class HandsFreeDiagnostics
             var heardPrefix = string.Join(' ', heardWords.Skip(heardStart).Take(words));
             if (LevenshteinWithin(heardPrefix, wake, 1)) return true;
         }
+        return false;
+    }
+
+    /// <summary>
+    /// Near-miss test for the core phrase (everything after the wake's leading attention word) following a
+    /// substitute attention word ("okay computor" for "hey computer"). Mirrors the main word-prefix, look-alike
+    /// and edit-distance rules, using the core phrase's first word for the edit limit.
+    /// </summary>
+    private static bool LooksLikeCoreAttempt(string[] wakeWords, string[] heardWords, string sensitivity)
+    {
+        var coreWords = wakeWords.Skip(1).ToArray();
+        var heardCoreWords = heardWords.Skip(1).ToArray();
+        if (coreWords.Length == 0 || heardCoreWords.Length == 0) return false;
+
+        var coreFirst = coreWords[0];
+        var heardFirst = heardCoreWords[0];
+        if (string.Equals(heardFirst, coreFirst, StringComparison.Ordinal)) return true;
+        if (heardFirst.Length >= 3 && coreFirst.StartsWith(heardFirst, StringComparison.Ordinal)) return true;
+        if (sensitivity == HandsFreeSettings.WakeSensitivityStrict) return false;
+        if (sensitivity == HandsFreeSettings.WakeSensitivityBroad
+            && coreFirst.Length >= 3 && heardFirst.StartsWith(coreFirst, StringComparison.Ordinal)) return true;
+        if (LevenshteinWithin(heardFirst, coreFirst, coreFirst.Length <= 4 ? 1 : 2)) return true;
+        if (coreWords.Length >= 2 && heardCoreWords.Length >= 2)
+        {
+            var words = Math.Min(coreWords.Length, heardCoreWords.Length);
+            var heardPrefix = string.Join(' ', heardCoreWords.Take(words));
+            var corePhrase = string.Join(' ', coreWords.Take(words));
+            if (LevenshteinWithin(heardPrefix, corePhrase, 1)) return true;
+        }
+
         return false;
     }
 
