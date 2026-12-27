@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.56.0",
+      "title": "Quit from the tray, with brightness & volume sliders",
+      "changes": [
+        "A Quit button now sits at the bottom-right of the tray flyout — where the X used to be — and exits Hex Voice Assistant completely, including its tray icon",
+        "The X is still there just to the left of Quit; clicking outside or pressing Escape also closes the flyout without quitting",
+        "The tray flyout now has brightness and volume sliders for quick mouse or keyboard changes",
+        "A quick All displays toggle applies brightness to every monitor, and a labelled Mute / Unmute button makes volume muting obvious"
+      ]
+    },
+    {
       "version": "0.55.0",
       "title": "A calmer overview: clickable live tiles, private IP preview, and no more Hex hands-free errors",
       "changes": [
