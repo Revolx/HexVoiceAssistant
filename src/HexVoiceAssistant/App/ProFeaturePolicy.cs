@@ -7,6 +7,7 @@ namespace HexVoiceAssistant;
 ///   - screenshots by voice: Take a screenshot / Screenshot in N seconds / cancel / all monitors / clipboard / ShareX
 ///   - window control by voice: maximize, restore, snap, move to monitor, center, pin/unpin on top
 ///   - brightness control by voice: brightness up/down/set/status
+///   - screen reading (OCR): read this screen / what's on my screen / copy text from this screen
 /// App actions (user-facing name since 0.44; internal SmartAction* names kept) are handled separately by the
 /// service (they are a Pro feature too, but not a <see cref="SystemCommandKind"/>).
 /// </summary>
@@ -15,6 +16,7 @@ internal static class ProFeaturePolicy
     public const string ScreenshotsFeatureLabel = "screenshots by voice";
     public const string WindowControlFeatureLabel = "window control by voice";
     public const string BrightnessFeatureLabel = "brightness control by voice";
+    public const string ScreenReadFeatureLabel = "screen reading (OCR)";
     public const string SmartActionsFeatureLabel = "app actions";
     public const string CustomThemeFeatureLabel = "custom colour themes";
 
@@ -64,6 +66,10 @@ internal static class ProFeaturePolicy
             case SystemCommandKind.BrightnessSet:
             case SystemCommandKind.BrightnessStatus:
                 featureLabel = BrightnessFeatureLabel;
+                return true;
+            case SystemCommandKind.ScreenRead:
+            case SystemCommandKind.ScreenReadCopy:
+                featureLabel = ScreenReadFeatureLabel;
                 return true;
             default:
                 featureLabel = string.Empty;

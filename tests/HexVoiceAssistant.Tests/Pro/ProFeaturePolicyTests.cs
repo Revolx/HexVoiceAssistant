@@ -13,6 +13,7 @@ public class ProFeaturePolicyTests
     private const string Shot = "screenshots by voice";
     private const string Window = "window control by voice";
     private const string Brightness = "brightness control by voice";
+    private const string Ocr = "screen reading (OCR)";
 
     /// <summary>Every declared SystemCommandKind, with its expected Pro label (null = stays free).</summary>
     public static IEnumerable<object?[]> AllKinds() => new (SystemCommandKind Kind, string? Label)[]
@@ -69,6 +70,9 @@ public class ProFeaturePolicyTests
         (SystemCommandKind.BrightnessDown, Brightness),
         (SystemCommandKind.BrightnessSet, Brightness),
         (SystemCommandKind.BrightnessStatus, Brightness),
+        // Pro: screen reading (OCR) by voice (2 kinds).
+        (SystemCommandKind.ScreenRead, Ocr),
+        (SystemCommandKind.ScreenReadCopy, Ocr),
     }.Select(row => new object?[] { row.Kind, row.Label });
 
     [Theory]
@@ -83,17 +87,18 @@ public class ProFeaturePolicyTests
     }
 
     [Fact]
-    public void Table_CoversEveryDeclaredKindExactlyOnce_AndTheGatedSetIsSixScreenshotsTenWindowsAndFourBrightness()
+    public void Table_CoversEveryDeclaredKindExactlyOnce_AndGatedSetIsSixScreenshotsTenWindowsFourBrightnessAndTwoScreenReads()
     {
         var declared = Enum.GetValues<SystemCommandKind>();
         var rows = AllKinds().Select(row => (SystemCommandKind)row[0]!).ToList();
         Assert.Equal(declared.Length, rows.Count);
         Assert.Equal(rows.Count, rows.Distinct().Count());
         Assert.Equal(declared.OrderBy(k => k).ToArray(), rows.OrderBy(k => k).ToArray());
-        Assert.Equal(20, rows.Count(ProFeaturePolicy.IsProOnly));
+        Assert.Equal(22, rows.Count(ProFeaturePolicy.IsProOnly));
         Assert.Equal(6, rows.Count(k => ProFeaturePolicy.TryGetProOnlyFeature(k, out var l) && l == Shot));
         Assert.Equal(10, rows.Count(k => ProFeaturePolicy.TryGetProOnlyFeature(k, out var l) && l == Window));
         Assert.Equal(4, rows.Count(k => ProFeaturePolicy.TryGetProOnlyFeature(k, out var l) && l == Brightness));
+        Assert.Equal(2, rows.Count(k => ProFeaturePolicy.TryGetProOnlyFeature(k, out var l) && l == Ocr));
     }
 
     [Fact]
@@ -126,6 +131,7 @@ public class ProFeaturePolicyTests
         Assert.Equal("window control by voice", ProFeaturePolicy.WindowControlFeatureLabel);
         Assert.Equal("brightness control by voice", ProFeaturePolicy.BrightnessFeatureLabel);
         Assert.Equal("app actions", ProFeaturePolicy.SmartActionsFeatureLabel);
+        Assert.Equal("screen reading (OCR)", ProFeaturePolicy.ScreenReadFeatureLabel);
     }
 
     [Theory]
@@ -133,6 +139,7 @@ public class ProFeaturePolicyTests
     [InlineData("window control by voice", "That's a Pro feature: window control by voice. Unlock Pro on the Pro page, or redeem a Pro code there.")]
     [InlineData("brightness control by voice", "That's a Pro feature: brightness control by voice. Unlock Pro on the Pro page, or redeem a Pro code there.")]
     [InlineData("app actions", "That's a Pro feature: app actions. Unlock Pro on the Pro page, or redeem a Pro code there.")]
+    [InlineData("screen reading (OCR)", "That's a Pro feature: screen reading (OCR). Unlock Pro on the Pro page, or redeem a Pro code there.")]
     public void GateMessage_IsOneClearProUpsell_WithTheRedeemHint(string label, string expected)
     {
         var message = ProFeaturePolicy.GateMessage(label);
@@ -149,6 +156,7 @@ public class ProFeaturePolicyTests
         Assert.Equal("Pro feature: window control by voice", ProFeaturePolicy.GateResult(ProFeaturePolicy.WindowControlFeatureLabel));
         Assert.Equal("Pro feature: brightness control by voice", ProFeaturePolicy.GateResult(ProFeaturePolicy.BrightnessFeatureLabel));
         Assert.Equal("Pro feature: app actions", ProFeaturePolicy.GateResult(ProFeaturePolicy.SmartActionsFeatureLabel));
+        Assert.Equal("Pro feature: screen reading (OCR)", ProFeaturePolicy.GateResult(ProFeaturePolicy.ScreenReadFeatureLabel));
     }
 
     [Fact]

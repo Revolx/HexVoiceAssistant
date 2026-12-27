@@ -251,7 +251,8 @@ public class SystemCommandParser029Tests
     [InlineData("what can I say")]
     [InlineData("tell me a joke")]
     [InlineData("how are you")]
-    [InlineData("what's on my screen")]
+    [InlineData("what's the weather tomorrow")]
+    // 0.53: "what's on my screen" is now the on-device screen-reading (OCR) command; see ScreenReadParserTests.
     public void UnrelatedQuestions_AreNotSystemInfo(string transcript) =>
         Assert.False(SystemCommandParser.TryParse(transcript, out _));
 }

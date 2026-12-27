@@ -51,6 +51,9 @@ public enum SystemCommandKind
     KeepAwakeOn,
     KeepAwakeOff,
     KeepAwakeStatus,
+    // 0.53 on-device screen reading (OCR); both kinds are Pro-gated via ProFeaturePolicy before execution.
+    ScreenRead,
+    ScreenReadCopy,
 }
 
 /// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target or settings URI; Key: page/folder/info kind).</summary>
@@ -272,6 +275,31 @@ public static class SystemCommandParser
     private static readonly Regex ScreenshotAllRegex = new(@"^(?:(?:take\s+)?(?:a\s+)?screenshot|capture(?:\s+the\s+screen)?)\s+(?:of\s+)?(?:all\s+(?:the\s+)?(?:monitors?|screens?|displays?)|all\s+screens?)$", RegexOptions.Compiled);
     private static readonly Regex ScreenshotClipboardRegex = new(@"^(?:copy\s+(?:a\s+|the\s+)?screenshot(?:\s+to\s+(?:the\s+)?clipboard)?|screenshot\s+to\s+(?:the\s+)?clipboard|capture\s+(?:the\s+)?screen\s+to\s+(?:the\s+)?clipboard)$", RegexOptions.Compiled);
     private static readonly Regex ScreenshotShareXRegex = new(@"^(?:take\s+(?:a\s+)?sharex\s+screenshot|sharex\s+screenshot|(?:take\s+)?(?:a\s+)?screenshot\s+(?:with|using)\s+sharex|use\s+sharex\s+to\s+take\s+(?:a\s+)?screenshot)$", RegexOptions.Compiled);
+    // ---- 0.53 on-device screen reading (OCR; Pro-gated in VoiceAssistantService before execution) ----
+    // Read: read [out|me|aloud] [all] [the|this|my|current|active] screen|display|monitor [text|contents];
+    //       read [all] [the] text|contents on|from|of [the|this|my|current|active] screen|display|monitor;
+    //       read [me|out] what's|what is on [my|the|this] screen|display|monitor;
+    //       [tell me|say] what's|what is [currently] on [my|the|this] screen|display|monitor [right now].
+    private static readonly Regex ScreenReadRegex = new(
+        @"^(?:" +
+        @"read(?:s)?\s+(?:(?:me|it|out|aloud|to\s+me)\s+)*(?:all\s+)?(?:(?:the|this|my|current|active)\s+){0,2}(?:screen|display|monitor)(?:\s+(?:text|contents?))?(?:\s+(?:to\s+me|for\s+me|out\s+loud|aloud))?" +
+        @"|read(?:s)?\s+(?:(?:me|it|out|aloud|to\s+me)\s+)*(?:all\s+)?(?:(?:the|this|my|current|active)\s+){0,2}(?:text|contents?)\s+(?:on|from|of)\s+(?:(?:the|this|my|current|active)\s+){0,2}(?:screen|display|monitor)(?:\s+(?:to\s+me|for\s+me|out\s+loud|aloud))?" +
+        @"|read(?:s)?\s+(?:(?:me|out|aloud)\s+)?what(?:s|\s+s|\s+is)\s+(?:currently\s+)?on\s+(?:(?:my|the|this)\s+)?(?:screen|display|monitor)(?:\s+(?:(?:right\s+)?now|at\s+the\s+moment))?(?:\s+(?:to\s+me|for\s+me|out\s+loud|aloud))?" +
+        @"|(?:tell\s+me\s+|say\s+)?what(?:s|\s+s|\s+is)\s+(?:currently\s+)?on\s+(?:(?:my|the|this)\s+)?(?:screen|display|monitor)(?:\s+(?:(?:right\s+)?now|at\s+the\s+moment))?" +
+        @")$",
+        RegexOptions.Compiled);
+
+    // Copy: copy [all] [the] text|contents from|on|of [the|this|my|current|active] screen|display|monitor [to (the) clipboard];
+    //       copy [the|this|my] screen|display|monitor['s] text [to (the) clipboard];
+    //       copy everything|what's|what is on|from [my|the|this] screen|display|monitor [to (the) clipboard].
+    private static readonly Regex ScreenReadCopyRegex = new(
+        @"^(?:cop(?:y|ies)\s+(?:" +
+        @"(?:all\s+)?(?:(?:the|this|my|current)\s+){0,2}(?:text|contents?)\s+(?:on|from|of)\s+(?:(?:the|this|my|current|active)\s+){0,2}(?:screen|display|monitor)" +
+        @"|(?:all\s+)?(?:(?:the|this|my|current)\s+){0,2}(?:screen|display|monitor)(?:\s+s)?\s+(?:text|contents?)" +
+        @"|(?:everything|what(?:s|\s+s|\s+is))\s+(?:currently\s+)?(?:on|from|of)\s+(?:(?:my|the|this)\s+)?(?:screen|display|monitor)(?:\s+(?:(?:right\s+)?now|at\s+the\s+moment))?" +
+        @"))(?:\s+to\s+(?:the\s+)?clipboard)?(?:\s+for\s+me)?$",
+        RegexOptions.Compiled);
+
     private static readonly Regex ScreenOffRegex = new(@"^(?:turn\s+off\s+(?:the\s+|my\s+)?(?:screen|monitor|monitors|display|displays)|(?:screen|monitor|monitors|display|displays)\s+off)$", RegexOptions.Compiled);
     private static readonly Regex ScheduledShutdownRegex = new(@"^(?:shut\s*down|turn\s+off|power\s+off)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?\s+in\s+(\d{1,6})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
     private static readonly Regex ScheduledRestartRegex = new(@"^(?:restart|reboot)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?\s+in\s+(\d{1,6})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
@@ -617,6 +645,10 @@ public static class SystemCommandParser
         if (ScreenshotAllRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotAllMonitors); return true; }
         if (ScreenshotClipboardRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotClipboard); return true; }
         if (Screenshot.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Screenshot); return true; }
+
+        // ---- 0.53 on-device screen reading (OCR; Pro-gated in VoiceAssistantService BEFORE any capture/dialog) ----
+        if (ScreenReadCopyRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenReadCopy); return true; }
+        if (ScreenReadRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenRead); return true; }
 
         // ---- window management (active window or a named running app; never launches) ----
         if (MaximizeActive.IsMatch(text))
