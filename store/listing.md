@@ -1,10 +1,14 @@
 # Microsoft Store listing copy — Hex Voice Assistant
 
-Use the values below in Partner Center. Screenshots and the 300×300 logo are generated into `store/screenshots/` and `store/listing-assets/` by `store/make-listing-assets.py`.
+Use the values below in Partner Center. For 0.54, upload the new 1920×1080 set in `store/screenshots-054/` (see its README) and the 300×300 logo in `store/listing-assets/` (generated from `docs/images/icon.png` by `store/make-listing-assets.py`; the older five-shot `store/screenshots/` set is history).
 
-## 0.53.0 is the current Store release — use the complete copy in [listing-053.md](listing-053.md)
+## 0.54.0 is the next Store submission — use the complete copy in [listing-054.md](listing-054.md)
 
-**0.53.0 is the current live Store release (Submission 4, published 27 December 2026; 0.52.0 was previous; the Pro add-on is in the Store).** Use [listing-053.md](listing-053.md) for the current copy: same identity and fields, 20 refreshed bullets, updated short and long description, What’s new 0.53.0, screenshot notes and certification notes for **per-app volume and mute** (free), Pro **on-device screen reading (OCR)**, **Wi-Fi/Bluetooth + audio-output** commands and honest Settings shortcuts, local **snippets and voice notes** (new **Snippets & notes** page), and the optional **quiet Store update check at launch** with the Updates dot.
+**0.54.0 is the next Store submission; 0.53.0 is the current live Store release (Submission 4, published 27 December 2026; 0.52.0 was previous; the Pro add-on is in the Store).** Use [listing-054.md](listing-054.md) for the next copy: same identity and fields, an improved short description, a rewritten long description trimmed to fit the Store limit (**≤9,800 characters**; plain-text upload copy: [listing-054-long-description.txt](listing-054-long-description.txt)), 20 refreshed bullets, What's new 0.54.0, screenshot notes for the new **1920×1080** set in `store/screenshots-054/` (no Windows title bar, branded dark design; see `store/screenshots-054/README.md`), and certification notes for **natural wake attention-word variants** and the **all-output speaker guard**, plus all 0.53 features (per-app volume and mute, Pro on-device screen reading/OCR, Wi-Fi/Bluetooth + audio output, honest Settings shortcuts, snippets and voice notes, the quiet Store update check).
+
+## 0.53.0 is the current live Store release — see [listing-053.md](listing-053.md)
+
+**0.53.0 is the current live Store release (Submission 4, published 27 December 2026; 0.52.0 was previous; the Pro add-on is in the Store).** Its copy remains in [listing-053.md](listing-053.md): same identity and fields, 20 refreshed bullets, updated short and long description, What’s new 0.53.0, screenshot notes and certification notes for **per-app volume and mute** (free), Pro **on-device screen reading (OCR)**, **Wi-Fi/Bluetooth + audio-output** commands and honest Settings shortcuts, local **snippets and voice notes** (new **Snippets & notes** page), and the optional **quiet Store update check at launch** with the Updates dot.
 
 ## 0.52.0 was the previous Store submission — see [listing-052.md](listing-052.md)
 
