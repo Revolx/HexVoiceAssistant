@@ -89,8 +89,17 @@ public static class AppPaths
     public static string ConfigPath => Path.Combine(DataRoot, "applications.json");
     public static string SettingsPath => Path.Combine(DataRoot, "app-settings.json");
 
-    /// <summary>Bundled Whisper models, lazily extracted from the embedded resources on first use (0.41 local speech).</summary>
+    /// <summary>
+    /// Legacy location of extracted bundled Whisper models (0.41-0.56). 0.57 streams the embedded models straight to
+    /// Whisper.net, so this folder is only checked to clean up old copies (<see cref="SpeechModels.CleanupLegacyExtractions"/>).
+    /// </summary>
     public static string SpeechModelsDirectory => Path.Combine(DataRoot, "speech-models");
+
+    /// <summary>
+    /// The four embedded win-x64 Whisper native libraries are extracted here on first use (0.57): about 2.1 MiB,
+    /// instead of the single-file host extracting the whole runtime (or all three Windows architectures) to %TEMP%.
+    /// </summary>
+    public static string SpeechNativeDirectory => Path.Combine(DataRoot, "speech-native");
     public static string LogDirectory => Path.Combine(DataRoot, "logs");
     public static string ActivityLogPath => Path.Combine(LogDirectory, "activity.log");
 

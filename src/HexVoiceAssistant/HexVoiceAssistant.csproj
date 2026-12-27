@@ -9,14 +9,18 @@
     <AssemblyName>HexVoiceAssistant</AssemblyName>
     <RootNamespace>HexVoiceAssistant</RootNamespace>
     <ApplicationIcon>HexVoiceAssistant.ico</ApplicationIcon>
-    <Version>0.56.0</Version>
+    <Version>0.57.0</Version>
     <Product>Hex Voice Assistant</Product>
     <AssemblyTitle>Hex Voice Assistant</AssemblyTitle>
     <Description>Hex Voice Assistant</Description>
     <Company>Revolx</Company>
     <Copyright>Copyright © 2026 Revolx</Copyright>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <!-- 0.57: the app no longer extracts its whole ~250 MB runtime to %TEMP%\.net on every build/launch.
+         Managed assemblies load from the single-file bundle in memory; the only native files extracted at runtime
+         are the four win-x64 Whisper libraries, which the app embeds itself and extracts (~2.1 MiB) to appdata. -->
+    <IncludeAllContentForSelfExtract>false</IncludeAllContentForSelfExtract>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <DebugType>embedded</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -42,12 +46,36 @@
   <ItemGroup>
     <!-- 0.41 local speech: fully on-device transcription (whisper.cpp bindings, CPU runtime) and audio capture. All MIT. -->
     <PackageReference Include="Whisper.net" Version="1.9.6" />
-    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" GeneratePathProperty="true" />
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
   <ItemGroup>
     <!-- Bundled English Whisper q5_1 models. Embedded so single-file publish stays one EXE with no download. -->
     <EmbeddedResource Include="Speech\Models\ggml-tiny.en-q5_1.bin" LogicalName="HexVoiceAssistant.Speech.Models.ggml-tiny.en-q5_1.bin" />
     <EmbeddedResource Include="Speech\Models\ggml-base.en-q5_1.bin" LogicalName="HexVoiceAssistant.Speech.Models.ggml-base.en-q5_1.bin" />
+    <!-- 0.57: the four win-x64 whisper.cpp native libraries (Whisper.net.Runtime 1.9.6, MIT) are embedded in the
+         app and extracted at runtime to <data root>\speech-native\runtimes\win-x64 instead of letting the
+         single-file host extract all 12 win-arm64/x64/x86 copies to %TEMP%\.net. The package still supplies the
+         files; the single-file trim target below removes its runtimes/win-* copies from the bundle. -->
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)\build\win-x64\whisper.dll" LogicalName="HexVoiceAssistant.Speech.Native.whisper.dll" />
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)\build\win-x64\ggml-whisper.dll" LogicalName="HexVoiceAssistant.Speech.Native.ggml-whisper.dll" />
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)\build\win-x64\ggml-base-whisper.dll" LogicalName="HexVoiceAssistant.Speech.Native.ggml-base-whisper.dll" />
+    <EmbeddedResource Include="$(PkgWhisper_net_Runtime)\build\win-x64\ggml-cpu-whisper.dll" LogicalName="HexVoiceAssistant.Speech.Native.ggml-cpu-whisper.dll" />
   </ItemGroup>
+  <!-- 0.57 smaller install/update footprint: the app is WinForms only; drop unused WPF (including its native
+       libraries and the vcruntime140_cor3 VC runtime that only those WPF native DLLs need), WinForms designer and
+       Visual Basic runtime assemblies from single-file publishes before _ComputeFilesToBundle bundles them.
+       With every bundled native library gone the single-file host extracts nothing to %TEMP%\.net; only the four
+       embedded Whisper native libraries are extracted (to appdata) on first speech use. Only PublishSingleFile=true
+       is touched: normal builds, tests and the UI harness keep the framework output. -->
+  <Target Name="TrimSingleFileUnusedRuntime" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <_UnusedSingleFileRuntime Include="@(ResolvedFileToPublish)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(Presentation.*|WindowsBase|System\.Xaml|ReachFramework|wpfgfx.*|D3DCompiler_47.*|DirectWriteForwarder|PenImc.*|UIAutomation.*|System\.Printing|System\.Windows\.Controls\.Ribbon|WindowsFormsIntegration|System\.IO\.Packaging|System\.Windows\.Forms\.Design.*|System\.Design|System\.Drawing\.Design|Microsoft\.VisualBasic.*|vcruntime140_cor3)$'))" />
+      <ResolvedFileToPublish Remove="@(_UnusedSingleFileRuntime)" />
+      <!-- The Whisper.net.Runtime package copies win-arm64, win-x64 and win-x86 native libraries into the bundle.
+           Drop all of them: the app embeds only the win-x64 set above and extracts it itself (SpeechNativeLibraries). -->
+      <_NuGetWhisperNative Include="@(ResolvedFileToPublish)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(RelativePath)', '^runtimes[\\/]win-(x64|arm64|x86)[\\/](whisper|ggml-whisper|ggml-base-whisper|ggml-cpu-whisper)\.dll$'))" />
+      <ResolvedFileToPublish Remove="@(_NuGetWhisperNative)" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -23,8 +23,11 @@ public sealed record SpeechModelDefinition(
 /// <summary>
 /// The bundled Whisper models (OpenAI Whisper weights, MIT; q5_1 quantisation from ggerganov/whisper.cpp
 /// on Hugging Face). They are embedded in the application assembly so a single-file publish needs no
-/// download and no Hex install; on first use each is extracted once to <see cref="AppPaths.SpeechModelsDirectory"/>
-/// and verified by size and SHA-256. Only metadata is logged (never audio or transcript text).
+/// download and no Hex install. From 0.57 <see cref="LocalSpeechRuntime"/> streams the embedded resource
+/// directly into Whisper.net (<see cref="OpenEmbedded"/>), so no copy is written to
+/// <see cref="AppPaths.SpeechModelsDirectory"/>; the legacy extraction helper (<see cref="Ensure"/>) and the
+/// cleanup of copies left by 0.56 and earlier are kept for compatibility. Only metadata is logged
+/// (never audio or transcript text).
 /// </summary>
 public static class SpeechModels
 {
@@ -84,6 +87,107 @@ public static class SpeechModels
     /// <summary>Background-friendly wrapper around <see cref="Ensure(SpeechModelKind)"/>.</summary>
     public static Task<string> EnsureAsync(SpeechModelKind kind, CancellationToken ct = default) =>
         Task.Run(() => Ensure(kind), ct);
+
+    /// <summary>
+    /// Opens the embedded model resource for in-memory loading (no disk extraction). The caller owns the stream;
+    /// its length is checked against the manifest before it is returned.
+    /// </summary>
+    public static Stream OpenEmbedded(SpeechModelDefinition model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var stream = OpenEmbeddedResource(model);
+        if (stream.Length != model.SizeBytes)
+        {
+            stream.Dispose();
+            throw new InvalidDataException("The bundled speech model '" + model.FileName + "' is missing or corrupt (expected " + model.SizeBytes + " bytes, SHA-256 " + model.Sha256 + ").");
+        }
+        return stream;
+    }
+
+    /// <summary>Opens the embedded model resource for in-memory loading (no disk extraction).</summary>
+    public static Stream OpenEmbedded(SpeechModelKind kind) => OpenEmbedded(Get(kind));
+
+    /// <summary>
+    /// Verifies the embedded model resource (size and SHA-256) without extracting it to disk; used by the
+    /// assistant start preflight. Safe to call from any thread; blocking I/O runs on the thread pool.
+    /// </summary>
+    public static Task VerifyEmbeddedAsync(SpeechModelKind kind, CancellationToken ct = default) =>
+        Task.Run(() => VerifyEmbedded(Get(kind), ct), ct);
+
+    internal static void VerifyEmbedded(SpeechModelDefinition model, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        using var stream = OpenEmbeddedResource(model);
+        ct.ThrowIfCancellationRequested();
+        if (stream.Length != model.SizeBytes)
+            throw new InvalidDataException("The bundled speech model '" + model.FileName + "' is missing or corrupt (expected " + model.SizeBytes + " bytes, SHA-256 " + model.Sha256 + ").");
+        var hash = Convert.ToHexString(SHA256.HashData(stream));
+        if (!string.Equals(hash, model.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The bundled speech model '" + model.FileName + "' is missing or corrupt (expected " + model.SizeBytes + " bytes, SHA-256 " + model.Sha256 + ").");
+    }
+
+    /// <summary>Metadata-only log line for a model served from the embedded resource (no disk copy).</summary>
+    internal static string FormatInMemoryReady(SpeechModelDefinition model, long elapsedMs) =>
+        "SPEECH_MODEL_READY model=" + model.Id + "; file=" + model.FileName + "; bytes=" + model.SizeBytes +
+        "; sha256=" + model.Sha256 + "; source=embedded; extracted=false; mode=memory; elapsedMs=" + elapsedMs;
+
+    /// <summary>
+    /// Deletes copies of the bundled models that 0.56 and earlier extracted to
+    /// <see cref="AppPaths.SpeechModelsDirectory"/> (plus stale staging files), then removes the folder if empty.
+    /// 0.57 loads the embedded models directly, so those files are dead weight. Missing folders are ignored and
+    /// locked files are skipped. Only counts are logged (SPEECH_MODEL_LEGACY_CLEANED), never file contents.
+    /// </summary>
+    public static int CleanupLegacyExtractions() => CleanupLegacyExtractions(Directory, AppLog.Info);
+
+    internal static int CleanupLegacyExtractions(string directory, Action<string>? log = null)
+    {
+        if (string.IsNullOrWhiteSpace(directory)) return 0;
+        var removed = 0;
+        long bytes = 0;
+        try
+        {
+            if (!System.IO.Directory.Exists(directory)) return 0;
+            foreach (var path in System.IO.Directory.EnumerateFiles(directory))
+            {
+                if (!IsLegacyExtractionArtifact(System.IO.Path.GetFileName(path))) continue;
+                try
+                {
+                    var length = new FileInfo(path).Length;
+                    File.Delete(path);
+                    removed++;
+                    bytes += length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A locked copy is left for the next launch; 0.57 never reads it.
+                }
+            }
+            if (removed > 0)
+            {
+                try
+                {
+                    if (!System.IO.Directory.EnumerateFileSystemEntries(directory).Any()) System.IO.Directory.Delete(directory);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                log?.Invoke("SPEECH_MODEL_LEGACY_CLEANED: files=" + removed + "; bytes=" + bytes);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+        }
+        return removed;
+    }
+
+    private static bool IsLegacyExtractionArtifact(string fileName)
+    {
+        foreach (var model in All)
+        {
+            if (string.Equals(fileName, model.FileName, StringComparison.OrdinalIgnoreCase)) return true;
+            // Staging files written by EnsureExtracted: <model>.<guid>.tmp
+            if (fileName.StartsWith(model.FileName + ".", StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// Testable extraction core. Validates an existing file by exact size and SHA-256; otherwise copies the

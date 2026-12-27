@@ -6,9 +6,10 @@ namespace HexVoiceAssistant;
 
 /// <summary>
 /// Owns the Whisper.net CPU processors for the bundled models and serialises inference. Models are loaded
-/// lazily on first use (extracted from the embedded resources off the UI thread); one shared runtime can be
-/// reused by push-to-talk and hands-free so the base model is not reloaded on every press. Only the tiny and
-/// base English models are supported; audio is 16 kHz mono float samples supplied in memory.
+/// lazily on first use (streamed from the embedded resources off the UI thread, with no model copy written to
+/// disk); one shared runtime can be reused by push-to-talk and hands-free so the base model is not reloaded on
+/// every press. Only the tiny and base English models are supported; audio is 16 kHz mono float samples
+/// supplied in memory.
 /// </summary>
 public sealed class LocalSpeechRuntime : IDisposable
 {
@@ -70,7 +71,7 @@ public sealed class LocalSpeechRuntime : IDisposable
 
     /// <summary>
     /// Loads <paramref name="model"/> without transcribing, so the first real partial/final does not pay the
-    /// extraction + WhisperFactory load cost. Safe to call repeatedly (already-loaded models return at once);
+    /// native-library extraction + embedded-model load cost. Safe to call repeatedly (already-loaded models return at once);
     /// serialized with transcription through the same inference gate. Metadata only in the activity log.
     /// </summary>
     public async Task WarmAsync(SpeechModelKind model, CancellationToken ct = default)
@@ -119,8 +120,9 @@ public sealed class LocalSpeechRuntime : IDisposable
             if (_models.TryGetValue(model, out var existing)) return existing;
         }
 
-        // Model extraction (first use) and WhisperFactory.FromPath are blocking file I/O; keep them off the caller's
-        // thread (typically a UI/runner loop). The inference gate is already held so only one load can run.
+        // First-use native-library extraction, legacy model cleanup and the embedded WhisperFactory load are
+        // blocking file/CPU work; keep them off the caller's thread (typically a UI/runner loop). The inference
+        // gate is already held so only one load can run.
         var loaded = await Task.Run(() => LoadModel(model), ct).ConfigureAwait(false);
         lock (_gate)
         {
@@ -143,9 +145,27 @@ public sealed class LocalSpeechRuntime : IDisposable
     {
         var definition = SpeechModels.Get(model);
         var started = Stopwatch.StartNew();
-        var path = SpeechModels.Ensure(definition);
-        var extractionMs = started.ElapsedMilliseconds;
-        var factory = WhisperFactory.FromPath(path);
+
+        // 0.57: the win-x64 Whisper native libraries are embedded in the app and extracted (~2.1 MiB) to appdata,
+        // and the model is streamed straight from the embedded resource into Whisper.net, so no speech-models
+        // copy and no %TEMP%\.net runtime extraction is needed. Legacy extracted model copies are removed here.
+        SpeechModels.CleanupLegacyExtractions();
+        SpeechNativeLibraries.EnsureExtracted();
+        SpeechNativeLibraries.ApplyWhisperLibraryPath();
+
+        // The factory takes ownership of the manifest resource stream (leaveOpen: false) and disposes it when the
+        // factory is disposed. The model is loaded eagerly here; nothing is written to disk.
+        var stream = SpeechModels.OpenEmbedded(definition);
+        WhisperFactory factory;
+        try
+        {
+            factory = WhisperFactory.FromStream(stream, leaveOpen: false);
+        }
+        catch
+        {
+            try { stream.Dispose(); } catch { }
+            throw;
+        }
         try
         {
             var processor = factory.CreateBuilder()
@@ -153,8 +173,9 @@ public sealed class LocalSpeechRuntime : IDisposable
                 .WithThreads(_threads)
                 .WithNoContext()
                 .Build();
+            AppLog.Info(SpeechModels.FormatInMemoryReady(definition, started.ElapsedMilliseconds));
             AppLog.Info("SPEECH_MODEL_LOADED model=" + definition.Id + "; threads=" + _threads +
-                "; extractMs=" + extractionMs + "; loadMs=" + started.ElapsedMilliseconds);
+                "; source=embedded; mode=memory; loadMs=" + started.ElapsedMilliseconds);
             return new LoadedModel { Factory = factory, Processor = processor };
         }
         catch
