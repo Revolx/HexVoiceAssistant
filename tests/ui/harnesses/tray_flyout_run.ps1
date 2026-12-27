@@ -217,9 +217,11 @@ try {
             $cmdLog = Wait-Log $a.Log "*TRAY_ACTION_DONE: action=commands; page=Commands*" 10
             $pageLog = Wait-Log $a.Log "*PAGE_SHOW: page=Commands*" 10
             $showLog = Wait-Log $a.Log "*SHOW_FROM_TRAY: wasHidden=True*" 10
+            $verifyLog = Wait-Log $a.Log "*SHOW_FROM_TRAY_VERIFY: *decision=Satisfied*" 10
             $p.Refresh()
             Check "tray Commands from hidden state: flyout closes, app stays running and the main window becomes visible" ($gone -and $mainH -ne [IntPtr]::Zero -and -not $p.HasExited) ("gone=" + $gone + " main=" + $mainH + " exited=" + $p.HasExited)
             Check "tray Commands from hidden state: logs TRAY_ACTION, TRAY_ACTION_DONE, SHOW_FROM_TRAY wasHidden=True and PAGE_SHOW: page=Commands" (($null -ne $cmdLog) -and ($null -ne $pageLog) -and ($null -ne $showLog)) (Read-Text $a.Log)
+            Check "tray Commands from hidden state: 0.55 SHOW_FROM_TRAY_VERIFY reports the window visible/restored and decision=Satisfied" ($null -ne $verifyLog) (Read-Text $a.Log)
             $mainUi = if ($mainH -ne [IntPtr]::Zero) { [System.Windows.Automation.AutomationElement]::FromHandle($mainH) } else { $null }
             if ($mainUi) {
                 $cmdText = Wait-NamesText $mainUi "*Your commands*" 12

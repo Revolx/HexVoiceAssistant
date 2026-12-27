@@ -80,7 +80,7 @@ try {
         $bmp.Dispose()
         Write-Host ("saved " + $p)
         $brightness = ($px.R + $px.G + $px.B) / 3.0
-        Check "tray flyout uses the dark rounded themed surface" ($brightness -lt 90 -and $w -eq 520 -and $h -eq 350) ("sample rgb=" + $px.R + "," + $px.G + "," + $px.B + " size=" + $w + "x" + $h)
+        Check "tray flyout uses the dark rounded themed surface" ($brightness -lt 90 -and $w -eq 520 -and $h -eq 480) ("sample rgb=" + $px.R + "," + $px.G + "," + $px.B + " size=" + $w + "x" + $h)
         $commands = Find-Button $menu "Commands..."
         if($commands){
             try { $commands.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { [HexTrayCap]::PostMessage([IntPtr]$commands.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }

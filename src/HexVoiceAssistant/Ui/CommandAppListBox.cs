@@ -163,13 +163,15 @@ internal sealed class CommandAppListBox : ListBox, IThemedControl
         if (index < 0 || index >= Items.Count) return null;
         if (Items[index] is not InstalledAppChoice choice) return null;
         var mapping = new CommandMapping(choice.Name, choice.Target, choice.Aliases, Array.Empty<string>());
-        if (_icons is null) return CommandIconVisual.FromChoice(AppIconResolver.Resolve(mapping, null));
         try
         {
+            if (_icons is null) return CommandIconVisual.FromChoice(AppIconResolver.Resolve(mapping, null));
             return _icons.ResolveInstalledApp(choice);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.ExternalException)
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
         {
+            // 0.55: icon fallback for the editor picker; type only (no paths/messages).
+            AppLog.Warn("COMMAND_ICON_FALLBACK: stage=editor-picker; type=" + UiResilience.TypeName(ex));
             return null;
         }
     }
@@ -456,13 +458,15 @@ internal sealed class CommandAppTileGrid : Panel, IThemedControl
     internal CommandIconVisual? ResolveIcon(InstalledAppChoice choice)
     {
         var mapping = new CommandMapping(choice.Name, choice.Target, choice.Aliases, Array.Empty<string>());
-        if (_icons is null) return CommandIconVisual.FromChoice(AppIconResolver.Resolve(mapping, null));
         try
         {
+            if (_icons is null) return CommandIconVisual.FromChoice(AppIconResolver.Resolve(mapping, null));
             return _icons.ResolveInstalledApp(choice);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.ExternalException)
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
         {
+            // 0.55: icon fallback for the editor picker; type only (no paths/messages).
+            AppLog.Warn("COMMAND_ICON_FALLBACK: stage=editor-picker; type=" + UiResilience.TypeName(ex));
             return null;
         }
     }

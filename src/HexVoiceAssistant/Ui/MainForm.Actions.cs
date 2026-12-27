@@ -79,6 +79,21 @@ internal sealed partial class MainForm
         return await completion.Task.ConfigureAwait(false);
     }
 
+    // 0.55: tray restore state. TrayRestorePolicy holds the pure timing/decision rules (unit tested).
+    private System.Windows.Forms.Timer? _trayActionTimer;
+    private readonly Queue<(string Action, Action Work)> _pendingTrayActions = new();
+    private int _trayActionFlyoutWaits;
+    private System.Windows.Forms.Timer? _trayRestoreVerifyTimer;
+    private int _trayRestoreAttempt;
+
+    /// <summary>
+    /// 0.55: brings the main window back from the tray. Runs on the UI thread, then verifies the result: visible,
+    /// restored (not minimized) and, outside quiet tests, foreground + taskbar button. A failed verification is
+    /// retried a few times on a short timer (TrayRestorePolicy) because restoring right as the flyout hides can race
+    /// Windows' own activation change; every attempt/retry is logged (SHOW_FROM_TRAY_VERIFY / _RETRY / _GAVE_UP).
+    /// Quiet test windows stay off-screen/without a taskbar button: state restoration runs identically, no focus is
+    /// stolen.
+    /// </summary>
     public void ShowFromTray()
     {
         if (IsDisposed || _exitRequested || _shutdownStarted) return;
@@ -90,16 +105,37 @@ internal sealed partial class MainForm
                 BeginInvoke(new Action(ShowFromTray));
                 return;
             }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            AppLog.Warn("SHOW_FROM_TRAY_FAILED: " + UiResilience.Describe(ex));
+            return;
+        }
+        _trayRestoreAttempt = 0;
+        StopTrayRestoreVerifyTimer();
+        ShowFromTrayAttempt();
+    }
 
-            // Remember what the window should come back to: minimising a maximized window loses that state in
-            // Windows' own restore path, and restoring from the tray used to force Normal unconditionally.
-            var quiet = UiTestMode.Quiet;
-            var wasHidden = !Visible;
-            var before = WindowState;
-            var restoreTo = _lastNonMinimizedWindowState == FormWindowState.Maximized
-                ? FormWindowState.Maximized
-                : FormWindowState.Normal;
+    private void ShowFromTrayAttempt()
+    {
+        if (IsDisposed || _exitRequested || _shutdownStarted)
+        {
+            StopTrayRestoreVerifyTimer();
+            return;
+        }
 
+        _trayRestoreAttempt++;
+        var quiet = UiTestMode.Quiet;
+        var wasHidden = !Visible;
+        var before = WindowState;
+        // Remember what the window should come back to: minimising a maximized window loses that state in
+        // Windows' own restore path, and restoring from the tray used to force Normal unconditionally.
+        var restoreTo = _lastNonMinimizedWindowState == FormWindowState.Maximized
+            ? FormWindowState.Maximized
+            : FormWindowState.Normal;
+
+        try
+        {
             // Quiet test windows are off-screen with no taskbar button; ShowInTaskbar/Activate would recreate the
             // handle, move the window on-screen and steal focus. State restoration still runs identically so the
             // quiet harness can drive tray / second-instance restore.
@@ -108,24 +144,119 @@ internal sealed partial class MainForm
             if ((wasHidden || WindowState == FormWindowState.Minimized) && WindowState != restoreTo)
                 WindowState = restoreTo;
             UiTiming.Log("tray-show wasHidden=" + wasHidden + " before=" + before + " after=" + WindowState + " restoreTo=" + restoreTo + " visible=" + Visible);
-            if (!quiet)
-            {
-                Activate();
-                BringToFront();
-                NativeMethods.SetForegroundWindow(Handle);
-            }
+            if (!quiet && !ActivateTrayWindow())
+                AppLog.Warn("SHOW_FROM_TRAY_ACTIVATE_RETRY: attempt=" + _trayRestoreAttempt + "; foreground=" + (NativeMethods.GetForegroundWindow() == Handle));
             AppLog.Info("SHOW_FROM_TRAY: wasHidden=" + wasHidden + "; before=" + before + "; after=" + WindowState + "; visible=" + Visible + "; quiet=" + quiet);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
         {
-            AppLog.Warn("SHOW_FROM_TRAY_FAILED: " + ex.Message);
+            AppLog.Warn("SHOW_FROM_TRAY_FAILED: attempt=" + _trayRestoreAttempt + "; " + UiResilience.Describe(ex));
+        }
+
+        var snapshot = CaptureTrayRestoreSnapshot(quiet, restoreTo);
+        var decision = TrayRestorePolicy.Evaluate(snapshot);
+        AppLog.Info("SHOW_FROM_TRAY_VERIFY: " + TrayRestorePolicy.Describe(snapshot) + "; decision=" + decision);
+        switch (decision)
+        {
+            case TrayRestorePolicy.TrayRestoreDecision.Satisfied:
+                _trayRestoreAttempt = 0;
+                return;
+            case TrayRestorePolicy.TrayRestoreDecision.GiveUp:
+                AppLog.Warn("SHOW_FROM_TRAY_GAVE_UP: " + TrayRestorePolicy.Describe(snapshot));
+                _trayRestoreAttempt = 0;
+                return;
+            default:
+                AppLog.Warn("SHOW_FROM_TRAY_RETRY: " + TrayRestorePolicy.Describe(snapshot) + "; next=" + decision + "; waitMs=" + TrayRestorePolicy.VerifyRetryDelayMs);
+                ScheduleTrayRestoreVerify();
+                return;
         }
     }
 
     /// <summary>
-    /// 0.47 tray flyout actions. Page/open actions run on a fresh message-loop turn AFTER the flyout has hidden: the
-    /// old native ToolStripItem handlers called ShowFromTray()/ShowPage() synchronously while the menu was closing,
-    /// so the closing popup could undo activation and leave the window hidden or behind (process alive, no UI
+    /// 0.55: foreground activation that can survive the closing flyout's pending activation change. The first pass
+    /// is the ordinary WinForms Activate/BringToFront/SetForegroundWindow; when another window still owns the
+    /// foreground it attaches to that window's input thread (the documented SetForegroundWindow restriction
+    /// workaround) and retries with ShowWindowAsync(SW_SHOW) + BringWindowToTop + SetForegroundWindow.
+    /// </summary>
+    private bool ActivateTrayWindow()
+    {
+        var handle = Handle;
+        Activate();
+        BringToFront();
+        NativeMethods.SetForegroundWindow(handle);
+        if (NativeMethods.GetForegroundWindow() == handle) return true;
+
+        var current = NativeMethods.GetCurrentThreadId();
+        var foreground = NativeMethods.GetForegroundWindow();
+        var foregroundThread = foreground != IntPtr.Zero ? NativeMethods.GetWindowThreadProcessId(foreground, out _) : 0;
+        var attached = false;
+        try
+        {
+            if (foregroundThread != 0 && foregroundThread != current)
+                attached = NativeMethods.AttachThreadInput(current, foregroundThread, true);
+            NativeMethods.ShowWindowAsync(handle, NativeMethods.SwShow);
+            NativeMethods.BringWindowToTop(handle);
+            NativeMethods.SetForegroundWindow(handle);
+            return NativeMethods.GetForegroundWindow() == handle;
+        }
+        finally
+        {
+            if (attached) NativeMethods.AttachThreadInput(current, foregroundThread, false);
+        }
+    }
+
+    private TrayRestorePolicy.TrayRestoreSnapshot CaptureTrayRestoreSnapshot(bool quiet, FormWindowState desired)
+    {
+        var handle = IsHandleCreated ? Handle : IntPtr.Zero;
+        var windowVisible = handle != IntPtr.Zero && NativeMethods.IsWindowVisible(handle);
+        var foreground = handle != IntPtr.Zero && NativeMethods.GetForegroundWindow() == handle;
+        return new TrayRestorePolicy.TrayRestoreSnapshot(
+            Visible,
+            WindowState == FormWindowState.Minimized,
+            windowVisible,
+            foreground,
+            WindowState == desired,
+            ShowInTaskbar,
+            quiet,
+            _trayRestoreAttempt);
+    }
+
+    private void ScheduleTrayRestoreVerify()
+    {
+        try
+        {
+            if (_trayRestoreVerifyTimer is null)
+            {
+                var timer = new System.Windows.Forms.Timer();
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    try { ShowFromTrayAttempt(); }
+                    catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("SHOW_FROM_TRAY_RETRY_FAILED: " + UiResilience.Describe(ex)); }
+                };
+                _trayRestoreVerifyTimer = timer;
+            }
+            _trayRestoreVerifyTimer.Stop();
+            _trayRestoreVerifyTimer.Interval = TrayRestorePolicy.VerifyRetryDelayMs;
+            _trayRestoreVerifyTimer.Start();
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Warn("SHOW_FROM_TRAY_RETRY_FAILED: " + UiResilience.Describe(ex));
+        }
+    }
+
+    private void StopTrayRestoreVerifyTimer()
+    {
+        try { _trayRestoreVerifyTimer?.Stop(); }
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException) { }
+    }
+
+    /// <summary>
+    /// 0.55 tray flyout actions. Page/open actions are queued and run from a short WinForms timer AFTER the flyout has
+    /// fully hidden and its pending activation change has settled: the old native ToolStripItem handlers called
+    /// ShowFromTray()/ShowPage() synchronously while the menu was closing, and 0.47's immediate BeginInvoke could still
+    /// land in the same turn as the closing flyout and leave the window hidden or behind (process alive, no UI
     /// exception, Commands looked like it closed the app). Failures are logged as TRAY_ACTION_FAILED and never
     /// propagate out of the tray handler.
     /// </summary>
@@ -140,13 +271,13 @@ internal sealed partial class MainForm
                 RefreshTrayFlyoutState();
                 return;
             case "open":
-                DeferTrayAction(action, () => { ShowFromTray(); LogTrayActionDone(action, _currentPageName); });
+                DeferTrayAction(action, () => RestoreTrayWindowAndPage(action, null));
                 return;
             case "commands":
-                DeferTrayAction(action, () => { ShowFromTray(); ShowPage("Commands"); LogTrayActionDone(action, "Commands"); });
+                DeferTrayAction(action, () => RestoreTrayWindowAndPage(action, "Commands"));
                 return;
             case "settings":
-                DeferTrayAction(action, () => { ShowFromTray(); ShowPage("Settings"); LogTrayActionDone(action, "Settings"); });
+                DeferTrayAction(action, () => RestoreTrayWindowAndPage(action, "Settings"));
                 return;
             case "start":
                 DeferTrayAsyncAction(action, () => StartAssistantAsync());
@@ -166,31 +297,120 @@ internal sealed partial class MainForm
         }
     }
 
+    /// <summary>
+    /// 0.55: tray Open / Commands / Settings restore. The window is shown and verified first, then the page switch is
+    /// guarded so a Commands failure cannot take down the tray handler. ShowPage logs PAGE_SWITCH_FAILED and recovers
+    /// to the previous/Home page; this method adds the tray-specific COMMANDS_RESTORE_FAILED / TRAY_RESTORE_FAILED and
+    /// re-verifies the window is visible either way, before TRAY_ACTION_DONE reports the actual page.
+    /// </summary>
+    private void RestoreTrayWindowAndPage(string action, string? page)
+    {
+        ShowFromTray();
+        if (page is not null)
+        {
+            bool switched;
+            try
+            {
+                switched = ShowPage(page);
+            }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+            {
+                AppLog.Error("TRAY_RESTORE_FAILED: action=" + action + "; page=" + page + "; " + UiResilience.Describe(ex));
+                switched = false;
+            }
+            if (!switched)
+            {
+                AppLog.Error(string.Equals(page, "Commands", StringComparison.Ordinal)
+                    ? "COMMANDS_RESTORE_FAILED: action=" + action + "; page=" + page + "; current=" + _currentPageName
+                    : "TRAY_RESTORE_FAILED: action=" + action + "; page=" + page + "; current=" + _currentPageName);
+                // Last resort: never leave the app hidden with no way back after a failed tray restore.
+                ShowFromTray();
+            }
+        }
+        LogTrayActionDone(action, _currentPageName);
+    }
+
     private void LogTrayActionDone(string action, string page)
     {
         AppLog.Info("TRAY_ACTION_DONE: action=" + action + "; page=" + page + "; visible=" + Visible + "; state=" + WindowState);
     }
 
-    /// <summary>Runs a tray action after the flyout click/close messages finish, catching and logging any failure.</summary>
+    /// <summary>0.55: queues a tray action until the flyout has fully hidden + settled, catching and logging any failure.</summary>
     private void DeferTrayAction(string action, Action work)
+    {
+        if (IsDisposed || _shutdownStarted) return;
+        try
+        {
+            if (!IsHandleCreated)
+            {
+                RunTrayActionWork(action, work);
+                return;
+            }
+            _pendingTrayActions.Enqueue((action, work));
+            _trayActionFlyoutWaits = 0;
+            ScheduleTrayActionTimer();
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Warn("TRAY_ACTION_DEFER_FAILED: action=" + action + "; " + UiResilience.Describe(ex));
+        }
+    }
+
+    private void ScheduleTrayActionTimer()
+    {
+        if (_trayActionTimer is null)
+        {
+            var timer = new System.Windows.Forms.Timer();
+            timer.Tick += OnTrayActionTimerTick;
+            _trayActionTimer = timer;
+        }
+        _trayActionTimer.Stop();
+        _trayActionTimer.Interval = TrayRestorePolicy.FlyoutSettleDelayMs;
+        _trayActionTimer.Start();
+    }
+
+    private void OnTrayActionTimerTick(object? sender, EventArgs e)
+    {
+        _trayActionTimer?.Stop();
+        if (IsDisposed || _shutdownStarted)
+        {
+            _pendingTrayActions.Clear();
+            return;
+        }
+        // The flyout normally hides synchronously before raising its action; if it is still visible (a slow close or
+        // a reopen) wait a bounded number of short intervals, then run anyway so a queued action can never be lost.
+        var flyoutVisible = _trayFlyout is { IsDisposed: false, Visible: true };
+        if (TrayRestorePolicy.WaitForFlyoutHidden(flyoutVisible, _trayActionFlyoutWaits))
+        {
+            _trayActionFlyoutWaits++;
+            AppLog.Warn("TRAY_ACTION_WAIT_FLYOUT: waits=" + _trayActionFlyoutWaits + "; pending=" + _pendingTrayActions.Count);
+            _trayActionTimer!.Interval = TrayRestorePolicy.VerifyRetryDelayMs;
+            _trayActionTimer.Start();
+            return;
+        }
+        _trayActionFlyoutWaits = 0;
+        while (_pendingTrayActions.Count > 0 && !IsDisposed && !_shutdownStarted)
+        {
+            var pending = _pendingTrayActions.Dequeue();
+            RunTrayActionWork(pending.Action, pending.Work);
+        }
+    }
+
+    private void RunTrayActionWork(string action, Action work)
     {
         try
         {
-            if (IsDisposed || _shutdownStarted) return;
-            if (!IsHandleCreated)
-            {
-                work();
-                return;
-            }
-            BeginInvoke(new Action(() =>
-            {
-                try { work(); }
-                catch (Exception ex) { AppLog.Warn("TRAY_ACTION_FAILED: action=" + action + "; " + ex.GetType().Name + ": " + ex.Message); }
-            }));
+            work();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
         {
-            AppLog.Warn("TRAY_ACTION_DEFER_FAILED: action=" + action + "; " + ex.GetType().Name + ": " + ex.Message);
+            AppLog.Warn("TRAY_ACTION_FAILED: action=" + action + "; " + UiResilience.Describe(ex));
+            // A failed window-restoring action must never leave the app hidden with no way back.
+            if (action is "open" or "commands" or "settings")
+            {
+                try { ShowFromTray(); }
+                catch (Exception showEx) when (UiResilience.IsNonFatal(showEx)) { AppLog.Warn("SHOW_FROM_TRAY_FAILED: " + UiResilience.Describe(showEx)); }
+            }
         }
     }
 
@@ -206,9 +426,9 @@ internal sealed partial class MainForm
             await work();
             LogTrayActionDone(action, _currentPageName);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
         {
-            AppLog.Warn("TRAY_ACTION_FAILED: action=" + action + "; " + ex.GetType().Name + ": " + ex.Message);
+            AppLog.Warn("TRAY_ACTION_FAILED: action=" + action + "; " + UiResilience.Describe(ex));
         }
     }
 
@@ -954,6 +1174,9 @@ internal sealed partial class MainForm
             try { KeepAwakeService.Changed -= OnKeepAwakeServiceChanged; } catch { }
             try { KeepAwakeService.DisableForShutdown(); } catch { }
             try { _quickTimerTick?.Stop(); _quickTimerTick?.Dispose(); _quickTimerTick = null; } catch { }
+            try { _trayActionTimer?.Stop(); _trayActionTimer?.Dispose(); _trayActionTimer = null; } catch { }
+            try { _trayRestoreVerifyTimer?.Stop(); _trayRestoreVerifyTimer?.Dispose(); _trayRestoreVerifyTimer = null; } catch { }
+            _pendingTrayActions.Clear();
             StopLoadingSplash();
             DisposeProIntegration();
             try { _dragPreviewImage?.Dispose(); } catch { }

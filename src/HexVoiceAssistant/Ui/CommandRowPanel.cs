@@ -112,9 +112,10 @@ internal sealed class CommandRowPanel : Control, IThemedControl
 
         // Without an icon provider (unit tests) resolve the pure glyph/initial choice immediately. With the real
         // cache, resolution waits until the row is actually shown so the Commands page scan never delays startup.
+        // 0.55: even this constructor decision is guarded - a malformed mapping must not fail row creation.
         if (icons is null)
         {
-            _iconVisual = CommandIconVisual.FromChoice(AppIconResolver.Resolve(mapping, null));
+            _iconVisual = SafeFallbackVisual("constructor");
             _iconResolved = true;
         }
     }
@@ -127,7 +128,7 @@ internal sealed class CommandRowPanel : Control, IThemedControl
         get
         {
             EnsureIconResolved();
-            return _iconVisual!;
+            return _iconVisual ??= CommandIconVisual.ForInitial("?");
         }
     }
 
@@ -201,7 +202,22 @@ internal sealed class CommandRowPanel : Control, IThemedControl
             return;
         }
 
-        var graphics = e.Graphics;
+        // 0.55: a row paint exception used to escape into the message loop (a paint error can look like the page or
+        // the app itself failing). Contain it, log it, and at least clear the row so the rest of the page stays usable.
+        try
+        {
+            PaintRow(e.Graphics, palette);
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Warn("COMMAND_ROW_PAINT_FAILED: " + UiResilience.Describe(ex));
+            try { e.Graphics.Clear(_surface); }
+            catch (Exception clearEx) when (UiResilience.IsNonFatal(clearEx)) { }
+        }
+    }
+
+    private void PaintRow(Graphics graphics, ThemePalette palette)
+    {
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.Clear(_surface);
 
@@ -230,12 +246,21 @@ internal sealed class CommandRowPanel : Control, IThemedControl
             var previousInterpolation = graphics.InterpolationMode;
             var previousPixelOffset = graphics.PixelOffsetMode;
             var previousCompositing = graphics.CompositingQuality;
+            var painted = false;
             try
             {
                 graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 graphics.CompositingQuality = CompositingQuality.HighQuality;
                 graphics.DrawImage(icon.Image, iconRect);
+                painted = true;
+            }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+            {
+                // An application bitmap that became unusable (for example the shared cache was disposed mid-paint):
+                // log type only and redraw the row with the semantic glyph/initial instead of failing the paint.
+                AppLog.Warn("COMMAND_ICON_FALLBACK: stage=paint; type=" + UiResilience.TypeName(ex));
+                icon = _iconVisual = SafeFallbackVisual("paint-fallback");
             }
             finally
             {
@@ -243,7 +268,7 @@ internal sealed class CommandRowPanel : Control, IThemedControl
                 graphics.PixelOffsetMode = previousPixelOffset;
                 graphics.CompositingQuality = previousCompositing;
             }
-            return;
+            if (painted) return;
         }
 
         var tileFill = UiDrawing.Blend(_surface, palette.Accent, palette.IsDark ? (hovered ? 0.28 : 0.18) : (hovered ? 0.19 : 0.11));
@@ -263,7 +288,7 @@ internal sealed class CommandRowPanel : Control, IThemedControl
             return;
         }
 
-        var initial = string.IsNullOrEmpty(icon.Initial) ? AppIconResolver.InitialFor(Mapping) : icon.Initial;
+        var initial = string.IsNullOrEmpty(icon.Initial) ? SafeInitial() : icon.Initial;
         TextRenderer.DrawText(
             graphics,
             initial,
@@ -273,13 +298,51 @@ internal sealed class CommandRowPanel : Control, IThemedControl
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
     }
 
+    /// <summary>
+    /// 0.55: resolves this row's icon at most once. Every non-fatal failure from the injected provider/resolver is
+    /// caught and logged as COMMAND_ICON_FALLBACK (exception type only, no paths) and replaced by the semantic glyph or
+    /// initial tile - the row stays visible and the page switch/OnVisibleChanged is never interrupted.
+    /// </summary>
     private void EnsureIconResolved()
     {
         if (_iconResolved) return;
         _iconResolved = true;
-        _iconVisual = _icons is not null
-            ? _icons.Resolve(Mapping)
-            : CommandIconVisual.FromChoice(AppIconResolver.Resolve(Mapping, null));
+        try
+        {
+            _iconVisual = _icons is not null
+                ? _icons.Resolve(Mapping)
+                : CommandIconVisual.FromChoice(AppIconResolver.Resolve(Mapping, null));
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Warn("COMMAND_ICON_FALLBACK: stage=row; type=" + UiResilience.TypeName(ex));
+            _iconVisual = SafeFallbackVisual("row-fallback");
+        }
+        _iconVisual ??= SafeFallbackVisual("row-fallback");
+    }
+
+    /// <summary>Glyph/initial fallback that can never throw (the shared cache fallback handles its own failures).</summary>
+    private CommandIconVisual SafeFallbackVisual(string stage)
+    {
+        try
+        {
+            return AppIconCache.FallbackVisual(Mapping);
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Warn("COMMAND_ICON_FALLBACK: stage=" + stage + "; type=" + UiResilience.TypeName(ex));
+            return CommandIconVisual.ForInitial("?");
+        }
+    }
+
+    private string SafeInitial()
+    {
+        try { return AppIconResolver.InitialFor(Mapping); }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Warn("COMMAND_ICON_FALLBACK: stage=paint-initial; type=" + UiResilience.TypeName(ex));
+            return "?";
+        }
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -297,16 +360,31 @@ internal sealed class CommandRowPanel : Control, IThemedControl
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
+        if (IsDisposed) return;
         if (Visible)
         {
-            // Rows are built while the Commands page is hidden; resolve icons only once the page is actually shown
-            // (the app-index scan and shell icon loads stay off the startup path and still happen just once per row).
-            EnsureIconResolved();
-            Invalidate();
+            // 0.55: rows become visible in the middle of the page swap (page.Visible = true), so nothing here may
+            // throw: EnsureIconResolved already contains provider failures; this outer guard catches anything else
+            // (theme/visibility plumbing) and still keeps a fallback visual instead of aborting the page switch.
+            try
+            {
+                // Rows are built while the Commands page is hidden; resolve icons only once the page is actually shown
+                // (the app-index scan and shell icon loads stay off the startup path and still happen just once per row).
+                EnsureIconResolved();
+                Invalidate();
+            }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+            {
+                AppLog.Warn("COMMAND_ICON_FALLBACK: stage=visible; type=" + UiResilience.TypeName(ex));
+                _iconVisual ??= CommandIconVisual.ForInitial("?");
+                try { Invalidate(); }
+                catch (Exception invalidateEx) when (UiResilience.IsNonFatal(invalidateEx)) { }
+            }
         }
         else
         {
-            SetHovered(false);
+            try { SetHovered(false); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMAND_ROW_HOVER_FAILED: " + UiResilience.Describe(ex)); }
         }
     }
 
