@@ -1,6 +1,6 @@
 # Microsoft Store listing copy — Hex Voice Assistant 0.53.0
 
-Use this complete copy for the 0.53.0 Partner Center submission (0.52.0 is in certification and 0.51.0 is live in the Store; the Pro add-on is in the Store; see [STORE.md](../docs/STORE.md)). It replaces the 0.52 copy in [listing-052.md](listing-052.md) for this submission. Fill the Store listing fields in English (United States); keep the existing identity, pricing, age rating and support URLs.
+Use this complete copy for the 0.53.0 Partner Center submission (0.52.0 is live in the Store and the Pro add-on is in the Store; see [STORE.md](../docs/STORE.md)). It replaces the 0.52 copy in [listing-052.md](listing-052.md) for this submission. Fill the Store listing fields in English (United States); keep the existing identity, pricing, age rating and support URLs.
 
 ## Identity and fields
 

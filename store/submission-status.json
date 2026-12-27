@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 3,
   "submissionId": "1152921505702847819",
-  "status": "In certification — Submission 3 for 0.52.0 (pre-processing; publishes automatically on pass). Store presence is 0.51.0 live. HexVoiceAssistantPro Submission 1 is in the Store.",
+  "status": "0.52.0 is live in the Store; HexVoiceAssistantPro is in the Store; 0.53.0 is merged on the feature branch with release and Store submission pending.",
   "submittedAtLocal": "2026-12-27T12:33:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.52.0-x64.msix",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 5,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Monitor Submission 3 certification (0.52.0). Pro add-on is live in the Store; 0.51.0 is live.",
-  "stage": "In certification",
-  "stageNote": "0.52.0 Submission 3 created 27 Dec 2026; 0.52 MSIX uploaded/validated (0.51 dropped); Store listing What’s new updated to 0.52; submitted for certification → Pre-processing. Store presence Submission 2 (0.51.0) published 27 Dec 2026 (portal: Congrats your product is now updated). HexVoiceAssistantPro Submission 1: “This submission is in the Store.”",
-  "lastCheckedAtLocal": "2026-12-27T12:34:00+13:00",
+  "nextCheck": "Release v0.53.0, build the 0.53 MSIX, upload and submit the 0.53 Store update.",
+  "stage": "0.52 live — 0.53 release pending",
+  "stageNote": "Partner Center overview now shows “Congrats! Your product is now updated.” for 0.52.0 (Store presence Submission 3, published 27 Dec 2026). 0.51.0 was Submission 2. 0.53.0 is integrated and documented in C:\\HexVoiceAssistant on feature/0530-integration; its MSIX/Store submission and this status will be updated after release.",
+  "lastCheckedAtLocal": "2026-12-27T14:15:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -467,8 +467,8 @@
     "ratingCount": 0,
     "productId": "9P78DSH18B13",
     "url": "https://apps.microsoft.com/detail/9P78DSH18B13",
-    "listingCopyObserved": "0.51.0 copy refreshed; five 1920×1080 screenshots; 0.52.0 Submission 3 in certification",
-    "checkedAtLocal": "2026-12-27T12:34:00+13:00"
+    "listingCopyObserved": "0.52.0 live in Store (Submission 3); 0.51 screenshots/copy updated",
+    "checkedAtLocal": "2026-12-27T14:15:00+13:00"
   },
   "release048": {
     "version": "0.48.0",
@@ -689,7 +689,7 @@
   },
   "release052": {
     "version": "0.52.0",
-    "state": "Merged PR #75 (a4c5ad5), tag v0.52.0; GitHub release published; MSIX built; Store Submission 3 in certification (pre-processing).",
+    "state": "Merged PR #75 (a4c5ad5), tag v0.52.0; GitHub release published; MSIX built; Store Submission 3 published 27 Dec 2026 — 0.52.0 is live.",
     "features": [
       "Microsoft Store build: Check for updates calls the Store package-update API in place and reports available / up to date / friendly failure in the Updates card.",
       "Never opens the Store automatically; optional Open Microsoft Store button appears only when an update is available. No GitHub request/download/restart in the Store build.",
@@ -707,7 +707,7 @@
       "bytes": 156106831,
       "sha256": "324ed5539f6b8e1eaeef376534f0033e2d4edc305ca131f318ea71fc9d0dc0c1",
       "built": "2026-12-27 without E2eTestHooks (local dev-signed; Store re-signs)",
-      "state": "uploaded to Submission 3 — validated; submitted for certification, pre-processing"
+      "state": "uploaded to Submission 3 — published 27 Dec 2026"
     },
     "limits": [
       "Real Store package-update API path requires a Store-installed package; harness uses a fake seam and the live path will be confirmed in the Store package.",
