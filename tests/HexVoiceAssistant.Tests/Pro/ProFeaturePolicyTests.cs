@@ -46,6 +46,16 @@ public class ProFeaturePolicyTests
         (SystemCommandKind.KeepAwakeOn, null),
         (SystemCommandKind.KeepAwakeOff, null),
         (SystemCommandKind.KeepAwakeStatus, null),
+        // 0.53: Wi-Fi / Bluetooth radio toggles + status, audio output status/list/switch stay free too.
+        (SystemCommandKind.WifiOn, null),
+        (SystemCommandKind.WifiOff, null),
+        (SystemCommandKind.WifiStatus, null),
+        (SystemCommandKind.BluetoothOn, null),
+        (SystemCommandKind.BluetoothOff, null),
+        (SystemCommandKind.BluetoothStatus, null),
+        (SystemCommandKind.AudioOutputStatus, null),
+        (SystemCommandKind.AudioOutputList, null),
+        (SystemCommandKind.AudioOutputSwitch, null),
         // Pro: screenshots by voice (6 kinds).
         (SystemCommandKind.Screenshot, Shot),
         (SystemCommandKind.ScreenshotScheduled, Shot),
@@ -110,6 +120,9 @@ public class ProFeaturePolicyTests
             SystemCommandKind.RestartScheduled, SystemCommandKind.ScreenOff, SystemCommandKind.EmptyRecycleBin,
             SystemCommandKind.SystemInfo, SystemCommandKind.OpenSettingsPage, SystemCommandKind.OpenSystemFolder,
             SystemCommandKind.KeepAwakeOn, SystemCommandKind.KeepAwakeOff, SystemCommandKind.KeepAwakeStatus,
+            SystemCommandKind.WifiOn, SystemCommandKind.WifiOff, SystemCommandKind.WifiStatus,
+            SystemCommandKind.BluetoothOn, SystemCommandKind.BluetoothOff, SystemCommandKind.BluetoothStatus,
+            SystemCommandKind.AudioOutputStatus, SystemCommandKind.AudioOutputList, SystemCommandKind.AudioOutputSwitch,
         };
         foreach (var kind in mustStayFree)
         {

@@ -51,16 +51,27 @@ public enum SystemCommandKind
     KeepAwakeOn,
     KeepAwakeOff,
     KeepAwakeStatus,
+    // 0.53: Wi-Fi/Bluetooth radio toggles + status, audio output status/list/switch (all free).
+    WifiOn,
+    WifiOff,
+    WifiStatus,
+    BluetoothOn,
+    BluetoothOff,
+    BluetoothStatus,
+    AudioOutputStatus,
+    AudioOutputList,
+    AudioOutputSwitch,
 }
 
-/// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target or settings URI; Key: page/folder/info kind).</summary>
+/// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target, settings URI or audio output name; Key: page/folder/info kind; ToggleIntent: the user asked to turn a settings-only feature on/off, so the shortcut must say it is opening Settings).</summary>
 public sealed record SystemCommand(
     SystemCommandKind Kind,
     int Value = 0,
     string? AppTarget = null,
     bool Pause = false,
     string? Key = null,
-    bool AllMonitors = false);
+    bool AllMonitors = false,
+    bool ToggleIntent = false);
 
 /// <summary>Wording/severity MainForm passes to its themed ConfirmActionDialog.</summary>
 public sealed record SystemConfirmation(string Title, string Message, string ConfirmLabel, bool Danger);
@@ -103,6 +114,9 @@ public static class SystemCommandLocations
         ["accessibility"] = "ms-settings:accessibility",
         ["lockscreen"] = "ms-settings:lockscreen",
         ["personalization"] = "ms-settings:personalization",
+        // 0.53: Windows has no public Night light / Focus assist toggle API; these pages are the honest shortcut.
+        ["nightlight"] = "ms-settings:nightlight",
+        ["focusassist"] = "ms-settings:quiethours",
     };
 
     public static readonly IReadOnlyDictionary<string, string> SettingsLabels = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -140,6 +154,8 @@ public static class SystemCommandLocations
         ["accessibility"] = "Accessibility settings",
         ["lockscreen"] = "Lock screen settings",
         ["personalization"] = "Personalization settings",
+        ["nightlight"] = "Night light settings",
+        ["focusassist"] = "Focus assist and Do not disturb settings",
     };
 
     public static readonly IReadOnlyDictionary<string, string> FolderLabels = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -398,6 +414,146 @@ public static class SystemCommandParser
         @"|(?:what(?:\s+s|\s+is)\s+the\s+)?keep\s+awake\s+(?:status|state)" +
         @")$",
         RegexOptions.Compiled);
+
+    // ---- 0.53: Wi-Fi / Bluetooth radio toggles + status (WinRT Radio; free) ----
+    // VoiceCommandText.Normalize maps "Wi-Fi"/"WiFi" to "wi fi"/"wifi", so the word pattern allows an optional space.
+    private const string WifiWord = @"wi\s?fi";
+    private const string BluetoothWord = @"bluetooth";
+    private const string RadioDeterminer = @"(?:(?:the|my|our)\s+)?";
+    private const string RadioSuffix = @"(?:\s+radio)?";
+
+    // STATUS: what's my Wi-Fi status | Wi-Fi status | is Wi-Fi on/enabled/off/disabled | what's my Wi-Fi.
+    private static readonly Regex WifiStatusRegex = new(
+        @"^(?:" +
+        @"(?:what(?:s|\s+s|\s+is)|tell\s+me|show\s+me|show|check)\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"\s+(?:status|state)" +
+        @"|(?:my\s+|the\s+)?" + WifiWord + RadioSuffix + @"\s+(?:status|state)" +
+        @"|is\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"\s+(?:currently\s+)?(?:on|off|enabled|disabled|turned\s+on|turned\s+off)" +
+        @"|what(?:s|\s+s|\s+is)\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"(?:\s+(?:status|state))?" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex BluetoothStatusRegex = new(
+        @"^(?:" +
+        @"(?:what(?:s|\s+s|\s+is)|tell\s+me|show\s+me|show|check)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"\s+(?:status|state)" +
+        @"|(?:my\s+|the\s+)?" + BluetoothWord + RadioSuffix + @"\s+(?:status|state)" +
+        @"|is\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"\s+(?:currently\s+)?(?:on|off|enabled|disabled|turned\s+on|turned\s+off)" +
+        @"|what(?:s|\s+s|\s+is)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"(?:\s+(?:status|state))?" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // ON: turn/switch/put on [the|my] Wi-Fi [radio] | turn/switch ... Wi-Fi on/back on/on again |
+    //     enable/start/activate Wi-Fi | Wi-Fi on.
+    private static readonly Regex WifiOnRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put|shut)\s+on\s+" + RadioDeterminer + WifiWord + RadioSuffix +
+        @"|(?:turn|switch|put)\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"\s+(?:back\s+)?on(?:\s+again)?" +
+        @"|(?:enable|start|activate)\s+" + RadioDeterminer + WifiWord + RadioSuffix +
+        @"|" + WifiWord + RadioSuffix + @"\s+(?:back\s+)?on(?:\s+again)?" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // OFF: turn/switch/shut off [the|my] Wi-Fi [radio] | turn/switch ... Wi-Fi off/back off |
+    //      disable/stop/deactivate Wi-Fi | Wi-Fi off.
+    private static readonly Regex WifiOffRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put|shut)\s+off\s+" + RadioDeterminer + WifiWord + RadioSuffix +
+        @"|(?:turn|switch|put)\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"\s+(?:back\s+)?off" +
+        @"|(?:disable|stop|deactivate)\s+" + RadioDeterminer + WifiWord + RadioSuffix +
+        @"|" + WifiWord + RadioSuffix + @"\s+(?:back\s+)?off" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex BluetoothOnRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put|shut)\s+on\s+" + RadioDeterminer + BluetoothWord + RadioSuffix +
+        @"|(?:turn|switch|put)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"\s+(?:back\s+)?on(?:\s+again)?" +
+        @"|(?:enable|start|activate)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix +
+        @"|" + BluetoothWord + RadioSuffix + @"\s+(?:back\s+)?on(?:\s+again)?" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex BluetoothOffRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put|shut)\s+off\s+" + RadioDeterminer + BluetoothWord + RadioSuffix +
+        @"|(?:turn|switch|put)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"\s+(?:back\s+)?off" +
+        @"|(?:disable|stop|deactivate)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix +
+        @"|" + BluetoothWord + RadioSuffix + @"\s+(?:back\s+)?off" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // ---- 0.53: audio output device status / list / switch by friendly name (default render endpoint; free) ----
+    private const string AudioWord = @"(?:audio|sound)";
+    private const string AudioDeterminer = @"(?:(?:my|the|our|current|active|default)\s+)*";
+    private const string AudioDeviceWord = @"(?:output(?:\s+device)?|device|playback\s+device)";
+
+    // STATUS: what's my audio output [device] | what audio output is active | which audio device is default |
+    //         what's the default playback device | audio output status | audio output.
+    private static readonly Regex AudioOutputStatusRegex = new(
+        @"^(?:" +
+        @"what(?:s|\s+s|\s+is)\s+" + AudioDeterminer + AudioWord + @"\s+" + AudioDeviceWord + @"(?:\s+(?:status|state))?" +
+        @"|what(?:s|\s+s|\s+is)\s+" + AudioDeterminer + @"playback\s+device(?:\s+(?:status|state))?" +
+        @"|what(?:s|\s+s|\s+is)\s+" + AudioDeterminer + @"(?:output|playback)\s+device(?:\s+(?:status|state))?" +
+        @"|(?:what|which)\s+" + AudioDeterminer + @"(?:output|playback)\s+device\s+(?:is\s+(?:currently\s+)?(?:active|default|selected|on|being\s+used|in\s+use)|am\s+i\s+using)" +
+        @"|(?:what|which)\s+" + AudioDeterminer + AudioWord + @"\s+" + AudioDeviceWord + @"\s+(?:is\s+(?:currently\s+)?(?:active|default|selected|on|being\s+used|in\s+use)|am\s+i\s+(?:using|hearing))" +
+        @"|(?:" + AudioDeterminer + AudioWord + @"\s+" + AudioDeviceWord + @")\s+(?:status|state)" +
+        @"|audio\s+output" +
+        @"|audio\s+output\s+device" +
+        @"|playback\s+device\s+(?:status|state)" +
+        @"|what\s+am\s+i\s+listening\s+(?:on|through)" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // LIST: list/show [the|my|available] audio outputs/devices | what audio outputs are available/connected/there |
+    //       what audio outputs do i have | audio outputs / available audio devices.
+    private static readonly Regex AudioOutputListRegex = new(
+        @"^(?:" +
+        @"(?:list|show(?:\s+me)?|display)\s+(?:(?:all|the|my|our|available)\s+)*" + AudioWord + @"\s+(?:outputs|output\s+devices|devices|playback\s+devices)" +
+        @"|(?:list|show(?:\s+me)?|display)\s+(?:(?:all|the|my|our|available)\s+)*playback\s+devices" +
+        @"|(?:what|which)\s+" + AudioWord + @"\s+(?:outputs|output\s+devices|devices|playback\s+devices)\s+(?:(?:are|is)\s+)?(?:available|connected|there|do\s+i\s+have|can\s+i\s+use)" +
+        @"|(?:what|which)\s+playback\s+devices\s+(?:(?:are|is)\s+)?(?:available|connected|there|do\s+i\s+have|can\s+i\s+use)" +
+        @"|(?:(?:available|all)\s+)?" + AudioWord + @"\s+(?:outputs|output\s+devices|playback\s+devices)" +
+        @"|(?:(?:available|all)\s+)?playback\s+devices" +
+        @"|available\s+audio\s+devices" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // SWITCH: switch/change/set/move/route/send [the|my|default] audio [output [device]] to <name> |
+    //         switch/change/set the output/playback device to <name> | use <name> [for audio] [as output].
+    // Never matches bare "switch to <app>" (the existing app-launch path keeps that phrase).
+    private static readonly Regex AudioOutputSwitchRegex = new(
+        @"^(?:" +
+        @"(?:switch|change|set|move|route|send|redirect|put)\s+" + AudioDeterminer + AudioWord + @"(?:\s+(?:output|device))?(?:\s+device)?\s+to\s+(?<device>.+)" +
+        @"|(?:switch|change|set|move|route|send|put)\s+" + AudioDeterminer + @"(?:output|playback)(?:\s+device)?\s+to\s+(?<device>.+)" +
+        @"|use\s+(?<device>.+?)\s+(?:for\s+(?:audio|sound|playback)|as\s+(?:the\s+|my\s+)?(?:audio\s+|sound\s+)?(?:output|output\s+device|playback\s+device))" +
+        @"|use\s+(?<device>.+)" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // ---- 0.53: Night light / Focus assist: no public toggle API, so these phrases open the real Settings page ----
+    // (SystemCommandKind.OpenSettingsPage with ToggleIntent=true); they must never claim the feature was toggled.
+    private static readonly Regex NightLightSettingsRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put)\s+(?:(?:the|my)\s+)?night\s?light\s+(?:back\s+)?(?:on|off)" +
+        @"|(?:turn|switch|put)\s+(?:on|off)\s+(?:(?:the|my)\s+)?night\s?light" +
+        @"|(?:enable|disable|start|stop|activate|deactivate|toggle)\s+(?:(?:the|my)\s+)?night\s?light" +
+        @"|night\s?light\s+(?:on|off)" +
+        @"|is\s+(?:(?:the|my)\s+)?night\s?light\s+(?:on|off|enabled|disabled)" +
+        @"|night\s?light" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private const string FocusAssistWord = @"(?:focus\s+assist|focus\s+mode|do\s+not\s+disturb|dnd|quiet\s+hours)";
+    private static readonly Regex FocusAssistSettingsRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put)\s+(?:(?:the|my)\s+)?" + FocusAssistWord + @"\s+(?:back\s+)?(?:on|off)" +
+        @"|(?:turn|switch|put)\s+(?:on|off)\s+(?:(?:the|my)\s+)?" + FocusAssistWord +
+        @"|(?:enable|disable|start|stop|activate|deactivate|toggle)\s+(?:(?:the|my)\s+)?" + FocusAssistWord +
+        @"|" + FocusAssistWord + @"\s+(?:on|off)" +
+        @"|is\s+(?:(?:the|my)\s+)?" + FocusAssistWord + @"\s+(?:on|off|enabled|disabled)" +
+        @"|" + FocusAssistWord +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private static readonly Regex AllMonitorsRegex = new(@"\ball\s+(?:monitors?|screens?|displays?)\b", RegexOptions.Compiled);
 
     private static readonly HashSet<string> GenericMediaTargets = new(StringComparer.Ordinal)
@@ -461,6 +617,10 @@ public static class SystemCommandParser
         AddPhrases(map, "accessibility", "open accessibility settings", "open accessibility");
         AddPhrases(map, "lockscreen", "open lock screen settings", "open lock screen");
         AddPhrases(map, "personalization", "open personalization settings", "open personalization");
+        // 0.53: Night light / Focus assist only have Settings pages (no public toggle API), so "open ..." and the
+        // honest toggle-intent shortcut both land on these fixed URIs.
+        AddPhrases(map, "nightlight", "open night light settings", "open nightlight settings", "open the night light settings", "open night light", "open nightlight", "night light settings", "nightlight settings");
+        AddPhrases(map, "focusassist", "open focus assist settings", "open focus assist", "open focus mode settings", "open focus mode", "open do not disturb settings", "open do not disturb", "open do not disturb mode", "open quiet hours", "open quiet hours settings", "open focus assist and do not disturb settings", "open focus assist do not disturb settings", "focus assist settings", "do not disturb settings");
         return map;
     }
 
@@ -585,6 +745,29 @@ public static class SystemCommandParser
         if (KeepAwakeOffRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.KeepAwakeOff); return true; }
         if (KeepAwakeOnRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.KeepAwakeOn); return true; }
 
+        // ---- 0.53: Wi-Fi / Bluetooth radio toggles + status (free; WinRT Radio API via the executor's seam) ----
+        // STATUS is checked before OFF/ON so "is Wi-Fi on" reports the state instead of matching a toggle phrase.
+        if (WifiStatusRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WifiStatus); return true; }
+        if (BluetoothStatusRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.BluetoothStatus); return true; }
+        if (WifiOffRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WifiOff); return true; }
+        if (WifiOnRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WifiOn); return true; }
+        if (BluetoothOffRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.BluetoothOff); return true; }
+        if (BluetoothOnRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.BluetoothOn); return true; }
+
+
+        // ---- 0.53: Night light / Focus assist / Do not disturb: no public toggle API. Never pretend to toggle:
+        // route every "turn on/off ..." phrase to the real Settings page with honest "opening settings" wording. ----
+        if (NightLightSettingsRegex.IsMatch(text) && SystemCommandLocations.SettingsUri("nightlight") is { } nightLightUri)
+        {
+            command = new SystemCommand(SystemCommandKind.OpenSettingsPage, AppTarget: nightLightUri, Key: "nightlight", ToggleIntent: true);
+            return true;
+        }
+        if (FocusAssistSettingsRegex.IsMatch(text) && SystemCommandLocations.SettingsUri("focusassist") is { } focusAssistUri)
+        {
+            command = new SystemCommand(SystemCommandKind.OpenSettingsPage, AppTarget: focusAssistUri, Key: "focusassist", ToggleIntent: true);
+            return true;
+        }
+
         // ---- power / recycle / hibernate ----
         if (CancelShutdown.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.CancelShutdown); return true; }
         if (Sleep.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Sleep); return true; }
@@ -704,6 +887,22 @@ public static class SystemCommandParser
         {
             var target = FirstMatchedGroup(topmostOnNamed, 3);
             if (target.Length > 0) { command = new SystemCommand(SystemCommandKind.WindowTopmostOn, AppTarget: target); return true; }
+        }
+
+        // ---- 0.53: default audio output: read-only status/list, then switch by friendly name (free) ----
+        // Parsed after the screenshot/power/window commands so the generic "use <device>" form cannot shadow an
+        // existing built-in (e.g. "use ShareX to take a screenshot" stays ScreenshotShareX).
+        if (AudioOutputStatusRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.AudioOutputStatus); return true; }
+        if (AudioOutputListRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.AudioOutputList); return true; }
+        var audioSwitch = AudioOutputSwitchRegex.Match(text);
+        if (audioSwitch.Success)
+        {
+            var deviceTarget = VoiceCommandText.CleanRequestedTarget(audioSwitch.Groups["device"].Value).Trim();
+            if (deviceTarget.Length > 0)
+            {
+                command = new SystemCommand(SystemCommandKind.AudioOutputSwitch, AppTarget: deviceTarget);
+                return true;
+            }
         }
 
         // ---- settings pages / common folders / read-only system info (fixed normalized phrase dictionaries) ----
