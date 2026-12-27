@@ -7,15 +7,15 @@
   "packageFamilyName": "Revolx.HexVoiceAssistant_qxc3jn0q7r664",
   "storeUrl": "https://apps.microsoft.com/detail/9P78DSH18B13",
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
-  "submissionNumber": 5,
-  "submissionId": "1152921505702848767",
-  "status": "0.54.0 is live in the Microsoft Store (public listing verified 27 Dec 2026 17:45:25 NZDT). 0.55.0 is integrated on feature/0550-quality with clickable overview, private IPv4/IPv6 preview, Hex hands-free auto-fallback and Commands/tray resilience; 0.55 release and Store Submission 6 pending.",
-  "submittedAtLocal": "2026-12-27T17:19:00+13:00",
+  "submissionNumber": 6,
+  "submissionId": "1152921505702850290",
+  "status": "0.55.0 is released on GitHub and submitted to the Microsoft Store (Submission 6, In certification — Pre-processing). 0.54.0 is live in the Store.",
+  "submittedAtLocal": "2026-12-27T21:17:00+13:00",
   "autoPublishAfterCertification": true,
-  "package": "packaging/out/HexVoiceAssistant-0.54.0-x64.msix",
-  "packageVersion": "0.54.0.0",
-  "packageSizeBytes": 156180001,
-  "packageSha256": "86344432ee517bc85b5fc03041541992506b603158ff7b1e3d9ffee452f5fa4b",
+  "package": "packaging/out/HexVoiceAssistant-0.55.0-x64.msix",
+  "packageVersion": "0.55.0.0",
+  "packageSizeBytes": 156195524,
+  "packageSha256": "b87d0637cae61d318ad66ac31388990b93114211689432f1298bb7905a346815",
   "devCertificateThumbprint": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
   "storeListing": "English (United States)",
   "ageRatings": "ESRB Everyone; IARC 3+; PEGI 3; USK Everyone; Microsoft 3+",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 8,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Finish system_page integration rerun, commit README hero + status, push 0.55 PR, wait CI, merge/tag v0.55.0, release, build MSIX, submit Store Submission 6 with What’s new 0.55 + listing-055 copy + screenshots-055.",
-  "stage": "0.54 live — 0.55 release candidate (CI pending)",
-  "stageNote": "0.55.0 integrated on feature/0550-quality (merges: fallback, commands, overview, docs, shots). Version bump d102b22. Full unit 6637 total: local default build 6636 passed + 1 ScriptedSpeech timeout caused by live speaker audio (same test passes with E2E speaker-peak seam=0; E2E build has an unrelated Pro entitlement seam failure); CI pending to confirm clean 6637. UI harnesses passing: system_overview_055_run 45/45, watchdog_run 40/40, commands_run 109/109, tray_flyout_run 32/32, tray_menu_run 12/12, whats_new_run 16/16, local_speech_run 146/146, store_mode_run 42/42; system_page_run 232/232 on overview branch, integrated 900s rerun pending. Refreshed screenshots-055 (8 images), README hero, docs and listing-055.",
-  "lastCheckedAtLocal": "2026-12-27T20:57:00+13:00",
+  "nextCheck": "Monitor Submission 6 (0.55.0) certification/publishing; 0.54.0 is live until it publishes. When live: verify public Store metadata/description/screenshots, update docs/status, and check installed Store app.",
+  "stage": "In certification — Pre-processing",
+  "stageNote": "0.55.0 Submission 6 (1152921505702850290) submitted 27 Dec 2026 ~21:17 NZDT, In certification — Pre-processing (Publishing Status 2). 0.55 MSIX uploaded/validated (0.54 removed after save); Store listing Updated with short 202, long 9,741, What’s new 644, 8 new screenshots-055 uploaded in order (old 8 screenshots-054 removed). GitHub v0.55.0 released 27 Dec 2026 08:11:17Z; CI unit 6637 passed; 0.54.0 remains live (Submission 5).",
+  "lastCheckedAtLocal": "2026-12-27T21:20:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -775,18 +775,27 @@
   "publishedAtLocal": "2026-12-27T17:45:25+13:00",
   "release055": {
     "version": "0.55.0",
-    "state": "Release candidate integrated on feature/0550-quality; PR/CI/release/MSIX/Store Submission 6 pending.",
-    "features": [
-      "Clickable System Live overview KPI tiles (CPU/Memory/GPU/Disk) scroll to matching detail cards with a short accent highlight; Brightness jumps to Quick controls; keyboard/hover/accessibility; System nav returns to top; Basic view click switches to Detailed.",
-      "IPv4 & IPv6 addresses hidden by default; IPv4 address / IPv6 address cells show Click to preview; new NetworkAddressesDialog lists both families, marks link-local, per-address Copy, Copy all; no addresses logged; IPv6 collected (global/ULA/link-local).",
-      "Hex hands-free non-streaming model: no-partials watchdog auto-falls back to bundled local speech instead of Assistant Error; persists SpeechEngine=local, updates Settings UI, keeps listening; WARN metadata logs only.",
-      "Commands/tray resilience: settled tray actions (160 ms timer), ShowFromTray verify/retry, icon-loading catch-all fallback with COMMAND_ICON_FALLBACK, page-switch recovery/PAGE_SWITCH_FAILED diagnostics."
-    ],
+    "state": "Released on GitHub (tag v0.55.0 at e3bf41a; release published 27 Dec 2026 08:11:17Z) and Store Submission 6 submitted 27 Dec 2026 ~21:17 NZDT — In certification — Pre-processing; 0.54.0 live until it publishes.",
+    "tag": "v0.55.0",
+    "releaseUrl": "https://github.com/Revolx/HexVoiceAssistant/releases/tag/v0.55.0",
+    "exe": {
+      "name": "HexVoiceAssistant-0.55.0.exe",
+      "bytes": 169540505,
+      "sha256": "c7a42867704dafed06b1afaa867e65acfe0b8281c7f048c2e6b46e0d9e260e56"
+    },
+    "storePackage": {
+      "version": "0.55.0.0",
+      "path": "packaging/out/HexVoiceAssistant-0.55.0-x64.msix",
+      "bytes": 156195524,
+      "sha256": "b87d0637cae61d318ad66ac31388990b93114211689432f1298bb7905a346815",
+      "built": "2026-12-27 on main after PR #86, without E2eTestHooks; local dev-signed (Store re-signs); manifest includes DeviceCapability radios",
+      "state": "uploaded to Submission 6 — validated; 0.54 package removed after save; submitted for certification, Pre-processing"
+    },
     "tests": {
       "unitTotal": 6637,
-      "unitLocalDefault": "6636 passed + 1 audio-dependent ScriptedSpeech timeout under live speaker audio",
+      "unitCi": "6637 passed, 0 failed, 0 skipped (CI run 52078650273)",
+      "unitLocalDefault": "6636 passed + 1 ScriptedSpeech timeout under live speaker audio; same test passes with E2E speaker-peak seam=0",
       "unitE2eSeam": "6636 passed + 1 Pro entitlement seam mismatch under E2E hooks (expected for that build)",
-      "ci": "pending",
       "ui": {
         "system_overview_055_run": "45/45",
         "watchdog_run": "40/40",
@@ -796,15 +805,18 @@
         "whats_new_run": "16/16",
         "local_speech_run": "146/146",
         "store_mode_run": "42/42",
-        "system_page_run": "232/232 on overview branch; integrated 900s rerun pending"
+        "system_page_run": "232/232 on overview branch; integrated 231/232 twice before fixing a pre-existing Threads regex for >999 threads (Brave 1,238); rerun pending"
       }
     },
-    "screenshots": "store/screenshots-055/ refreshed 0.55 set (8 PNGs, 1920×1080, no title bar; README/hashes); docs/images/system-page.png README hero now uses 05-system-quick-controls from this set. store/screenshots-054 remains 0.54 history.",
-    "caveats": [
-      "Commands closing root cause not confirmed/reproduced; changes are defense-in-depth + diagnostics.",
-      "Hex fallback tested with fake Hex API + scripted local speech; not real non-streaming model/mic inference.",
-      "IP preview uses real adapter addresses; no addresses logged."
-    ],
-    "listing": "store/listing-055.md + store/listing-055-long-description.txt (9,790 chars; submission-pending copy); listing-054 is 0.54/live history."
+    "screenshots": "store/screenshots-055/ refreshed 0.55 set (8 PNGs, 1920×1080, no title bar, Version 0.55.0; README/hashes); docs/images/system-page.png README hero is 055 05-system-quick-controls; old 8 x 0.54 removed from Store listing. store/screenshots-054 remains 0.54 history.",
+    "listing": "store/listing-055.md + store/listing-055-long-description.txt: long 9,741 chars (md body 9,817), short 202, What’s new 644; polish applied before upload; listing-054 remains 0.54/live history.",
+    "storeListing": {
+      "shortChars": 202,
+      "longChars": 9741,
+      "whatsNewChars": 644,
+      "screenshotsRemoved": 8,
+      "screenshotsUploaded": 8,
+      "state": "Store listing Status: Updated — saved into Submission 6"
+    }
   }
 }
