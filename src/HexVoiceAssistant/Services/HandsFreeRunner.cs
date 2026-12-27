@@ -64,8 +64,9 @@ internal sealed class HandsFreeRunner
         _wakeDiagnostic = wakeDiagnostic;
         _legacyHex = legacyHex;
         // 0.48 speaker playback echo guard: only created when the setting is on. A test-injected peak provider wins;
-        // otherwise the default provider is the Core Audio default-render peak meter (or the HEXVOICE_E2E_SPEAKER_PEAK
-        // seam). When the setting is off the meter is never constructed or read.
+        // otherwise the default provider is the Core Audio peak meter across all active render endpoints (0.54;
+        // default-endpoint fallback) or the HEXVOICE_E2E_SPEAKER_PEAK seam. When the setting is off the meter is
+        // never constructed or read.
         if (options.IgnoreSpeakerAudio)
         {
             _speakerPeak = speakerPeak ?? SpeakerPlaybackGuard.CreatePeakProvider();
@@ -292,8 +293,9 @@ internal sealed class HandsFreeRunner
         // RunAsync already reported the paused message when the gate was active at session start.
         var speakerPausedReported = speakerGuardActive;
 
-        // Polls the default-render peak (about every 100 ms during a session; forced before a base-final check) and
-        // drives the pure SpeakerActivityGate. Logs transition metadata only - never transcript text. Returns true
+        // Polls the speaker-output peak (0.54: max across all active render endpoints; about every 100 ms during a
+        // session; forced before a base-final check) and drives the pure SpeakerActivityGate. Logs transition
+        // metadata only - never transcript text. Returns true
         // while speaker audio is considered audible. 0.49: a guard that opens while the policy is awake only keeps
         // the session ("awake-keep") when a command caption is already non-empty; an awake session with an empty
         // Caption (wake-only primed next session, or just after a wake phrase with no command text yet) is discarded
