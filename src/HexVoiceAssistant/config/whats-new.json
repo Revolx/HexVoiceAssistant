@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.57.0",
+      "title": "A lighter install: smaller downloads and less disk used",
+      "changes": [
+        "Unused WPF and designer runtime files are no longer packed into the app, making the EXE, MSIX and Store download smaller",
+        "The app no longer unpacks a full 250 MB runtime copy to %TEMP% on every launch — old runtime caches are cleared too",
+        "Bundled speech models are loaded straight from the app instead of being copied into %LOCALAPPDATA%, saving about 89 MB after first use",
+        "Everything still runs on this PC with no extra downloads or separate .NET install"
+      ]
+    },
+    {
       "version": "0.56.0",
       "title": "Quit from the tray, with brightness & volume sliders",
       "changes": [
