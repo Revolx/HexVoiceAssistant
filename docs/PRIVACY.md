@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.56.0** (release candidate; 0.55.0 is LIVE in the Microsoft Store).
+Current version: **0.56.0** (released; 0.55.0 is LIVE in the Microsoft Store until 0.56.0 publishes).
 
 ## How speech is handled at a glance
 
@@ -64,7 +64,7 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 - **Tray sliders and toggles read only local display/audio state.** Brightness and volume sliders are 0–100 and use the same local QuickControlsService paths as the System Quick controls (DDC/CI active/all-displays read/read-back; default playback endpoint volume/mute). No audio content is read or recorded; no new capture, storage, network request or permission. Writes are debounced 300 ms latest-wins and tagged `source=tray`; failed writes roll back.
 - **All displays and Mute share the existing settings.** The All displays toggle mirrors the System Quick controls one (no echo loops); the labelled Mute toggle reads back the OS mute flag and rolls back on failure (`QUICK_MUTE_ROLLBACK: source=tray`). No new data is logged beyond the existing metadata counters/labels.
-- **Quit and X are local UI actions.** Quit exits through the existing exit path; X/outside-click/Esc only close the flyout. No new data collection, telemetry, capability or network request. 0.55.0 remains LIVE in the Store (verified installed app 0.55.0.0); 0.56.0 is a release candidate pending release/Store.
+- **Quit and X are local UI actions.** Quit exits through the existing exit path; X/outside-click/Esc only close the flyout. No new data collection, telemetry, capability or network request. 0.55.0 remains LIVE in the Store (verified installed app 0.55.0.0) until 0.56.0 publishes; 0.56.0 is released on GitHub and submitted as Store Submission 7 — In certification — Pre-processing.
 
 ## Clickable overview, private IP preview and Hex fallback (0.55.0)
 

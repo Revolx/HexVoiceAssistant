@@ -225,7 +225,7 @@ In 0.41, voice needs no Hex app, Hex CLI, sign-in or Hex local API — the old "
 
 ## No update is offered
 
-- Updates are published by CI from v* tags. v0.56.0 is the current release candidate (v0.55.0 is the latest published and live Store release) and v0.6.0 was the initial release. Pushing to main alone does not create a release.
+- Updates are published by CI from v* tags. v0.56.0 is the current release (v0.55.0 remains the live Store release until 0.56.0 publishes) and v0.6.0 was the initial release. Pushing to main alone does not create a release.
 - The update check only offers a release that is published (not a draft or pre-release), whose tag parses as a version such as v0.19.1, and whose version is strictly newer than the running version. For example, v0.19.1 is offered to a 0.19.0 app, while v0.19.0 is not. If you are already current, no update is offered.
 - If the launch check is disabled, use **Updates → Check for updates** manually; the manual check behaves identically.
 - The release must contain HexVoiceAssistant.exe and a valid SHA-256 checksum (normally SHA256SUMS.txt). If the EXE or checksum is missing, the app reports an update error. Releases also include LICENSE and THIRD_PARTY_NOTICES.md, which the updater does not download.
