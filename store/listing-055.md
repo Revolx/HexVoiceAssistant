@@ -35,9 +35,9 @@ Hex Voice Assistant is a Windows voice-command assistant and a live System dashb
 
 **Private IPv4/IPv6 preview (0.55, free).** Live overview no longer shows addresses: IPv4 address and IPv6 address show Click to preview, opening a read-only dialog with both families, link-local marks, per-address Copy, Copy all and Close/Esc. Addresses are never logged or uploaded; only counts are.
 
-**Hex hands-free auto-fallback (0.55).** When Hex's current model sends no live text, hands-free switches to the bundled local engine in the same session instead of an Assistant Error, saves SpeechEngine = local and keeps listening with a clear notice. Other errors are unchanged.
+**Hex hands-free auto-fallback (0.55).** When Hex's current model sends no live text, hands-free switches to the bundled local engine in the same session instead of an Assistant Error, remembers that choice and keeps listening with a clear notice. Other errors are unchanged.
 
-**Steadier Commands and tray restore (0.55).** Tray Open/Commands/Settings run after the flyout fully hides; window restore is verified and retried up to 3×; a failed page switch returns to the previous page or Home; icon failures fall back to a glyph or initial. Extra resilience, not a confirmed root-cause fix.
+**More resilient Commands and tray restore (0.55).** Tray Open/Commands/Settings run after the flyout fully hides; window restore is verified and retried up to 3×; a failed page switch returns to the previous page or Home; icon failures fall back to a glyph or initial.
 
 **Wake phrases that sound natural (0.54, free).** When your wake phrase starts with an attention word — hey, okay, ok, hi or hello — any of those words before the same core phrase wakes. With the default “hey computer”, “okay computer”, “ok computer”, “hi computer” and “hello computer” all work, and the attention word is stripped from your command. The core still has to match: Strict (the default) keeps it exact, while Balanced and Broad can allow close spellings and look-alike words. Bare “computer”, filler words such as “um computer”, and double attention (“hey hey computer”) do not wake. Short one-word wakes stay exact-only in Strict.
 
