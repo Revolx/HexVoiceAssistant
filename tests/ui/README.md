@@ -4,7 +4,7 @@ Quiet, isolated end-to-end UI harnesses for the real WinForms app. The default s
 
 These are UI harnesses, not unit tests. Headless logic tests live in `tests/HexVoiceAssistant.Tests`; see `docs/TESTING.md`.
 
-> **0.56 verification (integration counts):** unit **6639 passed, 0 failed**; `tray_flyout_run` **49/49**, `quick_controls_run` **66/66**, `whats_new_run` **17/17**, `tray_menu_run` updated for 520×520 but not run (interactive). Earlier 0.55 counts unchanged: `system_overview_055_run` **45/45**, `watchdog_run` **40/40**, `commands_run` **109/109**, `local_speech_run` **146/146**, `store_mode_run` **42/42**, `system_page_run` **232/232**. Release/Store/CI verification for 0.56.0: **pending final verification**. See [docs/TESTING.md](../../docs/TESTING.md).
+> **0.56 verification (final counts):** CI unit **6639 passed, 0 failed** (CI run 52089239427; a full local unit run also passed **6639**); `tray_flyout_run` **49/49**, `quick_controls_run` **66/66**, `whats_new_run` **17/17**, `tray_menu_run` updated for 520×520 but not run (interactive). Earlier 0.55 counts unchanged: `system_overview_055_run` **45/45**, `watchdog_run` **40/40**, `commands_run` **109/109**, `local_speech_run` **146/146**, `store_mode_run` **42/42**, `system_page_run` **232/232**. 0.56.0 is released on GitHub; Store Submission 7 is In certification — Pre-processing (0.55.0 live until 0.56.0 publishes). See [docs/TESTING.md](../../docs/TESTING.md).
 
 ## Requirements
 
