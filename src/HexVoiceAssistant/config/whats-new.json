@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.55.0",
+      "title": "A calmer overview: clickable live tiles, private IP preview, and no more Hex hands-free errors",
+      "changes": [
+        "Live overview is now clickable: click CPU, Memory, GPU or Disk to jump straight to its detail section, with a short highlight and keyboard support",
+        "IPv4 and IPv6 addresses are hidden by default: click IPv4 address or IPv6 address in Live overview to preview and copy them",
+        "If Hex’s current model can’t stream live text, hands-free now switches to the built-in speech engine automatically instead of showing an Assistant Error",
+        "Commands page and tray restore are more resilient: icon-loading failures fall back to a simple glyph or initial and never interrupt the page"
+      ]
+    },
+    {
       "version": "0.54.0",
       "title": "Sharper wake detection on every speaker and a steadier hands-free guard",
       "changes": [
