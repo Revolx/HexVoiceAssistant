@@ -7,27 +7,27 @@
   "packageFamilyName": "Revolx.HexVoiceAssistant_qxc3jn0q7r664",
   "storeUrl": "https://apps.microsoft.com/detail/9P78DSH18B13",
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
-  "submissionNumber": 6,
-  "submissionId": "1152921505702850290",
-  "status": "0.55.0 is LIVE in the Microsoft Store — published via Submission 6 at ~21:48 NZDT on 27 Dec 2026 (Partner Center: “Congrats! Your product is now updated.”; Store presence Submission 6). 0.54.0 is the previous Store build. Public Store metadata/installed Store app auto-update were still propagating at last check 21:54 NZDT.",
-  "submittedAtLocal": "2026-12-27T21:17:00+13:00",
+  "submissionNumber": 7,
+  "submissionId": "1152921505702851104",
+  "status": "0.56.0 is released on GitHub and submitted to the Microsoft Store (Submission 7, In certification — Pre-processing). 0.55.0 is live in the Store; 0.54.0 previous.",
+  "submittedAtLocal": "2026-12-27T22:54:00+13:00",
   "autoPublishAfterCertification": true,
-  "package": "packaging/out/HexVoiceAssistant-0.55.0-x64.msix",
-  "packageVersion": "0.55.0.0",
-  "packageSizeBytes": 156195524,
-  "packageSha256": "b87d0637cae61d318ad66ac31388990b93114211689432f1298bb7905a346815",
+  "package": "packaging/out/HexVoiceAssistant-0.56.0-x64.msix",
+  "packageVersion": "0.56.0.0",
+  "packageSizeBytes": 156194918,
+  "packageSha256": "23d648b1f8c822f6eef3fe0b96e781e137dbfde5b138a5adc069d674edf1e08b",
   "devCertificateThumbprint": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
   "storeListing": "English (United States)",
   "ageRatings": "ESRB Everyone; IARC 3+; PEGI 3; USK Everyone; Microsoft 3+",
   "category": "Productivity",
   "restrictedCapability": "runFullTrust (justification supplied in Submission Options)",
   "certificationNotes": "Saved in Additional Testing Information",
-  "screenshotsUploaded": 8,
+  "screenshotsUploaded": 9,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Verify public Store metadata shows 0.55 (desc 9,741, short 202, what’s new 644, screenshots) and the installed Store app auto-updates to 0.55.0.0; then mark verified.",
-  "stage": "0.55 live — public metadata/installed auto-update propagating",
-  "stageNote": "0.55.0 Submission 6 (1152921505702850290) published in Partner Center at ~21:48 NZDT; Store presence shows Submission 6. 0.54.0 (Submission 5) is previous. At 21:54 NZDT the public metadata API still returned LastUpdateDateUtc 08:23:16 UTC / desc 8,651 (0.54) / short 169 and the installed Store package was still 0.54.0.0; propagation pending.",
-  "lastCheckedAtLocal": "2026-12-27T21:54:00+13:00",
+  "nextCheck": "Monitor Submission 7 (0.56.0) certification/publishing; 0.55.0 is live until it publishes. When live: verify public Store page/metadata and installed Store auto-update, update docs/status.",
+  "stage": "In certification — Pre-processing",
+  "stageNote": "0.56.0 Submission 7 (1152921505702851104) submitted 27 Dec 2026 22:54 NZDT, In certification — Pre-processing (Publishing Status 2). 0.56 MSIX uploaded/validated (0.55 removed after save); Store listing Updated with short 202, long 9,760, What’s new 631, 9 new screenshots-056 uploaded in order (old 8 removed). GitHub v0.56.0 released 27 Dec 2026 09:47:11Z; CI unit 6639 passed; 0.55.0 remains live.",
+  "lastCheckedAtLocal": "2026-12-27T22:56:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -821,5 +821,48 @@
     "publishedAtLocal": "2026-12-27T21:48:00+13:00",
     "liveVerified": "Partner Center: Congrats! Your product is now updated.; Store presence Submission 6"
   },
-  "published": true
+  "published": true,
+  "release056": {
+    "version": "0.56.0",
+    "state": "Released on GitHub (tag v0.56.0 at 9233586; release published 27 Dec 2026 09:47:11Z) and Store Submission 7 submitted 27 Dec 2026 22:54 NZDT — In certification — Pre-processing; 0.55.0 live until it publishes.",
+    "tag": "v0.56.0",
+    "releaseUrl": "https://github.com/Revolx/HexVoiceAssistant/releases/tag/v0.56.0",
+    "exe": {
+      "name": "HexVoiceAssistant-0.56.0.exe",
+      "bytes": 169545113,
+      "sha256": "4d3d40aa35dcef4035d42556bd204e36f5a35c6001c1b2ac2c0141a02c7ac381"
+    },
+    "storePackage": {
+      "version": "0.56.0.0",
+      "path": "packaging/out/HexVoiceAssistant-0.56.0-x64.msix",
+      "bytes": 156194918,
+      "sha256": "23d648b1f8c822f6eef3fe0b96e781e137dbfde5b138a5adc069d674edf1e08b",
+      "built": "2026-12-27 on main after PR #90, without E2eTestHooks; local dev-signed (Store re-signs); manifest includes DeviceCapability radios",
+      "state": "uploaded to Submission 7 — validated; 0.55 package removed after save; submitted for certification, Pre-processing"
+    },
+    "tests": {
+      "unitTotal": 6639,
+      "unitCi": "6639 passed, 0 failed, 0 skipped (CI run 52089239427)",
+      "ui": {
+        "tray_flyout_run": "49/49",
+        "quick_controls_run": "66/66",
+        "whats_new_run": "17/17",
+        "tray_menu_run": "12/12 updated for 520×520 — not run",
+        "system_overview_055_run": "45/45",
+        "watchdog_run": "40/40",
+        "commands_run": "109/109",
+        "local_speech_run": "146/146",
+        "store_mode_run": "42/42",
+        "system_page_run": "232/232"
+      }
+    },
+    "features": [
+      "Tray flyout bottom-right Quit (where X was) exits the app incl. tray icon; X stays immediately left; outside/Esc close.",
+      "Tray brightness & volume 0–100 QuickPercentSlider replacing −/+ step buttons; 300ms latest-wins debounce source=tray; pending/unavailable.",
+      "All displays toggle shared with System Quick controls; labelled Mute ToggleSwitch with readback/rollback.",
+      "520×520 flyout; footer gear/refresh/version/X/Quit; Keep awake moved to 438."
+    ],
+    "screenshots": "store/screenshots-056/ refreshed 0.56 set — 9 PNGs (8 refreshed + 09-tray-quick-menu.png), 1920×1080, no title bar, Version 0.56.0; README/hashes/generators; README hero now 056 05-system-quick-controls; old 8 removed from Store listing.",
+    "listing": "store/listing-056.md + listing-056-long-description.txt: long 9,760 (body 9,840), short 202, What’s new 631; 20 bullets; 9 screenshot refs; listing-055 is 0.55 live history."
+  }
 }
