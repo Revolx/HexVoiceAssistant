@@ -610,7 +610,8 @@ try {
     Check "By CPU (default): CPU column is numeric and sorted descending" $cpuSorted ($cpuCells -join ', ')
     $memCells = @($processTexts | Where-Object { $_ -match '^\d+(\.\d+)? (B|KB|MB|GB)$' })
     Check "Memory column shows working-set values for the same rows" ($memCells.Count -eq $cpuCells.Count) ("cpu=" + $cpuCells.Count + " mem=" + $memCells.Count)
-    $threadCells = @($processTexts | Where-Object { $_ -match '^\d{1,3}$' })
+    # 0.55: accept 4-5 digit and thousands-separated thread counts too (a browser can have >999 threads).
+    $threadCells = @($processTexts | Where-Object { $_ -match '^(?:\d{1,5}|\d{1,3}(?:,\d{3})+)$' })
     Check "Threads column has numeric thread counts for the rows" ($threadCells.Count -ge $cpuCells.Count) ("threadCells=" + $threadCells.Count)
     Check "process CPU sampling is active (cpuSampled=1 logged)" ((ProcessCpuSampledCount) -ge 1) ("sampled=" + (ProcessCpuSampledCount))
     $ps0 = ProcessSampleCount; Start-Sleep -Milliseconds 2300; $ps1 = ProcessSampleCount
