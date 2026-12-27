@@ -2,9 +2,13 @@
 
 Use the values below in Partner Center. Screenshots and the 300×300 logo are generated into `store/screenshots/` and `store/listing-assets/` by `store/make-listing-assets.py`.
 
-## 0.52.0 is the current Store submission — use the complete copy in [listing-052.md](listing-052.md)
+## 0.53.0 is the current Store submission — use the complete copy in [listing-053.md](listing-053.md)
 
-**0.52.0 is the next Store package after 0.51.0 went live.** Use [listing-052.md](listing-052.md) for the current copy: same listing fields, 20 bullets and five screenshots as 0.51, updated What’s new, long-description paragraph and certification notes for the in-place **Check for updates** Store API check (no Store panel opened automatically; optional **Open Microsoft Store** button after an available result).
+**0.53.0 is the next Store package after 0.52.0 (live in the Store; the Pro add-on is in the Store).** Use [listing-053.md](listing-053.md) for the current copy: same identity and fields, 20 refreshed bullets, updated short and long description, What’s new 0.53.0, screenshot notes and certification notes for **per-app volume and mute** (free), Pro **on-device screen reading (OCR)**, **Wi-Fi/Bluetooth + audio-output** commands and honest Settings shortcuts, local **snippets and voice notes** (new **Snippets & notes** page), and the optional **quiet Store update check at launch** with the Updates dot.
+
+## 0.52.0 was the previous Store submission — see [listing-052.md](listing-052.md)
+
+**0.52.0 is live in the Store (Submission 3).** Its copy remains in [listing-052.md](listing-052.md): in-place **Check for updates** via the Store package-update API, no Store panel opened automatically; optional **Open Microsoft Store** button after an available result. The 0.51 and earlier sections below are historical.
 
 ## 0.51.0 was the previous Store submission — see [listing-051.md](listing-051.md)
 

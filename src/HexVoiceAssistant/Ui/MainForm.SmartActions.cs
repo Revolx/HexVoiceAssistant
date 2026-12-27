@@ -318,9 +318,9 @@ internal sealed partial class MainForm
                     SetToggleViaHandler(_startToggle, value == "true", () => OnStartAssistantOnLaunchChanged(_startToggle, EventArgs.Empty));
                     break;
                 case "check_for_updates_on_launch":
-                    // In the packaged Store build the control is not built at all, and in portable/uninstalled runs it is
-                    // disabled. Respect that: app actions must never flip a setting the user cannot change in the UI.
-                    if (StoreMode.IsPackaged || !_updateOnLaunchToggle.Enabled)
+                    // Portable/uninstalled runs disable the control (the Store build has it since 0.53). Respect that:
+                    // app actions must never flip a setting the user cannot change in the UI.
+                    if (!_updateOnLaunchToggle.Enabled)
                         return SmartSettingApplyResult.Failure("Check for updates on launch is unavailable in this build, so app actions can't change it.");
                     SetToggleViaHandler(_updateOnLaunchToggle, value == "true", () => OnCheckForUpdatesOnLaunchChanged(_updateOnLaunchToggle, EventArgs.Empty));
                     break;

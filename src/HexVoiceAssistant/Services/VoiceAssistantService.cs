@@ -1117,10 +1117,10 @@ public sealed class VoiceAssistantService : IDisposable
         await RunPushToTalkTranscriptAsync(transcript, token).ConfigureAwait(false);
     }
 
-    /// <summary>Shared push-to-talk tail: logs HEARD, executes the transcript and returns to listening.</summary>
-    private async Task RunPushToTalkTranscriptAsync(string transcript, CancellationToken token)
+    /// <summary>Shared push-to-talk tail: logs HEARD (privacy-safe for snippets/notes), executes the transcript and returns to listening.</summary>
+    internal async Task RunPushToTalkTranscriptAsync(string transcript, CancellationToken token)
     {
-        AppLog.Info("HEARD: " + transcript);
+        AppLog.Info("HEARD: " + RedactTranscriptForLog(transcript));
         SetState(AssistantState.Processing, "Command: " + Shorten(transcript, 160));
         try
         {
@@ -1138,6 +1138,17 @@ public sealed class VoiceAssistantService : IDisposable
 
         if (!token.IsCancellationRequested)
             SetState(AssistantState.Listening, "Listening - hold " + _pushToTalkChord.Display + " to speak.");
+    }
+
+    /// <summary>
+    /// 0.53 privacy: push-to-talk HEARD logs must never carry note content, snippet text or note-search words. The
+    /// snippet/note parser returns privacy-safe history wording for those kinds; every other transcript stays as-is.
+    /// </summary>
+    internal static string RedactTranscriptForLog(string transcript)
+    {
+        var command = SnippetNoteCommandParser.Parse(transcript);
+        if (command.Kind == SnippetNoteCommandKind.None) return transcript;
+        return string.IsNullOrWhiteSpace(command.HistoryTranscript) ? "snippet/note command (content hidden)" : command.HistoryTranscript;
     }
 
     /// <summary>
@@ -1191,6 +1202,23 @@ public sealed class VoiceAssistantService : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Test-only: runs one transcript through the normal command pipeline without starting speech capture or
+    /// checking Pro. Used by the snippets/notes unit tests to verify the free voice-command wiring; not called by
+    /// the app. Loads the catalog the same way <see cref="RunScheduledRoutineAsync"/> does.
+    /// </summary>
+    internal async Task RunTranscriptForTestAsync(string transcript)
+    {
+        ReloadConfigIfChanged();
+        if (_catalog is null)
+        {
+            _catalogIsPro = ProEntitlement.IsPro;
+            _catalog = ConfigStore.LoadCatalog(_catalogIsPro);
+            _configTracker = new ConfigFileChangeTracker(AppPaths.ConfigPath);
+        }
+        await ExecuteTranscriptAsync(transcript, CancellationToken.None, allowRoutines: false).ConfigureAwait(false);
+    }
+
     /// <summary>Runs the steps of a Pro Voice Routine in order through the normal command pipeline.</summary>
     private async Task ExecuteRoutineAsync(VoiceRoutine routine, CancellationToken token, bool handsFree, Action<string, bool, string?> record, string? historyMode = null)
     {
@@ -1228,17 +1256,19 @@ public sealed class VoiceAssistantService : IDisposable
         var action = VoiceCommandParser.Parse(transcript, _catalog);
         var historyMode = historyModeOverride ?? (handsFree ? "Hands-free" : "Push-to-talk");
 
-        void Record(string result, bool success, string? detail = null)
+        void RecordEntry(string heardTranscript, string result, bool success, string? detail = null)
         {
             var handlers = CommandRecorded;
             if (handlers is null) return;
-            var entry = new VoiceCommandHistoryEntry(DateTimeOffset.Now, historyMode, transcript, result, success, detail);
+            var entry = new VoiceCommandHistoryEntry(DateTimeOffset.Now, historyMode, heardTranscript, result, success, detail);
             foreach (Action<VoiceCommandHistoryEntry> handler in handlers.GetInvocationList())
             {
                 try { handler(entry); }
                 catch (Exception ex) { AppLog.Warn("HISTORY_HANDLER_FAILED: " + ex.Message); }
             }
         }
+
+        void Record(string result, bool success, string? detail = null) => RecordEntry(transcript, result, success, detail);
 
         // 0.43: one shared gate for every Pro-only voice feature. Metadata-only log, one notification, one history
         // entry; the caller returns before any confirmation dialog or side effect. The transcript is never logged.
@@ -1463,6 +1493,21 @@ public sealed class VoiceAssistantService : IDisposable
             // HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN=1 the browser is not opened and history/notify still run.
             var webSearch = new WebSearchService(Notify, Record, dryRun: SystemCommandExecutor.IsDryRunRequested());
             webSearch.Execute(webSearchCommand);
+            return;
+        }
+
+        // 0.53 local snippets + quick voice notes (free for everyone; never Pro-gated). Runs after the existing
+        // system/utility parsers so phrases such as "copy a screenshot" and "use sharex to take a screenshot" keep
+        // their existing handling, and before the catalog/Start Menu fallbacks so snippet and note phrases always
+        // win over Unmatched. The service reads/writes the clipboard and sends Ctrl+V through injectable seams;
+        // the activity log and history see names/counts/outcome only, never snippet text or note content. Read
+        // back through the history-safe wording so even the heard transcript cannot echo a note or snippet text.
+        var snippetCommand = SnippetNoteCommandParser.Parse(transcript);
+        if (snippetCommand.Kind != SnippetNoteCommandKind.None)
+        {
+            var historyWording = string.IsNullOrEmpty(snippetCommand.HistoryTranscript) ? transcript : snippetCommand.HistoryTranscript;
+            var shelf = new SnippetNoteService(Notify, (message, success, detail) => RecordEntry(historyWording, message, success, detail));
+            shelf.Execute(snippetCommand);
             return;
         }
 

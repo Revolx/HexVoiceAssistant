@@ -51,16 +51,36 @@ public enum SystemCommandKind
     KeepAwakeOn,
     KeepAwakeOff,
     KeepAwakeStatus,
+    // 0.53: Wi-Fi/Bluetooth radio toggles + status, audio output status/list/switch, per-app volume & mute over
+    // Windows Core Audio sessions, and on-device screen reading (OCR; both Pro-gated) — all added below.
+    WifiOn,
+    WifiOff,
+    WifiStatus,
+    BluetoothOn,
+    BluetoothOff,
+    BluetoothStatus,
+    AudioOutputStatus,
+    AudioOutputList,
+    AudioOutputSwitch,
+    AppVolumeUp,
+    AppVolumeDown,
+    AppMute,
+    AppUnmute,
+    AppSetVolume,
+    AppVolumeStatus,
+    ScreenRead,
+    ScreenReadCopy,
 }
-
-/// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target or settings URI; Key: page/folder/info kind).</summary>
+/// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target, settings URI or audio output name; Key: page/folder/info kind; ToggleIntent: the user asked to turn a settings-only feature on/off, so the shortcut must say it is opening Settings).</summary>
 public sealed record SystemCommand(
     SystemCommandKind Kind,
     int Value = 0,
     string? AppTarget = null,
     bool Pause = false,
     string? Key = null,
-    bool AllMonitors = false);
+    bool AllMonitors = false,
+    bool ToggleIntent = false,
+    bool AllAudio = false);
 
 /// <summary>Wording/severity MainForm passes to its themed ConfirmActionDialog.</summary>
 public sealed record SystemConfirmation(string Title, string Message, string ConfirmLabel, bool Danger);
@@ -103,6 +123,9 @@ public static class SystemCommandLocations
         ["accessibility"] = "ms-settings:accessibility",
         ["lockscreen"] = "ms-settings:lockscreen",
         ["personalization"] = "ms-settings:personalization",
+        // 0.53: Windows has no public Night light / Focus assist toggle API; these pages are the honest shortcut.
+        ["nightlight"] = "ms-settings:nightlight",
+        ["focusassist"] = "ms-settings:quiethours",
     };
 
     public static readonly IReadOnlyDictionary<string, string> SettingsLabels = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -140,6 +163,8 @@ public static class SystemCommandLocations
         ["accessibility"] = "Accessibility settings",
         ["lockscreen"] = "Lock screen settings",
         ["personalization"] = "Personalization settings",
+        ["nightlight"] = "Night light settings",
+        ["focusassist"] = "Focus assist and Do not disturb settings",
     };
 
     public static readonly IReadOnlyDictionary<string, string> FolderLabels = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -261,6 +286,78 @@ public static class SystemCommandParser
         @")$",
         RegexOptions.Compiled);
 
+    // ----- 0.53: per-app volume & mute (free; Windows Core Audio sessions) -----
+    // These run AFTER the global volume/mute forms above, so "mute", "mute volume", "volume up", "set volume to 30"
+    // and "what's my volume" keep their exact existing behaviour. After VoiceCommandText normalisation an
+    // apostrophe becomes a space ("Chrome's" -> "chrome s", "what's" -> "what s"), so each app target accepts an
+    // optional trailing "s" possessive marker which the shared app-target cleanup removes. "all audio"/"everything"
+    // (plus small synonyms) are captured as an app target here and mapped to AllAudio by TryAppAudioTarget.
+    private static readonly Regex AppVolumeStatusWhat = new(
+        @"^what(?:s|\s+s|\s+is)\s+(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+(?:level|status))?$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusOf = new(
+        @"^what(?:s|\s+s|\s+is)\s+the\s+(?:volume|sound|audio)(?:\s+(?:level|status))?\s+(?:of|for|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusHowLoudFor = new(
+        @"^how\s+loud\s+is\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:of|for|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusHowLoud = new(
+        @"^how\s+loud\s+is\s+(?<app>.+?)(?:\s+s)?(?:\s+(?:volume|sound|audio))?$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusMutedOf = new(
+        @"^is\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:of|for|on|in)\s+(?<app>.+?)\s+muted$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusMuted = new(
+        @"^is\s+(?<app>.+?)(?:\s+s)?(?:\s+(?:volume|sound|audio|output))?\s+muted$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusNamed = new(
+        @"^(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+(?:level|status)$", RegexOptions.Compiled);
+
+    private static readonly Regex AppMuteAudioFor = new(
+        @"^(?:mute|silence)\s+(?:the\s+)?(?:audio|sound|volume)\s+(?:for|of|on|in|from)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppMutePrefix = new(
+        @"^(?:mute|silence)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?(?:\s+(?:audio|sound|volume))?$", RegexOptions.Compiled);
+    private static readonly Regex AppUnmuteAudioFor = new(
+        @"^(?:unmute|unsilence)\s+(?:the\s+)?(?:audio|sound|volume)\s+(?:for|of|on|in|from)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppUnmutePrefix = new(
+        @"^(?:unmute|unsilence)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?(?:\s+(?:audio|sound|volume))?$", RegexOptions.Compiled);
+
+    private static readonly Regex AppSetVolumeFor = new(
+        @"^(?:set|change|put|adjust|turn)\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:for|of|on|in)\s+(?<app>.+?)\s+(?:to|at)\s+(?<pct>\d{1,3})(?:\s*percent)?$", RegexOptions.Compiled);
+    private static readonly Regex AppSetVolumeApp = new(
+        @"^(?:set|change|put|adjust|turn)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+level)?\s+(?:(?:to|at)\s+)?(?<pct>\d{1,3})(?:\s*percent)?$", RegexOptions.Compiled);
+    private static readonly Regex AppSetVolumeTo = new(
+        @"^(?:set|change|put|adjust|turn)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?(?:\s+(?:volume|sound|audio))?(?:\s+level)?\s+(?:to|at)\s+(?<pct>\d{1,3})(?:\s*percent)?$", RegexOptions.Compiled);
+    private static readonly Regex AppSetVolumeBare = new(
+        @"^(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+level)?\s+(?:(?:to|at)\s+)?(?<pct>\d{1,3})(?:\s*percent)?$", RegexOptions.Compiled);
+
+    private static readonly Regex AppVolumeUpPrefix = new(
+        @"^(?:turn\s+up|increase|raise|bump\s+up|bump|boost)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+level)?(?:\s+up)?$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownPrefix = new(
+        @"^(?:turn\s+down|decrease|lower|reduce|drop|bring\s+down)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+level)?(?:\s+down)?$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpVerbFor = new(
+        @"^(?:turn\s+up|increase|raise|bump\s+up|bump|boost)\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownVerbFor = new(
+        @"^(?:turn\s+down|decrease|lower|reduce|drop|bring\s+down)\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpTurnFor = new(
+        @"^turn\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+up\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownTurnFor = new(
+        @"^turn\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+down\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpFor = new(
+        @"^(?:turn\s+)?(?:the\s+)?(?:volume|sound|audio)\s+up\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownFor = new(
+        @"^(?:turn\s+)?(?:the\s+)?(?:volume|sound|audio)\s+down\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpTurnApp = new(
+        @"^turn\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+up$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownTurnApp = new(
+        @"^turn\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+down$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpNamed = new(
+        @"^(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+up$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownNamed = new(
+        @"^(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+down$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpTurn = new(
+        @"^turn\s+(?:the\s+)?(?<app>.+?)\s+up$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownTurn = new(
+        @"^turn\s+(?:the\s+)?(?<app>.+?)\s+down$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpVerbApp = new(
+        @"^(?:turn\s+up|increase|raise|bump\s+up|bump|boost)\s+(?:the\s+)?(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownVerbApp = new(
+        @"^(?:turn\s+down|decrease|lower|reduce|drop|bring\s+down)\s+(?:the\s+)?(?<app>.+)$", RegexOptions.Compiled);
+
     private static readonly Regex Sleep = new(@"^(?:sleep|sleep\s+(?:the\s+|my\s+)?(?:computer|pc)|put\s+(?:the\s+|my\s+)?(?:computer|pc)\s+to\s+sleep|go\s+to\s+sleep)$", RegexOptions.Compiled);
     private static readonly Regex SignOut = new(@"^(?:sign\s+out|log\s+off|log\s+out)(?:\s+of\s+(?:windows|my\s+pc|this\s+pc|the\s+pc))?$", RegexOptions.Compiled);
     private static readonly Regex Restart = new(@"^(?:restart|reboot)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?$", RegexOptions.Compiled);
@@ -272,6 +369,31 @@ public static class SystemCommandParser
     private static readonly Regex ScreenshotAllRegex = new(@"^(?:(?:take\s+)?(?:a\s+)?screenshot|capture(?:\s+the\s+screen)?)\s+(?:of\s+)?(?:all\s+(?:the\s+)?(?:monitors?|screens?|displays?)|all\s+screens?)$", RegexOptions.Compiled);
     private static readonly Regex ScreenshotClipboardRegex = new(@"^(?:copy\s+(?:a\s+|the\s+)?screenshot(?:\s+to\s+(?:the\s+)?clipboard)?|screenshot\s+to\s+(?:the\s+)?clipboard|capture\s+(?:the\s+)?screen\s+to\s+(?:the\s+)?clipboard)$", RegexOptions.Compiled);
     private static readonly Regex ScreenshotShareXRegex = new(@"^(?:take\s+(?:a\s+)?sharex\s+screenshot|sharex\s+screenshot|(?:take\s+)?(?:a\s+)?screenshot\s+(?:with|using)\s+sharex|use\s+sharex\s+to\s+take\s+(?:a\s+)?screenshot)$", RegexOptions.Compiled);
+    // ---- 0.53 on-device screen reading (OCR; Pro-gated in VoiceAssistantService before execution) ----
+    // Read: read [out|me|aloud] [all] [the|this|my|current|active] screen|display|monitor [text|contents];
+    //       read [all] [the] text|contents on|from|of [the|this|my|current|active] screen|display|monitor;
+    //       read [me|out] what's|what is on [my|the|this] screen|display|monitor;
+    //       [tell me|say] what's|what is [currently] on [my|the|this] screen|display|monitor [right now].
+    private static readonly Regex ScreenReadRegex = new(
+        @"^(?:" +
+        @"read(?:s)?\s+(?:(?:me|it|out|aloud|to\s+me)\s+)*(?:all\s+)?(?:(?:the|this|my|current|active)\s+){0,2}(?:screen|display|monitor)(?:\s+(?:text|contents?))?(?:\s+(?:to\s+me|for\s+me|out\s+loud|aloud))?" +
+        @"|read(?:s)?\s+(?:(?:me|it|out|aloud|to\s+me)\s+)*(?:all\s+)?(?:(?:the|this|my|current|active)\s+){0,2}(?:text|contents?)\s+(?:on|from|of)\s+(?:(?:the|this|my|current|active)\s+){0,2}(?:screen|display|monitor)(?:\s+(?:to\s+me|for\s+me|out\s+loud|aloud))?" +
+        @"|read(?:s)?\s+(?:(?:me|out|aloud)\s+)?what(?:s|\s+s|\s+is)\s+(?:currently\s+)?on\s+(?:(?:my|the|this)\s+)?(?:screen|display|monitor)(?:\s+(?:(?:right\s+)?now|at\s+the\s+moment))?(?:\s+(?:to\s+me|for\s+me|out\s+loud|aloud))?" +
+        @"|(?:tell\s+me\s+|say\s+)?what(?:s|\s+s|\s+is)\s+(?:currently\s+)?on\s+(?:(?:my|the|this)\s+)?(?:screen|display|monitor)(?:\s+(?:(?:right\s+)?now|at\s+the\s+moment))?" +
+        @")$",
+        RegexOptions.Compiled);
+
+    // Copy: copy [all] [the] text|contents from|on|of [the|this|my|current|active] screen|display|monitor [to (the) clipboard];
+    //       copy [the|this|my] screen|display|monitor['s] text [to (the) clipboard];
+    //       copy everything|what's|what is on|from [my|the|this] screen|display|monitor [to (the) clipboard].
+    private static readonly Regex ScreenReadCopyRegex = new(
+        @"^(?:cop(?:y|ies)\s+(?:" +
+        @"(?:all\s+)?(?:(?:the|this|my|current)\s+){0,2}(?:text|contents?)\s+(?:on|from|of)\s+(?:(?:the|this|my|current|active)\s+){0,2}(?:screen|display|monitor)" +
+        @"|(?:all\s+)?(?:(?:the|this|my|current)\s+){0,2}(?:screen|display|monitor)(?:\s+s)?\s+(?:text|contents?)" +
+        @"|(?:everything|what(?:s|\s+s|\s+is))\s+(?:currently\s+)?(?:on|from|of)\s+(?:(?:my|the|this)\s+)?(?:screen|display|monitor)(?:\s+(?:(?:right\s+)?now|at\s+the\s+moment))?" +
+        @"))(?:\s+to\s+(?:the\s+)?clipboard)?(?:\s+for\s+me)?$",
+        RegexOptions.Compiled);
+
     private static readonly Regex ScreenOffRegex = new(@"^(?:turn\s+off\s+(?:the\s+|my\s+)?(?:screen|monitor|monitors|display|displays)|(?:screen|monitor|monitors|display|displays)\s+off)$", RegexOptions.Compiled);
     private static readonly Regex ScheduledShutdownRegex = new(@"^(?:shut\s*down|turn\s+off|power\s+off)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?\s+in\s+(\d{1,6})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
     private static readonly Regex ScheduledRestartRegex = new(@"^(?:restart|reboot)(?:\s+(?:the\s+|my\s+)?(?:computer|pc))?\s+in\s+(\d{1,6})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOptions.Compiled);
@@ -398,6 +520,147 @@ public static class SystemCommandParser
         @"|(?:what(?:\s+s|\s+is)\s+the\s+)?keep\s+awake\s+(?:status|state)" +
         @")$",
         RegexOptions.Compiled);
+
+    // ---- 0.53: Wi-Fi / Bluetooth radio toggles + status (WinRT Radio; free) ----
+    // VoiceCommandText.Normalize maps "Wi-Fi"/"WiFi" to "wi fi"/"wifi", so the word pattern allows an optional space.
+    private const string WifiWord = @"wi\s?fi";
+    private const string BluetoothWord = @"bluetooth";
+    private const string RadioDeterminer = @"(?:(?:the|my|our)\s+)?";
+    private const string RadioSuffix = @"(?:\s+radio)?";
+
+    // STATUS: what's my Wi-Fi status | Wi-Fi status | is Wi-Fi on/enabled/off/disabled | what's my Wi-Fi.
+    private static readonly Regex WifiStatusRegex = new(
+        @"^(?:" +
+        @"(?:what(?:s|\s+s|\s+is)|tell\s+me|show\s+me|show|check)\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"\s+(?:status|state)" +
+        @"|(?:my\s+|the\s+)?" + WifiWord + RadioSuffix + @"\s+(?:status|state)" +
+        @"|is\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"\s+(?:currently\s+)?(?:on|off|enabled|disabled|turned\s+on|turned\s+off)" +
+        @"|what(?:s|\s+s|\s+is)\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"(?:\s+(?:status|state))?" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex BluetoothStatusRegex = new(
+        @"^(?:" +
+        @"(?:what(?:s|\s+s|\s+is)|tell\s+me|show\s+me|show|check)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"\s+(?:status|state)" +
+        @"|(?:my\s+|the\s+)?" + BluetoothWord + RadioSuffix + @"\s+(?:status|state)" +
+        @"|is\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"\s+(?:currently\s+)?(?:on|off|enabled|disabled|turned\s+on|turned\s+off)" +
+        @"|what(?:s|\s+s|\s+is)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"(?:\s+(?:status|state))?" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // ON: turn/switch/put on [the|my] Wi-Fi [radio] | turn/switch ... Wi-Fi on/back on/on again |
+    //     enable/start/activate Wi-Fi | Wi-Fi on.
+    private static readonly Regex WifiOnRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put|shut)\s+on\s+" + RadioDeterminer + WifiWord + RadioSuffix +
+        @"|(?:turn|switch|put)\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"\s+(?:back\s+)?on(?:\s+again)?" +
+        @"|(?:enable|start|activate)\s+" + RadioDeterminer + WifiWord + RadioSuffix +
+        @"|" + WifiWord + RadioSuffix + @"\s+(?:back\s+)?on(?:\s+again)?" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // OFF: turn/switch/shut off [the|my] Wi-Fi [radio] | turn/switch ... Wi-Fi off/back off |
+    //      disable/stop/deactivate Wi-Fi | Wi-Fi off.
+    private static readonly Regex WifiOffRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put|shut)\s+off\s+" + RadioDeterminer + WifiWord + RadioSuffix +
+        @"|(?:turn|switch|put)\s+" + RadioDeterminer + WifiWord + RadioSuffix + @"\s+(?:back\s+)?off" +
+        @"|(?:disable|stop|deactivate)\s+" + RadioDeterminer + WifiWord + RadioSuffix +
+        @"|" + WifiWord + RadioSuffix + @"\s+(?:back\s+)?off" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex BluetoothOnRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put|shut)\s+on\s+" + RadioDeterminer + BluetoothWord + RadioSuffix +
+        @"|(?:turn|switch|put)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"\s+(?:back\s+)?on(?:\s+again)?" +
+        @"|(?:enable|start|activate)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix +
+        @"|" + BluetoothWord + RadioSuffix + @"\s+(?:back\s+)?on(?:\s+again)?" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex BluetoothOffRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put|shut)\s+off\s+" + RadioDeterminer + BluetoothWord + RadioSuffix +
+        @"|(?:turn|switch|put)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix + @"\s+(?:back\s+)?off" +
+        @"|(?:disable|stop|deactivate)\s+" + RadioDeterminer + BluetoothWord + RadioSuffix +
+        @"|" + BluetoothWord + RadioSuffix + @"\s+(?:back\s+)?off" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // ---- 0.53: audio output device status / list / switch by friendly name (default render endpoint; free) ----
+    private const string AudioWord = @"(?:audio|sound)";
+    private const string AudioDeterminer = @"(?:(?:my|the|our|current|active|default)\s+)*";
+    private const string AudioDeviceWord = @"(?:output(?:\s+device)?|device|playback\s+device)";
+
+    // STATUS: what's my audio output [device] | what audio output is active | which audio device is default |
+    //         what's the default playback device | audio output status | audio output.
+    private static readonly Regex AudioOutputStatusRegex = new(
+        @"^(?:" +
+        @"what(?:s|\s+s|\s+is)\s+" + AudioDeterminer + AudioWord + @"\s+" + AudioDeviceWord + @"(?:\s+(?:status|state))?" +
+        @"|what(?:s|\s+s|\s+is)\s+" + AudioDeterminer + @"playback\s+device(?:\s+(?:status|state))?" +
+        @"|what(?:s|\s+s|\s+is)\s+" + AudioDeterminer + @"(?:output|playback)\s+device(?:\s+(?:status|state))?" +
+        @"|(?:what|which)\s+" + AudioDeterminer + @"(?:output|playback)\s+device\s+(?:is\s+(?:currently\s+)?(?:active|default|selected|on|being\s+used|in\s+use)|am\s+i\s+using)" +
+        @"|(?:what|which)\s+" + AudioDeterminer + AudioWord + @"\s+" + AudioDeviceWord + @"\s+(?:is\s+(?:currently\s+)?(?:active|default|selected|on|being\s+used|in\s+use)|am\s+i\s+(?:using|hearing))" +
+        @"|(?:" + AudioDeterminer + AudioWord + @"\s+" + AudioDeviceWord + @")\s+(?:status|state)" +
+        @"|audio\s+output" +
+        @"|audio\s+output\s+device" +
+        @"|playback\s+device\s+(?:status|state)" +
+        @"|what\s+am\s+i\s+listening\s+(?:on|through)" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // LIST: list/show [the|my|available] audio outputs/devices | what audio outputs are available/connected/there |
+    //       what audio outputs do i have | audio outputs / available audio devices.
+    private static readonly Regex AudioOutputListRegex = new(
+        @"^(?:" +
+        @"(?:list|show(?:\s+me)?|display)\s+(?:(?:all|the|my|our|available)\s+)*" + AudioWord + @"\s+(?:outputs|output\s+devices|devices|playback\s+devices)" +
+        @"|(?:list|show(?:\s+me)?|display)\s+(?:(?:all|the|my|our|available)\s+)*playback\s+devices" +
+        @"|(?:what|which)\s+" + AudioWord + @"\s+(?:outputs|output\s+devices|devices|playback\s+devices)\s+(?:(?:are|is)\s+)?(?:available|connected|there|do\s+i\s+have|can\s+i\s+use)" +
+        @"|(?:what|which)\s+playback\s+devices\s+(?:(?:are|is)\s+)?(?:available|connected|there|do\s+i\s+have|can\s+i\s+use)" +
+        @"|(?:(?:available|all)\s+)?" + AudioWord + @"\s+(?:outputs|output\s+devices|playback\s+devices)" +
+        @"|(?:(?:available|all)\s+)?playback\s+devices" +
+        @"|available\s+audio\s+devices" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // SWITCH: switch/change/set/move/route/send [the|my|default] audio [output [device]] to <name> |
+    //         switch/change/set the output/playback device to <name> | use <name> [for audio] [as output].
+    // Never matches bare "switch to <app>" (the existing app-launch path keeps that phrase).
+    private static readonly Regex AudioOutputSwitchRegex = new(
+        @"^(?:" +
+        @"(?:switch|change|set|move|route|send|redirect|put)\s+" + AudioDeterminer + AudioWord + @"(?:\s+(?:output|device))?(?:\s+device)?\s+to\s+(?<device>.+)" +
+        @"|(?:switch|change|set|move|route|send|put)\s+" + AudioDeterminer + @"(?:output|playback)(?:\s+device)?\s+to\s+(?<device>.+)" +
+        @"|use\s+(?<device>.+?)\s+(?:for\s+(?:audio|sound|playback)|as\s+(?:the\s+|my\s+)?(?:audio\s+|sound\s+)?(?:output|output\s+device|playback\s+device))" +
+        @"|use\s+(?<device>.+)" +
+        @"|(?:switch|change)\s+to\s+(?<device>(?=(?:the\s+|my\s+|our\s+|a\s+)?(?:headphones?|headset|earphones?|earbuds?|airpods?|speakers?|sound\s?bar|hdmi|tv|display\s+audio|bluetooth|usb\s+audio|realtek)\b).+)" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // ---- 0.53: Night light / Focus assist: no public toggle API, so these phrases open the real Settings page ----
+    // (SystemCommandKind.OpenSettingsPage with ToggleIntent=true); they must never claim the feature was toggled.
+    private static readonly Regex NightLightSettingsRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put)\s+(?:(?:the|my)\s+)?night\s?light\s+(?:back\s+)?(?:on|off)" +
+        @"|(?:turn|switch|put)\s+(?:on|off)\s+(?:(?:the|my)\s+)?night\s?light" +
+        @"|(?:enable|disable|start|stop|activate|deactivate|toggle)\s+(?:(?:the|my)\s+)?night\s?light" +
+        @"|night\s?light\s+(?:on|off)" +
+        @"|is\s+(?:(?:the|my)\s+)?night\s?light\s+(?:on|off|enabled|disabled)" +
+        @"|night\s?light" +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private const string FocusAssistWord = @"(?:focus\s+assist|focus\s+mode|do\s+not\s+disturb|dnd|quiet\s+hours)";
+    private static readonly Regex FocusAssistSettingsRegex = new(
+        @"^(?:" +
+        @"(?:turn|switch|put)\s+(?:(?:the|my)\s+)?" + FocusAssistWord + @"\s+(?:back\s+)?(?:on|off)" +
+        @"|(?:turn|switch|put)\s+(?:on|off)\s+(?:(?:the|my)\s+)?" + FocusAssistWord +
+        @"|(?:enable|disable|start|stop|activate|deactivate|toggle)\s+(?:(?:the|my)\s+)?" + FocusAssistWord +
+        @"|" + FocusAssistWord + @"\s+(?:on|off)" +
+        @"|is\s+(?:(?:the|my)\s+)?" + FocusAssistWord + @"\s+(?:on|off|enabled|disabled)" +
+        @"|" + FocusAssistWord +
+        @")$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private static readonly Regex AllMonitorsRegex = new(@"\ball\s+(?:monitors?|screens?|displays?)\b", RegexOptions.Compiled);
 
     private static readonly HashSet<string> GenericMediaTargets = new(StringComparer.Ordinal)
@@ -461,6 +724,10 @@ public static class SystemCommandParser
         AddPhrases(map, "accessibility", "open accessibility settings", "open accessibility");
         AddPhrases(map, "lockscreen", "open lock screen settings", "open lock screen");
         AddPhrases(map, "personalization", "open personalization settings", "open personalization");
+        // 0.53: Night light / Focus assist only have Settings pages (no public toggle API), so "open ..." and the
+        // honest toggle-intent shortcut both land on these fixed URIs.
+        AddPhrases(map, "nightlight", "open night light settings", "open nightlight settings", "open the night light settings", "open night light", "open nightlight", "night light settings", "nightlight settings");
+        AddPhrases(map, "focusassist", "open focus assist settings", "open focus assist", "open focus mode settings", "open focus mode", "open do not disturb settings", "open do not disturb", "open do not disturb mode", "open quiet hours", "open quiet hours settings", "open focus assist and do not disturb settings", "open focus assist do not disturb settings", "focus assist settings", "do not disturb settings");
         return map;
     }
 
@@ -556,6 +823,13 @@ public static class SystemCommandParser
             return true;
         }
 
+        // ---- per-app volume & mute (0.53; Core Audio sessions; free; global forms above win) ----
+        if (TryParseAppAudio(text, out var appAudioCommand) && appAudioCommand is not null)
+        {
+            command = appAudioCommand;
+            return true;
+        }
+
         // ---- monitor brightness (DDC/CI; active monitor, optional "on all monitors") ----
         if (BrightnessUpRegex.IsMatch(text))
         {
@@ -584,6 +858,29 @@ public static class SystemCommandParser
         if (KeepAwakeStatusRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.KeepAwakeStatus); return true; }
         if (KeepAwakeOffRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.KeepAwakeOff); return true; }
         if (KeepAwakeOnRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.KeepAwakeOn); return true; }
+
+        // ---- 0.53: Wi-Fi / Bluetooth radio toggles + status (free; WinRT Radio API via the executor's seam) ----
+        // STATUS is checked before OFF/ON so "is Wi-Fi on" reports the state instead of matching a toggle phrase.
+        if (WifiStatusRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WifiStatus); return true; }
+        if (BluetoothStatusRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.BluetoothStatus); return true; }
+        if (WifiOffRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WifiOff); return true; }
+        if (WifiOnRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.WifiOn); return true; }
+        if (BluetoothOffRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.BluetoothOff); return true; }
+        if (BluetoothOnRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.BluetoothOn); return true; }
+
+
+        // ---- 0.53: Night light / Focus assist / Do not disturb: no public toggle API. Never pretend to toggle:
+        // route every "turn on/off ..." phrase to the real Settings page with honest "opening settings" wording. ----
+        if (NightLightSettingsRegex.IsMatch(text) && SystemCommandLocations.SettingsUri("nightlight") is { } nightLightUri)
+        {
+            command = new SystemCommand(SystemCommandKind.OpenSettingsPage, AppTarget: nightLightUri, Key: "nightlight", ToggleIntent: true);
+            return true;
+        }
+        if (FocusAssistSettingsRegex.IsMatch(text) && SystemCommandLocations.SettingsUri("focusassist") is { } focusAssistUri)
+        {
+            command = new SystemCommand(SystemCommandKind.OpenSettingsPage, AppTarget: focusAssistUri, Key: "focusassist", ToggleIntent: true);
+            return true;
+        }
 
         // ---- power / recycle / hibernate ----
         if (CancelShutdown.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.CancelShutdown); return true; }
@@ -617,6 +914,10 @@ public static class SystemCommandParser
         if (ScreenshotAllRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotAllMonitors); return true; }
         if (ScreenshotClipboardRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenshotClipboard); return true; }
         if (Screenshot.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.Screenshot); return true; }
+
+        // ---- 0.53 on-device screen reading (OCR; Pro-gated in VoiceAssistantService BEFORE any capture/dialog) ----
+        if (ScreenReadCopyRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenReadCopy); return true; }
+        if (ScreenReadRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.ScreenRead); return true; }
 
         // ---- window management (active window or a named running app; never launches) ----
         if (MaximizeActive.IsMatch(text))
@@ -706,6 +1007,24 @@ public static class SystemCommandParser
             if (target.Length > 0) { command = new SystemCommand(SystemCommandKind.WindowTopmostOn, AppTarget: target); return true; }
         }
 
+        // ---- 0.53: default audio output: read-only status/list, then switch by friendly name (free) ----
+        // Parsed after the screenshot/power/window commands so the generic "use <device>" form cannot shadow an
+        // existing built-in (e.g. "use ShareX to take a screenshot" stays ScreenshotShareX).
+        if (AudioOutputStatusRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.AudioOutputStatus); return true; }
+        if (AudioOutputListRegex.IsMatch(text)) { command = new SystemCommand(SystemCommandKind.AudioOutputList); return true; }
+        var audioSwitch = AudioOutputSwitchRegex.Match(text);
+        if (audioSwitch.Success)
+        {
+            var deviceTarget = VoiceCommandText.CleanRequestedTarget(audioSwitch.Groups["device"].Value).Trim();
+            // Do not read a bare number/percent as a device name: "set the sound to 30" is not an output switch.
+            var numericOnlyTarget = Regex.IsMatch(deviceTarget, @"^\d{1,3}\s*(?:%|percent)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (deviceTarget.Length > 0 && !numericOnlyTarget)
+            {
+                command = new SystemCommand(SystemCommandKind.AudioOutputSwitch, AppTarget: deviceTarget);
+                return true;
+            }
+        }
+
         // ---- settings pages / common folders / read-only system info (fixed normalized phrase dictionaries) ----
         var lookup = text.StartsWith("open the ", StringComparison.Ordinal) ? "open " + text[9..] : text;
         if (SettingsPhrases.TryGetValue(lookup, out var settingsKey) &&
@@ -756,6 +1075,116 @@ public static class SystemCommandParser
         var total = count * multiplier;
         seconds = total > int.MaxValue ? int.MaxValue : (int)Math.Max(0, total);
         return true;
+    }
+
+    // ----- 0.53: per-app volume & mute parsing helpers -----
+
+    private static bool TryParseAppAudio(string text, out SystemCommand? command)
+    {
+        command = null;
+
+        // mute / unmute: "mute Chrome", "mute Chrome's audio", "mute the audio for Chrome", "unmute all audio".
+        if (AppAudioCommand(AppMuteAudioFor.Match(text), SystemCommandKind.AppMute) is { } muteFor) { command = muteFor; return true; }
+        if (AppAudioCommand(AppMutePrefix.Match(text), SystemCommandKind.AppMute) is { } mutePrefix) { command = mutePrefix; return true; }
+        if (AppAudioCommand(AppUnmuteAudioFor.Match(text), SystemCommandKind.AppUnmute) is { } unmuteFor) { command = unmuteFor; return true; }
+        if (AppAudioCommand(AppUnmutePrefix.Match(text), SystemCommandKind.AppUnmute) is { } unmutePrefix) { command = unmutePrefix; return true; }
+
+        // set: "set Spotify volume to 30%", "set Spotify to 30%", "set the volume for Spotify to 30", "Spotify volume 30".
+        if (AppSetVolumeCommand(AppSetVolumeFor.Match(text)) is { } setFor) { command = setFor; return true; }
+        if (AppSetVolumeCommand(AppSetVolumeApp.Match(text)) is { } setApp) { command = setApp; return true; }
+        if (AppSetVolumeCommand(AppSetVolumeTo.Match(text)) is { } setTo) { command = setTo; return true; }
+        if (AppSetVolumeCommand(AppSetVolumeBare.Match(text)) is { } setBare) { command = setBare; return true; }
+
+        // status: "what's Chrome's volume?", "Chrome volume status", "how loud is Chrome?", "is Chrome muted?".
+        if (AppAudioCommand(AppVolumeStatusWhat.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusWhat) { command = statusWhat; return true; }
+        if (AppAudioCommand(AppVolumeStatusOf.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusOf) { command = statusOf; return true; }
+        if (AppAudioCommand(AppVolumeStatusHowLoudFor.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusLoudFor) { command = statusLoudFor; return true; }
+        if (AppAudioCommand(AppVolumeStatusHowLoud.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusLoud) { command = statusLoud; return true; }
+        if (AppAudioCommand(AppVolumeStatusMutedOf.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusMutedOf) { command = statusMutedOf; return true; }
+        if (AppAudioCommand(AppVolumeStatusMuted.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusMuted) { command = statusMuted; return true; }
+        if (AppAudioCommand(AppVolumeStatusNamed.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusNamed) { command = statusNamed; return true; }
+
+        // per-app volume up/down: "Chrome volume up", "turn Chrome volume up", "lower Chrome's volume", "turn up Chrome".
+        return TryParseAppAudioDirection(text, out command);
+    }
+
+    private static SystemCommand? AppAudioCommand(Match match, SystemCommandKind kind)
+    {
+        if (!match.Success) return null;
+        if (!TryAppAudioTarget(match.Groups["app"].Value, out var target, out var allAudio)) return null;
+        return new SystemCommand(kind, AppTarget: allAudio ? null : target, AllAudio: allAudio);
+    }
+
+    private static SystemCommand? AppSetVolumeCommand(Match match)
+    {
+        if (!match.Success) return null;
+        if (!int.TryParse(match.Groups["pct"].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var percent)) return null;
+        if (!TryAppAudioTarget(match.Groups["app"].Value, out var target, out var allAudio)) return null;
+        return new SystemCommand(SystemCommandKind.AppSetVolume, Math.Clamp(percent, 0, 100), AppTarget: allAudio ? null : target, AllAudio: allAudio);
+    }
+
+    private static bool TryParseAppAudioDirection(string text, out SystemCommand? command)
+    {
+        command = null;
+        Match match;
+        if ((match = AppVolumeUpPrefix.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownPrefix.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpVerbFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownVerbFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpTurnFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownTurnFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpTurnApp.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownTurnApp.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpNamed.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownNamed.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpTurn.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownTurn.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpVerbApp.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownVerbApp.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        return false;
+    }
+
+    private static bool AppVolumeDirectionCommand(Match match, SystemCommandKind kind, out SystemCommand? command)
+    {
+        command = null;
+        if (!TryAppAudioTarget(match.Groups["app"].Value, out var target, out var allAudio)) return false;
+        command = new SystemCommand(kind, AppTarget: allAudio ? null : target, AllAudio: allAudio);
+        return true;
+    }
+
+    /// <summary>Cleans a captured app target, recognises the explicit all-audio fallback, and rejects phrases that belong to other built-ins.</summary>
+    private static bool TryAppAudioTarget(string? raw, out string target, out bool allAudio)
+    {
+        target = AppAudioTargets.Clean(raw);
+        allAudio = false;
+        if (target.Length == 0) return false;
+        if (AppAudioTargets.IsAll(target)) { allAudio = true; return true; }
+        if (IsReservedAppAudioTarget(target)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Targets that must keep their existing handler: any brightness phrase (0.31/0.50 DDC/CI commands), concise timer
+    /// phrases ("set timer to 30", handled earlier by the timer parser in the voice pipeline), and bare volume/audio
+    /// vocabulary with no app name (the global volume forms above, or phrases that stay unmatched exactly as before).
+    /// </summary>
+    private static bool IsReservedAppAudioTarget(string target)
+    {
+        if (target.Contains("brightness", StringComparison.Ordinal)) return true;
+        if (target == "timer" || target.EndsWith(" timer", StringComparison.Ordinal)) return true;
+        // A verb at the start belongs to the set/change/turn patterns (a malformed "set the sound to 30" must not be
+        // re-read as an app called "set the"); only the verb-less "Spotify volume 30" form may start with an app name.
+        if (target.StartsWith("set ", StringComparison.Ordinal) || target.StartsWith("change ", StringComparison.Ordinal) ||
+            target.StartsWith("turn ", StringComparison.Ordinal) || target.StartsWith("put ", StringComparison.Ordinal) ||
+            target.StartsWith("adjust ", StringComparison.Ordinal) || target.StartsWith("make ", StringComparison.Ordinal)) return true;
+        var words = target.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return true;
+        return words.All(word => word is "volume" or "sound" or "audio" or "brightness" or "level" or "output" or
+            "it" or "this" or "that" or "them" or "these" or "those" or "all" or "everything" or
+            "screen" or "display" or "monitor" or "off" or "on" or "pc" or "computer" or "laptop" or
+            "the" or "my" or "a" or "an");
     }
 
     public static SystemCommand? Parse(string? transcript) => TryParse(transcript, out var command) ? command : null;

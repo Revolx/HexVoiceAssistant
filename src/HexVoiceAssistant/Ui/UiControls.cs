@@ -272,7 +272,15 @@ internal sealed class NavButton : Button, IThemedControl
     public bool ShowBadge
     {
         get => _showBadge;
-        set { if (_showBadge != value) { _showBadge = value; Invalidate(); } }
+        set
+        {
+            if (_showBadge == value) return;
+            _showBadge = value;
+            // Expose the visual dot to UI Automation and screen readers. WinForms' AccessibleDescription is not
+            // surfaced as UIA HelpText, so the badge is part of the accessible name while visible.
+            AccessibleName = value ? Text + " - update available" : null;
+            Invalidate();
+        }
     }
 
     public NavButton()

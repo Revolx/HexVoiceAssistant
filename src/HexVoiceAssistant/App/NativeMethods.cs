@@ -21,6 +21,25 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
 
+    // 0.53 OCR capture: the app's UI is SystemDpiAware (WinForms default); the capture/active-window worker switches
+    // only its own thread to PerMonitorV2 for the duration of the screen enumeration/copy so high-DPI monitors yield
+    // physical-pixel bounds and crisp text. The previous thread context is restored immediately afterwards.
+    public static readonly IntPtr DpiAwarenessContextPerMonitorAwareV2 = new(-4);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
+
+    // 0.53 OCR: physical-pixel monitor enumeration for the selected monitor. EnumDisplayMonitors order matches
+    // Screen.AllScreens (WinForms uses the same enumeration); under the PerMonitorV2 thread context the rects are
+    // real pixels even on mixed-DPI desktops, where WinForms' SystemAware Screen cache can be virtualized.
+    public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref WindowRect lprcMonitor, IntPtr dwData);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
+
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int nIndex);
+
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
 
@@ -89,6 +108,10 @@ internal static class NativeMethods
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    /// <summary>Reads DWM window attributes (0.53 OCR: DWMWA_EXTENDED_FRAME_BOUNDS = 9 for the visible window frame without the drop shadow).</summary>
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out WindowRect value, int size);
 
     // ----- hands-free Hex shortcut handoff: low-level keyboard hook + masked-release injection -----
     public const int WhKeyboardLl = 13;

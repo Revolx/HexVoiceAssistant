@@ -459,9 +459,21 @@ internal sealed partial class MainForm
             // still surface as a balloon (and the bubble hides on Error). Hex's own HUD is hidden separately
             // by HexIndicatorGuard so there is no second popup with the Hex logo in the middle of the screen.
             var bubbleMode = HandsFreeSettings.IsOpenMic(_settings) && !_settings.CompactVolumeBubble;
-            if (bubbleMode && _service.IsActive && !IsHandsFreeFailureNotice(message)) return;
+            // 0.53: snippet/note readback is content the user asked to hear; let it through as a tray notification
+            // instead of dropping it just because the speech bubble is the usual hands-free status surface.
+            if (bubbleMode && _service.IsActive && !IsHandsFreeFailureNotice(message) && !IsHandsFreeReadbackNotice(message)) return;
             ShowBalloon(message);
         });
+    }
+
+    /// <summary>Content readback (snippet names / note text) must not be swallowed in hands-free bubble mode.</summary>
+    internal static bool IsHandsFreeReadbackNotice(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return false;
+        if (message.StartsWith("You don't have any notes", StringComparison.Ordinal) ||
+            message.StartsWith("You don't have any snippets", StringComparison.Ordinal)) return true;
+        return message.StartsWith("You have ", StringComparison.Ordinal) &&
+               (message.Contains(" note", StringComparison.Ordinal) || message.Contains(" snippet", StringComparison.Ordinal));
     }
 
     private static bool IsHandsFreeFailureNotice(string message)
@@ -597,7 +609,8 @@ internal sealed partial class MainForm
         _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _openLogsButton.Enabled = !_shutdownStarted;
         _startWithWindowsToggle.Enabled = !store && installed && canChangeSettings;
-        _updateOnLaunchToggle.Enabled = !store && installed && canChangeSettings;
+        // 0.53: the Store build has the quiet availability check at launch too, so its toggle is usable (no download).
+        _updateOnLaunchToggle.Enabled = canChangeSettings && (store || installed);
         _minimizeToggle.Enabled = canChangeSettings;
         _startToggle.Enabled = canChangeSettings;
         UpdatePushToTalkUi(active);
