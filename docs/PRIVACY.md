@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.55.0**.
+Current version: **0.56.0** (release candidate; 0.55.0 is LIVE in the Microsoft Store).
 
 ## How speech is handled at a glance
 
@@ -59,6 +59,12 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 
 **Short wake phrases — historical (0.45.0; Broad mode only since 0.48.0).** The old tolerant short-wake rules matched close recognizer spellings and one longer word that begins with the whole wake plus up to five letters — for example **rev** matched “review”, “reverse”, “revenue” and “Reverend”; **test** matched “testing”, “tested” and “testament”. This could make short wake phrases more reliable, but also made them more likely to be triggered by ordinary speech, so **0.48 made Strict the default**: Strict matches only the exact wake phrase (plus optional attention lead-ins) and none of the look-alike words above. **Balanced** permits close spellings (edit-distance) but no look-alike longer words; **Broad** is the explicit opt-in that restores the 0.45 fuzzy + prefix-family behaviour. Choose a distinctive wake phrase (a two-word phrase works best). Repeated/retry wake tokens are stripped from the command, not logged.
+
+## Tray quick menu: Quit, sliders, All displays and Mute (0.56.0)
+
+- **Tray sliders and toggles read only local display/audio state.** Brightness and volume sliders are 0–100 and use the same local QuickControlsService paths as the System Quick controls (DDC/CI active/all-displays read/read-back; default playback endpoint volume/mute). No audio content is read or recorded; no new capture, storage, network request or permission. Writes are debounced 300 ms latest-wins and tagged `source=tray`; failed writes roll back.
+- **All displays and Mute share the existing settings.** The All displays toggle mirrors the System Quick controls one (no echo loops); the labelled Mute toggle reads back the OS mute flag and rolls back on failure (`QUICK_MUTE_ROLLBACK: source=tray`). No new data is logged beyond the existing metadata counters/labels.
+- **Quit and X are local UI actions.** Quit exits through the existing exit path; X/outside-click/Esc only close the flyout. No new data collection, telemetry, capability or network request. 0.55.0 remains LIVE in the Store (verified installed app 0.55.0.0); 0.56.0 is a release candidate pending release/Store.
 
 ## Clickable overview, private IP preview and Hex fallback (0.55.0)
 
