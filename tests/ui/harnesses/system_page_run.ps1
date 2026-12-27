@@ -306,8 +306,21 @@ try {
     Check "live strip: 12-hour clock with seconds and weekday/date" ($null -ne $timeEl -and $null -ne $dateEl)
     $uptimeEl = Find-TextPattern $script:win '^(Less than a minute|\d+ (minutes?|hours?|days?)(, \d+ (minutes?|hours?))?)$'
     Check "live strip: uptime shows a readable duration" ($null -ne $uptimeEl)
-    $networkEl = Find-TextPattern $script:win '^(?:(?:\d{1,3}\.){3}\d{1,3})(?:, (?:(?:\d{1,3}\.){3}\d{1,3}))*$|^No network address$'
-    Check "live strip: IPv4 address (or 'No network address')" ($null -ne $networkEl)
+    # 0.55: IP addresses are hidden by default. The live strip keeps the IPv4/IPv6 captions but their value is a
+    # "Click to preview" link (opening the shared read-only Network addresses dialog); raw addresses never appear here.
+    $ipv4Caption = Find-TextPattern $script:win '^IPv4 address$'
+    $ipv6Caption = Find-TextPattern $script:win '^IPv6 address$'
+    $ipv4PreviewBtn = Find-Button $script:win 'Click to preview IPv4 addresses'
+    $ipv6PreviewBtn = Find-Button $script:win 'Click to preview IPv6 addresses'
+    $hostIpTexts = @()
+    try {
+        foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($nic.OperationalStatus -ne 'Up') { continue }
+            try { foreach ($ua in $nic.GetIPProperties().UnicastAddresses) { $hostIpTexts += $ua.Address.ToString() } } catch { }
+        }
+    } catch { }
+    $leakedIpTexts = @($texts | Where-Object { $t = $_; @($hostIpTexts | Where-Object { $_ -and $t.Contains($_) }).Count -gt 0 })
+    Check "0.55 live strip: IPv4 address + IPv6 address captions show 'Click to preview' links and no raw IP addresses" ($null -ne $ipv4Caption -and $null -ne $ipv6Caption -and $null -ne $ipv4PreviewBtn -and $null -ne $ipv6PreviewBtn -and $leakedIpTexts.Count -eq 0) ("captions=" + $(if ($ipv4Caption) { 'ipv4' } else { 'missing' }) + "/" + $(if ($ipv6Caption) { 'ipv6' } else { 'missing' }) + " buttons=" + $(if ($ipv4PreviewBtn) { 'ipv4' } else { 'missing' }) + "/" + $(if ($ipv6PreviewBtn) { 'ipv6' } else { 'missing' }) + " leaked=" + ($leakedIpTexts -join ' | '))
     $batteryEl = Find-TextPattern $script:win '^No battery detected$|^Battery .+'
     Check "live strip: battery row shows charge or 'No battery detected'" ($null -ne $batteryEl)
     $brightnessEl = Find-TextPattern $script:win '^(?:\d{1,3}%|Measuring\.\.\.|Brightness unavailable)$'

@@ -85,7 +85,10 @@ public sealed record SystemPageSnapshot(
     CpuMicrocodeSnapshot? CpuMicrocode = null,
     // 0.46: whether the local per-process GPU counters (usage and/or GPU memory) produced any readings this sample.
     bool ProcessGpuUsageAvailable = false,
-    bool ProcessGpuMemoryAvailable = false);
+    bool ProcessGpuMemoryAvailable = false,
+    // 0.55: active IPv6 addresses (global, ULA and link-local); hidden on the page until the user opens IP preview.
+    // Trailing optional so every existing construction site keeps compiling; null means "not captured".
+    IReadOnlyList<string>? IPv6Addresses = null);
 
 /// <summary>
 /// The System page's read-only data provider (unique to the System page; voice/PC info readouts elsewhere use their own provider).
@@ -218,7 +221,8 @@ public static class SystemPageProvider
             GpuDrivers: hardware.GpuDrivers,
             CpuMicrocode: hardware.CpuMicrocode,
             ProcessGpuUsageAvailable: processes.GpuUsageAvailable,
-            ProcessGpuMemoryAvailable: processes.GpuMemoryAvailable);
+            ProcessGpuMemoryAvailable: processes.GpuMemoryAvailable,
+            IPv6Addresses: ReadIPv6Addresses());
         lock (SnapshotGate)
         {
             _lastSnapshot = snapshot;
@@ -332,6 +336,39 @@ public static class SystemPageProvider
         }
         addresses.Sort(StringComparer.Ordinal);
         return addresses;
+    }
+
+    // ----- IPv6 addresses (active, non-loopback, up; global, ULA and link-local) ------------------------
+
+    /// <summary>
+    /// 0.55: collects active non-loopback/non-tunnel IPv6 addresses like <see cref="ReadIPv4Addresses"/>: global
+    /// unicast, unique-local and link-local are kept; loopback, multicast and unspecified are excluded; the result is
+    /// de-duplicated and ordinally sorted. Enumeration failures are tolerated and yield an empty list.
+    /// </summary>
+    private static IReadOnlyList<string> ReadIPv6Addresses()
+    {
+        var raw = new List<IPAddress>();
+        try
+        {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (adapter.OperationalStatus != OperationalStatus.Up) continue;
+                if (adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                IPInterfaceProperties properties;
+                try { properties = adapter.GetIPProperties(); }
+                catch { continue; }
+                foreach (var unicast in properties.UnicastAddresses)
+                {
+                    var address = unicast.Address;
+                    if (address.AddressFamily == AddressFamily.InterNetworkV6) raw.Add(address);
+                }
+            }
+        }
+        catch
+        {
+            // Network enumeration can fail on locked-down or offline machines: show "No active IPv6 address".
+        }
+        return NetworkAddresses.SelectIPv6(raw);
     }
 
     // ----- battery (GetSystemPowerStatus) -------------------------------------------------------------
