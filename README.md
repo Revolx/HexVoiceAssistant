@@ -8,7 +8,7 @@ A Windows voice-command app with a live System dashboard, hardware specs and dri
 
 **Current version:** **0.54.0** · [Download](https://github.com/Revolx/HexVoiceAssistant/releases) · [User guide](docs/USAGE.md) · [Changelog & release notes](docs/UPDATES.md#whats-new-and-changelog) · [Build from source](docs/DEVELOPMENT.md#build-test-and-publish)
 
-![System page in Detailed view: live KPI tiles, CPU graph, per-core heat grid, memory/GPU/disk cards and processes](docs/images/system-page.png)
+![System Quick controls (0.54 Store screenshot, no window title bar): brightness, volume, media, Keep awake, Quick timer and a live overview](docs/images/system-page.png)
 
 ## What it does
 
