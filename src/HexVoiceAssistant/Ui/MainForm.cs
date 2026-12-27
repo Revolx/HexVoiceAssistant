@@ -36,6 +36,7 @@ internal sealed partial class MainForm : Form
     private readonly NavButton _navPro = new() { Text = "Pro", Glyph = "\uE735" };
     private readonly NavButton _navAppearance = new() { Text = "Appearance", Glyph = "\uE790" };
     private readonly NavButton _navCommands = new() { Text = "Commands", Glyph = "\uE765" };
+    private readonly NavButton _navSnippets = new() { Text = "Snippets & notes", Glyph = "\uE8A5" };
     private readonly NavButton _navUpdates = new() { Text = "Updates", Glyph = "\uE895" };
     private readonly NavButton _navSupport = new() { Text = "Support", Glyph = "\uE897" };
     private readonly NavButton _navSettings = new() { Text = "Settings", Glyph = "\uE713" };
@@ -674,18 +675,19 @@ internal sealed partial class MainForm : Form
         var navFlow = new FlowLayoutPanel
         {
             Location = new Point(12, 94),
-            Size = new Size(196, 460), // 0.48: room for the Support nav item before Settings
+            // 0.53: ten 40 px items + 4 px gaps (440 px) still fit before the 96 px footer at the 680 px minimum height.
+            Size = new Size(196, 450),
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             Margin = new Padding(0),
             Padding = new Padding(0),
             Tag = "sidebar",
         };
-        var navButtons = new[] { _navHome, _navSystem, _navHandsFree, _navAppearance, _navCommands, _navPro, _navUpdates, _navSupport, _navSettings };
+        var navButtons = new[] { _navHome, _navSystem, _navHandsFree, _navAppearance, _navCommands, _navSnippets, _navPro, _navUpdates, _navSupport, _navSettings };
         foreach (var nav in navButtons)
         {
-            nav.Size = new Size(196, 44);
-            nav.Margin = new Padding(0, 0, 0, 5);
+            nav.Size = new Size(196, 40);
+            nav.Margin = new Padding(0, 0, 0, 4);
             navFlow.Controls.Add(nav);
         }
         _navHome.Click += (_, _) => ShowPage("Home");
@@ -693,6 +695,7 @@ internal sealed partial class MainForm : Form
         _navHandsFree.Click += (_, _) => ShowPage("Hands-free");
         _navAppearance.Click += (_, _) => ShowPage("Appearance");
         _navCommands.Click += (_, _) => ShowPage("Commands");
+        _navSnippets.Click += (_, _) => ShowPage("Snippets");
         _navPro.Click += (_, _) => ShowPage("Pro");
         _navUpdates.Click += (_, _) => ShowPage("Updates");
         _navSupport.Click += (_, _) => ShowPage("Support");
@@ -713,6 +716,8 @@ internal sealed partial class MainForm : Form
         LogLoadingStage("page-Appearance", timing);
         BuildCommandsPage();
         LogLoadingStage("page-Commands", timing);
+        BuildSnippetsPage();
+        LogLoadingStage("page-Snippets", timing);
         BuildProPage();
         LogLoadingStage("page-Pro", timing);
         BuildUpdatesPage();
@@ -2771,6 +2776,10 @@ internal sealed partial class MainForm : Form
                         refreshCommands = CommandsSourceChanged();
                         if (refreshCommands) RefreshCommandsList();
                         break;
+                    case "Snippets":
+                        // 0.53: pick up snippets/notes added, edited or deleted by voice since the last visit.
+                        RefreshSnippetsForPageOpen();
+                        break;
                     case "Settings":
                         _ = EnsureMicrophoneLoadedAsync();
                         _ = RefreshHexDictationAsync();
@@ -2825,6 +2834,10 @@ internal sealed partial class MainForm : Form
                         _pageTitle.Text = "Commands";
                         _pageSubtitle.Text = "Manage phrases and what they open, right inside the app.";
                         break;
+                    case "Snippets":
+                        _pageTitle.Text = "Snippets & notes";
+                        _pageSubtitle.Text = "Reusable text and quick notes, saved only on this PC.";
+                        break;
                     case "Pro":
                         _pageTitle.Text = "Pro";
                         _pageSubtitle.Text = "Remove the free limits and unlock Routines, alerts and backups.";
@@ -2853,6 +2866,7 @@ internal sealed partial class MainForm : Form
                 _navHandsFree.Selected = pageName == "Hands-free";
                 _navAppearance.Selected = pageName == "Appearance";
                 _navCommands.Selected = pageName == "Commands";
+                _navSnippets.Selected = pageName == "Snippets";
                 _navPro.Selected = pageName == "Pro";
                 _navUpdates.Selected = pageName == "Updates";
                 _navSupport.Selected = pageName == "Support";
