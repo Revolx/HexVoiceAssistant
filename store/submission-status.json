@@ -27,7 +27,7 @@
   "nextCheck": "Monitor Submission 6 (0.55.0) certification/publishing; 0.54.0 is live until it publishes. When live: verify public Store metadata/description/screenshots, update docs/status, and check installed Store app.",
   "stage": "In certification — Pre-processing",
   "stageNote": "0.55.0 Submission 6 (1152921505702850290) submitted 27 Dec 2026 ~21:17 NZDT, In certification — Pre-processing (Publishing Status 2). 0.55 MSIX uploaded/validated (0.54 removed after save); Store listing Updated with short 202, long 9,741, What’s new 644, 8 new screenshots-055 uploaded in order (old 8 screenshots-054 removed). GitHub v0.55.0 released 27 Dec 2026 08:11:17Z; CI unit 6637 passed; 0.54.0 remains live (Submission 5).",
-  "lastCheckedAtLocal": "2026-12-27T21:20:00+13:00",
+  "lastCheckedAtLocal": "2026-12-27T21:26:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -805,7 +805,7 @@
         "whats_new_run": "16/16",
         "local_speech_run": "146/146",
         "store_mode_run": "42/42",
-        "system_page_run": "232/232 on overview branch; integrated 231/232 twice before fixing a pre-existing Threads regex for >999 threads (Brave 1,238); rerun pending"
+        "system_page_run": "232/232 (integrated 0.55 after harness-only >999-thread regex fix; 397.6 s)"
       }
     },
     "screenshots": "store/screenshots-055/ refreshed 0.55 set (8 PNGs, 1920×1080, no title bar, Version 0.55.0; README/hashes); docs/images/system-page.png README hero is 055 05-system-quick-controls; old 8 x 0.54 removed from Store listing. store/screenshots-054 remains 0.54 history.",
