@@ -45,9 +45,20 @@ internal sealed class SystemCommandExecutor
     private readonly Func<IReadOnlyList<ScreenshotPromptScreen>> _screenshotScreens;
     private readonly Func<string?> _findShareX;
     private readonly Func<ScreenshotPreferences> _screenshotPreferences;
+    private readonly IRadioActions _radios;
+    private readonly IAudioOutputActions _audioOutputs;
     private int _dryVolumePercent = 50;
     private int _dryBrightnessPercent = 50;
     private bool _dryMuted;
+    // 0.53 dry-run simulations: radios start on (a typical laptop) and the simulated default output is Speakers.
+    private static readonly IReadOnlyList<AudioOutputDevice> DryRunAudioOutputs = new[]
+    {
+        new AudioOutputDevice("dry-run-speakers", "Speakers (dry run)"),
+        new AudioOutputDevice("dry-run-headphones", "Headphones (dry run)"),
+    };
+    private bool _dryWifiOn = true;
+    private bool _dryBluetoothOn = true;
+    private string? _dryAudioOutputId = DryRunAudioOutputs[0].Id;
 
     public SystemCommandExecutor(
         ISystemActions actions,
@@ -71,7 +82,9 @@ internal sealed class SystemCommandExecutor
         Func<ScreenshotPromptRequest, ScreenshotPromptChoice>? screenshotPrompt = null,
         Func<IReadOnlyList<ScreenshotPromptScreen>>? screenshotScreens = null,
         Func<string?>? findShareX = null,
-        Func<ScreenshotPreferences>? screenshotPreferences = null)
+        Func<ScreenshotPreferences>? screenshotPreferences = null,
+        IRadioActions? radios = null,
+        IAudioOutputActions? audioOutputs = null)
     {
         _actions = actions;
         _dryRun = dryRun;
@@ -99,6 +112,8 @@ internal sealed class SystemCommandExecutor
         _screenshotScreens = screenshotScreens ?? ScreenshotEnvironment.GetScreens;
         _findShareX = findShareX ?? ShareXSupport.FindExecutable;
         _screenshotPreferences = screenshotPreferences ?? (() => ScreenshotPreferences.FromSettings(SettingsStore.Load()));
+        _radios = radios ?? new WindowsRadioActions();
+        _audioOutputs = audioOutputs ?? new WindowsAudioOutputActions();
     }
 
     private ScreenshotPreferences ReadScreenshotPreferences()
@@ -232,6 +247,23 @@ internal sealed class SystemCommandExecutor
             case SystemCommandKind.KeepAwakeStatus:
                 ReportKeepAwakeStatus();
                 break;
+            case SystemCommandKind.WifiOn:
+            case SystemCommandKind.WifiOff:
+            case SystemCommandKind.WifiStatus:
+            case SystemCommandKind.BluetoothOn:
+            case SystemCommandKind.BluetoothOff:
+            case SystemCommandKind.BluetoothStatus:
+                await ExecuteRadioAsync(command, token).ConfigureAwait(false);
+                break;
+            case SystemCommandKind.AudioOutputStatus:
+                ReportAudioOutputStatus();
+                break;
+            case SystemCommandKind.AudioOutputList:
+                ListAudioOutputs();
+                break;
+            case SystemCommandKind.AudioOutputSwitch:
+                SwitchAudioOutput(command);
+                break;
         }
     }
 
@@ -272,6 +304,315 @@ internal sealed class SystemCommandExecutor
         _notify(on ? "Keep awake is on." : "Keep awake is off.");
         Record(on ? "Keep awake on" : "Keep awake off", true);
     }
+
+    // ----- 0.53: Wi-Fi / Bluetooth radios via the WinRT Radio API (free; injectable IRadioActions seam) -----
+
+    private async Task ExecuteRadioAsync(SystemCommand command, CancellationToken token)
+    {
+        var wifi = command.Kind is SystemCommandKind.WifiOn or SystemCommandKind.WifiOff or SystemCommandKind.WifiStatus;
+        var kind = wifi ? RadioKind.Wifi : RadioKind.Bluetooth;
+        var name = wifi ? "Wi-Fi" : "Bluetooth";
+        var key = wifi ? "wifi" : "bluetooth";
+        if (command.Kind is SystemCommandKind.WifiStatus or SystemCommandKind.BluetoothStatus)
+        {
+            await ReportRadioStatusAsync(kind, name, key, token).ConfigureAwait(false);
+            return;
+        }
+        await SetRadioAsync(kind, name, key, command.Kind is SystemCommandKind.WifiOn or SystemCommandKind.BluetoothOn, token).ConfigureAwait(false);
+    }
+
+    private async Task ReportRadioStatusAsync(RadioKind kind, string name, string key, CancellationToken token)
+    {
+        var prefix = key.ToUpperInvariant();
+        if (_dryRun)
+        {
+            DryRun(key + "Status");
+            var dryOn = kind == RadioKind.Wifi ? _dryWifiOn : _dryBluetoothOn;
+            _logInfo(prefix + "_STATUS state=" + (dryOn ? "on" : "off"));
+            _notify(name + (dryOn ? " is on." : " is off."));
+            Record(name + (dryOn ? " on" : " off"), true);
+            return;
+        }
+
+        RadioResult result;
+        try { result = await _radios.ReadAsync(kind, token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { result = new RadioResult(RadioOutcome.Failed, RadioPowerState.Unknown, ex.Message); }
+
+        if (result.Outcome == RadioOutcome.Ok)
+        {
+            switch (result.State)
+            {
+                case RadioPowerState.On:
+                    _logInfo(prefix + "_STATUS state=on");
+                    _notify(name + " is on.");
+                    Record(name + " on", true);
+                    return;
+                case RadioPowerState.Off:
+                    _logInfo(prefix + "_STATUS state=off");
+                    _notify(name + " is off.");
+                    Record(name + " off", true);
+                    return;
+                case RadioPowerState.Disabled:
+                    _logInfo(prefix + "_STATUS state=disabled");
+                    _notify(name + " is disabled on this PC.");
+                    Record(name + " disabled", true);
+                    return;
+            }
+        }
+        ReportRadioStatusFailure(name, prefix, result);
+    }
+
+    private void ReportRadioStatusFailure(string name, string prefix, RadioResult result)
+    {
+        var (reason, notify) = result.Outcome switch
+        {
+            RadioOutcome.NotFound => ("not-found", "I couldn't find a " + name + " radio on this PC."),
+            RadioOutcome.DeniedByUser => ("denied-by-user", RadioAccessDeniedMessage),
+            RadioOutcome.DeniedBySystem => ("denied-by-system", "Windows is blocking radio access on this PC. Check Privacy > Radios in Windows settings."),
+            RadioOutcome.Denied => ("denied", "Windows couldn't grant radio access."),
+            RadioOutcome.Ok or RadioOutcome.UnknownState => ("unknown-state", "Windows didn't report the " + name + " state."),
+            _ => ("failed", "I couldn't read the " + name + " status."),
+        };
+        _logWarn(prefix + "_STATUS_FAILED reason=" + reason + DetailSuffix(result.Detail));
+        _notify(notify);
+        Record("Couldn't read " + name + " status", false, result.Detail ?? reason);
+    }
+
+    private const string RadioAccessDeniedMessage = "Windows denied radio access. Check Privacy > Radios in Windows settings and try again.";
+
+    private async Task SetRadioAsync(RadioKind kind, string name, string key, bool on, CancellationToken token)
+    {
+        var prefix = key.ToUpperInvariant();
+        var action = prefix + (on ? "_ON" : "_OFF");
+        var verb = on ? "turn " + name + " on" : "turn " + name + " off";
+        var successResult = name + (on ? " on" : " off");
+        var successNotify = name + (on ? " is on." : " is off.");
+        var alreadyNotify = name + " is already " + (on ? "on." : "off.");
+
+        if (_dryRun)
+        {
+            DryRun(key + (on ? "On" : "Off"));
+            var dryBefore = kind == RadioKind.Wifi ? _dryWifiOn : _dryBluetoothOn;
+            if (dryBefore == on)
+            {
+                _logInfo(action + " already=true");
+                _notify(alreadyNotify);
+                Record(successResult, true);
+                return;
+            }
+            if (kind == RadioKind.Wifi) _dryWifiOn = on; else _dryBluetoothOn = on;
+            _logInfo(action + " already=false");
+            _notify(successNotify);
+            Record(successResult, true);
+            return;
+        }
+
+        RadioResult result;
+        try { result = await _radios.SetAsync(kind, on, token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { result = new RadioResult(RadioOutcome.Failed, RadioPowerState.Unknown, ex.Message); }
+
+        if (result.Outcome == RadioOutcome.Changed)
+        {
+            _logInfo(action + " already=false");
+            _notify(successNotify);
+            Record(successResult, true);
+            return;
+        }
+        if (result.Outcome == RadioOutcome.AlreadyInState)
+        {
+            _logInfo(action + " already=true");
+            _notify(alreadyNotify);
+            Record(successResult, true);
+            return;
+        }
+
+        var (reason, notify) = result.Outcome switch
+        {
+            RadioOutcome.NotFound => ("not-found", "I couldn't find a " + name + " radio on this PC."),
+            RadioOutcome.Disabled => ("disabled", name + " is disabled on this PC. Turn it on in Windows settings or with the hardware switch."),
+            RadioOutcome.DeniedByUser => ("denied-by-user", RadioAccessDeniedMessage),
+            RadioOutcome.DeniedBySystem => ("denied-by-system", "Windows is blocking radio access on this PC. Check Privacy > Radios in Windows settings."),
+            RadioOutcome.Denied => ("denied", "Windows couldn't grant radio access."),
+            RadioOutcome.ReadBackMismatch => ("read-back-mismatch", "I asked Windows to " + verb + ", but it's still " + RadioStateWord(result.State) + "."),
+            RadioOutcome.UnknownState => ("unknown-state", "Windows didn't confirm the " + name + " state."),
+            _ => ("failed", "I couldn't " + verb + ". Try again."),
+        };
+        _logWarn(action + "_FAILED reason=" + reason + DetailSuffix(result.Detail));
+        _notify(notify);
+        Record("Couldn't " + verb, false, result.Detail ?? reason);
+    }
+
+    private static string RadioStateWord(RadioPowerState state) => state switch
+    {
+        RadioPowerState.On => "on",
+        RadioPowerState.Off => "off",
+        RadioPowerState.Disabled => "disabled",
+        _ => "unknown",
+    };
+
+    // ----- 0.53: default audio output: status, list and switch by friendly name (free; injectable IAudioOutputActions) -----
+
+    private AudioOutputSnapshot ReadAudioOutputs()
+    {
+        if (_dryRun) return new AudioOutputSnapshot(true, DryRunAudioOutputs, _dryAudioOutputId);
+        try
+        {
+            return _audioOutputs.Read() ?? AudioOutputSnapshot.ReadFailed("no audio output snapshot was returned");
+        }
+        catch (Exception ex)
+        {
+            return AudioOutputSnapshot.ReadFailed(ex.Message);
+        }
+    }
+
+    private void ReportAudioOutputStatus()
+    {
+        if (_dryRun) DryRun("audioOutputStatus");
+        var snapshot = ReadAudioOutputs();
+        if (!snapshot.Success)
+        {
+            _logWarn("AUDIO_OUTPUT_STATUS_FAILED reason=read" + DetailSuffix(snapshot.Detail));
+            _notify("I couldn't read the audio outputs.");
+            Record("Couldn't read the audio output", false, snapshot.Detail);
+            return;
+        }
+        if (snapshot.Devices.Count == 0)
+        {
+            _logWarn("AUDIO_OUTPUT_STATUS_FAILED reason=no-devices");
+            _notify("I couldn't find any audio output devices.");
+            Record("Couldn't read the audio output", false, "no audio output devices were found");
+            return;
+        }
+        var active = snapshot.DefaultDevice;
+        if (active is null)
+        {
+            _logWarn("AUDIO_OUTPUT_STATUS_FAILED reason=no-default");
+            _notify("I couldn't tell which audio output is active.");
+            Record("Couldn't read the audio output", false, "Windows didn't report a default audio output");
+            return;
+        }
+        _logInfo("AUDIO_OUTPUT_STATUS devices=" + snapshot.Devices.Count + " default=" + snapshot.DefaultIndex);
+        _notify("The active audio output is " + active.Name + ".");
+        Record("Audio output: " + active.Name, true);
+    }
+
+    private void ListAudioOutputs()
+    {
+        if (_dryRun) DryRun("audioOutputList");
+        var snapshot = ReadAudioOutputs();
+        if (!snapshot.Success)
+        {
+            _logWarn("AUDIO_OUTPUT_LIST_FAILED reason=read" + DetailSuffix(snapshot.Detail));
+            _notify("I couldn't read the audio outputs.");
+            Record("Couldn't read the audio outputs", false, snapshot.Detail);
+            return;
+        }
+        if (snapshot.Devices.Count == 0)
+        {
+            _logWarn("AUDIO_OUTPUT_LIST_FAILED reason=no-devices");
+            _notify("I couldn't find any audio output devices.");
+            Record("No audio outputs found", false, "no audio output devices were found");
+            return;
+        }
+        var active = snapshot.DefaultDevice;
+        var labels = snapshot.Devices.Select(device => device.Name + (IsSameDevice(device, active) ? " (active)" : string.Empty));
+        var joined = string.Join(", ", labels);
+        _logInfo("AUDIO_OUTPUT_LIST devices=" + snapshot.Devices.Count + " default=" + snapshot.DefaultIndex);
+        _notify("Audio outputs: " + joined + ".");
+        Record("Audio outputs: " + joined, true);
+    }
+
+    private void SwitchAudioOutput(SystemCommand command)
+    {
+        var query = VoiceCommandText.CleanRequestedTarget(command.AppTarget ?? string.Empty).Trim();
+        if (_dryRun) DryRun("audioOutputSet");
+        var snapshot = ReadAudioOutputs();
+        if (!snapshot.Success)
+        {
+            _logWarn("AUDIO_OUTPUT_SWITCH_FAILED reason=read" + DetailSuffix(snapshot.Detail));
+            _notify("I couldn't read the audio outputs.");
+            Record("Couldn't switch audio output", false, snapshot.Detail);
+            return;
+        }
+        if (snapshot.Devices.Count == 0)
+        {
+            _logWarn("AUDIO_OUTPUT_SWITCH_FAILED reason=no-devices");
+            _notify("I couldn't find any audio output devices.");
+            Record("Couldn't switch audio output", false, "no audio output devices were found");
+            return;
+        }
+
+        var availableNames = string.Join(", ", snapshot.Devices.Select(device => device.Name));
+        var match = AudioOutputMatcher.Match(query, snapshot.Devices);
+        if (match.Kind == AudioOutputMatchKind.None || (match.Kind == AudioOutputMatchKind.Unique && match.Device is null))
+        {
+            _logWarn("AUDIO_OUTPUT_SWITCH_FAILED reason=no-match");
+            _notify("I couldn't find an audio output matching \"" + query + "\". Available outputs: " + availableNames + ".");
+            Record("Couldn't find that audio output", false, query);
+            return;
+        }
+        if (match.Kind == AudioOutputMatchKind.Ambiguous || match.Device is null)
+        {
+            var candidateNames = string.Join(", ", match.Candidates.Select(device => device.Name));
+            _logWarn("AUDIO_OUTPUT_SWITCH_FAILED reason=ambiguous candidates=" + match.Candidates.Count);
+            _notify("More than one audio output matches \"" + query + "\": " + candidateNames + ". Try the full device name.");
+            Record("Couldn't switch audio output", false, "ambiguous: " + match.Candidates.Count + " audio outputs matched");
+            return;
+        }
+
+        var device = match.Device;
+        if (IsSameDevice(device, snapshot.DefaultDevice))
+        {
+            _logInfo("AUDIO_OUTPUT_SWITCH matched=1 changed=false");
+            _notify(device.Name + " is already the active audio output.");
+            Record("Audio output: " + device.Name, true);
+            return;
+        }
+        if (_dryRun)
+        {
+            _dryAudioOutputId = device.Id;
+            _logInfo("AUDIO_OUTPUT_SWITCH matched=1 changed=true");
+            _notify("Default audio output is now " + device.Name + ".");
+            Record("Audio output: " + device.Name, true);
+            return;
+        }
+
+        AudioOutputSwitchResult switchResult;
+        try { switchResult = _audioOutputs.SetDefault(device.Id) ?? new AudioOutputSwitchResult(AudioOutputSwitchOutcome.Failed, "no switch result was returned"); }
+        catch (Exception ex) { switchResult = new AudioOutputSwitchResult(AudioOutputSwitchOutcome.Failed, ex.Message); }
+
+        switch (switchResult.Outcome)
+        {
+            case AudioOutputSwitchOutcome.Switched:
+                _logInfo("AUDIO_OUTPUT_SWITCH matched=1 changed=true");
+                _notify("Default audio output is now " + device.Name + ".");
+                Record("Audio output: " + device.Name, true);
+                return;
+            case AudioOutputSwitchOutcome.ReadBackMismatch:
+                _logWarn("AUDIO_OUTPUT_SWITCH_FAILED reason=read-back-mismatch");
+                _notify("I asked Windows to switch to " + device.Name + ", but the active audio output didn't change.");
+                Record("Couldn't switch audio output", false, switchResult.Detail ?? "read-back mismatch");
+                return;
+            case AudioOutputSwitchOutcome.Unsupported:
+                _logWarn("AUDIO_OUTPUT_SWITCH_FAILED reason=unsupported" + DetailSuffix(switchResult.Detail));
+                _notify("Windows didn't let me change the default audio output.");
+                Record("Couldn't switch audio output", false, switchResult.Detail ?? "unsupported");
+                return;
+            default:
+                _logWarn("AUDIO_OUTPUT_SWITCH_FAILED reason=failed" + DetailSuffix(switchResult.Detail));
+                _notify("I couldn't switch the audio output to " + device.Name + ".");
+                Record("Couldn't switch audio output", false, switchResult.Detail ?? "failed");
+                return;
+        }
+    }
+
+    private static bool IsSameDevice(AudioOutputDevice? candidate, AudioOutputDevice? other) =>
+        candidate is not null && other is not null && string.Equals(candidate.Id, other.Id, StringComparison.OrdinalIgnoreCase);
+
+    private static string DetailSuffix(string? detail) =>
+        string.IsNullOrWhiteSpace(detail) ? string.Empty : " detail=" + Clip(detail);
 
     // ----- media -----
 
@@ -1154,11 +1495,18 @@ internal sealed class SystemCommandExecutor
             Fail("openSettingsPage", "unknown or non-whitelisted settings page", "I couldn't open that settings page.");
             return;
         }
+        // 0.53: "turn on night light" / "turn off focus assist" etc. have no public Windows toggle API. They are
+        // parsed as OpenSettingsPage with ToggleIntent=true; say honestly that Settings is being opened, never that
+        // the feature was switched. Explicit "open night light settings" keeps the normal "Opening ..." wording.
+        var toggleMessage = string.Empty;
+        var toggleIntent = command.ToggleIntent && TrySettingsToggleMessage(key, out toggleMessage);
+        var openingMessage = toggleIntent ? toggleMessage : "Opening " + label + "...";
+        if (toggleIntent) _logInfo("SETTINGS_TOGGLE_INTENT key=" + key);
         if (_dryRun)
         {
             DryRun("openSettingsPage:" + key);
             _logInfo("OPEN_SETTINGS_PAGE " + key);
-            _notify("Opening " + label + "...");
+            _notify(openingMessage);
             Record("Opened " + label, true);
             return;
         }
@@ -1168,8 +1516,20 @@ internal sealed class SystemCommandExecutor
             return;
         }
         _logInfo("OPEN_SETTINGS_PAGE " + key);
-        _notify("Opening " + label + "...");
+        _notify(openingMessage);
         Record("Opened " + label, true);
+    }
+
+    /// <summary>Honest wording for the two settings-only shortcuts; returns false for every other settings page.</summary>
+    private static bool TrySettingsToggleMessage(string key, out string message)
+    {
+        message = key switch
+        {
+            "nightlight" => "Windows doesn't offer a direct Night light toggle, so I'm opening Night light settings — switch it there.",
+            "focusassist" => "Windows doesn't offer a direct Focus assist or Do not disturb toggle, so I'm opening Focus assist and Do not disturb settings — switch it there.",
+            _ => string.Empty,
+        };
+        return message.Length > 0;
     }
 
     private void OpenSystemFolder(SystemCommand command)
