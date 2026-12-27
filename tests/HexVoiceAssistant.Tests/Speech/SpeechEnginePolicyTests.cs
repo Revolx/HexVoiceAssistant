@@ -158,4 +158,90 @@ public class SpeechEnginePolicyTests
             try { Directory.Delete(root, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void SetStartupPreference_UpdatesTheCachedPreferenceForThisRun_WithoutRewritingSettings()
+    {
+        var oldPath = Environment.GetEnvironmentVariable(SpeechEnginePolicy.HexPathEnvironmentVariable);
+        var oldOverride = Environment.GetEnvironmentVariable(SpeechEnginePolicy.EngineOverrideEnvironmentVariable);
+        var oldData = Environment.GetEnvironmentVariable("HEXVOICE_DATA_ROOT");
+        var root = Path.Combine(Path.GetTempPath(), "hexvoice-engine-cache-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", root);
+            Environment.SetEnvironmentVariable(SpeechEnginePolicy.HexPathEnvironmentVariable, null);
+            Environment.SetEnvironmentVariable(SpeechEnginePolicy.EngineOverrideEnvironmentVariable, null);
+            SpeechEnginePolicy.ResetStartupPreferenceForTests();
+
+            SettingsStore.Save(new AppSettings { SpeechEngine = "hex" });
+            Assert.Equal("hex", SpeechEnginePolicy.StartupPreference);
+            Assert.Equal(SpeechEnginePolicy.HexInstalled() ? SpeechEngineMode.Hex : SpeechEngineMode.Local, SpeechEnginePolicy.Resolve());
+
+            // 0.55: the fallback updates the cached preference for this run and leaves the saved setting alone.
+            SpeechEnginePolicy.SetStartupPreference(SpeechEnginePolicy.LocalValue);
+            Assert.Equal("local", SpeechEnginePolicy.StartupPreference);
+            Assert.Equal(SpeechEngineMode.Local, SpeechEnginePolicy.Resolve());
+            Assert.Equal("hex", SpeechEnginePolicy.LoadPreference());
+
+            // Only Hex selects Hex; everything else normalizes to local.
+            SpeechEnginePolicy.SetStartupPreference(SpeechEnginePolicy.HexValue);
+            Assert.Equal("hex", SpeechEnginePolicy.StartupPreference);
+            SpeechEnginePolicy.SetStartupPreference("bogus");
+            Assert.Equal("local", SpeechEnginePolicy.StartupPreference);
+        }
+        finally
+        {
+            SpeechEnginePolicy.ResetStartupPreferenceForTests();
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", oldData);
+            Environment.SetEnvironmentVariable(SpeechEnginePolicy.HexPathEnvironmentVariable, oldPath);
+            Environment.SetEnvironmentVariable(SpeechEnginePolicy.EngineOverrideEnvironmentVariable, oldOverride);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void PersistFallbackPreference_SavesSpeechEngineLocal_AndKeepsOtherSettings()
+    {
+        var oldData = Environment.GetEnvironmentVariable("HEXVOICE_DATA_ROOT");
+        var oldPath = Environment.GetEnvironmentVariable(SpeechEnginePolicy.HexPathEnvironmentVariable);
+        var oldOverride = Environment.GetEnvironmentVariable(SpeechEnginePolicy.EngineOverrideEnvironmentVariable);
+        var root = Path.Combine(Path.GetTempPath(), "hexvoice-engine-fallback-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", root);
+            Environment.SetEnvironmentVariable(SpeechEnginePolicy.HexPathEnvironmentVariable, null);
+            Environment.SetEnvironmentVariable(SpeechEnginePolicy.EngineOverrideEnvironmentVariable, null);
+            SpeechEnginePolicy.ResetStartupPreferenceForTests();
+            SettingsStore.Save(new AppSettings
+            {
+                SpeechEngine = "hex",
+                WakePhrase = "hey custom",
+                ActivationMode = HandsFreeSettings.OpenMic,
+            });
+            SpeechEnginePolicy.ResetStartupPreferenceForTests();
+            Assert.Equal("hex", SpeechEnginePolicy.StartupPreference);
+
+            Assert.True(SpeechEnginePolicy.PersistFallbackPreference());
+
+            var saved = SettingsStore.Load();
+            Assert.Equal("local", saved.SpeechEngine);
+            Assert.Equal("hey custom", saved.WakePhrase);
+            Assert.Equal(HandsFreeSettings.OpenMic, saved.ActivationMode);
+            Assert.Equal("local", SpeechEnginePolicy.LoadPreference());
+            // The current run's cache is updated by SetStartupPreference; a fresh cache (next launch) loads local.
+            Assert.Equal("hex", SpeechEnginePolicy.StartupPreference);
+            SpeechEnginePolicy.ResetStartupPreferenceForTests();
+            Assert.Equal("local", SpeechEnginePolicy.StartupPreference);
+        }
+        finally
+        {
+            SpeechEnginePolicy.ResetStartupPreferenceForTests();
+            Environment.SetEnvironmentVariable("HEXVOICE_DATA_ROOT", oldData);
+            Environment.SetEnvironmentVariable(SpeechEnginePolicy.HexPathEnvironmentVariable, oldPath);
+            Environment.SetEnvironmentVariable(SpeechEnginePolicy.EngineOverrideEnvironmentVariable, oldOverride);
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
 }

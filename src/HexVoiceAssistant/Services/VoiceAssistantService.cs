@@ -17,6 +17,17 @@ public enum AssistantState
 
 public sealed record AssistantStatus(AssistantState State, string Message);
 
+/// <summary>
+/// 0.55: metadata for an automatic hands-free speech-engine fallback (never transcript text). Raised through
+/// <see cref="VoiceAssistantService.SpeechEngineFallback"/> when the legacy Hex no-partials watchdog switches
+/// this run to the bundled local speech engine.
+/// </summary>
+public sealed record SpeechEngineFallbackInfo(string Preferred, string Reason, SpeechEngineMode Engine, bool Persisted)
+{
+    /// <summary>Watchdog reason: voice levels arrived but the Hex model produced no live partial text.</summary>
+    public const string NoLiveTextReason = "hex-no-live-text";
+}
+
 public sealed class AssistantStartException : Exception
 {
     public AssistantStartException(string message) : base(message) { }
@@ -70,6 +81,12 @@ public sealed class VoiceAssistantService : IDisposable
     public event Action<double>? InputLevelChanged;
     /// <summary>Transient, privacy-safe wake outcome (never the pre-wake transcript); raised from the runner thread.</summary>
     public event Action<HandsFreeWakeDiagnostic>? WakeDiagnostic;
+    /// <summary>
+    /// 0.55: raised from the runner thread when legacy Hex hands-free finds that the current Hex model does not
+    /// send live text and automatically switches this run to the bundled local speech engine. Metadata only; never
+    /// transcript text. Handlers that touch UI state must marshal to the UI thread.
+    /// </summary>
+    public event Action<SpeechEngineFallbackInfo>? SpeechEngineFallback;
 
     public Func<string, CancellationToken, Task<bool>>? ConfirmCloseRequested { get; set; }
 
@@ -418,7 +435,9 @@ public sealed class VoiceAssistantService : IDisposable
     /// run ends (error/stop) or the Hex-shortcut hook signals Start. On Start the cycle is cancelled and awaited
     /// (so Hex's service-based dictation session is released and Hex no longer ignores its own shortcut), the
     /// Hex dictation handoff runs (Hex records/transcribes/pastes natively), then a new hands-free cycle starts
-    /// automatically. The user's mode/settings are never changed.
+    /// automatically. The user's mode/settings are never changed, except 0.55: when the no-partials watchdog finds
+    /// that the selected Hex model does not stream live text, this run automatically switches to the bundled local
+    /// speech engine (SpeechEngine is saved as local) and keeps hands-free listening.
     /// </summary>
     private async Task RunHandsFreeAsync(HandsFreeOptions options, CancellationToken token)
     {
@@ -443,13 +462,14 @@ public sealed class VoiceAssistantService : IDisposable
                     Notify,
                     ReportInputLevel,
                     diagnostic => WakeDiagnostic?.Invoke(diagnostic),
-                    legacyHex: true);
+                    legacyHex: true,
+                    allowLocalFallbackOnNoPartials: true);
                 var runnerTask = Task.Run(() => runner.RunAsync(cycleToken), CancellationToken.None);
                 try
                 {
                     if (listener is null || !listener.IsHookActive)
                     {
-                        await runnerTask.ConfigureAwait(false);
+                        await HandleHexRunnerFinishedAsync(runnerTask, options, token).ConfigureAwait(false);
                         break;
                     }
 
@@ -457,7 +477,7 @@ public sealed class VoiceAssistantService : IDisposable
                     var winner = await Task.WhenAny(runnerTask, triggerTask).ConfigureAwait(false);
                     if (winner == runnerTask)
                     {
-                        await runnerTask.ConfigureAwait(false);
+                        await HandleHexRunnerFinishedAsync(runnerTask, options, token).ConfigureAwait(false);
                         break;
                     }
 
@@ -465,7 +485,7 @@ public sealed class VoiceAssistantService : IDisposable
                     if (trigger != HexShortcutTrigger.Start)
                     {
                         cycleCts.Cancel();
-                        await runnerTask.ConfigureAwait(false);
+                        if (await HandleHexRunnerFinishedAsync(runnerTask, options, token).ConfigureAwait(false)) return;
                         continue;
                     }
 
@@ -473,7 +493,7 @@ public sealed class VoiceAssistantService : IDisposable
                     // Listening (not Recording/Processing) hides the app's own speech bubble while we pause.
                     SetState(AssistantState.Listening, "Switching to Hex dictation...");
                     cycleCts.Cancel();
-                    await runnerTask.ConfigureAwait(false);
+                    if (await HandleHexRunnerFinishedAsync(runnerTask, options, token).ConfigureAwait(false)) return;
                     if (token.IsCancellationRequested) break;
 
                     var handoff = CreateHexHandoff(listener);
@@ -497,6 +517,88 @@ public sealed class VoiceAssistantService : IDisposable
         finally
         {
             DisposeHexShortcutListener();
+        }
+    }
+
+    /// <summary>0.55: friendly, non-error notice shown when legacy Hex hands-free falls back to the bundled engine.</summary>
+    internal const string SpeechEngineFallbackNotice =
+        "Hex's current model doesn't send live text, so hands-free switched to the built-in speech engine. You can change this on the Settings page.";
+
+    /// <summary>
+    /// 0.55: awaits a legacy Hex runner and, when it ended because the no-partials watchdog found a non-streaming
+    /// Hex model, switches the rest of this run to the bundled local speech engine and keeps hands-free listening.
+    /// Returns true when that local fallback was handled (the caller must then stop the legacy Hex loop).
+    /// </summary>
+    private async Task<bool> HandleHexRunnerFinishedAsync(Task<HandsFreeRunOutcome> runnerTask, HandsFreeOptions options, CancellationToken token)
+    {
+        if (await runnerTask.ConfigureAwait(false) != HandsFreeRunOutcome.FallbackToLocalOnNoPartials) return false;
+        await HandOffToLocalHandsFreeAsync(options, token).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// 0.55: the no-partials watchdog found that the selected Hex model does not stream live text. Instead of
+    /// reporting an Assistant Error, switch the rest of this run to the bundled local speech engine: release the
+    /// Hex-only HUD suppression and shortcut hook, update this run's cached engine preference and save
+    /// SpeechEngine=local for the next launch, tell the UI (SpeechEngineFallback), prepare the local models if
+    /// needed, then keep hands-free listening locally. The fallback itself never reports an Error state or
+    /// notification; a local start failure still surfaces its own error.
+    /// </summary>
+    private async Task HandOffToLocalHandsFreeAsync(HandsFreeOptions options, CancellationToken token)
+    {
+        // Metadata-only log lines (no transcript text): both are info/warn, never an ERROR line.
+        AppLog.Warn("SPEECH_ENGINE_FALLBACK: preferred=hex; reason=hex-no-live-text; engine=local");
+
+        // Hex-only resources: put Hex's HUD back and release the dictation-shortcut hook before local listening.
+        DisposeHexShortcutListener();
+        await _hudGuard.RestoreAsync().ConfigureAwait(false);
+        await RestoreShortcutsAsync().ConfigureAwait(false);
+
+        // Make the switch effective for the rest of this run (mode, cached preference, later Resolve() calls) and
+        // persist SpeechEngine=local so the next launch starts on the bundled engine.
+        SpeechEnginePolicy.SetStartupPreference(SpeechEnginePolicy.LocalValue);
+        _engineMode = SpeechEngineMode.Local;
+        _hex = null;
+        var persisted = SpeechEnginePolicy.PersistFallbackPreference();
+        if (!persisted) AppLog.Warn("SPEECH_ENGINE_FALLBACK_PERSIST_FAILED: could not save SpeechEngine=local");
+
+        // Non-error status message + notification, then the UI event so MainForm updates _settings.SpeechEngine,
+        // saves and refreshes the Settings UI. The service has already saved the preference for headless runs too.
+        SetState(AssistantState.Starting, SpeechEngineFallbackNotice);
+        Notify(SpeechEngineFallbackNotice);
+        RaiseSpeechEngineFallback(new SpeechEngineFallbackInfo(
+            SpeechEnginePolicy.HexValue, SpeechEngineFallbackInfo.NoLiveTextReason, SpeechEngineMode.Local, persisted));
+
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            await PrepareLocalSpeechAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            await RunLocalHandsFreeAsync(options, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A stop during the fallback handoff ends cleanly, with no Error state or notification.
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("SPEECH_ENGINE_FALLBACK_FAILED: " + ex.GetType().Name + ": " + ex.Message);
+            var message = ex is AssistantStartException start
+                ? start.Message
+                : "Hands-free switched to the built-in speech engine, but it could not start. " + Shorten(ex.Message, 200) + " Start the assistant again from the Settings page.";
+            SetState(AssistantState.Error, message);
+            Notify(message);
+        }
+    }
+
+    private void RaiseSpeechEngineFallback(SpeechEngineFallbackInfo info)
+    {
+        var handlers = SpeechEngineFallback;
+        if (handlers is null) return;
+        foreach (Action<SpeechEngineFallbackInfo> handler in handlers.GetInvocationList())
+        {
+            try { handler(info); }
+            catch (Exception ex) { AppLog.Warn("SPEECH_ENGINE_FALLBACK_HANDLER_FAILED: " + ex.Message); }
         }
     }
 

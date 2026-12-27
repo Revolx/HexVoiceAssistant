@@ -2,6 +2,30 @@ using System.Globalization;
 
 namespace HexVoiceAssistant;
 
+/// <summary>What a <see cref="HandsFreeRunner"/> run ended with.</summary>
+internal enum HandsFreeRunOutcome
+{
+    /// <summary>Stopped/cancelled, or ended with an error that was already reported through the callbacks.</summary>
+    Completed,
+
+    /// <summary>
+    /// 0.55: legacy Hex hands-free hit the no-partials watchdog (voice levels arrived without live partial text, so
+    /// the selected Hex model is not streaming). No error was reported; the host should switch this run to the
+    /// bundled local speech engine and keep hands-free listening.
+    /// </summary>
+    FallbackToLocalOnNoPartials,
+}
+
+/// <summary>What the no-partials watchdog should do for the engine that is running.</summary>
+internal enum HandsFreeNoPartialsAction
+{
+    /// <summary>Report the existing engine-specific fatal error (local engine, or legacy Hex with no fallback target).</summary>
+    ReportError,
+
+    /// <summary>0.55: legacy Hex hands-free hands off to the bundled local speech engine instead of showing an error.</summary>
+    FallbackToLocal,
+}
+
 /// <summary>
 /// Runs the optional open-microphone hands-free mode against the Hex local API.
 /// The runner never writes transcript text to the activity log or notifications;
@@ -35,6 +59,7 @@ internal sealed class HandsFreeRunner
     private readonly bool _legacyHex;
     private readonly SpeakerActivityGate? _speakerGate;
     private readonly Func<double?>? _speakerPeak;
+    private readonly bool _allowLocalFallbackOnNoPartials;
     private bool _startNextSessionAwake;
     private bool _speakerUnavailableLogged;
     private DateTimeOffset? _speakerUnavailableSince;
@@ -53,7 +78,8 @@ internal sealed class HandsFreeRunner
         Action<double>? levelReport = null,
         Action<HandsFreeWakeDiagnostic>? wakeDiagnostic = null,
         bool legacyHex = true,
-        Func<double?>? speakerPeak = null)
+        Func<double?>? speakerPeak = null,
+        bool allowLocalFallbackOnNoPartials = false)
     {
         _options = options;
         _client = client;
@@ -63,6 +89,7 @@ internal sealed class HandsFreeRunner
         _levelReport = levelReport;
         _wakeDiagnostic = wakeDiagnostic;
         _legacyHex = legacyHex;
+        _allowLocalFallbackOnNoPartials = allowLocalFallbackOnNoPartials;
         // 0.48 speaker playback echo guard: only created when the setting is on. A test-injected peak provider wins;
         // otherwise the default provider is the Core Audio peak meter across all active render endpoints (0.54;
         // default-endpoint fallback) or the HEXVOICE_E2E_SPEAKER_PEAK seam. When the setting is off the meter is
@@ -109,7 +136,15 @@ internal sealed class HandsFreeRunner
             throw new AssistantStartException("Hands-free needs Hex 3.9.0 or later with live partial transcripts. Start Hex and choose a streaming speech model, or switch to push-to-talk in the Hands-free page.");
     }
 
-    public async Task RunAsync(CancellationToken token)
+    /// <summary>
+    /// 0.55: pure fallback decision for the no-partials watchdog. Only legacy Hex hands-free with a local fallback
+    /// target hands off to the bundled engine; the local engine keeps its existing local error, and legacy Hex
+    /// without a fallback target keeps the existing Hex error.
+    /// </summary>
+    internal static HandsFreeNoPartialsAction DecideNoPartialsAction(bool legacyHex, bool localFallbackAvailable) =>
+        legacyHex && localFallbackAvailable ? HandsFreeNoPartialsAction.FallbackToLocal : HandsFreeNoPartialsAction.ReportError;
+
+    public async Task<HandsFreeRunOutcome> RunAsync(CancellationToken token)
     {
         var started = false;
         _startNextSessionAwake = false;
@@ -154,7 +189,8 @@ internal sealed class HandsFreeRunner
                     {
                         _report(AssistantState.Listening, gateActiveAtStart ? SpeakerPausedMessage : ListeningMessage);
                     }
-                    await RunSessionAsync(session, policy, token).ConfigureAwait(false);
+                    if (await RunSessionAsync(session, policy, token).ConfigureAwait(false))
+                        return HandsFreeRunOutcome.FallbackToLocalOnNoPartials;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -165,7 +201,7 @@ internal sealed class HandsFreeRunner
                     AppLog.Error("HANDSFREE_ERROR: " + ex.LogDetail);
                     _report(AssistantState.Error, ex.Message);
                     _notify(ex.Message);
-                    return;
+                    return HandsFreeRunOutcome.Completed;
                 }
                 catch (HexLocalApiException ex)
                 {
@@ -173,7 +209,7 @@ internal sealed class HandsFreeRunner
                     AppLog.Error("HANDSFREE_ERROR: code=" + ex.Code);
                     _report(AssistantState.Error, message);
                     _notify(message);
-                    return;
+                    return HandsFreeRunOutcome.Completed;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -183,7 +219,7 @@ internal sealed class HandsFreeRunner
                     AppLog.Error("HANDSFREE_ERROR: " + ex.GetType().Name);
                     _report(AssistantState.Error, message);
                     _notify(message);
-                    return;
+                    return HandsFreeRunOutcome.Completed;
                 }
                 finally
                 {
@@ -201,6 +237,8 @@ internal sealed class HandsFreeRunner
             try { (_client as IDisposable)?.Dispose(); }
             catch (Exception) { }
         }
+
+        return HandsFreeRunOutcome.Completed;
     }
 
     private string ListeningMessage =>
@@ -270,7 +308,12 @@ internal sealed class HandsFreeRunner
     private static bool IsTransientStartError(string code) => code is
         "dictation-busy" or "service-capture-busy" or "service-capture-unavailable" or "timeout" or "network-error" or "request-timeout";
 
-    private async Task RunSessionAsync(IHexDictationSession session, HandsFreePolicy policy, CancellationToken token)
+    /// <summary>
+    /// Runs one HandsFree dictation session. Returns true only for the 0.55 legacy Hex no-partials fallback: the
+    /// watchdog fired with local fallback allowed, no error was reported and the host must switch this run to the
+    /// bundled local speech engine. A normal cancel/error/session end returns false.
+    /// </summary>
+    private async Task<bool> RunSessionAsync(IHexDictationSession session, HandsFreePolicy policy, CancellationToken token)
     {
         var sessionStartedAt = DateTimeOffset.UtcNow;
         var firstPartialAt = DateTimeOffset.MinValue;
@@ -639,7 +682,7 @@ internal sealed class HandsFreeRunner
                                 + "; sensitivity=" + policy.WakeSensitivity);
                             ReportWakeDiagnostic(HandsFreeWakeDiagnosticKind.WakeHeard);
                         }
-                        if (await HandleActionAsync(partialAction, fromPartial: true).ConfigureAwait(false)) return;
+                        if (await HandleActionAsync(partialAction, fromPartial: true).ConfigureAwait(false)) return false;
                         break;
 
                     case HexLevelEvent level:
@@ -653,7 +696,7 @@ internal sealed class HandsFreeRunner
                             lastVoiceAt = now;
                             voiceSeen = true;
                         }
-                        if (await HandleActionAsync(policy.OnLevel(level.RmsDb, level.PeakDb, now), fromPartial: false).ConfigureAwait(false)) return;
+                        if (await HandleActionAsync(policy.OnLevel(level.RmsDb, level.PeakDb, now), fromPartial: false).ConfigureAwait(false)) return false;
                         break;
 
                     case HexSessionEndedEvent ended:
@@ -668,7 +711,7 @@ internal sealed class HandsFreeRunner
                 ReportError(_legacyHex
                     ? "Hex ended the hands-free capture unexpectedly. Start the assistant again, or switch to push-to-talk in the Hands-free page."
                     : "The microphone stopped working or the capture ended unexpectedly. Start the assistant again, or switch to push-to-talk in the Hands-free page.", "session-ended code=" + endedCode);
-                return;
+                return false;
             }
 
             // Streaming models update partials while voice is present. If a voice bout lasts longer than the
@@ -683,16 +726,26 @@ internal sealed class HandsFreeRunner
                 && watchdogNow - voiceBoutStart > PartialWatchdog
                 && lastPartialProgressAt < voiceBoutStart)
             {
+                if (DecideNoPartialsAction(_legacyHex, _allowLocalFallbackOnNoPartials) == HandsFreeNoPartialsAction.FallbackToLocal)
+                {
+                    // 0.55: the selected Hex model does not stream live text. Switch to the bundled local speech
+                    // engine instead of leaving the user on Assistant Error; the host continues listening after this
+                    // run returns. Info/warn only (never an ERROR line) and metadata only (never transcript text).
+                    AppLog.Warn("HANDSFREE_NO_PARTIALS: legacy=hex; action=local-fallback");
+                    return true;
+                }
                 ReportError(_legacyHex
                     ? "Live text is not available for the current Hex speech model. Hands-free needs a streaming model such as Parakeet Unified English on a supported GPU. Switch to push-to-talk in the Hands-free page, or choose a streaming model in Hex."
                     : "Live captions are not keeping up with the local speech engine. Switch to push-to-talk in the Hands-free page, or start the assistant again.", "no-partials");
-                return;
+                return false;
             }
 
             if (!(speakerGuardActive && !policy.IsAwake)
-                && await HandleActionAsync(policy.Tick(DateTimeOffset.UtcNow), fromPartial: false).ConfigureAwait(false)) return;
+                && await HandleActionAsync(policy.Tick(DateTimeOffset.UtcNow), fromPartial: false).ConfigureAwait(false)) return false;
             await Task.Delay(TickInterval, token).ConfigureAwait(false);
         }
+
+        return false;
     }
 
     /// <summary>Maps Hex level frames (dBFS) to a 0..1 value for the compact volume bubble.</summary>

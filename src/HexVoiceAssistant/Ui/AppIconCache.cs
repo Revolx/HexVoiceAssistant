@@ -42,6 +42,10 @@ internal sealed class CommandIconVisual
 
     public static CommandIconVisual ForApplication(Image image, string sourceKey) =>
         new(CommandIconKind.Application, image, CommandGlyph.None, null, sourceKey);
+
+    /// <summary>0.55: always-available fallback tile (no resolver, no image) used when icon resolution itself fails.</summary>
+    public static CommandIconVisual ForInitial(string? initial) =>
+        new(CommandIconKind.Initial, null, CommandGlyph.None, string.IsNullOrEmpty(initial) ? "?" : initial, null);
 }
 
 /// <summary>
@@ -79,25 +83,84 @@ internal sealed class AppIconCache : ICommandIconProvider, IDisposable
         ArgumentNullException.ThrowIfNull(mapping);
         lock (_gate)
         {
-            if (_disposed) return CommandIconVisual.FromChoice(AppIconResolver.Resolve(mapping, null));
+            if (_disposed) return FallbackVisual(mapping);
 
             var key = (mapping.Name ?? string.Empty) + "\u001f" + (mapping.Target ?? string.Empty);
             if (_visuals.TryGetValue(key, out var cached)) return cached;
 
-            CommandIconChoice choice;
+            // 0.55: icon resolution must never throw into the row's OnVisibleChanged/OnPaint or abort a page switch.
+            // Any non-fatal failure (from the app source, the shell loader or the fallback decision itself) logs
+            // COMMAND_ICON_FALLBACK (stage + exception type only: no paths or messages) and uses the semantic
+            // glyph / initial tile instead. The result is cached below, so a broken icon is not retried on repaint.
+            CommandIconVisual visual;
             try
             {
-                choice = AppIconResolver.Resolve(mapping, _source);
+                CommandIconChoice choice;
+                try
+                {
+                    choice = AppIconResolver.Resolve(mapping, _source);
+                }
+                catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+                {
+                    LogIconFallback("resolve", ex);
+                    choice = SafeFallbackChoice(mapping);
+                }
+
+                visual = BuildVisual(choice, mapping);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ExternalException or InvalidOperationException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex))
             {
-                choice = AppIconResolver.Resolve(mapping, null);
+                LogIconFallback("resolve", ex);
+                visual = FallbackVisual(mapping);
             }
 
-            var visual = BuildVisual(choice, mapping);
             _visuals[key] = visual;
             WriteTrace(mapping, visual);
             return visual;
+        }
+    }
+
+    /// <summary>0.55: logs the fallback with the exception type only - never the message (which can hold paths or
+    /// user-specific details). The row still falls back to a semantic glyph or initial tile.</summary>
+    private static void LogIconFallback(string stage, Exception ex)
+    {
+        AppLog.Warn("COMMAND_ICON_FALLBACK: stage=" + stage + "; type=" + UiResilience.TypeName(ex));
+    }
+
+    /// <summary>Glyph/initial decision that itself cannot throw: falls back to the command's first letter, then '?'.</summary>
+    private static CommandIconChoice SafeFallbackChoice(CommandMapping mapping)
+    {
+        try
+        {
+            return AppIconResolver.Resolve(mapping, null);
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            LogIconFallback("fallback", ex);
+            return CommandIconChoice.Letter(SafeInitial(mapping));
+        }
+    }
+
+    /// <summary>Always-available initial visual (never throws).</summary>
+    public static CommandIconVisual FallbackVisual(CommandMapping mapping)
+    {
+        var choice = SafeFallbackChoice(mapping);
+        if (choice.Kind == CommandIconKind.Initial && !string.IsNullOrEmpty(choice.Initial)) return CommandIconVisual.ForInitial(choice.Initial);
+        if (choice.Kind == CommandIconKind.Glyph)
+        {
+            try { return CommandIconVisual.FromChoice(choice); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { LogIconFallback("fallback", ex); }
+        }
+        return CommandIconVisual.ForInitial(SafeInitial(mapping));
+    }
+
+    private static string SafeInitial(CommandMapping mapping)
+    {
+        try { return AppIconResolver.InitialFor(mapping); }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            LogIconFallback("initial", ex);
+            return "?";
         }
     }
 
@@ -112,8 +175,9 @@ internal sealed class AppIconCache : ICommandIconProvider, IDisposable
             {
                 loaded = _loader(iconKey, IconPixelSize);
             }
-            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or ExternalException or InvalidOperationException or NotSupportedException or System.Security.SecurityException)
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex))
             {
+                LogIconFallback("loader", ex);
                 loaded = null;
             }
             image = loaded;
@@ -123,7 +187,7 @@ internal sealed class AppIconCache : ICommandIconProvider, IDisposable
         if (image is null)
         {
             // Nothing usable was found: behave exactly as if the app had not been discovered (glyph, then initial).
-            return CommandIconVisual.FromChoice(AppIconResolver.Resolve(mapping, null));
+            return FallbackVisual(mapping);
         }
         return CommandIconVisual.ForApplication(image, iconKey);
     }
@@ -144,7 +208,7 @@ internal sealed class AppIconCache : ICommandIconProvider, IDisposable
             foreach (var image in _ownedImages)
             {
                 try { image.Dispose(); }
-                catch (ArgumentException) { }
+                catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { }
             }
             _ownedImages.Clear();
             _images.Clear();
@@ -173,8 +237,9 @@ internal sealed class AppIconCache : ICommandIconProvider, IDisposable
             var line = Clean(mapping.Name) + "\t" + visual.Kind + "\t" + Clean(detail) + Environment.NewLine;
             File.AppendAllText(_tracePath, line);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
         {
+            // Diagnostic trace only; never let it affect icon resolution.
         }
     }
 

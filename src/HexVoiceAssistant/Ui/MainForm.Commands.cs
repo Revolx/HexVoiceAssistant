@@ -187,40 +187,106 @@ internal sealed partial class MainForm
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             AppLog.Error("COMMANDS_LOAD_FAILED: " + ex.Message);
-            _commandsLoadFailed = true;
-            _addCommandButton.Enabled = false;
-            _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
-            _commandMappings = Array.Empty<CommandMapping>();
-            RefreshCommandsLimitUi();
-            RebuildCommandRows();
-            _commandEmpty.Visible = false;
-            SetCommandsStatus("Could not read your commands: " + ex.Message + " Use Restore defaults to recover.", "danger");
-            _commandsSourceStamp = ReadCommandsSourceStamp();
-            RelayoutCurrentPage();
+            ShowCommandsUnavailable("Could not read your commands: " + ex.Message + " Use Restore defaults to recover.");
+            return;
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            // 0.55: an unexpected load failure is contained too - the Commands page shows the recoverable error state
+            // instead of throwing out of ShowPage and aborting the page switch.
+            AppLog.Error("COMMANDS_REFRESH_FAILED: " + UiResilience.Describe(ex));
+            ShowCommandsUnavailable("Could not refresh your commands. Use Restore defaults to recover.");
             return;
         }
 
-        _commandsLoadFailed = false;
-        _addCommandButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
-        _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
-        var isPro = ProEntitlement.IsPro;
-        _commandsConfiguredCount = allMappings.Count;
-        _commandsListIsPro = isPro;
-        // 0.44 runtime cap: on free the Commands page lists/counts only the first 20 configured applications.
-        _commandMappings = FreeTierPolicy.EffectiveApplications(allMappings, isPro);
-        RefreshCommandsLimitUi();
-        RebuildCommandRows();
-        ApplyCommandFilter(status, tag ?? "muted");
-        // Keep the external-change stamp in step with what is on screen so returning to the page does not
-        // trigger a redundant re-read/rebuild; a later hand edit still changes the stamp and reloads.
-        _commandsSourceStamp = ReadCommandsSourceStamp();
+        try
+        {
+            _commandsLoadFailed = false;
+            _addCommandButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+            _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
+            var isPro = ProEntitlement.IsPro;
+            _commandsConfiguredCount = allMappings.Count;
+            _commandsListIsPro = isPro;
+            // 0.44 runtime cap: on free the Commands page lists/counts only the first 20 configured applications.
+            _commandMappings = FreeTierPolicy.EffectiveApplications(allMappings, isPro);
+            RefreshCommandsLimitUi();
+            RebuildCommandRows();
+            ApplyCommandFilter(status, tag ?? "muted");
+            // Keep the external-change stamp in step with what is on screen so returning to the page does not
+            // trigger a redundant re-read/rebuild; a later hand edit still changes the stamp and reloads.
+            _commandsSourceStamp = ReadCommandsSourceStamp();
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            // 0.55: a transient failure while building/filtering rows must not escape into ShowPage: log it and leave
+            // the Commands page in its recoverable error state (rows that were built stay usable).
+            AppLog.Error("COMMANDS_REFRESH_FAILED: " + UiResilience.Describe(ex));
+            try
+            {
+                _commandsLoadFailed = true;
+                SetCommandsStatus("Could not refresh your commands. Use Restore defaults to recover.", "danger");
+                _commandsSourceStamp = ReadCommandsSourceStamp();
+            }
+            catch (Exception statusEx) when (UiResilience.IsNonFatal(statusEx))
+            {
+                AppLog.Warn("COMMANDS_REFRESH_ERROR_UI_FAILED: " + UiResilience.Describe(statusEx));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 0.55: best-effort recoverable "commands unavailable" state for the Commands page (unreadable or unexpectedly
+    /// failing command data). Each step is individually guarded so a secondary failure cannot escape into ShowPage;
+    /// the known-good navigation path stays usable (Restore defaults / other pages).
+    /// </summary>
+    private void ShowCommandsUnavailable(string message)
+    {
+        try
+        {
+            _commandsLoadFailed = true;
+            _commandMappings = Array.Empty<CommandMapping>();
+            try { _addCommandButton.Enabled = false; }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_UNAVAILABLE_UI_FAILED: " + UiResilience.Describe(ex)); }
+            try { _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted; }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_UNAVAILABLE_UI_FAILED: " + UiResilience.Describe(ex)); }
+            try { RefreshCommandsLimitUi(); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_UNAVAILABLE_UI_FAILED: " + UiResilience.Describe(ex)); }
+            try { RebuildCommandRows(); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_UNAVAILABLE_UI_FAILED: " + UiResilience.Describe(ex)); }
+            try { if (_commandEmpty is not null) _commandEmpty.Visible = false; }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_UNAVAILABLE_UI_FAILED: " + UiResilience.Describe(ex)); }
+            try { SetCommandsStatus(message, "danger"); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_UNAVAILABLE_UI_FAILED: " + UiResilience.Describe(ex)); }
+            _commandsSourceStamp = ReadCommandsSourceStamp();
+            try { RelayoutCurrentPage(); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_UNAVAILABLE_UI_FAILED: " + UiResilience.Describe(ex)); }
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Error("COMMANDS_UNAVAILABLE_UI_FAILED: " + UiResilience.Describe(ex));
+        }
     }
 
     /// <summary>Search path (every keystroke): toggle the cached rows' visibility, update counts/empty state and
-    /// relayout the page. Never touches disk and never disposes or recreates a control.</summary>
+    /// relayout the page. Never touches disk and never disposes or recreates a control. 0.55: failures while toggling
+    /// rows (which fires each row's OnVisibleChanged) or relaying out are logged and contained - the page stays usable.</summary>
     private void ApplyCommandFilter(string? status = null, string? tag = "muted")
     {
         if (IsDisposed || _commandList is null || _commandsStatus is null || _commandsLoadFailed) return;
+        try
+        {
+            ApplyCommandFilterCore(status, tag);
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Warn("COMMANDS_FILTER_FAILED: " + UiResilience.Describe(ex));
+            try { SetCommandsStatus("Could not filter your commands. Clear the search and try again.", "danger"); }
+            catch (Exception statusEx) when (UiResilience.IsNonFatal(statusEx)) { AppLog.Warn("COMMANDS_FILTER_STATUS_FAILED: " + UiResilience.Describe(statusEx)); }
+        }
+    }
+
+    private void ApplyCommandFilterCore(string? status = null, string? tag = "muted")
+    {
         var filter = _commandFilterBox?.Text?.Trim() ?? string.Empty;
         HashSet<string>? visibleNames = null;
         if (filter.Length > 0)
@@ -280,6 +346,8 @@ internal sealed partial class MainForm
 
     private void RebuildCommandRows()
     {
+        if (IsDisposed || _commandList is null || _commandList.IsDisposed) return;
+        var rows = new List<CommandRowPanel>();
         _commandList.SuspendLayout();
         try
         {
@@ -288,25 +356,52 @@ internal sealed partial class MainForm
             _commandList.RowCount = 0;
             _commandList.RowStyles.Clear();
             _commandRowPanels.Clear();
-            foreach (var control in old) control.Dispose();
+            foreach (var control in old)
+            {
+                try { control.Dispose(); }
+                catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_ROW_DISPOSE_FAILED: " + UiResilience.Describe(ex)); }
+            }
 
             _commandToolTip ??= new ToolTip();
+            // 0.55: build rows defensively. One malformed mapping or failing row control must not lose the whole
+            // Commands list or abort the page switch: the bad row is logged and skipped, the rest still show.
             for (var i = 0; i < _commandMappings.Count; i++)
             {
                 var mapping = _commandMappings[i];
-                var row = new CommandRowPanel(mapping, _palette, OpenCommandEditor, RemoveCommand, _commandIconCache);
-                _commandToolTip.SetToolTip(row, CommandToolTipText(mapping));
-                _commandToolTip.SetToolTip(row.NameLabel, CommandToolTipText(mapping));
-                _commandToolTip.SetToolTip(row.DetailLabel, mapping.Target);
+                try
+                {
+                    var row = new CommandRowPanel(mapping, _palette, OpenCommandEditor, RemoveCommand, _commandIconCache);
+                    _commandToolTip.SetToolTip(row, CommandToolTipText(mapping));
+                    _commandToolTip.SetToolTip(row.NameLabel, CommandToolTipText(mapping));
+                    _commandToolTip.SetToolTip(row.DetailLabel, mapping.Target);
+                    rows.Add(row);
+                }
+                catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+                {
+                    AppLog.Warn("COMMANDS_ROW_BUILD_FAILED: index=" + i + "; " + UiResilience.Describe(ex));
+                }
+            }
+            for (var i = 0; i < rows.Count; i++)
+            {
                 _commandList.RowCount = i + 1;
                 _commandList.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                _commandList.Controls.Add(row, 0, i);
-                _commandRowPanels.Add(row);
+                _commandList.Controls.Add(rows[i], 0, i);
+                _commandRowPanels.Add(rows[i]);
+            }
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Warn("COMMANDS_ROWS_REBUILD_FAILED: " + UiResilience.Describe(ex));
+            foreach (var row in rows)
+            {
+                try { if (!row.IsDisposed && !_commandRowPanels.Contains(row)) row.Dispose(); }
+                catch (Exception disposeEx) when (UiResilience.IsNonFatal(disposeEx)) { }
             }
         }
         finally
         {
-            _commandList.ResumeLayout(true);
+            try { _commandList.ResumeLayout(true); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("COMMANDS_ROWS_LAYOUT_FAILED: " + UiResilience.Describe(ex)); }
         }
     }
 
@@ -363,9 +458,9 @@ internal sealed partial class MainForm
     private IReadOnlyList<InstalledAppChoice> DiscoverInstalledAppsForEditor()
     {
         try { return InstalledAppSearch.Discover(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
         {
-            AppLog.Warn("INSTALLED_APPS_DISCOVERY_FAILED: " + ex.Message);
+            AppLog.Warn("INSTALLED_APPS_DISCOVERY_FAILED: " + UiResilience.Describe(ex));
             return Array.Empty<InstalledAppChoice>();
         }
     }
@@ -373,6 +468,21 @@ internal sealed partial class MainForm
     private void OpenCommandEditor(CommandMapping? existing)
     {
         if (IsDisposed || _maintenanceBusy || _shutdownStarted) return;
+        try
+        {
+            OpenCommandEditorCore(existing);
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            // 0.55: a failure opening/running the editor must not abort the Commands page click or the app.
+            AppLog.Error("COMMAND_EDITOR_FAILED: " + UiResilience.Describe(ex));
+            try { SetCommandsStatus("Could not open the command editor. Please try again.", "danger"); }
+            catch (Exception statusEx) when (UiResilience.IsNonFatal(statusEx)) { AppLog.Warn("COMMANDS_STATUS_FAILED: " + UiResilience.Describe(statusEx)); }
+        }
+    }
+
+    private void OpenCommandEditorCore(CommandMapping? existing)
+    {
         if (existing is null)
         {
             // 0.40 free cap: adding a new application/command beyond FreeTierPolicy.FreeApplicationLimit (20 since 0.43)
@@ -384,9 +494,11 @@ internal sealed partial class MainForm
             {
                 count = CommandMappings.List().Count;
             }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex))
             {
                 // Let the normal list refresh surface the unreadable-file error; never open the editor on bad data.
+                if (ex is not (InvalidDataException or IOException or UnauthorizedAccessException))
+                    AppLog.Warn("COMMAND_EDITOR_LIST_FAILED: " + UiResilience.Describe(ex));
                 RefreshCommandsList();
                 return;
             }
@@ -427,9 +539,9 @@ internal sealed partial class MainForm
                 }
                 return null;
             }
-            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex))
             {
-                AppLog.Error("COMMAND_SAVE_FAILED: " + ex.Message);
+                AppLog.Error("COMMAND_SAVE_FAILED: " + UiResilience.Describe(ex));
                 return ex.Message;
             }
         }, DiscoverInstalledAppsForEditor(), _commandIconCache);
@@ -442,6 +554,22 @@ internal sealed partial class MainForm
     private void RemoveCommand(CommandMapping mapping)
     {
         if (IsDisposed || _maintenanceBusy || _shutdownStarted) return;
+        try
+        {
+            RemoveCommandCore(mapping);
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            // 0.55: unexpected failure while confirming/removing a command: log it and return to a consistent list.
+            AppLog.Error("COMMAND_REMOVE_FAILED: " + UiResilience.Describe(ex));
+            RefreshCommandsList();
+            try { SetCommandsStatus("Could not remove \"" + mapping.Name + "\". Please try again.", "danger"); }
+            catch (Exception statusEx) when (UiResilience.IsNonFatal(statusEx)) { AppLog.Warn("COMMANDS_STATUS_FAILED: " + UiResilience.Describe(statusEx)); }
+        }
+    }
+
+    private void RemoveCommandCore(CommandMapping mapping)
+    {
         using var confirm = new ConfirmActionDialog(_palette, "Remove command?", "Remove \"" + mapping.Name + "\"? You can add it again or restore the default commands later.", "Remove command");
         if (confirm.ShowDialog(this) != DialogResult.OK) return;
         try
@@ -461,6 +589,22 @@ internal sealed partial class MainForm
     private void RestoreDefaultCommands()
     {
         if (IsDisposed || _maintenanceBusy || _shutdownStarted) return;
+        try
+        {
+            RestoreDefaultCommandsCore();
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            // 0.55: unexpected failure while confirming/restoring defaults: log it and return to a consistent list.
+            AppLog.Error("COMMANDS_RESTORE_FAILED: " + UiResilience.Describe(ex));
+            RefreshCommandsList();
+            try { SetCommandsStatus("Could not restore defaults. Please try again.", "danger"); }
+            catch (Exception statusEx) when (UiResilience.IsNonFatal(statusEx)) { AppLog.Warn("COMMANDS_STATUS_FAILED: " + UiResilience.Describe(statusEx)); }
+        }
+    }
+
+    private void RestoreDefaultCommandsCore()
+    {
         string current;
         try
         {

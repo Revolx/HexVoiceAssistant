@@ -118,6 +118,10 @@ internal sealed partial class MainForm : Form
     private int _layoutPasses;
     private double _layoutMsTotal;
     private bool _pageSwitchInProgress;
+    // 0.55: true once ShowPage actually began hiding the old page / showing the new one (so a failure can recover
+    // to the previous page). _pageSwitchRecoveryInProgress guards the recovery ShowPage against recursion.
+    private bool _pageSwitchSwapped;
+    private bool _pageSwitchRecoveryInProgress;
     // True while a ShowPage swap is frozen/re-painted so the page change is painted all at once.
     private bool _pageSwitchComposited;
     // True after the loading-view startup prewarm captured a fresh System snapshot; the first System visit reuses it.
@@ -691,7 +695,8 @@ internal sealed partial class MainForm : Form
             navFlow.Controls.Add(nav);
         }
         _navHome.Click += (_, _) => ShowPage("Home");
-        _navSystem.Click += (_, _) => ShowPage("System");
+        // 0.55: clicking System while already on the page returns to the Live overview (top); otherwise opens System.
+        _navSystem.Click += (_, _) => OnSystemNavClicked();
         _navHandsFree.Click += (_, _) => ShowPage("Hands-free");
         _navAppearance.Click += (_, _) => ShowPage("Appearance");
         _navCommands.Click += (_, _) => ShowPage("Commands");
@@ -2743,10 +2748,34 @@ internal sealed partial class MainForm : Form
         return "Hex's dictation shortcut is now " + display + (string.Equals(display, hexBinding, StringComparison.OrdinalIgnoreCase) ? "." : " (" + hexBinding + ").");
     }
 
+    /// <summary>
+    /// 0.55: page switch with a safety net. A failure while preparing/showing a page (a Commands row/icon/paint
+    /// problem, malformed data, anything non-fatal) is logged as PAGE_SWITCH_FAILED, the previous page (or Home) is
+    /// restored and the window is kept visible - a transient failure must never make the app look closed. Returns
+    /// false when the requested page could not be shown. Callers that don't care may ignore the result.
+    /// </summary>
+    private bool ShowPage(string pageName)
+    {
+        if (IsDisposed) return false;
+        var previousPageName = _currentPageName;
+        try
+        {
+            ShowPageCore(pageName);
+            return true;
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Error("PAGE_SWITCH_FAILED: page=" + pageName + "; previous=" + previousPageName + "; swapped=" + _pageSwitchSwapped + "; " + UiResilience.Describe(ex));
+            RecoverFromPageSwitchFailure(pageName, previousPageName, _pageSwitchSwapped);
+            return false;
+        }
+    }
+
     /// <summary>Page switch, made atomic for the user: expensive data refreshes run first while the outgoing page is still on
     /// screen, then the incoming page is revealed in one composited, fully repainted turn (no skeleton/partial frame).</summary>
-    private void ShowPage(string pageName)
+    private void ShowPageCore(string pageName)
     {
+        _pageSwitchSwapped = false;
         var timing = UiTiming.Enabled ? Stopwatch.StartNew() : null;
         _layoutPasses = 0;
         _layoutMsTotal = 0;
@@ -2805,6 +2834,8 @@ internal sealed partial class MainForm : Form
                 atomicSwap = _pageSwitchComposited;
                 if (!alreadyShowing)
                 {
+                    // From here on the old page may already be hidden, so a failure must restore a page explicitly.
+                    _pageSwitchSwapped = true;
                     // Bring the incoming page to the front BEFORE showing it: that way its Dock=Fill bounds are
                     // worked out once, at the final (scrollbar-reserved) width, instead of a transient full-width
                     // layout followed by an immediate re-layout after BringToFront.
@@ -2869,16 +2900,7 @@ internal sealed partial class MainForm : Form
                         break;
                 }
 
-                _navHome.Selected = pageName == "Home";
-                _navSystem.Selected = pageName == "System";
-                _navHandsFree.Selected = pageName == "Hands-free";
-                _navAppearance.Selected = pageName == "Appearance";
-                _navCommands.Selected = pageName == "Commands";
-                _navSnippets.Selected = pageName == "Snippets";
-                _navPro.Selected = pageName == "Pro";
-                _navUpdates.Selected = pageName == "Updates";
-                _navSupport.Selected = pageName == "Support";
-                _navSettings.Selected = pageName == "Settings";
+                UpdateNavSelection(pageName);
 
                 // Update every dynamic label first; the single layout pass below then measures the fresh content.
                 RefreshHandsFreeUi();
@@ -2904,6 +2926,117 @@ internal sealed partial class MainForm : Form
             UiTiming.Log("showpage page=" + pageName + " totalMs=" + timing.Elapsed.TotalMilliseconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " layouts=" + _layoutPasses + " layoutMs=" + _layoutMsTotal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
         }
         if (UiTestMode.Quiet && IsHandleCreated) BeginInvoke(new Action(() => MaybeCaptureUiForTest("page-" + pageName.ToLowerInvariant())));
+    }
+
+    private void UpdateNavSelection(string pageName)
+    {
+        _navHome.Selected = pageName == "Home";
+        _navSystem.Selected = pageName == "System";
+        _navHandsFree.Selected = pageName == "Hands-free";
+        _navAppearance.Selected = pageName == "Appearance";
+        _navCommands.Selected = pageName == "Commands";
+        _navSnippets.Selected = pageName == "Snippets";
+        _navPro.Selected = pageName == "Pro";
+        _navUpdates.Selected = pageName == "Updates";
+        _navSupport.Selected = pageName == "Support";
+        _navSettings.Selected = pageName == "Settings";
+    }
+
+    /// <summary>
+    /// 0.55: called from ShowPage's catch. Puts a real page back on screen (previous page first, then Home), keeps the
+    /// sidebar selection honest and - when a page switch was driven from a hidden/minimized window - verifies the main
+    /// window is visible again. Never throws: the app must stay reachable even if recovery itself hits the same fault.
+    /// </summary>
+    private void RecoverFromPageSwitchFailure(string failedPage, string previousPage, bool swapped)
+    {
+        if (IsDisposed) return;
+        if (_pageSwitchRecoveryInProgress)
+        {
+            // Recovery's own ShowPageCore failed too: do only the minimal, non-recursive safety net below.
+            AppLog.Warn("PAGE_SWITCH_RECOVERY_SKIPPED: page=" + failedPage);
+            EnsurePageHostHasVisiblePage(failedPage);
+            return;
+        }
+        _pageSwitchRecoveryInProgress = true;
+        try
+        {
+            // A prepare-phase failure never hid the old page, so there is nothing to switch back to. Once the swap
+            // started, the failed page may be visible (partly set up): switch back to the previous page, else Home.
+            if (swapped)
+            {
+                var availablePages = _pages.Where(kv => !kv.Value.IsDisposed).Select(kv => kv.Key).ToArray();
+                var fallback = PageSwitchRecovery.ChooseFallback(swapped, failedPage, previousPage, availablePages);
+                if (fallback is not null)
+                {
+                    try
+                    {
+                        AppLog.Info("PAGE_SWITCH_RECOVERY: page=" + fallback);
+                        ShowPageCore(fallback);
+                        AppLog.Info("PAGE_SWITCH_RECOVERED: page=" + fallback);
+                    }
+                    catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+                    {
+                        AppLog.Error("PAGE_SWITCH_RECOVERY_FAILED: page=" + fallback + "; " + UiResilience.Describe(ex));
+                    }
+                }
+            }
+            EnsurePageHostHasVisiblePage(failedPage);
+            try { UpdateNavSelection(_currentPageName); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("PAGE_SWITCH_RECOVERY_NAV_FAILED: " + UiResilience.Describe(ex)); }
+            EnsureWindowVisibleAfterPageSwitchFailure(failedPage);
+        }
+        finally
+        {
+            _pageSwitchRecoveryInProgress = false;
+        }
+    }
+
+    /// <summary>0.55 safety net: at least one page must be visible in the page host; falls back to Home (or the first
+    /// usable page) when the failed switch left every page hidden.</summary>
+    private void EnsurePageHostHasVisiblePage(string failedPage)
+    {
+        try
+        {
+            if (_pages.Values.Any(p => !p.IsDisposed && p.Visible))
+            {
+                var visible = _pages.FirstOrDefault(kv => !kv.Value.IsDisposed && kv.Value.Visible);
+                if (visible.Key is not null && !string.Equals(_currentPageName, visible.Key, StringComparison.Ordinal))
+                    _currentPageName = visible.Key;
+                return;
+            }
+            string? fallbackName = null;
+            if (_pages.TryGetValue("Home", out var home) && !home.IsDisposed) fallbackName = "Home";
+            else fallbackName = _pages.Where(kv => !kv.Value.IsDisposed).Select(kv => kv.Key).FirstOrDefault();
+            if (fallbackName is null) return;
+            var fallback = _pages[fallbackName];
+            foreach (var candidate in _pages.Values) if (!candidate.IsDisposed) candidate.Visible = false;
+            fallback.Visible = true;
+            _currentPageName = fallbackName;
+            AppLog.Warn("PAGE_SWITCH_FALLBACK_SHOW: page=" + fallbackName + "; failed=" + failedPage);
+            try { LayoutPageCore(fallback, force: true); }
+            catch (Exception ex) when (UiResilience.IsNonFatal(ex)) { AppLog.Warn("PAGE_SWITCH_RECOVERY_LAYOUT_FAILED: " + UiResilience.Describe(ex)); }
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Error("PAGE_SWITCH_RECOVERY_PAGE_FAILED: " + UiResilience.Describe(ex));
+        }
+    }
+
+    /// <summary>0.55: if a failed page switch left the main window hidden/minimized (e.g. a tray restore), bring it
+    /// back through the verified ShowFromTray path so the app never ends up running with no visible way back.</summary>
+    private void EnsureWindowVisibleAfterPageSwitchFailure(string failedPage)
+    {
+        if (IsDisposed || UiTestMode.Quiet) return;
+        try
+        {
+            if (Visible && WindowState != FormWindowState.Minimized) return;
+            AppLog.Warn("PAGE_SWITCH_VISIBILITY_RECOVERY: page=" + failedPage + "; visible=" + Visible + "; state=" + WindowState);
+            ShowFromTray();
+        }
+        catch (Exception ex) when (UiResilience.IsNonFatal(ex))
+        {
+            AppLog.Error("PAGE_SWITCH_VISIBILITY_RECOVERY_FAILED: " + UiResilience.Describe(ex));
+        }
     }
 
     /// <summary>Enables WS_EX_COMPOSITED for an atomic page swap (ignored while the startup reveal's own composited
@@ -3305,7 +3438,8 @@ internal sealed partial class MainForm : Form
         if (IsDisposed || _shutdownStarted || _exitRequested) return;
         _trayFlyout?.HideFlyout();
         AppLog.Info("TRAY_ACTION: action=open; source=double-click");
-        ShowFromTray();
+        // 0.55: same settled, verified restore as the flyout Open action (deferred until any closing flyout is gone).
+        DeferTrayAction("open", () => RestoreTrayWindowAndPage("open", null));
     }
 
     /// <summary>Anchors the flyout above/left of the tray icon/cursor, clamped to the working area of that screen.</summary>

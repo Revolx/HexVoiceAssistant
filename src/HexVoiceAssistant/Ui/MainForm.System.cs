@@ -29,10 +29,12 @@ internal sealed partial class MainForm
     private Label _systemTimeLabel = null!;
     private Label _systemDateLabel = null!;
     private Label _systemUptimeLabel = null!;
-    private Label _systemNetworkLabel = null!;
     private Label _systemBatteryLabel = null!;
     private Label _systemUpdatedLabel = null!;
-    private Label _systemBrightnessLabel = null!;
+    // 0.55: the brightness reading is a link to Quick controls; the two IP address values are click-to-preview links.
+    private LinkLabel _systemBrightnessLabel = null!;
+    private ModernButton _systemIpv4PreviewButton = null!;
+    private ModernButton _systemIpv6PreviewButton = null!;
     private Label _systemTimerCountdownLabel = null!;
     private Label _systemTimerDetailLabel = null!;
     private Label _systemQuickStatus = null!;
@@ -188,7 +190,7 @@ internal sealed partial class MainForm
         heroHeading.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var heroTitle = MakeLabel("Live overview", 11.5F, FontStyle.Bold);
         heroTitle.Margin = new Padding(0, 0, 0, 2);
-        var heroDesc = MakeLabel("Live performance at a glance — refreshed twice a second while this page is open.", 9F, FontStyle.Regular, "muted");
+        var heroDesc = MakeLabel("Live performance at a glance — refreshed twice a second while this page is open. Click a tile to jump to its section.", 9F, FontStyle.Regular, "muted");
         heroHeading.Controls.Add(heroTitle, 0, 0);
         heroHeading.Controls.Add(heroDesc, 0, 1);
         heroHeader.Controls.Add(heroHeading, 0, 0);
@@ -205,6 +207,15 @@ internal sealed partial class MainForm
         _systemKpiMemory = new SystemKpiTile();
         _systemKpiGpu = new SystemKpiTile();
         _systemKpiDisk = new SystemKpiTile();
+        // 0.55: all four KPI tiles are clickable "open details" buttons; the source key picks the matching card.
+        _systemKpiCpu.Name = "SystemKpiCpu";
+        _systemKpiMemory.Name = "SystemKpiMemory";
+        _systemKpiGpu.Name = "SystemKpiGpu";
+        _systemKpiDisk.Name = "SystemKpiDisk";
+        _systemKpiCpu.Activated += (_, _) => JumpToSystemSection(SystemOverviewNav.CpuSource);
+        _systemKpiMemory.Activated += (_, _) => JumpToSystemSection(SystemOverviewNav.MemorySource);
+        _systemKpiGpu.Activated += (_, _) => JumpToSystemSection(SystemOverviewNav.GpuSource);
+        _systemKpiDisk.Activated += (_, _) => JumpToSystemSection(SystemOverviewNav.DiskSource);
         kpiRow.AddTile(_systemKpiCpu);
         kpiRow.AddTile(_systemKpiMemory);
         kpiRow.AddTile(_systemKpiGpu);
@@ -233,14 +244,31 @@ internal sealed partial class MainForm
         liveStrip.Controls.Add(clockBlock);
         _systemUptimeLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
         _systemUptimeLabel.AccessibleDescription = "How long this PC has been running.";
-        _systemNetworkLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
-        _systemNetworkLabel.AccessibleDescription = "Active IPv4 network addresses for this PC.";
         _systemBatteryLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
         _systemBatteryLabel.AccessibleDescription = "Battery charge and power source, when a battery is present.";
-        _systemBrightnessLabel = MakeLabel(string.Empty, 9.25F, FontStyle.Regular);
-        _systemBrightnessLabel.AccessibleDescription = "Monitor brightness reported by DDC/CI for the active display.";
+        // 0.55: IP addresses are hidden by default. Both family captions show a "Click to preview" link that opens
+        // the shared read-only Network addresses dialog (never the raw addresses in the overview).
+        _systemIpv4PreviewButton = MakeSystemIpPreviewButton("IPv4");
+        _systemIpv6PreviewButton = MakeSystemIpPreviewButton("IPv6");
+        // 0.55: the numeric brightness reading is a link that scrolls to Quick controls; text/description unchanged
+        // apart from the appended action hint.
+        var brightnessLink = new LinkLabel
+        {
+            Name = "SystemBrightnessLink",
+            Text = string.Empty,
+            AutoSize = true,
+            UseMnemonic = false,
+            Font = new Font("Segoe UI", 9.25F, FontStyle.Regular, GraphicsUnit.Point),
+            Margin = new Padding(0),
+            TabStop = true,
+            LinkBehavior = LinkBehavior.HoverUnderline,
+            AccessibleDescription = "Monitor brightness reported by DDC/CI for the active display. Opens the Quick controls section.",
+        };
+        brightnessLink.LinkClicked += (_, _) => JumpToSystemSection(SystemOverviewNav.BrightnessSource);
+        _systemBrightnessLabel = brightnessLink;
         liveStrip.Controls.Add(MakeSystemLiveFact("Uptime", _systemUptimeLabel));
-        liveStrip.Controls.Add(MakeSystemLiveFact("IPv4 address", _systemNetworkLabel));
+        liveStrip.Controls.Add(MakeSystemLiveFact("IPv4 address", _systemIpv4PreviewButton));
+        liveStrip.Controls.Add(MakeSystemLiveFact("IPv6 address", _systemIpv6PreviewButton));
         liveStrip.Controls.Add(MakeSystemLiveFact("Battery", _systemBatteryLabel));
         liveStrip.Controls.Add(MakeSystemLiveFact("Brightness", _systemBrightnessLabel));
         _systemUpdatedLabel = MakeLabel(string.Empty, 8.25F, FontStyle.Regular, "muted");
@@ -650,7 +678,7 @@ internal sealed partial class MainForm
     }
 
     /// <summary>One caption/value block in the compact live strip (small muted caption above a 9.25 pt value).</summary>
-    private static TableLayoutPanel MakeSystemLiveFact(string caption, Label value)
+    private static TableLayoutPanel MakeSystemLiveFact(string caption, Control value)
     {
         var block = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 18, 4), Padding = new Padding(0) };
         block.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -764,7 +792,6 @@ internal sealed partial class MainForm
             _systemTimeLabel.Text = "--:--:-- --";
             _systemDateLabel.Text = "System readings unavailable.";
             _systemUptimeLabel.Text = "Unavailable";
-            _systemNetworkLabel.Text = "Unavailable";
             _systemBatteryLabel.Text = "Unavailable";
             _systemMemoryLabel.Text = "Unavailable";
             _systemBrightnessLabel.Text = "Brightness unavailable";
@@ -777,11 +804,108 @@ internal sealed partial class MainForm
         _systemTimeLabel.Text = SystemMetrics.FormatLocalTime(snapshot.CapturedAtLocal);
         _systemDateLabel.Text = SystemMetrics.FormatLocalDate(snapshot.CapturedAtLocal);
         _systemUptimeLabel.Text = SystemMetrics.FormatUptime(snapshot.Uptime);
-        _systemNetworkLabel.Text = SystemMetrics.FormatNetwork(snapshot.IPv4Addresses);
         _systemBatteryLabel.Text = SystemMetrics.FormatBattery(snapshot.BatteryPresent, snapshot.BatteryPercent, snapshot.BatteryOnAc);
         _systemBrightnessLabel.Text = SystemMetrics.FormatBrightness(snapshot.BrightnessPercent, snapshot.BrightnessAvailable);
         _systemUpdatedLabel.Text = SystemMetrics.FormatUpdated(snapshot.CapturedAtLocal);
         UpdateSystemDashboard(snapshot);
+    }
+
+    // ----- 0.55: clickable Live overview + private IPv4/IPv6 preview --------------------------------------------
+
+    /// <summary>One live-strip "Click to preview" link: both family links open the same read-only Network addresses dialog.</summary>
+    private ModernButton MakeSystemIpPreviewButton(string family)
+    {
+        var button = new ModernButton
+        {
+            Name = family == "IPv4" ? "SystemIpv4PreviewButton" : "SystemIpv6PreviewButton",
+            Text = "Click to preview",
+            AccessibleName = "Click to preview " + family + " addresses",
+            AccessibleDescription = "Open a read-only preview of this PC's local " + family + " addresses. Addresses stay hidden until you open the preview; they are never logged or uploaded.",
+            Kind = ButtonKind.Link,
+            Size = new Size(112, 24),
+            Font = new Font("Segoe UI", 9.25F, FontStyle.Regular, GraphicsUnit.Point),
+            TabStop = true,
+            Margin = new Padding(0),
+        };
+        button.Click += (_, _) => OpenNetworkAddressesPreview();
+        return button;
+    }
+
+    /// <summary>
+    /// Opens the shared read-only Network addresses preview from the current snapshot. Logs IP_PREVIEW_OPENED with
+    /// counts only (never an address); the overview keeps showing only the preview links.
+    /// </summary>
+    private void OpenNetworkAddressesPreview()
+    {
+        if (IsDisposed) return;
+        var snapshot = _systemSnapshot;
+        var ipv4 = NetworkAddresses.Clean(snapshot?.IPv4Addresses);
+        var ipv6 = NetworkAddresses.Clean(snapshot?.IPv6Addresses);
+        try { AppLog.Info(NetworkAddresses.BuildOpenedLog(ipv4.Count, ipv6.Count)); }
+        catch { }
+        using var dialog = new NetworkAddressesDialog(_palette, ipv4, ipv6);
+        var ownerVisible = Visible && WindowState != FormWindowState.Minimized;
+        if (ownerVisible) dialog.ShowDialog(this);
+        else dialog.ShowDialog();
+    }
+
+    /// <summary>Resolves the System card a Live overview jump source points at (null for an unknown source).</summary>
+    private CardPanel? ResolveSystemJumpCard(string source) => source switch
+    {
+        SystemOverviewNav.CpuSource => _systemCpuCard,
+        SystemOverviewNav.MemorySource => _systemMemoryCard,
+        SystemOverviewNav.GpuSource => _systemGpuCard,
+        SystemOverviewNav.DiskSource => _systemDiskCard,
+        SystemOverviewNav.BrightnessSource => _systemQuickControlsCard,
+        _ => null,
+    };
+
+    /// <summary>Clicking the active System nav item returns to the Live overview (top of the page); otherwise opens System.</summary>
+    private void OnSystemNavClicked()
+    {
+        if (IsDisposed) return;
+        if (_currentPageName == "System" && _pages.TryGetValue("System", out var page) && page is not null && page.Visible && !page.IsDisposed)
+        {
+            if (page.ScrollOffset > 0) AppLog.Info("SYSTEM_SCROLL_TOP: from=" + page.ScrollOffset.ToString(CultureInfo.InvariantCulture));
+            page.AnimateScrollTo(0);
+            return;
+        }
+        ShowPage("System");
+    }
+
+    /// <summary>
+    /// 0.55: activates a Live overview tile (or the Brightness link): scroll the matching System card to the top of the
+    /// viewport (not merely if it is off-screen), flash its short accent highlight and log SYSTEM_JUMP (metadata only).
+    /// Memory/GPU/Disk live in Detailed view, so a Basic-view click opens Detailed first under the normal free-preview rules.
+    /// </summary>
+    private void JumpToSystemSection(string source)
+    {
+        if (IsDisposed || _currentPageName != "System") return;
+        if (!_pages.TryGetValue("System", out var page) || page is null || page.IsDisposed || !page.Visible) return;
+        var target = SystemOverviewNav.TargetForSource(source);
+        var card = ResolveSystemJumpCard(source);
+        if (target.Length == 0 || card is null || card.IsDisposed) return;
+        if (!card.Visible && _systemViewBasic)
+        {
+            // The target card is hidden by the two-card Basic view: switch to Detailed through the same path as the
+            // Detailed selector (free previews, gate when exhausted) so the jump has a real destination.
+            AppLog.Info("SYSTEM_JUMP_VIEW: source=" + source + "; from=Basic; to=Detailed");
+            SetSystemViewMode(basic: false, persist: true);
+            if (_systemViewBasic || card.IsDisposed || !card.Visible) return;
+        }
+        if (!card.Visible) return;
+        // Same arithmetic as RevealQuickControls: summed Top values are viewport-relative (the scroll page shifts its
+        // children), so add the current scroll offset to get the card's position in the page content.
+        var cardTop = 0;
+        for (Control? control = card; control is not null && !ReferenceEquals(control, page); control = control.Parent)
+            cardTop += control.Top;
+        var cardContentTop = cardTop + page.ScrollOffset;
+        var from = page.ScrollOffset;
+        var to = SystemOverviewNav.JumpScrollTarget(cardContentTop, page.ContentHeight, page.ClientSize.Height);
+        AppLog.Info(SystemOverviewNav.BuildJumpLog(source, from, to));
+        page.AnimateScrollTo(to);
+        card.HighlightAccent();
+        AppLog.Info(SystemOverviewNav.BuildHighlightLog(target, CardPanel.AccentHighlightDurationMs));
     }
 
     /// <summary>
