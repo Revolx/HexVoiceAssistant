@@ -46,7 +46,8 @@ public class ProFeaturePolicyTests
         (SystemCommandKind.KeepAwakeOn, null),
         (SystemCommandKind.KeepAwakeOff, null),
         (SystemCommandKind.KeepAwakeStatus, null),
-        // 0.53: Wi-Fi / Bluetooth radio toggles + status, audio output status/list/switch stay free too.
+        // 0.53: Wi-Fi / Bluetooth radio toggles + status, audio output status/list/switch, and per-app volume & mute
+        // over Core Audio sessions stay free too (not Pro voice features).
         (SystemCommandKind.WifiOn, null),
         (SystemCommandKind.WifiOff, null),
         (SystemCommandKind.WifiStatus, null),
@@ -56,7 +57,12 @@ public class ProFeaturePolicyTests
         (SystemCommandKind.AudioOutputStatus, null),
         (SystemCommandKind.AudioOutputList, null),
         (SystemCommandKind.AudioOutputSwitch, null),
-        // Pro: screenshots by voice (6 kinds).
+        (SystemCommandKind.AppVolumeUp, null),
+        (SystemCommandKind.AppVolumeDown, null),
+        (SystemCommandKind.AppMute, null),
+        (SystemCommandKind.AppUnmute, null),
+        (SystemCommandKind.AppSetVolume, null),
+        (SystemCommandKind.AppVolumeStatus, null),        // Pro: screenshots by voice (6 kinds).
         (SystemCommandKind.Screenshot, Shot),
         (SystemCommandKind.ScreenshotScheduled, Shot),
         (SystemCommandKind.ScreenshotCancel, Shot),
@@ -123,7 +129,8 @@ public class ProFeaturePolicyTests
             SystemCommandKind.WifiOn, SystemCommandKind.WifiOff, SystemCommandKind.WifiStatus,
             SystemCommandKind.BluetoothOn, SystemCommandKind.BluetoothOff, SystemCommandKind.BluetoothStatus,
             SystemCommandKind.AudioOutputStatus, SystemCommandKind.AudioOutputList, SystemCommandKind.AudioOutputSwitch,
-        };
+            SystemCommandKind.AppVolumeUp, SystemCommandKind.AppVolumeDown, SystemCommandKind.AppMute,
+            SystemCommandKind.AppUnmute, SystemCommandKind.AppSetVolume, SystemCommandKind.AppVolumeStatus,        };
         foreach (var kind in mustStayFree)
         {
             Assert.False(ProFeaturePolicy.TryGetProOnlyFeature(kind, out var label), kind.ToString());
