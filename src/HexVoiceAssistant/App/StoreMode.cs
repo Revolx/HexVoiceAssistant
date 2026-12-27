@@ -27,6 +27,9 @@ internal static class StoreMode
     internal const string UpdatesOpenFailedStatus = "Could not open Microsoft Store. Open Microsoft Store → Library → Get updates to update Hex Voice Assistant.";
     internal const string UpdatesButtonText = "Check for updates";
     internal const string OpenStoreButtonText = "Open Microsoft Store";
+    internal const string AutoCheckSubtitle = "Checking for updates stays in the app — no popups and no Store window.";
+    internal const string AutoCheckToggleText = "Check for updates when this app opens";
+    internal const string AutoCheckNote = "Quietly asks Microsoft Store whether a newer version is available and adds a dot to Updates when one is ready. No popup and no Store window opens.";
     internal const string StartupUnavailableNote = "Start with Windows is not available in the Microsoft Store build yet.";
     internal const string SignInUnavailableSummary = "Start with Windows isn't available in the Microsoft Store build.";
     internal const string UninstallNote = "To uninstall Hex Voice Assistant, use Windows Settings → Apps → Installed apps, or the Microsoft Store.";

@@ -597,7 +597,8 @@ internal sealed partial class MainForm
         _restoreCommandsButton.Enabled = !_maintenanceBusy && !_shutdownStarted;
         _openLogsButton.Enabled = !_shutdownStarted;
         _startWithWindowsToggle.Enabled = !store && installed && canChangeSettings;
-        _updateOnLaunchToggle.Enabled = !store && installed && canChangeSettings;
+        // 0.53: the Store build has the quiet availability check at launch too, so its toggle is usable (no download).
+        _updateOnLaunchToggle.Enabled = canChangeSettings && (store || installed);
         _minimizeToggle.Enabled = canChangeSettings;
         _startToggle.Enabled = canChangeSettings;
         UpdatePushToTalkUi(active);

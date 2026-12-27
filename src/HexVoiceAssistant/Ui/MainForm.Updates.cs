@@ -368,20 +368,27 @@ internal sealed partial class MainForm
     /// <summary>
     /// 0.52 Store-mode Check for updates: asks the Microsoft Store package-update API whether a newer version exists,
     /// then reports the result in the version card. It never opens the Store update panel or runs the GitHub updater.
+    /// 0.53: the same check also runs quietly at launch when the setting is on (badge on Updates, no popup, no Store
+    /// window; a failed automatic check leaves the initial card copy intact).
     /// </summary>
-    private async Task CheckStoreUpdatesAsync()
+    private Task CheckStoreUpdatesAsync() => RunStoreUpdateCheckAsync(automatic: false, _lifetimeCts.Token);
+
+    private async Task RunStoreUpdateCheckAsync(bool automatic, CancellationToken token)
     {
         if (_updateFlowRunning || _shutdownStarted || IsDisposed) return;
         _updateFlowRunning = true;
-        AppLog.Info("STORE_UPDATE_CHECK_REQUESTED");
+        AppLog.Info(automatic ? "STORE_UPDATE_AUTO_CHECK_REQUESTED" : "STORE_UPDATE_CHECK_REQUESTED");
         UpdateControlStates(_currentState);
         try
         {
-            HideUpdateCard();
-            SetUpdateStatus(StoreMode.UpdatesCheckingStatus, "accent");
-            RelayoutUpdateCard();
-            var result = await StoreUpdateService.CheckAsync(_lifetimeCts.Token);
-            if (IsDisposed || _shutdownStarted || _lifetimeCts.Token.IsCancellationRequested) return;
+            if (!automatic)
+            {
+                HideUpdateCard();
+                SetUpdateStatus(StoreMode.UpdatesCheckingStatus, "accent");
+                RelayoutUpdateCard();
+            }
+            var result = await StoreUpdateService.CheckAsync(token);
+            if (IsDisposed || _shutdownStarted || token.IsCancellationRequested) return;
 
             switch (result.Outcome)
             {
@@ -391,20 +398,30 @@ internal sealed partial class MainForm
                     // Only an explicit click on this optional button opens the Store downloads/updates page.
                     if (_openStoreButton is not null) _openStoreButton.Visible = true;
                     if (_updateActionRow is not null) _updateActionRow.Visible = true;
+                    AppLog.Info(automatic ? "STORE_UPDATE_AUTO_CHECK_AVAILABLE" : "STORE_UPDATE_CHECK_AVAILABLE");
                     break;
                 case StoreUpdateCheckOutcome.UpToDate:
                     SetUpdateBadge(false);
                     SetUpdateStatus("You are up to date (v" + AppInfo.VersionText + ").", "success");
+                    AppLog.Info(automatic ? "STORE_UPDATE_AUTO_CHECK_UP_TO_DATE" : "STORE_UPDATE_CHECK_UP_TO_DATE");
                     break;
                 default:
-                    SetUpdateBadge(false);
-                    SetUpdateStatus(StoreMode.UpdatesCheckFailedStatus, "warning");
                     AppLog.Warn("STORE_UPDATE_CHECK_DETAIL: " + result.Detail);
+                    if (automatic)
+                    {
+                        // Quiet launch check: keep the initial card copy and raise no failure warning.
+                        AppLog.Warn("STORE_UPDATE_AUTO_CHECK_FAILED");
+                    }
+                    else
+                    {
+                        SetUpdateBadge(false);
+                        SetUpdateStatus(StoreMode.UpdatesCheckFailedStatus, "warning");
+                    }
                     break;
             }
             RelayoutUpdateCard();
         }
-        catch (OperationCanceledException) when (_shutdownStarted || _lifetimeCts.Token.IsCancellationRequested)
+        catch (OperationCanceledException) when (_shutdownStarted || token.IsCancellationRequested)
         {
         }
         catch (Exception ex)
@@ -412,9 +429,13 @@ internal sealed partial class MainForm
             AppLog.Error("STORE_UPDATE_CHECK_FAILED: " + ex);
             if (!IsDisposed && !_shutdownStarted)
             {
-                SetUpdateBadge(false);
-                SetUpdateStatus(StoreMode.UpdatesCheckFailedStatus, "warning");
-                RelayoutUpdateCard();
+                if (!automatic)
+                {
+                    SetUpdateBadge(false);
+                    SetUpdateStatus(StoreMode.UpdatesCheckFailedStatus, "warning");
+                    RelayoutUpdateCard();
+                }
+                else AppLog.Warn("STORE_UPDATE_AUTO_CHECK_FAILED");
             }
         }
         finally
@@ -442,7 +463,21 @@ internal sealed partial class MainForm
 
     private async Task CheckForUpdatesOnLaunchAsync()
     {
-        if (StoreMode.IsPackaged) return; // Store updates are delivered by the Store; never auto-check GitHub
+        if (StoreMode.IsPackaged)
+        {
+            // 0.53: Store launch check only asks the Store API (no GitHub, no download/install). It is quiet: no
+            // popup, no Store window; an available update raises the Updates badge. The setting toggle controls it.
+            if (!_settings.CheckForUpdatesOnLaunch || _portable) return;
+            if (_maintenanceBusy || _shutdownStarted || _updateFlowRunning || IsDisposed) return;
+            using var storeCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+            _autoUpdateCheckCts = storeCts;
+            try { await RunStoreUpdateCheckAsync(automatic: true, storeCts.Token); }
+            finally
+            {
+                if (ReferenceEquals(_autoUpdateCheckCts, storeCts)) _autoUpdateCheckCts = null;
+            }
+            return;
+        }
         if (!_settings.CheckForUpdatesOnLaunch || _portable || !InstallationService.IsRunningInstalled()) return;
         if (_maintenanceBusy || _shutdownStarted || _updateFlowRunning) return;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);

@@ -59,7 +59,7 @@ function Check([string]$n,[bool]$c,$d="") { [void]$results.Add(@{n=$n;ok=$c;d=$d
 function Wait-Window([int]$procId,[string]$title,[int]$seconds=20) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ $h=[StoreCap]::Find($procId,$title); if($h -ne [IntPtr]::Zero){ return $h }; Start-Sleep -Milliseconds 80 }; return [IntPtr]::Zero }
 function Close-App($p,$h) { if($p -and -not $p.HasExited){ if($h -ne [IntPtr]::Zero){ [StoreCap]::PostMessage($h,0x0010,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null }; if(-not $p.WaitForExit(6000)){ try { $p.Kill() } catch {}; $p.WaitForExit(3000) | Out-Null } } }
 function Find-ByName($window,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); return $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond) }
-function Find-Button($window,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.Button"){ return $all[$i] } }; return $null }
+function Find-Button($window,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.Button"){ return $all[$i] } }; if($name -eq "Updates"){ $cond2=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,"Updates - update available"); $b2=$window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$cond2); if($b2 -and $b2.Current.ControlType.ProgrammaticName -eq "ControlType.Button"){ return $b2 } }; return $null }
 function Click-Button($window,[string]$name) { $b=Find-Button $window $name; if(-not $b){ throw "button not found: $name" }; Invoke-UiControl $b; Start-Sleep -Milliseconds 650 }
 function Find-TextContaining($window,[string]$text) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.Name -like "*$text*"){ return $all[$i] } }; return $null }
 function Find-Text($window,[string]$text) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.Name -eq $text){ return $all[$i] } }; return $null }
@@ -67,6 +67,10 @@ function Wait-TextContaining($window,[string]$text,[int]$seconds=12) { $d=(Get-D
 function Get-Texts($window) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); $arr=@(); for($i=0;$i -lt $all.Count;$i++){ $arr += $all[$i].Current.Name }; return $arr }
 function Read-Log { $p=Join-Path $data "logs/activity.log"; for($i=0;$i -lt 6;$i++){ if(Test-Path -LiteralPath $p){ try { return (Get-Content -Raw -LiteralPath $p) } catch { } }; Start-Sleep -Milliseconds 80 }; return "" }
 function Set-StoreUpdateFake([string]$value) { [System.IO.File]::WriteAllText($storeUpdateFake, $value, $utf8) }
+function Wait-LogContaining([string]$text,[int]$seconds=12) { $d=(Get-Date).AddSeconds($seconds); while((Get-Date) -lt $d){ $l=Read-Log; if($l -match $text){ return $l }; Start-Sleep -Milliseconds 150 }; return (Read-Log) }
+function Find-CheckBox($window,[string]$name) { $cond=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name); $all=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$cond); for($i=0;$i -lt $all.Count;$i++){ if($all[$i].Current.ControlType.ProgrammaticName -eq "ControlType.CheckBox"){ return $all[$i] } }; return $null }
+function Get-ToggleState($cb) { if ($null -eq $cb) { return "<missing>" }; try { return $cb.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString() } catch { return "<err>" } }
+function Get-BadgeInfo($el) { if ($null -eq $el) { return "<missing>" }; $fd=""; try { $fd=[string]$el.Current.FullDescription } catch { }; return ([string]$el.Current.HelpText + "|" + [string]$el.Current.ItemStatus + "|" + $fd + "|" + [string]$el.Current.Name) }
 $proc = $null; $hwnd = [IntPtr]::Zero
 try {
     # ===== A: first run in Store mode: consent still appears; installer does NOT =====
@@ -95,10 +99,10 @@ try {
     $installDialog = [StoreCap]::Find($proc.Id, "Install Hex Voice Assistant")
     $installingDialog = [StoreCap]::Find($proc.Id, "Installing Hex Voice Assistant")
     Check "0.38 Store launch shows the workspace, no installer dialogs" ($ready -and ($installDialog -eq [IntPtr]::Zero) -and ($installingDialog -eq [IntPtr]::Zero)) ("ready=" + $ready + " install=" + $installDialog + " installing=" + $installingDialog)
-    $logStart = Read-Log
+    $logStart = Wait-LogContaining "STORE_UPDATE_AUTO_CHECK_AVAILABLE" 14
     Check "0.38 startup logs STORE_MODE_ACTIVE packaged=true" ($logStart -match "STORE_MODE_ACTIVE packaged=true") $logStart.Substring(0, [Math]::Min(400, $logStart.Length))
-    Check "0.38 startup created no install/registration/startup/update logs" ($logStart -notmatch "INSTALL_|START_MENU_SHORTCUT_READY|INSTALLED_APPS_REGISTERED|UNINSTALL_|STARTUP_SHORTCUT|UPDATE_|UPDATE_ON_LAUNCH") ([regex]::Matches($logStart, "(?:INSTALL_|START_MENU_SHORTCUT_READY|INSTALLED_APPS_REGISTERED|UNINSTALL_|STARTUP_SHORTCUT|UPDATE_)[^
-]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
+    $badStartLog = @([regex]::Matches($logStart, "(?:INSTALL_|START_MENU_SHORTCUT_READY|INSTALLED_APPS_REGISTERED|UNINSTALL_|STARTUP_SHORTCUT|(?<!STORE_)UPDATE_|github\.com)[^\r\n]*") | ForEach-Object { $_.Value } | Select-Object -First 3)
+    Check "0.38 startup created no install/registration/startup or GitHub update logs" ($badStartLog.Count -eq 0) ($badStartLog -join " | ")
     $installLocationExists = Test-Path (Join-Path $data "install-location.txt")
     $installFiles = @(Get-ChildItem -LiteralPath (Join-Path $root "install") -Force -Recurse -ErrorAction SilentlyContinue).Count
     $desktopFiles = @(Get-ChildItem -LiteralPath (Join-Path $root "desktop") -Force -ErrorAction SilentlyContinue).Count
@@ -108,16 +112,21 @@ try {
     $uninstallRegExists = Test-Path ("HKCU:\" + $regKeyPath)
     Check "0.38 no HKCU Uninstall registration key was created (isolated registry path)" (-not $uninstallRegExists) ("key=" + $regKeyPath + " exists=" + $uninstallRegExists)
     $seeded = Get-Content -Raw -LiteralPath (Join-Path $data "app-settings.json") | ConvertFrom-Json
-    Check "0.38 seeded CheckForUpdatesOnLaunch=true was NOT acted on at launch (no UPDATE_ logs)" ($seeded.CheckForUpdatesOnLaunch -eq $true -and ($logStart -notmatch "UPDATE_")) ("setting=" + $seeded.CheckForUpdatesOnLaunch)
+    Check "0.53 seeded CheckForUpdatesOnLaunch=true runs the quiet Store auto-check at launch" ($seeded.CheckForUpdatesOnLaunch -eq $true -and ($logStart -match "STORE_UPDATE_AUTO_CHECK_REQUESTED") -and ($logStart -match "STORE_UPDATE_CHECK_FAKE outcome=UpdateAvailable") -and ($logStart -match "STORE_UPDATE_AUTO_CHECK_AVAILABLE") -and ($logStart -notmatch "STORE_UPDATE_CHECK_REQUESTED") -and ($logStart -notmatch "STORE_UPDATES_REQUESTED|OPEN_URL_DRY_RUN|github\.com|UPDATE_AVAILABLE|UPDATE_DOWNLOAD|UPDATE_STAGED|UPDATE_LAUNCHED")) ("setting=" + $seeded.CheckForUpdatesOnLaunch)
+    $navUpdates = Find-Button $win "Updates"
+    $navBadge = Get-BadgeInfo $navUpdates
+    Check "0.53 Store launch auto-check raises the Updates badge (accessible Update available)" (($null -ne $navUpdates) -and ($navBadge -match "(?i)update available")) ("help=" + $navBadge)
 
     # ===== C: Updates page in Store mode =====
     Click-Button $win "Updates"
-    Start-Sleep -Milliseconds 650
-    Check "0.38 Updates page shows Store initial status" ($null -ne (Find-Text $win "Updates are handled by the Microsoft Store.")) "initial status text missing"
+    Start-Sleep -Milliseconds 800
+    Check "0.53 launch auto-check available is shown in place (initial status replaced)" (($null -ne (Find-Text $win "A newer version is available in the Microsoft Store.")) -and ($null -eq (Find-Text $win "Updates are handled by the Microsoft Store.")) -and ($null -ne (Find-Button $win "Open Microsoft Store"))) "auto-available state wrong"
     $storeUpdatesBtn = Find-Button $win "Check for updates"
     Check "0.52 Updates button is 'Check for updates' (enabled; old Check Store updates text is gone)" (($null -ne $storeUpdatesBtn) -and $storeUpdatesBtn.Current.IsEnabled -and ($null -eq (Find-Button $win "Check Store updates"))) ("updatesBtn=" + ($null -ne $storeUpdatesBtn) + " enabled=" + $(if($storeUpdatesBtn){ $storeUpdatesBtn.Current.IsEnabled } else { "n/a" }))
     Check "0.52 Updates note explains Store-managed updates and that checking stays in the app" (($null -ne (Find-TextContaining $win "The Microsoft Store installs updates automatically.")) -and ($null -ne (Find-TextContaining $win "does not open the Store")) -and ($null -ne (Find-TextContaining $win "Check for updates"))) "store note missing"
-    Check "0.38 Updates page has no GitHub note, Automatic checks card or launch-check toggle" (($null -eq (Find-TextContaining $win "Updates are downloaded from GitHub")) -and ($null -eq (Find-TextContaining $win "Automatic checks")) -and ($null -eq (Find-TextContaining $win "Check for updates when this app opens"))) "unpackaged update text still present"
+    $autoToggle = Find-CheckBox $win "Check for updates when this app opens"
+    $autoToggleState = Get-ToggleState $autoToggle
+    Check "0.53 Store Updates has the Automatic checks card, quiet-launch copy and enabled toggle (On)" (($null -ne (Find-TextContaining $win "Automatic checks")) -and ($null -ne (Find-TextContaining $win "Checking for updates stays in the app")) -and ($null -ne (Find-TextContaining $win "Quietly asks Microsoft Store whether a newer version is available")) -and ($null -ne (Find-TextContaining $win "adds a dot to Updates")) -and ($null -eq (Find-TextContaining $win "Updates are downloaded from GitHub")) -and ($null -ne $autoToggle) -and $autoToggle.Current.IsEnabled -and ($autoToggleState -eq "On")) ("toggle=" + ($null -ne $autoToggle) + " state=" + $autoToggleState + " enabled=" + $(if($autoToggle){ $autoToggle.Current.IsEnabled } else { "n/a" }))
     $whatsBtn = Find-Button $win "Hide what's new"
     if (-not $whatsBtn) { $whatsBtn = Find-Button $win "What's new" }
     Check "0.38 What's new is still available in Store mode" ($null -ne $whatsBtn) "no What's new button"
@@ -126,30 +135,39 @@ try {
     $whatsCollapsed = $false; $whatsReopened = $false; $whatsCollapsedCount = -1; $whatsReopenedCount = -1
     if ($whatsInitialExpanded) { Click-Button $win "Hide what's new"; Start-Sleep -Milliseconds 500; $whatsCollapsedCount = @((Get-Texts $win) | Where-Object { $_ -match '^Version 0\.' }).Count; $whatsCollapsed = ($null -ne (Find-Button $win "What's new")) -and ($whatsCollapsedCount -lt $whatsInitialCount); Click-Button $win "What's new"; Start-Sleep -Milliseconds 600; $whatsReopenedCount = @((Get-Texts $win) | Where-Object { $_ -match '^Version 0\.' }).Count; $whatsReopened = ($null -ne (Find-Button $win "Hide what's new")) -and ($whatsReopenedCount -ge 2) }
     Check "0.38 What's new summary expands/collapses in Store mode" ($whatsInitialExpanded -and $whatsCollapsed -and $whatsReopened) ("expanded=" + $whatsInitialExpanded + "/" + $whatsInitialCount + " collapsed=" + $whatsCollapsed + "/" + $whatsCollapsedCount + " reopened=" + $whatsReopened + "/" + $whatsReopenedCount)
-    $logBeforeClick = Read-Log
-    Click-Button $win "Check for updates"
-    $avail = Wait-TextContaining $win "A newer version is available in the Microsoft Store." 12
-    Start-Sleep -Milliseconds 500
-    $logAfterClick = Read-Log
-    $deltaClick = if ($logAfterClick.Length -gt $logBeforeClick.Length) { $logAfterClick.Substring($logBeforeClick.Length) } else { "" }
-    Check "0.52 Store Check for updates asks the Store API in place and never opens the Store update panel" (($null -ne $avail) -and ($deltaClick -match "STORE_UPDATE_CHECK_REQUESTED") -and ($deltaClick -match "STORE_UPDATE_CHECK_FAKE outcome=UpdateAvailable") -and ($deltaClick -notmatch "OPEN_URL_DRY_RUN|STORE_UPDATES_REQUESTED|github.com|UPDATE_AVAILABLE|UPDATE_DOWNLOAD|UPDATE_STAGED|UPDATE_LAUNCHED")) $deltaClick.Substring(0, [Math]::Min(500, $deltaClick.Length))
-    Check "0.52 update available shows optional Open Microsoft Store, keeps Check for updates, and no download/restart" (($null -ne (Find-Button $win "Open Microsoft Store")) -and ($null -ne (Find-Button $win "Check for updates")) -and ($null -eq (Find-Button $win "Restart to update")) -and ($null -eq (Find-Button $win "Downloading..."))) "update-available controls wrong"
-    $updAfter = Find-Button $win "Check for updates"
-    Check "0.52 Check for updates is enabled again after the Store check" ($null -ne $updAfter -and $updAfter.Current.IsEnabled) "update button not re-enabled"
 
     $logBeforeOpen = Read-Log
     Click-Button $win "Open Microsoft Store"
     Start-Sleep -Milliseconds 800
     $logAfterOpen = Read-Log
     $deltaOpen = if ($logAfterOpen.Length -gt $logBeforeOpen.Length) { $logAfterOpen.Substring($logBeforeOpen.Length) } else { "" }
-    Check "0.52 Open Microsoft Store is only a manual action and opens the downloads/updates page" (($deltaOpen -match "STORE_UPDATES_REQUESTED") -and ($deltaOpen -match "OPEN_URL_DRY_RUN url=ms-windows-store://downloadsandupdates") -and ($deltaOpen -notmatch "github.com")) $deltaOpen.Substring(0, [Math]::Min(500, $deltaOpen.Length))
+    Check "0.52 Open Microsoft Store is only a manual action and opens the downloads/updates page" (($deltaOpen -match "STORE_UPDATES_REQUESTED") -and ($deltaOpen -match "OPEN_URL_DRY_RUN url=ms-windows-store://downloadsandupdates") -and ($deltaOpen -notmatch "github\.com")) $deltaOpen.Substring(0, [Math]::Min(500, $deltaOpen.Length))
     Check "0.52 opening the Store from the optional button shows its own status" ($null -ne (Find-TextContaining $win "Opening Microsoft Store")) "opening status missing"
+
+    $logBeforeClick = Read-Log
+    Click-Button $win "Check for updates"
+    $avail = Wait-TextContaining $win "A newer version is available in the Microsoft Store." 12
+    Start-Sleep -Milliseconds 500
+    $logAfterClick = Read-Log
+    $deltaClick = if ($logAfterClick.Length -gt $logBeforeClick.Length) { $logAfterClick.Substring($logBeforeClick.Length) } else { "" }
+    Check "0.52 manual Store Check for updates asks the Store API in place and never opens the Store update panel" (($null -ne $avail) -and ($deltaClick -match "STORE_UPDATE_CHECK_REQUESTED") -and ($deltaClick -match "STORE_UPDATE_CHECK_FAKE outcome=UpdateAvailable") -and ($deltaClick -notmatch "OPEN_URL_DRY_RUN|STORE_UPDATES_REQUESTED|github\.com|UPDATE_AVAILABLE|UPDATE_DOWNLOAD|UPDATE_STAGED|UPDATE_LAUNCHED")) $deltaClick.Substring(0, [Math]::Min(500, $deltaClick.Length))
+    Check "0.52 update available shows optional Open Microsoft Store, keeps Check for updates, and no download/restart" (($null -ne (Find-Button $win "Open Microsoft Store")) -and ($null -ne (Find-Button $win "Check for updates")) -and ($null -eq (Find-Button $win "Restart to update")) -and ($null -eq (Find-Button $win "Downloading..."))) "update-available controls wrong"
+    $updAfter = Find-Button $win "Check for updates"
+    Check "0.52 Check for updates is enabled again after the Store check" ($null -ne $updAfter -and $updAfter.Current.IsEnabled) "update button not re-enabled"
+
+    $beforeToggleState = Get-ToggleState $autoToggle
+    if ($autoToggle) { $autoToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 900 }
+    $afterToggle = Get-Content -Raw -LiteralPath (Join-Path $data "app-settings.json") | ConvertFrom-Json
+    Check "0.53 Store launch-check toggle turns Off and persists CheckForUpdatesOnLaunch=false" (($beforeToggleState -eq "On") -and ((Get-ToggleState $autoToggle) -eq "Off") -and ($afterToggle.CheckForUpdatesOnLaunch -eq $false)) ("before=" + $beforeToggleState + " after=" + (Get-ToggleState $autoToggle) + " saved=" + $afterToggle.CheckForUpdatesOnLaunch)
 
     Set-StoreUpdateFake "uptodate"
     Click-Button $win "Check for updates"
     $uptodate = Wait-TextContaining $win "You are up to date (v" 12
     Check "0.52 Store up-to-date result appears in place and hides Open Microsoft Store" (($null -ne $uptodate) -and ($null -eq (Find-Button $win "Open Microsoft Store")) -and ($null -ne (Find-Button $win "Check for updates"))) "up-to-date state wrong"
     Check "0.52 up-to-date result names the current version" (($null -ne $uptodate) -and ($uptodate.Current.Name -like "You are up to date (v*")) $(if($uptodate){ $uptodate.Current.Name } else { "missing" })
+    $navAfterUptodate = Find-Button $win "Updates"
+    $navBadgeAfterUptodate = Get-BadgeInfo $navAfterUptodate
+    Check "0.53 up-to-date result clears the Updates badge" (-not ($navBadgeAfterUptodate -match "(?i)update available")) ("help=" + $navBadgeAfterUptodate)
 
     Set-StoreUpdateFake "failed"
     Click-Button $win "Check for updates"
@@ -203,6 +221,30 @@ try {
     $errors = @($fullLog -split "`r?`n" | Where-Object { $_ -match "\[ERROR\]" })
     Check "0.38 activity log has no ERROR lines in Store mode" ($errors.Count -eq 0) ("errors=" + $errors.Count + " first=" + $(if ($errors.Count -gt 0) { $errors[0].Substring(0, [Math]::Min(300, $errors[0].Length)) } else { "" }))
     Check "0.38 Store-mode page screenshots rendered (Updates/Settings/Hands-free)" ((Test-Path (Join-Path $shotDir "page-updates.png")) -and (Test-Path (Join-Path $shotDir "page-settings.png")) -and (Test-Path (Join-Path $shotDir "page-hands-free.png"))) ("shotDir=" + $shotDir)
+
+    # ===== H: launch-check Off relaunch: no auto request, no badge, initial card =====
+    Set-StoreUpdateFake "available"
+    $logBaseOff = (Read-Log).Length
+    $proc = Start-Process -FilePath $Exe -PassThru
+    $hwnd = Wait-Window $proc.Id "Hex Voice Assistant" 25
+    $win = if ($hwnd -ne [IntPtr]::Zero) { [System.Windows.Automation.AutomationElement]::FromHandle($hwnd) } else { $null }
+    $ready2 = $false; if ($win) { $d=(Get-Date).AddSeconds(12); while((Get-Date) -lt $d -and -not $ready2){ $ready2 = ($null -ne (Find-Button $win "Start assistant")) -or ($null -ne (Find-Button $win "Stop assistant")); if(-not $ready2){ Start-Sleep -Milliseconds 120 } } }
+    Start-Sleep -Milliseconds 2600
+    $logAfterOff = Read-Log
+    $deltaOff = if ($logAfterOff.Length -gt $logBaseOff) { $logAfterOff.Substring($logBaseOff) } else { "" }
+    Check "0.53 launch-check Off relaunch performs no Store auto-check (even with fake available)" ($ready2 -and ($deltaOff -notmatch "STORE_UPDATE_AUTO_CHECK_REQUESTED|STORE_UPDATE_CHECK_FAKE|STORE_UPDATE_AUTO_CHECK_")) ("ready=" + $ready2 + " delta=" + $deltaOff.Substring(0, [Math]::Min(400, $deltaOff.Length)))
+    $navOff = Find-Button $win "Updates"
+    $badgeOff = Get-BadgeInfo $navOff
+    Check "0.53 launch-check Off relaunch leaves the Updates badge clear" (($null -ne $navOff) -and (-not ($badgeOff -match "(?i)update available"))) ("help=" + $badgeOff)
+    Click-Button $win "Updates"
+    Start-Sleep -Milliseconds 800
+    $autoToggle2 = Find-CheckBox $win "Check for updates when this app opens"
+    Check "0.53 launch-check Off relaunch shows the Store initial status, no Open Microsoft Store and toggle Off" (($null -ne (Find-Text $win "Updates are handled by the Microsoft Store.")) -and ($null -eq (Find-Button $win "Open Microsoft Store")) -and ($null -ne $autoToggle2) -and ((Get-ToggleState $autoToggle2) -eq "Off")) ("initial=" + ($null -ne (Find-Text $win "Updates are handled by the Microsoft Store.")) + " toggle=" + (Get-ToggleState $autoToggle2))
+    Close-App $proc $hwnd
+    $closed2 = $proc.HasExited
+    Check "0.53 relaunched Store-mode app quits cleanly" $closed2 ("hasExited=" + $closed2)
+    $errors2 = @((Read-Log) -split "`r?`n" | Where-Object { $_ -match "\[ERROR\]" })
+    Check "0.53 activity log has no ERROR lines after relaunch" ($errors2.Count -eq 0) ("errors=" + $errors2.Count + " first=" + $(if ($errors2.Count -gt 0) { $errors2[0].Substring(0, [Math]::Min(300, $errors2[0].Length)) } else { "" }))
 }
 catch { Check "store-mode harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
 finally {

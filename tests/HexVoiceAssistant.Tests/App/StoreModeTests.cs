@@ -77,6 +77,19 @@ public class StoreModeTests
     }
 
     [Fact]
+    public void StoreAutoCheckCopy_IsQuietInAppAndNeverOpensTheStore()
+    {
+        Assert.Contains("stays in the app", StoreMode.AutoCheckSubtitle);
+        Assert.Contains("no Store window", StoreMode.AutoCheckSubtitle);
+        Assert.Equal("Check for updates when this app opens", StoreMode.AutoCheckToggleText);
+        Assert.Contains("Quietly asks Microsoft Store", StoreMode.AutoCheckNote);
+        Assert.Contains("adds a dot to Updates", StoreMode.AutoCheckNote);
+        Assert.Contains("No popup", StoreMode.AutoCheckNote);
+        Assert.Contains("no Store window", StoreMode.AutoCheckNote);
+        Assert.DoesNotContain("downloads a verified update", StoreMode.AutoCheckNote);
+    }
+
+    [Fact]
     public void IsOpenDryRun_AcceptsEitherUrlSeam_AndRestoresEnvironment()
     {
         var previousUrl = Environment.GetEnvironmentVariable("HEXVOICE_E2E_OPEN_URL_DRY_RUN");

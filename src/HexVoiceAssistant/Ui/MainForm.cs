@@ -2307,7 +2307,8 @@ internal sealed partial class MainForm : Form
         if (StoreMode.IsPackaged)
         {
             // 0.52 Microsoft Store build: Check for updates asks the Store API whether a newer version is available,
-            // in place; there is no GitHub check, in-app download, automatic launch check or Restart to update flow.
+            // in place; there is no GitHub check, in-app download or Restart to update flow. 0.53 adds the optional
+            // quiet launch availability check (same setting/toggle as the direct build).
             _updateStatus.Text = StoreMode.UpdatesInitialStatus;
             _updateStatus.Tag = "muted";
             _checkUpdatesButton.Text = StoreMode.UpdatesButtonText;
@@ -2322,17 +2323,24 @@ internal sealed partial class MainForm : Form
         RefreshWhatsNewUi();
         RelayoutUpdateCard();
 
-        if (!StoreMode.IsPackaged)
-        {
-            var automatic = new CardPanel { Height = 196, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
-            var automaticLayout = NewCardLayout(automatic);
-            AddCardTitle(automaticLayout, "Automatic checks", "Updates are handled inside the app — no popups or separate update windows.");
-            _updateOnLaunchToggle.Checked = _settings.CheckForUpdatesOnLaunch;
-            _updateOnLaunchToggle.CheckedChanged += OnCheckForUpdatesOnLaunchChanged;
-            var row = MakeSettingRow("Check for updates when this app opens", "Checks on launch and downloads a verified update in the background. It installs when you exit, or via Restart to update in Updates. No popup; progress is shown in Updates.", _updateOnLaunchToggle);
-            AddAutoRow(automaticLayout, row);
-            page.Controls.Add(automatic);
-        }
+        // 0.53: both builds have the automatic-check setting. Direct checks GitHub and can download/restart; the
+        // Store build only asks whether a newer version exists, silently, and raises the Updates dot — it never
+        // opens the Store window, downloads or restarts.
+        var automatic = new CardPanel { Height = 196, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };
+        var automaticLayout = NewCardLayout(automatic);
+        AddCardTitle(automaticLayout, "Automatic checks", StoreMode.IsPackaged
+            ? StoreMode.AutoCheckSubtitle
+            : "Updates are handled inside the app — no popups or separate update windows.");
+        _updateOnLaunchToggle.Checked = _settings.CheckForUpdatesOnLaunch;
+        _updateOnLaunchToggle.CheckedChanged += OnCheckForUpdatesOnLaunchChanged;
+        var autoRow = MakeSettingRow(
+            StoreMode.IsPackaged ? StoreMode.AutoCheckToggleText : "Check for updates when this app opens",
+            StoreMode.IsPackaged
+                ? StoreMode.AutoCheckNote
+                : "Checks on launch and downloads a verified update in the background. It installs when you exit, or via Restart to update in Updates. No popup; progress is shown in Updates.",
+            _updateOnLaunchToggle);
+        AddAutoRow(automaticLayout, autoRow);
+        page.Controls.Add(automatic);
     }
 
     private void BuildSettingsPage()
