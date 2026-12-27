@@ -49,15 +49,17 @@ internal sealed partial class MainForm
     private LatestWinsDebouncer<QuickBrightnessRequest>? _quickBrightnessDebouncer;
     private LatestWinsDebouncer<int>? _quickVolumeDebouncer;
 
-    // Tray brightness row state (active display only).
+    // 0.56 tray brightness/volume sliders: debounced latest-wins writes like System; All displays is shared with
+    // _quickAllDisplaysToggle (guarded so mirroring the two toggles never echoes a write).
+    private LatestWinsDebouncer<QuickBrightnessRequest>? _trayBrightnessDebouncer;
+    private LatestWinsDebouncer<int>? _trayVolumeDebouncer;
+    private bool _quickAllDisplaysSyncing;
     private int? _trayBrightnessPercent;
     private bool _trayBrightnessAvailable;
-    private bool _trayBrightnessBusy;
     private int _trayBrightnessGeneration;
     private int? _trayVolumePercent;
     private bool _trayVolumeMuted;
     private bool _trayVolumeAvailable;
-    private bool _trayVolumeBusy;
     private int _trayVolumeGeneration;
 
     /// <summary>Builds the Quick controls card. 0.51: placed at the TOP of the System page (after the Basic hint row, before Live overview/dashboard); never duplicated on Home.</summary>
@@ -371,6 +373,9 @@ internal sealed partial class MainForm
 
     private void OnQuickAllDisplaysChanged(object? sender, EventArgs e)
     {
+        if (_quickAllDisplaysSyncing) return;
+        // 0.56: share the state with the tray All displays toggle without letting the mirror raise a write in the tray.
+        if (_trayFlyout is { IsDisposed: false }) _trayFlyout.SetAllDisplaysState(_quickAllDisplaysToggle.Checked);
         if (_quickBrightnessSyncing || !_quickBrightnessAvailable) return;
         // Re-schedule the current slider value with the new all-monitors flag so a pending edit cannot use the old flag.
         ScheduleQuickBrightnessApply(_quickBrightnessSlider.Value);
@@ -571,25 +576,28 @@ internal sealed partial class MainForm
             page.AnimateScrollTo(contentTop);
         }
     }
-    // ----- tray brightness row (active display; opens pending -> value/unavailable) -----
+    // ----- 0.56 tray brightness row: shared All displays + debounced latest-wins slider writes (source=tray) -----
 
     private void BeginTrayBrightnessRead()
     {
         if (_trayFlyout is null || _trayFlyout.IsDisposed || _quickControls is null || IsDisposed) return;
         var generation = ++_trayBrightnessGeneration;
+        _trayBrightnessDebouncer?.CancelLatest();
         _trayBrightnessPercent = null;
         _trayBrightnessAvailable = false;
-        _trayBrightnessBusy = false;
+        // Opening/refreshing syncs the shared All displays state and reads the real OS value asynchronously.
+        var allDisplays = _quickAllDisplaysToggle.Checked;
+        _trayFlyout.SetAllDisplaysState(allDisplays);
         _trayFlyout.SetBrightnessPending();
-        _ = ReadTrayBrightnessAsync(generation);
+        _ = ReadTrayBrightnessAsync(generation, allDisplays);
     }
 
-    private async Task ReadTrayBrightnessAsync(int generation)
+    private async Task ReadTrayBrightnessAsync(int generation, bool allDisplays)
     {
         var service = _quickControls;
         if (service is null) return;
         BrightnessResult result;
-        try { result = await Task.Run(() => service.ReadBrightness(false, "tray")); }
+        try { result = await Task.Run(() => service.ReadBrightness(allDisplays, "tray")); }
         catch (Exception ex)
         {
             AppLog.Warn("QUICK_CONTROLS_ERROR: tray brightness read; " + ex.GetType().Name);
@@ -610,29 +618,49 @@ internal sealed partial class MainForm
         }
     }
 
-    private void OnTrayBrightnessStepRequested(int delta)
+    private void OnTrayBrightnessSliderChanged(int percent)
     {
-        if (_trayBrightnessBusy || !_trayBrightnessAvailable || _trayBrightnessPercent is not int current || _quickControls is null || IsDisposed) return;
-        var target = Math.Clamp(current + delta, 0, 100);
-        var generation = ++_trayBrightnessGeneration;
-        _trayBrightnessBusy = true;
-        _trayFlyout?.SetBrightnessBusy(true);
-        _ = ApplyTrayBrightnessAsync(target, generation);
+        if (!_trayBrightnessAvailable || _quickControls is null || IsDisposed) return;
+        var value = Math.Clamp(percent, 0, 100);
+        _trayBrightnessPercent = value;
+        ScheduleTrayBrightnessApply(value, _quickAllDisplaysToggle.Checked);
     }
 
-    private async Task ApplyTrayBrightnessAsync(int target, int generation)
+    private void OnTrayAllDisplaysChanged(bool allDisplays)
+    {
+        if (IsDisposed) return;
+        // Share one All displays state with the System Quick controls toggle; the guard prevents a write/echo loop.
+        _quickAllDisplaysSyncing = true;
+        try { _quickAllDisplaysToggle.Checked = allDisplays; }
+        finally { _quickAllDisplaysSyncing = false; }
+        if (!_trayBrightnessAvailable || _trayBrightnessPercent is not int current || _quickControls is null) return;
+        // Like System: toggling re-applies the current brightness with the new all-monitors flag (a pending edit is replaced).
+        ScheduleTrayBrightnessApply(current, allDisplays);
+    }
+
+    private void ScheduleTrayBrightnessApply(int percent, bool allMonitors)
+    {
+        if (_quickControls is null) return;
+        _trayBrightnessDebouncer ??= new LatestWinsDebouncer<QuickBrightnessRequest>(ApplyTrayBrightnessRequestAsync,
+            ex => AppLog.Warn("QUICK_CONTROLS_ERROR: tray brightness; " + ex.GetType().Name));
+        _trayBrightnessDebouncer.Schedule(new QuickBrightnessRequest(Math.Clamp(percent, 0, 100), allMonitors), QuickControlsDebounceMs);
+    }
+
+    private async Task ApplyTrayBrightnessRequestAsync(QuickBrightnessRequest request, CancellationToken token)
     {
         var service = _quickControls;
-        if (service is null) return;
+        if (service is null || IsDisposed || !_trayBrightnessAvailable) return;
+        var generation = _trayBrightnessGeneration;
         BrightnessResult result;
-        try { result = await Task.Run(() => service.SetBrightness(target, false, "tray")); }
+        try { result = await Task.Run(() => service.SetBrightness(request.Percent, request.AllMonitors, "tray")); }
         catch (Exception ex)
         {
             AppLog.Warn("QUICK_CONTROLS_ERROR: tray brightness set; " + ex.GetType().Name);
             result = new BrightnessResult(false, BrightnessOperation.Set, Array.Empty<int>(), 0, "set", ex.Message);
         }
-        if (IsDisposed || generation != _trayBrightnessGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
-        _trayBrightnessBusy = false;
+        // Latest-wins: a newer slider/toggle edit or a fresh read cancels this request before it may touch the UI.
+        // The slider stays enabled while a write is in flight.
+        if (IsDisposed || token.IsCancellationRequested || generation != _trayBrightnessGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
         if (result.Success && result.Value is int value)
         {
             _trayBrightnessPercent = value;
@@ -647,16 +675,16 @@ internal sealed partial class MainForm
         }
     }
 
-    // ----- 0.51 tray volume row (active output; opens pending -> value / muted / unavailable) -----
+    // ----- 0.56 tray volume row: debounced latest-wins slider + Mute toggle with read-back and rollback -----
 
     private void BeginTrayVolumeRead()
     {
         if (_trayFlyout is null || _trayFlyout.IsDisposed || _quickControls is null || IsDisposed) return;
         var generation = ++_trayVolumeGeneration;
+        _trayVolumeDebouncer?.CancelLatest();
         _trayVolumePercent = null;
         _trayVolumeMuted = false;
         _trayVolumeAvailable = false;
-        _trayVolumeBusy = false;
         _trayFlyout.SetVolumePending();
         _ = ReadTrayVolumeAsync(generation);
     }
@@ -684,59 +712,71 @@ internal sealed partial class MainForm
         }
     }
 
-    private void OnTrayVolumeStepRequested(int delta)
+    private void OnTrayVolumeSliderChanged(int percent)
     {
-        if (_trayVolumeBusy || !_trayVolumeAvailable || _trayVolumePercent is not int current || _quickControls is null || IsDisposed) return;
-        var target = Math.Clamp(current + delta, 0, 100);
-        var generation = ++_trayVolumeGeneration;
-        _trayVolumeBusy = true;
-        _trayFlyout?.SetVolumeBusy(true);
-        _ = ApplyTrayVolumeAsync(target, generation);
+        if (!_trayVolumeAvailable || _quickControls is null || IsDisposed) return;
+        var value = Math.Clamp(percent, 0, 100);
+        _trayVolumePercent = value;
+        // A newer slider edit supersedes any queued/in-flight debounced write or read-back so the live label cannot snap back.
+        _trayVolumeGeneration++;
+        ScheduleTrayVolumeApply(value);
     }
 
-    private void OnTrayMuteToggleRequested()
+    private void ScheduleTrayVolumeApply(int percent)
     {
-        if (_trayVolumeBusy || !_trayVolumeAvailable || _quickControls is null || IsDisposed) return;
-        var want = !_trayVolumeMuted;
-        var generation = ++_trayVolumeGeneration;
-        _trayVolumeBusy = true;
-        _trayFlyout?.SetVolumeBusy(true);
-        _ = ApplyTrayMuteAsync(want, generation);
+        if (_quickControls is null) return;
+        _trayVolumeDebouncer ??= new LatestWinsDebouncer<int>(ApplyTrayVolumeRequestAsync,
+            ex => AppLog.Warn("QUICK_CONTROLS_ERROR: tray volume; " + ex.GetType().Name));
+        _trayVolumeDebouncer.Schedule(Math.Clamp(percent, 0, 100), QuickControlsDebounceMs);
     }
 
-    private async Task ApplyTrayVolumeAsync(int target, int generation)
+    private async Task ApplyTrayVolumeRequestAsync(int percent, CancellationToken token)
     {
         var service = _quickControls;
-        if (service is null) return;
+        if (service is null || IsDisposed || !_trayVolumeAvailable) return;
+        var generation = _trayVolumeGeneration;
         var ok = false;
-        try { ok = await Task.Run(() => service.SetVolume(target, "tray")); }
+        try { ok = await Task.Run(() => service.SetVolume(percent, "tray")); }
         catch (Exception ex) { AppLog.Warn("QUICK_CONTROLS_ERROR: tray volume set; " + ex.GetType().Name); }
-        if (IsDisposed || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
-        await FinishTrayVolumeChangeAsync(generation, ok);
+        if (IsDisposed || token.IsCancellationRequested || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        if (!ok)
+        {
+            _trayVolumePercent = null;
+            _trayVolumeAvailable = false;
+            _trayFlyout.SetVolumeUnavailable();
+            return;
+        }
+        await ReadBackTrayVolumeAsync(generation, token);
     }
 
-    private async Task ApplyTrayMuteAsync(bool muted, int generation)
+    private async void OnTrayMuteToggleRequested(bool muted)
     {
+        if (!_trayVolumeAvailable || _quickControls is null || IsDisposed) return;
         var service = _quickControls;
-        if (service is null) return;
+        var generation = ++_trayVolumeGeneration;
         var ok = false;
         try { ok = await Task.Run(() => service.SetMute(muted, "tray")); }
         catch (Exception ex) { AppLog.Warn("QUICK_CONTROLS_ERROR: tray mute; " + ex.GetType().Name); }
         if (IsDisposed || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
-        await FinishTrayVolumeChangeAsync(generation, ok);
+        if (!ok)
+        {
+            _trayFlyout.SetMuteState(_trayVolumeMuted); // roll back: the OS refused the change
+            AppLog.Warn("QUICK_MUTE_ROLLBACK: source=tray; wanted=" + (muted ? "True" : "False"));
+            return;
+        }
+        await ReadBackTrayVolumeAsync(generation, CancellationToken.None);
     }
 
-    /// <summary>After a tray volume/mute apply, read VolumeState back and show the live value (or unavailable on failure).</summary>
-    private async Task FinishTrayVolumeChangeAsync(int generation, bool applyOk)
+    /// <summary>Reads VolumeState back after a tray slider/mute apply and shows the live value (or unavailable on failure).</summary>
+    private async Task ReadBackTrayVolumeAsync(int generation, CancellationToken token)
     {
         var service = _quickControls;
-        _trayVolumeBusy = false;
         if (service is null || _trayFlyout is null || _trayFlyout.IsDisposed) return;
         var readOk = false; VolumeState state = new(0, false);
         try { readOk = await Task.Run(() => { var read = service.TryReadVolume(out var value, "tray"); state = value; return read; }); }
         catch (Exception ex) { AppLog.Warn("QUICK_CONTROLS_ERROR: tray volume readback; " + ex.GetType().Name); }
-        if (IsDisposed || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
-        if (applyOk && readOk)
+        if (IsDisposed || token.IsCancellationRequested || generation != _trayVolumeGeneration || _trayFlyout is null || _trayFlyout.IsDisposed) return;
+        if (readOk)
         {
             _trayVolumePercent = Math.Clamp(state.Percent, 0, 100);
             _trayVolumeMuted = state.Muted;

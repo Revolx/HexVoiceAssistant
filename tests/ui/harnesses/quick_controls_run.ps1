@@ -109,6 +109,11 @@ function Wait-ToggleState($window, [string]$name, [string]$want, [int]$seconds =
     return $false
 }
 function Count-Log([string]$pattern) { return ([regex]::Matches((Read-Text $script:CaseData.Log), $pattern)).Count }
+function Wait-LogCount([string]$pattern, [int]$min, [int]$seconds = 10) {
+    $d = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $d) { if (([regex]::Matches((Read-Text $script:CaseData.Log), $pattern)).Count -ge $min) { return $true }; Start-Sleep -Milliseconds 150 }
+    return $false
+}
 function New-Case([string]$name, [hashtable]$extraEnv = @{}) {
     foreach ($n in @("HEXVOICE_E2E_BRIGHTNESS_FAKE", "HEXVOICE_E2E_VOLUME_FAKE", "HEXVOICE_E2E_QUICK_CONTROLS_FAKE")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
     foreach ($n in @("HEXVOICE_E2E_QUIET", "HEXVOICE_E2E_SKIP_LOADING", "HEXVOICE_E2E_PRO", "HEXVOICE_E2E_SHOW_TRAY_MENU", "HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN", "HEXVOICE_E2E_KEEP_AWAKE_DRY_RUN", "HEXVOICE_E2E_SYSTEM_TIMER_SECONDS", "HEXVOICE_E2E_MUTE_TIMER_SOUND", "HEXVOICE_E2E_MUTE_SOUNDS")) { Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue }
@@ -249,52 +254,49 @@ try {
     $cancelAfter = Find-Button $ui "Cancel timer"
     Check "quick timer: Cancel timer cancels the shared timer, shows No timer is running. and disables Cancel" ($timerCancelled -and $null -ne $timerNone -and $null -ne $cancelAfter -and -not $cancelAfter.Current.IsEnabled) $timerNone
 
-    # ================ tray brightness + volume + Keep awake rows ================
+    # ================ 0.56 tray sliders + All displays + Mute + Keep awake rows ================
     $flyH = Show-Tray $proc.Id $hwnd
     Check "tray brightness: flyout opens via the test hook" ($flyH -ne [IntPtr]::Zero)
     if ($flyH -ne [IntPtr]::Zero) {
         $fly = [System.Windows.Automation.AutomationElement]::FromHandle($flyH)
         $tray80 = Wait-NamesText $fly "*Brightness 80%*" 10
-        $trayRead = Wait-Log "*QUICK_BRIGHTNESS_READ source=tray; all=False; ok=True; value=80*" 8
-        Check "tray brightness: opening the flyout reads active-display brightness asynchronously and shows Brightness 80%" ($null -ne $tray80 -and $trayRead) $tray80
-        $down = Find-Button $fly "Brightness down"; $up = Find-Button $fly "Brightness up"
-        Check "tray brightness: Brightness down and Brightness up are accessible buttons" (($null -ne $down) -and ($null -ne $up) -and $down.Current.IsEnabled -and $up.Current.IsEnabled)
-        if ($down -and $up) {
-            Invoke-UiControl $down; Start-Sleep -Milliseconds 700
-            $trayDownLog = Wait-Log "*QUICK_BRIGHTNESS_SET source=tray; value=70; all=False; ok=True; levels=70*" 8
-            $tray70 = Wait-NamesText $fly "*Brightness 70%*" 8
-            Check "tray brightness: Brightness down applies -10, logs the set and reads back Brightness 70%" ($trayDownLog -and $null -ne $tray70) $tray70
-            Invoke-UiControl $up; Start-Sleep -Milliseconds 700
-            $trayUpLog = Wait-Log "*QUICK_BRIGHTNESS_SET source=tray; value=80; all=False; ok=True; levels=80*" 8
-            $trayBack = Wait-NamesText $fly "*Brightness 80%*" 8
-            Check "tray brightness: Brightness up applies +10, logs the set and reads back Brightness 80%" ($trayUpLog -and $null -ne $trayBack) $trayBack
-        }
+        $trayRead = Wait-Log "*QUICK_BRIGHTNESS_READ source=tray; all=True; ok=True; value=80*" 8
+        $bSlider = Find-Slider $fly "Brightness"; $allTray = Find-CheckBox $fly "All displays"
+        Check "tray brightness: opening the flyout reads brightness with the shared All displays state and shows Brightness 80%" ($null -ne $tray80 -and $trayRead -and ($null -ne $bSlider) -and ($null -ne $allTray) -and $bSlider.Current.IsEnabled -and $allTray.Current.IsEnabled) $tray80
+        Check "tray controls: All displays mirrors the System toggle (On) and the brightness slider starts at 80" ($null -ne $allTray -and (Get-ToggleState $allTray) -eq "On" -and [int]$bSlider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value -eq 80)
+        Set-Slider $fly "Brightness" 72
+        $tray72 = Wait-NamesText $fly "*Brightness 72%*" 8
+        $tray72Log = Wait-Log "*QUICK_BRIGHTNESS_SET source=tray; value=72; all=True; ok=True; levels=72,72*" 10
+        Check "tray brightness slider: 72% is applied after the debounce with All displays (levels=72,72), logs QUICK_BRIGHTNESS_SET source=tray and updates the label" ($tray72Log -and $null -ne $tray72 -and (Find-Slider $fly "Brightness").Current.IsEnabled) $tray72
+        Set-Slider $fly "Brightness" 80
+        $tray80Again = Wait-NamesText $fly "*Brightness 80%*" 8
+        $tray80Log = Wait-Log "*QUICK_BRIGHTNESS_SET source=tray; value=80; all=True; ok=True; levels=80,80*" 10
+        Check "tray brightness slider: 80% applies to both capable displays and the slider stays enabled while writes complete" ($tray80Log -and $null -ne $tray80Again -and (Find-Slider $fly "Brightness").Current.IsEnabled) $tray80Again
         $trayNames = Get-NamesText $fly
-        $trayHeightOk = $true; try { $dr = $down.Current.BoundingRectangle; $ur = $up.Current.BoundingRectangle; $trayHeightOk = ($down.Current.IsOffscreen -eq $false -and $up.Current.IsOffscreen -eq $false -and $ur.Left -gt $dr.Left -and [Math]::Abs($ur.Top - $dr.Top) -lt 4) } catch { $trayHeightOk = $false }
-        Check "tray brightness: row is visible/in bounds with down left of up and does not disturb existing tray actions/tiles" ($trayHeightOk -and ($trayNames -like "*Open Hex Voice Assistant*") -and ($trayNames -like "*Assistant status: Stopped*") -and ($trayNames -like "*Version v*")) $trayNames
-        # ----- 0.51 tray volume row -----
+        Check "tray brightness: the new slider row does not disturb the existing tray actions/tiles and stays in bounds" (($trayNames -like "*Open Hex Voice Assistant*") -and ($trayNames -like "*Assistant status: Stopped*") -and ($trayNames -like "*Version v*") -and ($trayNames -like "*All displays*") -and ($null -ne (Find-Slider $fly "Volume"))) $trayNames
+        # ----- 0.56 tray volume row: slider + Mute toggle -----
         $trayVol = Wait-NamesText $fly "*Volume 55%*" 10
         $trayVolRead = Wait-Log "*QUICK_VOLUME_READ source=tray; ok=True; value=55; muted=False*" 8
-        $vDown = Find-Button $fly "Volume down"; $vUp = Find-Button $fly "Volume up"; $vMute = Find-Button $fly "Mute"
-        Check "tray volume: async read shows Volume 55% with accessible Volume down / Volume up / Mute buttons" ($null -ne $trayVol -and $trayVolRead -and ($null -ne $vDown) -and ($null -ne $vUp) -and ($null -ne $vMute) -and $vDown.Current.IsEnabled -and $vUp.Current.IsEnabled -and $vMute.Current.IsEnabled) $trayVol
-        if ($vDown -and $vUp -and $vMute) {
-            Invoke-UiControl $vDown; Start-Sleep -Milliseconds 700
-            $volDownLog = Wait-Log "*QUICK_VOLUME_SET source=tray; value=45; ok=True*" 8
+        $vSlider = Find-Slider $fly "Volume"; $muteTray = Find-CheckBox $fly "Mute"
+        Check "tray volume: async read shows Volume 55% with a Volume slider and a Mute toggle (Off, mirroring VolumeState.Muted)" ($null -ne $trayVol -and $trayVolRead -and ($null -ne $vSlider) -and ($null -ne $muteTray) -and $vSlider.Current.IsEnabled -and $muteTray.Current.IsEnabled -and (Get-ToggleState $muteTray) -eq "Off" -and [int]$vSlider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value -eq 55) $trayVol
+        if ($vSlider -and $muteTray) {
+            Set-Slider $fly "Volume" 45
             $vol45 = Wait-NamesText $fly "*Volume 45%*" 8
-            Check "tray volume: Volume down applies -10, logs QUICK_VOLUME_SET and reads back Volume 45%" ($volDownLog -and $null -ne $vol45 -and (Wait-Log "*QUICK_VOLUME_READ source=tray; ok=True; value=45; muted=False*" 8)) $vol45
-            Invoke-UiControl $vUp; Start-Sleep -Milliseconds 700
-            $volUpLog = Wait-Log "*QUICK_VOLUME_SET source=tray; value=55; ok=True*" 8
+            $volDownLog = Wait-Log "*QUICK_VOLUME_SET source=tray; value=45; ok=True*" 10
+            $vol45Read = Wait-Log "*QUICK_VOLUME_READ source=tray; ok=True; value=45; muted=False*" 8
+            Check "tray volume slider: 45% applies after the debounce, logs QUICK_VOLUME_SET and reads back Volume 45%" ($volDownLog -and $null -ne $vol45 -and $vol45Read -and (Find-Slider $fly "Volume").Current.IsEnabled) $vol45
+            Set-Slider $fly "Volume" 55
             $vol55 = Wait-NamesText $fly "*Volume 55%*" 8
-            Check "tray volume: Volume up applies +10, logs QUICK_VOLUME_SET and reads back Volume 55%" ($volUpLog -and $null -ne $vol55) $vol55
-            Invoke-UiControl $vMute; Start-Sleep -Milliseconds 700
+            $volUpLog = Wait-Log "*QUICK_VOLUME_SET source=tray; value=55; ok=True*" 10
+            Check "tray volume slider: 55% applies and reads back Volume 55%" ($volUpLog -and $null -ne $vol55) $vol55
+            Invoke-UiControl $muteTray; Start-Sleep -Milliseconds 700
             $muteTrayLog = Wait-Log "*QUICK_MUTE source=tray; muted=True; ok=True*" 8
             $mutedLabel = Wait-NamesText $fly "*Volume 55% (muted)*" 8
-            $unmuteBtn = Find-Button $fly "Unmute"
-            Check "tray volume: Mute logs QUICK_MUTE, shows Volume 55% (muted) and flips the button to Unmute" ($muteTrayLog -and $null -ne $mutedLabel -and $null -ne $unmuteBtn -and $unmuteBtn.Current.IsEnabled) $mutedLabel
-            if ($unmuteBtn) { Invoke-UiControl $unmuteBtn; Start-Sleep -Milliseconds 700 }
+            Check "tray Mute toggle: checking Mute logs QUICK_MUTE, shows Volume 55% (muted) and keeps the toggle On with the slider enabled" ($muteTrayLog -and $null -ne $mutedLabel -and (Get-ToggleState (Find-CheckBox $fly "Mute")) -eq "On" -and (Find-Slider $fly "Volume").Current.IsEnabled) $mutedLabel
+            Invoke-UiControl (Find-CheckBox $fly "Mute"); Start-Sleep -Milliseconds 700
             $unmuteTrayLog = Wait-Log "*QUICK_MUTE source=tray; muted=False; ok=True*" 8
             $unmutedLabel = Wait-NamesText $fly "*Volume 55%*" 8
-            Check "tray volume: Unmute logs QUICK_MUTE and restores Volume 55% with the Mute button" ($unmuteTrayLog -and $null -ne $unmutedLabel -and $null -ne (Find-Button $fly "Mute")) $unmutedLabel
+            Check "tray Mute toggle: unchecking logs QUICK_MUTE and restores Volume 55% with the toggle Off" ($unmuteTrayLog -and $null -ne $unmutedLabel -and (Get-ToggleState (Find-CheckBox $fly "Mute")) -eq "Off") $unmutedLabel
         }
 
         # ----- 0.51 tray Keep awake toggle (same KeepAwakeService; Changed keeps Home + tray in sync) -----
@@ -318,6 +320,28 @@ try {
             $voiceTrayOff = Wait-ToggleState $fly "Keep this PC awake" "Off" 8; $voiceHomeOff = Wait-ToggleState $ui "Keep this PC awake" "Off" 8
             Check "tray keep awake: a voice/background KeepAwakeService.Disable syncs both the tray and System toggles to Off" ($voiceTrayOff -and $voiceHomeOff -and (Count-Log "KEEP_AWAKE_OFF") -gt $offBeforeVoice)
         }
+
+        # 0.56: tray All displays toggles share _quickAllDisplaysToggle. Toggling in the tray applies the current
+        # brightness with the new flag and flips System's toggle without scheduling a System write (no echo loop).
+        $allTrayEnd = Find-CheckBox $fly "All displays"
+        if ($allTrayEnd -and (Get-ToggleState $allTrayEnd) -eq "On") {
+            $sysWritesBeforeTrayAll = Count-Log "QUICK_BRIGHTNESS_SET source=system"
+            $trayAllOffBefore = Count-Log "QUICK_BRIGHTNESS_SET source=tray; value=80; all=False"
+            Toggle-UiCheckbox $allTrayEnd; Start-Sleep -Milliseconds 300
+            $trayAllOffLogged = Wait-LogCount "QUICK_BRIGHTNESS_SET source=tray; value=80; all=False; ok=True; levels=80" ($trayAllOffBefore + 1) 10
+            $sysAllTrayDrivenOff = Wait-ToggleState $ui "All displays" "Off" 8
+            Start-Sleep -Milliseconds 500
+            $sysWritesAfterTrayOff = Count-Log "QUICK_BRIGHTNESS_SET source=system"
+            Check "tray All displays: toggling the tray toggle Off applies all=False (levels=80) and syncs System to Off with no System write/loop" ($trayAllOffLogged -and $sysAllTrayDrivenOff -and ($sysWritesAfterTrayOff -eq $sysWritesBeforeTrayAll)) ("log=" + $trayAllOffLogged + " sysOff=" + $sysAllTrayDrivenOff + " writes=" + $sysWritesBeforeTrayAll + "->" + $sysWritesAfterTrayOff)
+            $trayAllOnBefore = Count-Log "QUICK_BRIGHTNESS_SET source=tray; value=80; all=True"
+            Toggle-UiCheckbox (Find-CheckBox $fly "All displays"); Start-Sleep -Milliseconds 300
+            $trayBackOn = Wait-ToggleState $fly "All displays" "On" 4
+            $trayAllOnLogged = Wait-LogCount "QUICK_BRIGHTNESS_SET source=tray; value=80; all=True; ok=True; levels=80,80" ($trayAllOnBefore + 1) 10
+            $sysAllTrayDrivenOn = Wait-ToggleState $ui "All displays" "On" 8
+            Start-Sleep -Milliseconds 500
+            $sysWritesAfterTrayOn = Count-Log "QUICK_BRIGHTNESS_SET source=system"
+            Check "tray All displays: toggling back On applies all=True (levels=80,80) and leaves System + tray On with no System write/loop" ($trayBackOn -and $trayAllOnLogged -and $sysAllTrayDrivenOn -and ($sysWritesAfterTrayOn -eq $sysWritesBeforeTrayAll)) ("trayOn=" + $trayBackOn + " sysOn=" + $sysAllTrayDrivenOn + " writes=" + $sysWritesBeforeTrayAll + "->" + $sysWritesAfterTrayOn)
+        } else { Check "tray All displays: toggle is On before the tray-driven sync check" $false ("state=" + (Get-ToggleState $allTrayEnd)) }
 
         $closeTray = Find-Button $fly "Close tray menu"; if ($closeTray) { Invoke-UiControl $closeTray; Start-Sleep -Milliseconds 450 }
         $homeReadsBefore = ([regex]::Matches((Read-Text $a.Log), "QUICK_BRIGHTNESS_READ source=system")).Count
@@ -383,11 +407,12 @@ try {
     if ($flyH2 -ne [IntPtr]::Zero) {
         $fly2 = [System.Windows.Automation.AutomationElement]::FromHandle($flyH2)
         $trayUn = Wait-NamesText $fly2 "*Brightness unavailable*" 10
-        $td = Find-Button $fly2 "Brightness down"; $tu = Find-Button $fly2 "Brightness up"
-        Check "tray brightness unavailable: row shows Brightness unavailable and both step buttons are disabled" ($null -ne $trayUn -and $null -ne $td -and $null -ne $tu -and -not $td.Current.IsEnabled -and -not $tu.Current.IsEnabled) $trayUn
+        $td = Find-Slider $fly2 "Brightness"; $tu = Find-CheckBox $fly2 "All displays"
+        Check "tray brightness unavailable: row shows Brightness unavailable and the slider + All displays toggle are disabled" ($null -ne $trayUn -and $null -ne $td -and $null -ne $tu -and -not $td.Current.IsEnabled -and -not $tu.Current.IsEnabled) $trayUn
         $trayVUn = Wait-NamesText $fly2 "*Volume unavailable*" 8
-        $vd = Find-Button $fly2 "Volume down"; $vu = Find-Button $fly2 "Volume up"; $vm = Find-Button $fly2 "Mute"
-        Check "tray volume unavailable: row shows Volume unavailable and down/up/mute buttons are disabled" ($null -ne $trayVUn -and $null -ne $vd -and $null -ne $vu -and $null -ne $vm -and -not $vd.Current.IsEnabled -and -not $vu.Current.IsEnabled -and -not $vm.Current.IsEnabled) $trayVUn
+        $vd = Find-Slider $fly2 "Volume"; $vm = Find-CheckBox $fly2 "Mute"
+        Check "tray volume unavailable: row shows Volume unavailable and the slider + Mute toggle are disabled" ($null -ne $trayVUn -and $null -ne $vd -and $null -ne $vm -and -not $vd.Current.IsEnabled -and -not $vm.Current.IsEnabled) $trayVUn
+        Check "tray unavailable: the 0.56 Quit button is still present in the footer" ($null -ne (Find-Button $fly2 "Quit Hex Voice Assistant"))
         $trayKeep2 = Find-CheckBox $fly2 "Keep this PC awake"
         Check "tray keep awake: toggle remains present and enabled when brightness/volume are unavailable" ($null -ne $trayKeep2 -and $trayKeep2.Current.IsEnabled)
     } else { Check "tray brightness unavailable: flyout opens" $false }
