@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Diagnostics;
 using System.Windows.Forms;
 
 namespace HexVoiceAssistant;
@@ -672,12 +673,24 @@ internal sealed class ThemeCard : Button, IThemedControl
 
 internal sealed class CardPanel : Panel, IThemedControl
 {
+    /// <summary>0.55: length of the short accent highlight shown on a Live-overview jump target (about one second).</summary>
+    public const int AccentHighlightDurationMs = 1050;
+    private const int AccentHighlightTickMs = 30;
+    // One shared timer paints whichever card is currently highlighted; a new highlight always clears the previous card.
+    private static CardPanel? _accentHighlighted;
+    private static System.Windows.Forms.Timer? _accentHighlightTimer;
+    private static long _accentHighlightStartedTicks;
+    private static int _accentHighlightDurationMs = AccentHighlightDurationMs;
+
     private ThemePalette? _palette;
     private int _cornerRadius = 20;
     private readonly HashSet<Control> _heroHooked = new();
     private bool _heroTransparencyGuard;
 
     public bool IsHero { get; set; }
+
+    /// <summary>True while this card is showing the short 0.55 accent highlight pulse (target of a Live overview jump).</summary>
+    public bool IsAccentHighlightActive { get; private set; }
 
     /// <summary>When true (default), LayoutPage fits the card height to its content so buttons never clip.</summary>
     public bool AutoFitHeight { get; set; } = true;
@@ -770,6 +783,72 @@ internal sealed class CardPanel : Panel, IThemedControl
         UpdateRegion();
     }
 
+    /// <summary>Starts (or restarts) the short accent highlight on this card; any earlier highlighted card is cleared.</summary>
+    public void HighlightAccent(int durationMs = AccentHighlightDurationMs)
+    {
+        if (IsDisposed) return;
+        var previous = _accentHighlighted;
+        if (previous is not null && !ReferenceEquals(previous, this)) previous.ClearAccentHighlight();
+        _accentHighlighted = this;
+        _accentHighlightStartedTicks = Stopwatch.GetTimestamp();
+        _accentHighlightDurationMs = Math.Clamp(durationMs, 1, 5000);
+        IsAccentHighlightActive = true;
+        EnsureAccentHighlightTimer();
+        _accentHighlightTimer!.Start();
+        Invalidate();
+    }
+
+    /// <summary>Ends this card's accent highlight (no-op when it is not the highlighted card).</summary>
+    public void ClearAccentHighlight()
+    {
+        if (!IsAccentHighlightActive) return;
+        IsAccentHighlightActive = false;
+        if (ReferenceEquals(_accentHighlighted, this))
+        {
+            _accentHighlighted = null;
+            _accentHighlightTimer?.Stop();
+        }
+        if (!IsDisposed) Invalidate();
+    }
+
+    private static void EnsureAccentHighlightTimer()
+    {
+        if (_accentHighlightTimer is not null) return;
+        _accentHighlightTimer = new System.Windows.Forms.Timer { Interval = AccentHighlightTickMs };
+        _accentHighlightTimer.Tick += (_, _) => OnAccentHighlightTick();
+    }
+
+    private static void OnAccentHighlightTick()
+    {
+        var card = _accentHighlighted;
+        if (card is null || card.IsDisposed)
+        {
+            if (card is not null) card.IsAccentHighlightActive = false;
+            _accentHighlighted = null;
+            _accentHighlightTimer?.Stop();
+            return;
+        }
+        var elapsedMs = (Stopwatch.GetTimestamp() - _accentHighlightStartedTicks) * 1000.0 / Stopwatch.Frequency;
+        if (elapsedMs >= _accentHighlightDurationMs)
+        {
+            card.ClearAccentHighlight();
+            return;
+        }
+        card.Invalidate();
+    }
+
+    /// <summary>Opacity curve for the accent highlight: full for the first ~35% of the pulse, then a smooth fade to zero.</summary>
+    internal static double AccentHighlightOpacity(double elapsedMs, double durationMs)
+    {
+        if (durationMs <= 0) return 0;
+        if (elapsedMs <= 0) return 1;
+        if (elapsedMs >= durationMs) return 0;
+        var hold = durationMs * 0.35;
+        if (elapsedMs <= hold) return 1;
+        var t = (elapsedMs - hold) / (durationMs - hold);
+        return 1 - (t * t * (3 - (2 * t)));
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
@@ -785,6 +864,31 @@ internal sealed class CardPanel : Panel, IThemedControl
             ? UiDrawing.Blend(_palette.HeroBorder, _palette.Accent, _palette.IsDark ? 0.12 : 0.05)
             : _palette.CardBorder;
         UiDrawing.DrawRounded(graphics, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), borderColor, _cornerRadius, 1f);
+        // 0.55 jump target highlight: a soft accent wash + bright accent hairline that fades out over ~1 s.
+        if (IsAccentHighlightActive && _palette is not null)
+        {
+            var elapsedMs = (Stopwatch.GetTimestamp() - _accentHighlightStartedTicks) * 1000.0 / Stopwatch.Frequency;
+            var opacity = AccentHighlightOpacity(elapsedMs, _accentHighlightDurationMs);
+            if (opacity > 0.01)
+            {
+                var glowBounds = new RectangleF(1.5f, 1.5f, Width - 3f, Height - 3f);
+                var accent = _palette.Accent;
+                var radius = Math.Max(0f, _cornerRadius - 2f);
+                UiDrawing.FillRounded(graphics, glowBounds, Color.FromArgb((int)Math.Round(26 * opacity), accent), radius);
+                UiDrawing.DrawRounded(graphics, glowBounds, Color.FromArgb((int)Math.Round(235 * opacity), accent), radius, 2.4f);
+            }
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && ReferenceEquals(_accentHighlighted, this))
+        {
+            IsAccentHighlightActive = false;
+            _accentHighlighted = null;
+            _accentHighlightTimer?.Stop();
+        }
+        base.Dispose(disposing);
     }
 
     private void UpdateRegion()

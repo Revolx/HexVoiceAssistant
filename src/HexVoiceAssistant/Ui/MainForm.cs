@@ -695,7 +695,8 @@ internal sealed partial class MainForm : Form
             navFlow.Controls.Add(nav);
         }
         _navHome.Click += (_, _) => ShowPage("Home");
-        _navSystem.Click += (_, _) => ShowPage("System");
+        // 0.55: clicking System while already on the page returns to the Live overview (top); otherwise opens System.
+        _navSystem.Click += (_, _) => OnSystemNavClicked();
         _navHandsFree.Click += (_, _) => ShowPage("Hands-free");
         _navAppearance.Click += (_, _) => ShowPage("Appearance");
         _navCommands.Click += (_, _) => ShowPage("Commands");

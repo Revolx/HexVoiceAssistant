@@ -251,10 +251,14 @@ internal static class SystemLivePaint
 /// Rounded KPI card for a System dashboard hero strip: caption, big value, status/tone chip, one-line detail and an
 /// optional sparkline of recent history. Paints its own card surface (no CardPanel needed). SetData updates all text and
 /// the accessible name ("CPU 16%, Normal, 8 logical processors"); ApplyTheme follows Dark / Light / Custom palettes.
+/// 0.55: every tile is a real push button (hover/focus border + wash, hand cursor, "Open details" affordance,
+/// Enter/Space, UIA Invoke) whose accessible description ends with the System section it opens.
 /// Recommended size: 220-280 x 112 px (minimum ~180 x 96).
 /// </summary>
-internal sealed class SystemKpiTile : SystemLiveControl
+internal sealed class SystemKpiTile : Button, IThemedControl, ISystemMotionClient
 {
+    private ThemePalette? _palette;
+    private Color _surface = SystemColors.Control;
     private int _preferredHeight;
     private string _caption = "";
     private string _value = "--";
@@ -264,13 +268,30 @@ internal sealed class SystemKpiTile : SystemLiveControl
     private string? _chipText;
     private readonly SystemSparklineMotion _spark = new();
     private bool _partialSpark;
+    private bool _hovered;
+    private bool _pressed;
 
     public SystemKpiTile(int height = 112)
     {
         _preferredHeight = Math.Max(84, height);
         Size = new Size(248, _preferredHeight);
-        AccessibleRole = AccessibleRole.StaticText;
-        SetAccessible("KPI", "", AccessibleRole.StaticText);
+        // 0.55: every KPI tile is a real push button ("open details"): focusable, hand cursor, Enter/Space and UIA Invoke.
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor | ControlStyles.Selectable, true);
+        FlatStyle = FlatStyle.Flat;
+        FlatAppearance.BorderSize = 0;
+        UseVisualStyleBackColor = false;
+        TabStop = true;
+        Cursor = Cursors.Hand;
+        AccessibleRole = AccessibleRole.PushButton;
+        SetAccessible("KPI", "", AccessibleRole.PushButton);
+    }
+
+    private void SetAccessible(string name, string description, AccessibleRole role)
+    {
+        AccessibleName = name;
+        AccessibleDescription = description;
+        AccessibleRole = role;
     }
 
     /// <summary>Optional override for the top-right chip text (default derives from the tone: Normal/Live/Warm/High/Idle).</summary>
@@ -292,34 +313,21 @@ internal sealed class SystemKpiTile : SystemLiveControl
         _spark.SetTarget(history, animate: SystemMotion.CanAnimate(this));
         var toneLabel = ToneLabel(_tone);
         var name = BuildAccessibleName(_caption, _value, _detail, _tone);
-        var desc = _caption + ": " + _value + (string.IsNullOrEmpty(_detail) ? "" : ", " + _detail) + (string.IsNullOrEmpty(toneLabel) ? "" : " (" + toneLabel + ").");
-        SetAccessible(name, desc, AccessibleRole.StaticText);
+        // Name/value keep the exact pre-0.55 format; the description now ends with the section the tile opens.
+        var desc = _caption + ": " + _value + (string.IsNullOrEmpty(_detail) ? "" : ", " + _detail) + (string.IsNullOrEmpty(toneLabel) ? "" : " (" + toneLabel + ").") + SystemOverviewNav.DescribeAction(_caption);
+        SetAccessible(name, desc, AccessibleRole.PushButton);
         _partialSpark = false;
         Invalidate();
         RequestMotionFrame();
     }
 
-    // ----- Sparkline motion (shared scheduler; only the sparkline rectangle is repainted per frame) ------------------
-
-    protected override bool HasActiveMotion => _spark.IsAnimating;
-
-    protected override bool StepMotionCore(double elapsedSeconds)
+    public void ApplyTheme(ThemePalette palette, Color surface)
     {
-        if (!_spark.Advance(elapsedSeconds)) { InvalidateSpark(); return false; }
-        InvalidateSpark();
-        return true;
-    }
-
-    protected override void SnapMotionCore()
-    {
-        _spark.Snap();
+        _palette = palette;
+        _surface = surface;
+        BackColor = surface;
         _partialSpark = false;
-    }
-
-    public override void ApplyTheme(ThemePalette palette, Color surface)
-    {
-        _partialSpark = false;
-        base.ApplyTheme(palette, surface);
+        Invalidate();
     }
 
     private RectangleF SparkRect()
@@ -361,6 +369,126 @@ internal sealed class SystemKpiTile : SystemLiveControl
         return string.Join(", ", parts);
     }
 
+    // ----- 0.55: clickable overview tile -------------------------------------------------------------------------
+
+    /// <summary>Raised when a mouse click, Enter/Space or the accessibility default action activates the tile.</summary>
+    public event EventHandler? Activated;
+
+    /// <summary>Jump source key derived from the caption ("cpu" / "memory" / "gpu" / "disk"), or empty.</summary>
+    public string JumpSource => SystemOverviewNav.SourceForCaption(_caption);
+
+    private void Activate()
+    {
+        if (!Enabled || IsDisposed) return;
+        Activated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Test seam: the same path as a mouse click, Enter/Space or an accessibility default action.</summary>
+    internal void ActivateForTest() => Activate();
+
+    /// <summary>Test seam: raises Click the way a mouse click / BM_CLICK invoke does (OnClick activates the tile).</summary>
+    internal void ClickForTest() => OnClick(EventArgs.Empty);
+
+    /// <summary>Test seam: runs a key through the real OnKeyDown handler; false when the key is not an activation key.</summary>
+    internal bool HandleKeyForTest(Keys key)
+    {
+        if (key is not (Keys.Enter or Keys.Space)) return false;
+        OnKeyDown(new KeyEventArgs(key));
+        return true;
+    }
+
+    /// <summary>Test seam: confirms Enter/Space are input keys (they reach OnKeyDown instead of the dialog-key path).</summary>
+    internal bool IsInputKeyForTest(Keys key) => IsInputKey(key);
+
+    protected override void OnClick(EventArgs e)
+    {
+        base.OnClick(e);
+        Activate();
+    }
+
+    protected override bool IsInputKey(Keys keyData)
+    {
+        var key = keyData & Keys.KeyCode;
+        if (key is Keys.Enter or Keys.Space) return true;
+        return base.IsInputKey(keyData);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyCode is Keys.Enter or Keys.Space)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            if (Enabled) OnClick(EventArgs.Empty);
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        // Enter/Space already activated on key-down (or through the dialog-key path); swallow the key-up so the
+        // Button base never treats it as a second activation.
+        if (e.KeyCode is Keys.Enter or Keys.Space)
+        {
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            return;
+        }
+        base.OnKeyUp(e);
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hovered = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hovered = false; _pressed = false; Invalidate(); }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (_pressed) { _pressed = false; Invalidate(); } }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
+
+    // ----- Sparkline motion plumbing (shared scheduler; only the sparkline rectangle is repainted per frame) ---------
+
+    private bool HasActiveMotion => _spark.IsAnimating;
+
+    private bool StepMotionCore(double elapsedSeconds)
+    {
+        if (!_spark.Advance(elapsedSeconds)) { InvalidateSpark(); return false; }
+        InvalidateSpark();
+        return true;
+    }
+
+    private void SnapMotionCore()
+    {
+        _spark.Snap();
+        _partialSpark = false;
+    }
+
+    bool ISystemMotionClient.IsMotionAlive => !IsDisposed;
+
+    bool ISystemMotionClient.IsMotionVisible => SystemMotion.IsVisibleOnScreen(this);
+
+    bool ISystemMotionClient.StepMotion(double elapsedSeconds) => StepMotionCore(elapsedSeconds);
+
+    void ISystemMotionClient.SnapMotion() => SnapMotionCore();
+
+    private void RequestMotionFrame()
+    {
+        if (HasActiveMotion) SystemMotion.RequestFrame(this);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (!Visible) SnapMotionCore();
+        else if (HasActiveMotion) RequestMotionFrame();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) SystemMotion.Unregister(this);
+        base.Dispose(disposing);
+    }
+
     public override Size GetPreferredSize(Size proposedSize)
     {
         var w = proposedSize.Width > 0 ? proposedSize.Width : Math.Max(248, Width);
@@ -370,7 +498,7 @@ internal sealed class SystemKpiTile : SystemLiveControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        var palette = Palette;
+        var palette = _palette;
         if (palette is null) { g.Clear(BackColor); return; }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -382,25 +510,33 @@ internal sealed class SystemKpiTile : SystemLiveControl
             var sparkOnly = SparkRect();
             if (sparkOnly.Width >= 4f && RectangleF.Inflate(sparkOnly, 2f, 2f).Contains(e.ClipRectangle))
             {
-                g.Clear(Surface);
+                g.Clear(_surface);
                 SystemLivePaint.DrawSparkline(g, sparkOnly, _spark, SystemLivePaint.ToneColor(palette, _tone));
                 return;
             }
         }
-        g.Clear(Surface);
+        g.Clear(_surface);
         if (Width < 24 || Height < 24) return;
 
         var tone = SystemLivePaint.ToneColor(palette, _tone);
+        var hot = _hovered || _pressed || Focused;
         var bounds = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
         const float radius = 14f;
         // Soft card wash: a hint of the tone at the top fading into the card surface, then a restrained inner highlight.
-        var top = ThemeColor.Blend(palette.CardBackground, tone, _tone is KpiTone.Normal or KpiTone.Muted ? 0.045 : 0.11);
-        var bottom = palette.IsDark ? ThemeColor.Blend(palette.CardBackground, Surface, 0.22) : palette.CardBackground;
+        // 0.55: clickable tiles deepen the wash and switch the hairline to the accent on hover / keyboard focus.
+        var wash = _tone is KpiTone.Normal or KpiTone.Muted ? 0.045 : 0.11;
+        if (hot) wash += palette.IsDark ? 0.05 : 0.035;
+        var top = ThemeColor.Blend(palette.CardBackground, tone, wash);
+        var bottom = palette.IsDark ? ThemeColor.Blend(palette.CardBackground, _surface, 0.22) : palette.CardBackground;
         UiDrawing.FillRoundedGradient(g, bounds, top, bottom, radius, LinearGradientMode.Vertical);
         if (_tone is KpiTone.Accent or KpiTone.Warning or KpiTone.Danger)
             UiDrawing.DrawRounded(g, new RectangleF(2.2f, 2.2f, Width - 4.4f, Height - 4.4f), Color.FromArgb(44, tone), radius - 1.6f, 2.2f);
-        var border = ThemeColor.Blend(palette.CardBorder, tone, _tone is KpiTone.Normal or KpiTone.Muted ? 0.08 : 0.34);
-        UiDrawing.DrawRounded(g, bounds, border, radius, 1f);
+        var border = hot
+            ? ThemeColor.Blend(palette.Accent, palette.CardBorder, 0.18)
+            : ThemeColor.Blend(palette.CardBorder, tone, _tone is KpiTone.Normal or KpiTone.Muted ? 0.08 : 0.34);
+        UiDrawing.DrawRounded(g, bounds, border, radius, hot ? 1.5f : 1f);
+        if (Focused && ShowFocusCues)
+            UiDrawing.DrawRounded(g, new RectangleF(2.9f, 2.9f, Width - 5.8f, Height - 5.8f), ThemeColor.Blend(palette.Accent, palette.CardBackground, 0.25), radius - 2f, 1.6f);
 
         const int pad = 14;
         var innerWidth = Math.Max(20, Width - pad * 2);
@@ -434,10 +570,20 @@ internal sealed class SystemKpiTile : SystemLiveControl
             var valueRect = new Rectangle(pad, 26, Math.Max(20, valueWidth), Math.Max(24, Height - 26 - 28));
             TextRenderer.DrawText(g, _value, valueFont, valueRect, palette.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
         }
+        // 0.55: small "open details" affordance at the bottom-right (always visible; accent on hover/focus); the
+        // detail line keeps the remaining width and ellipsizes instead of colliding with the affordance.
+        const string affordance = "Open details";
+        using (var affordFont = new Font("Segoe UI", 7.25F, FontStyle.Bold, GraphicsUnit.Point))
         using (var detailFont = new Font("Segoe UI", 8.5F, FontStyle.Regular, GraphicsUnit.Point))
         {
+            var affordSize = TextRenderer.MeasureText(affordance, affordFont, new Size(int.MaxValue, 100), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            var affordW = Math.Min(innerWidth / 2, affordSize.Width + 2);
+            var affordColor = hot ? palette.Accent : ThemeColor.Blend(palette.TextSecondary, palette.Accent, 0.35);
+            TextRenderer.DrawText(g, affordance, affordFont, new Rectangle(Width - pad - affordW, Height - 27, affordW, 19), affordColor,
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
             var detailColor = _tone == KpiTone.Muted ? palette.DisabledText : palette.TextSecondary;
-            TextRenderer.DrawText(g, _detail, detailFont, new Rectangle(pad, Height - 27, innerWidth, 19), detailColor, SystemLivePaint.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            var detailWidth = Math.Max(24, innerWidth - affordW - 10);
+            TextRenderer.DrawText(g, _detail, detailFont, new Rectangle(pad, Height - 27, detailWidth, 19), detailColor, SystemLivePaint.SingleLine | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
         }
     }
 }
