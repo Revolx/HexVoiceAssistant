@@ -49,6 +49,7 @@ internal sealed class SystemCommandExecutor
     private readonly IAudioOutputActions _audioOutputs;
     private readonly IAppAudioSessions _appAudio;
     private readonly List<AppAudioSession> _dryAppSessions = new();
+    private readonly ScreenReadDependencies _screenRead;
     private int _dryVolumePercent = 50;
     private int _dryBrightnessPercent = 50;
     private bool _dryMuted;
@@ -87,7 +88,8 @@ internal sealed class SystemCommandExecutor
         Func<ScreenshotPreferences>? screenshotPreferences = null,
         IRadioActions? radios = null,
         IAudioOutputActions? audioOutputs = null,
-        IAppAudioSessions? appAudioSessions = null)
+        IAppAudioSessions? appAudioSessions = null,
+        ScreenReadDependencies? screenRead = null)
     {
         _actions = actions;
         _dryRun = dryRun;
@@ -121,6 +123,7 @@ internal sealed class SystemCommandExecutor
         // Dry run never reads Core Audio: per-app volume works on deterministic in-memory sessions (Chrome has two
         // streams, Spotify one, all 50% and unmuted - the same 50% baseline as the global dry-run volume state).
         if (_dryRun) SeedDryAppSessions();
+        _screenRead = screenRead ?? ScreenReadDependencies.Default;
     }
 
     private void SeedDryAppSessions()
@@ -285,6 +288,12 @@ internal sealed class SystemCommandExecutor
                 break;
             case SystemCommandKind.AudioOutputSwitch:
                 SwitchAudioOutput(command);
+                break;
+            case SystemCommandKind.ScreenRead:
+                await ExecuteScreenReadAsync(copyToClipboard: false, token).ConfigureAwait(false);
+                break;
+            case SystemCommandKind.ScreenReadCopy:
+                await ExecuteScreenReadAsync(copyToClipboard: true, token).ConfigureAwait(false);
                 break;
         }
     }
@@ -1621,6 +1630,283 @@ internal sealed class SystemCommandExecutor
             _notify("No screenshot is scheduled.");
             Record("No screenshot was scheduled", false);
         }
+    }
+
+    // ----- on-device screen reading (OCR; Pro-gated in VoiceAssistantService BEFORE this executor is reached) -----
+
+    /// <summary>
+    /// "Read this screen" / "copy text from this screen": choose a source (each monitor, or the window that was
+    /// active before the picker), capture it to a temp PNG, run Windows OCR locally, then show the read-only result
+    /// dialog (read) or copy the text to the clipboard (copy). Temporary images are always removed; logs and history
+    /// carry counts and outcomes only (never recognized text). Dry-run skips the picker, capture, OCR, clipboard and
+    /// dialogs entirely.
+    /// </summary>
+    private async Task ExecuteScreenReadAsync(bool copyToClipboard, CancellationToken token)
+    {
+        var mode = copyToClipboard ? "copy" : "read";
+        if (_dryRun)
+        {
+            DryRun(copyToClipboard ? "screenReadCopy" : "screenRead");
+            _logInfo("SCREEN_READ_DRY_RUN mode=" + mode);
+            _notify(copyToClipboard ? ScreenReadMessages.DryRunCopyNotification : ScreenReadMessages.DryRunReadNotification);
+            Record(copyToClipboard ? ScreenReadMessages.DryRunCopyResult : ScreenReadMessages.DryRunReadResult, true);
+            return;
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            ScreenReadCancelled("start");
+            return;
+        }
+
+        IReadOnlyList<ScreenshotPromptScreen> screens;
+        try
+        {
+            screens = _screenRead.Screens() ?? Array.Empty<ScreenshotPromptScreen>();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ScreenReadFailed("screens", "screen-list", ex.GetType().Name, ScreenReadMessages.ScreenListFailedNotification, ScreenReadMessages.ScreenListFailedResult, null);
+            return;
+        }
+
+        // Snapshot the foreground window BEFORE the picker opens so "Active window" is never the picker itself.
+        ActiveWindowSnapshot? activeWindow = null;
+        try { activeWindow = _screenRead.ActiveWindow(); }
+        catch (Exception) { activeWindow = null; }
+
+        if (screens.Count == 0 && activeWindow is null)
+        {
+            ScreenReadFailed("source", "no-sources", null, ScreenReadMessages.NoSourcesNotification, ScreenReadMessages.NoSourcesResult, null);
+            return;
+        }
+
+        var request = new ScreenReadPromptRequest(screens, activeWindow is not null, copyToClipboard, token);
+        ScreenReadPromptChoice choice;
+        try
+        {
+            choice = _screenRead.Prompt(request) ?? ScreenReadPromptChoice.Cancelled;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            ScreenReadCancelled("picker");
+            return;
+        }
+        catch (Exception ex)
+        {
+            ScreenReadFailed("picker", "prompt-error", ex.GetType().Name, ScreenReadMessages.PromptFailedNotification, ScreenReadMessages.PromptFailedResult, null);
+            return;
+        }
+
+        if (token.IsCancellationRequested || choice.Kind == ScreenReadPromptChoiceKind.Cancel)
+        {
+            ScreenReadCancelled("picker");
+            return;
+        }
+
+        // Re-resolve against the current screen list (a display can change while the picker is open) before capturing.
+        ScreenReadTarget? target;
+        if (choice.Kind == ScreenReadPromptChoiceKind.Screen)
+        {
+            IReadOnlyList<ScreenshotPromptScreen> current;
+            try
+            {
+                current = _screenRead.Screens() ?? Array.Empty<ScreenshotPromptScreen>();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                ScreenReadFailed("screens", "screen-list", ex.GetType().Name, ScreenReadMessages.ScreenListFailedNotification, ScreenReadMessages.ScreenListFailedResult, null);
+                return;
+            }
+            if (!ScreenReadSourceResolver.TryResolve(choice, current, null, out target))
+            {
+                ScreenReadFailed("source", "screen-unavailable", null, ScreenReadMessages.ScreenUnavailableNotification, ScreenReadMessages.ScreenUnavailableResult, null);
+                return;
+            }
+        }
+        else if (!ScreenReadSourceResolver.TryResolve(choice, screens, activeWindow, out target))
+        {
+            ScreenReadFailed("source", "active-window-unavailable", null, ScreenReadMessages.ActiveWindowUnavailableNotification, ScreenReadMessages.ActiveWindowUnavailableResult, null);
+            return;
+        }
+
+        // Put the user's pre-picker window back in front (so screen captures show what they were looking at and the
+        // active-window capture is not occluded by Hex), then give the compositor a brief moment to repaint.
+        if (activeWindow is not null)
+        {
+            try { _screenRead.RestoreForeground(activeWindow.Handle); }
+            catch (Exception) { /* best-effort foreground restore */ }
+        }
+        if (_screenRead.PostPromptSettleDelay > TimeSpan.Zero)
+        {
+            try { await Task.Delay(_screenRead.PostPromptSettleDelay, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                ScreenReadCancelled("settle");
+                return;
+            }
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            ScreenReadCancelled("capture");
+            return;
+        }
+
+        string? tempPath = null;
+        try
+        {
+            try { tempPath = _screenRead.Capture(target); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                ScreenReadCancelled("capture");
+                return;
+            }
+            catch (Exception)
+            {
+                tempPath = null;
+            }
+
+            if (string.IsNullOrWhiteSpace(tempPath))
+            {
+                ScreenReadFailed("capture", "capture-failed", null, ScreenReadMessages.CaptureFailedNotification, ScreenReadMessages.CaptureFailedResult, target);
+                return;
+            }
+            if (token.IsCancellationRequested)
+            {
+                ScreenReadCancelled("capture");
+                return;
+            }
+
+            ScreenReadOcrResult ocr;
+            try
+            {
+                ocr = await _screenRead.Ocr.RecognizeAsync(tempPath, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                ScreenReadCancelled("ocr");
+                return;
+            }
+            catch (Exception ex)
+            {
+                ScreenReadFailed("ocr", "ocr-error", ex.GetType().Name, ScreenReadMessages.ReadFailedNotification, ScreenReadMessages.OcrFailedResult, target);
+                return;
+            }
+
+            if (ocr is null) ocr = ScreenReadOcrResult.Failure(ScreenReadOcrStatus.Failed, "no-result");
+            switch (ocr.Status)
+            {
+                case ScreenReadOcrStatus.Success:
+                    break;
+                case ScreenReadOcrStatus.NoText:
+                    _logInfo("SCREEN_READ_NO_TEXT " + SourceMeta(target) + (ocr.Scaled ? " scaled=true" : string.Empty));
+                    _notify(ScreenReadMessages.NoTextNotification);
+                    Record(ScreenReadMessages.NoTextResult, false, SourceMeta(target));
+                    return;
+                case ScreenReadOcrStatus.LanguageUnavailable:
+                    ScreenReadFailed("ocr", "language-unavailable", ocr.Detail, ScreenReadMessages.LanguageUnavailableNotification, ScreenReadMessages.LanguageUnavailableResult, target);
+                    return;
+                case ScreenReadOcrStatus.EngineUnavailable:
+                    ScreenReadFailed("ocr", "ocr-unavailable", ocr.Detail, ScreenReadMessages.EngineUnavailableNotification, ScreenReadMessages.EngineUnavailableResult, target);
+                    return;
+                default:
+                    ScreenReadFailed("ocr", "ocr-failed", ocr.Detail, ScreenReadMessages.ReadFailedNotification, ScreenReadMessages.OcrFailedResult, target);
+                    return;
+            }
+
+            var text = ocr.Text ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                _logInfo("SCREEN_READ_NO_TEXT " + SourceMeta(target));
+                _notify(ScreenReadMessages.NoTextNotification);
+                Record(ScreenReadMessages.NoTextResult, false, SourceMeta(target));
+                return;
+            }
+
+            // Metadata only: source, line/character counts and scaling outcome. The recognized text is never logged.
+            var meta = SourceMeta(target) + " lines=" + ScreenReadText.CountLines(text) + " chars=" + text.Length
+                + (ocr.Scaled ? " scaled=true width=" + ocr.SourceWidth + " height=" + ocr.SourceHeight : string.Empty);
+            _logInfo("SCREEN_READ_OCR_OK " + meta);
+
+            if (copyToClipboard)
+            {
+                var copied = false;
+                try { copied = _screenRead.CopyText(text); }
+                catch (Exception) { copied = false; }
+                if (!copied)
+                {
+                    ScreenReadFailed("clipboard", "clipboard-busy", null, ScreenReadMessages.ClipboardFailedNotification, ScreenReadMessages.ClipboardFailedResult, target);
+                    return;
+                }
+                _logInfo("SCREEN_READ_COPIED " + meta);
+                _notify(ScreenReadMessages.CopiedNotification);
+                Record(ScreenReadMessages.CopyResult, true, meta);
+                return;
+            }
+
+            ScreenReadDialogOutcome outcome;
+            try
+            {
+                outcome = _screenRead.ShowResult(text, target.Label, token) ?? ScreenReadDialogOutcome.UnavailableDialog;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                ScreenReadCancelled("dialog");
+                return;
+            }
+            catch (Exception ex)
+            {
+                ScreenReadFailed("dialog", "dialog-error", ex.GetType().Name, ScreenReadMessages.DialogUnavailableNotification, ScreenReadMessages.DialogUnavailableResult, target);
+                return;
+            }
+
+            if (outcome.Cancelled)
+            {
+                ScreenReadCancelled("dialog");
+                return;
+            }
+            if (!outcome.Shown)
+            {
+                ScreenReadFailed("dialog", "dialog-unavailable", null, ScreenReadMessages.DialogUnavailableNotification, ScreenReadMessages.DialogUnavailableResult, target);
+                return;
+            }
+
+            var detail = meta + (outcome.Copied ? " copied=true" : string.Empty);
+            _logInfo("SCREEN_READ_SHOWN " + detail);
+            Record(ScreenReadMessages.ReadResult, true, detail);
+            if (outcome.Copied) _notify(ScreenReadMessages.CopiedNotification);
+        }
+        finally
+        {
+            if (tempPath is not null)
+            {
+                var cleaned = false;
+                try { cleaned = _screenRead.Cleanup(tempPath); }
+                catch (Exception) { cleaned = false; }
+                if (!cleaned) _logWarn("SCREEN_READ_TEMP_CLEANUP_FAILED");
+            }
+        }
+    }
+
+    private static string SourceMeta(ScreenReadTarget target) => "source=" + target.SourceTag;
+
+    private void ScreenReadCancelled(string stage)
+    {
+        _logInfo("SCREEN_READ_CANCELLED stage=" + stage);
+        _notify(ScreenReadMessages.CancelledNotification);
+        Record(ScreenReadMessages.CancelledResult, true);
+    }
+
+    /// <summary>Logs and records one OCR failure with metadata only (stage, reason, source, short detail/exception type).</summary>
+    private void ScreenReadFailed(string stage, string reason, string? detail, string notification, string result, ScreenReadTarget? target)
+    {
+        var log = "stage=" + stage + " reason=" + reason;
+        if (target is not null) log += " " + SourceMeta(target);
+        if (!string.IsNullOrWhiteSpace(detail)) log += " detail=" + Clip(detail);
+        _logWarn("SCREEN_READ_FAILED " + log);
+        _notify(notification);
+        Record(result, false, log);
     }
 
     private void TurnOffScreen()
