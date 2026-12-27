@@ -219,6 +219,7 @@ internal sealed partial class MainForm
         _service.CommandRecorded += OnServiceCommandRecorded;
         _service.InputLevelChanged += OnServiceInputLevelChanged;
         _service.WakeDiagnostic += OnServiceWakeDiagnostic;
+        _service.SpeechEngineFallback += OnServiceSpeechEngineFallback;
         _service.ConfirmCloseRequested = ConfirmCloseAsync;
         _service.ConfirmSystemActionRequested = ConfirmSystemActionAsync;
         _service.SmartActionRequested = HandleSmartActionRequestedAsync;
@@ -448,6 +449,24 @@ internal sealed partial class MainForm
     private void OnServiceWakeDiagnostic(HandsFreeWakeDiagnostic diagnostic)
     {
         PostToUi(() => ApplyWakeDiagnostic(diagnostic));
+    }
+
+    /// <summary>
+    /// 0.55: legacy Hex hands-free automatically switched this run to the bundled local speech engine. Reflect the
+    /// saved preference in the Settings UI (marshalled to the UI thread): update the in-memory settings, save (the
+    /// service has already persisted SpeechEngine=local too), and refresh the Speech engine card so combo + status
+    /// match the engine that is now listening.
+    /// </summary>
+    private void OnServiceSpeechEngineFallback(SpeechEngineFallbackInfo info)
+    {
+        PostToUi(() =>
+        {
+            if (IsDisposed) return;
+            _settings.SpeechEngine = SpeechEnginePolicy.LocalValue;
+            SaveSettings();
+            RefreshSpeechEngineSettingsUi();
+            AppLog.Info("SPEECH_ENGINE_FALLBACK_APPLIED: value=local; persisted=" + (info.Persisted ? "true" : "false"));
+        });
     }
 
     private void OnServiceNotification(string message)
@@ -952,6 +971,7 @@ internal sealed partial class MainForm
                 _service.CommandRecorded -= OnServiceCommandRecorded;
                 _service.InputLevelChanged -= OnServiceInputLevelChanged;
                 _service.WakeDiagnostic -= OnServiceWakeDiagnostic;
+                _service.SpeechEngineFallback -= OnServiceSpeechEngineFallback;
                 _service.ConfirmCloseRequested = null;
                 _service.ConfirmSystemActionRequested = null;
                 _service.SmartActionRequested = null;
