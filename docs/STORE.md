@@ -24,6 +24,20 @@ This folder and guide prepare **Hex Voice Assistant** for the Microsoft Store. T
 >
 > **Historical Pro add-on status — 24 December 2026 (12:51 NZDT):** durable add-on `HexVoiceAssistantPro` (Store ID `9MTRVT81M9J5`, USD 9.99, worldwide, public) is created. Submission 1 (`1152921505702817002`) is **Not submitted**. Properties, Pricing and availability, Age ratings and the English (United States) Store listing are all **Complete**. Submission is blocked by two Partner Center validation messages: the parent app must be published first, and the account needs updated tax and payout information. The account owner must create payment/tax profiles and assign them to the enrollment — **nothing has been entered by the developer**; see the add-on section below.
 >
+## 0.54.0 Store update — natural wake variants, all-output speaker guard, new 1920×1080 screenshots and rewritten listing
+
+**0.54.0 is the next Store update** — 0.53.0 is live (Submission 4), and 0.54.0 has not been packaged/uploaded yet; see the top status block for the lead’s final package and Partner Center state. Use the complete listing copy in [store/listing-054.md](../store/listing-054.md): improved short description, a rewritten long description trimmed to **≤9,800 characters** (plain-text upload copy: [store/listing-054-long-description.txt](../store/listing-054-long-description.txt)), 20 feature bullets, What’s new 0.54.0, screenshot notes and certification notes. It replaces the 0.53 copy for this submission and carries all 0.53 features forward.
+
+**What 0.54 adds over 0.53** (all 0.39–0.53 features are also included):
+- **Natural wake attention-word variants (free).** When the wake phrase starts with an attention word — hey, okay, ok, hi or hello — any of those words before the same core phrase wakes (default “hey computer” also wakes on “okay computer”, “ok computer”, “hi computer”, “hello computer”); the attention word is stripped from the command. Strict still requires the core exactly; bare “computer”, filler um/uh/so and double attention (“hey hey computer”) do not wake; wake phrases not starting with an attention word keep their existing lead-in rules; short one-word wakes stay exact-only in Strict. No new permission, capture, network or storage — this is a local matcher change.
+- **All-output speaker guard.** The shipped peak provider enumerates every ACTIVE render endpoint and takes the **maximum** IAudioMeterInformation peak, so audio on headphones, a second output or after a default-device switch still suppresses wake. An endpoint with no readable meter is skipped; the default console endpoint is only a fallback when enumeration fails or no active endpoint is readable; the test-only `HEXVOICE_E2E_SPEAKER_PEAK` seam is unchanged. No new package, capability or permission; still numeric peaks only (no loopback or audio content).
+- **New Store screenshots.** `store/screenshots-054/` is a brand-new **1920×1080** set (eight PNGs: Home, Hands-free, Commands, System Quick controls, Updates, Support, Pro, Snippets & notes) with **no Windows title bar** and a consistent premium dark design; see `store/screenshots-054/README.md` for order, headlines/captions and capture method. It replaces the 0.51-era `store/screenshots/` for this submission.
+- **Rewritten Store listing.** A tighter, benefit-led long description that fits the 10,000-character Store limit (≤9,800; the 0.53 long description was 14,827 and could not be uploaded), covering per-app volume and mute, on-device OCR (Pro), Wi-Fi/Bluetooth and audio output plus honest Settings shortcuts, snippets and voice notes, the quiet Store update check, the 0.54 wake/speaker improvements, the System dashboard, routines, screenshots and free vs Pro.
+
+**Validation.** Final 0.54 verification is **pending final verification**; the 0.53 baseline: unit **6409 passed, 0 failed, 0 skipped**; `store_mode_run` **42/42**; `whats_new_run` **14/14**; `features_053_run` **67/67**; `ui_run` **102/102**; `settings_ux_run` **145/145**. 0.54 unit coverage adds attention-word wake variants and speaker-peak aggregation/fallback tests; the speaker branch reported unit **6424/6424** and targeted speaker/runner **94/94**.
+
+**0.54.0 Store package:** not built/uploaded yet as of this docs update — see the top status block for the lead’s final package details. The 0.53 manifest already adds the `radios` DeviceCapability for Wi-Fi/Bluetooth; 0.54 has no manifest or capability change. Certification notes (including radios, Pro OCR and wake/speaker detection) are in [store/listing-054.md](../store/listing-054.md).
+
 ## 0.53.0 Store update — per-app volume, screen reading (Pro), toggles, snippets and the quiet Store auto-check
 
 **0.53.0 is live in the Store** (Submission 4; 0.52.0 was previous and the Pro add-on is in the Store). Use the complete listing copy in [store/listing-053.md](../store/listing-053.md): short/long description, 20 feature bullets, What’s new 0.53.0, screenshot notes and certification notes. It replaces the 0.52 copy for this submission.
@@ -301,7 +315,9 @@ The same EXE detects package identity through `GetCurrentPackageFullName` (`App/
 
 ### Store listing assets
 
-- `store/screenshots/` — five 1920×1080 PNG screenshots generated by `store/make-listing-assets.py` from the current docs/test screenshots (System Detailed, System Basic, Home, Settings, Voice controls; re-run after UI changes).
+- `store/screenshots-054/` — the new **0.54** 1920×1080 set: eight branded dark-design PNGs with **no Windows title bar** (Home, Hands-free, Commands, System Quick controls, Updates, Support, Pro, Snippets & notes); see its `README.md` for order and captions. Upload this set for the 0.54 submission.
+- `store/screenshots/` — the earlier 0.51-era five-screenshot set (System Detailed, System Basic, Home, Settings, Voice controls) generated by `store/make-listing-assets.py`; kept as history.
+- `store/listing-054.md` — the 0.54 Store copy and certification notes; `store/listing-054-long-description.txt` is the plain-text long-description upload copy.
 - `store/listing-assets/` — 300×300 Store listing logo generated from `docs/images/icon.png`.
 - `store/listing.md` — copy-ready listing + certification notes.
 

@@ -1,6 +1,6 @@
 # Updates and What's new
 
-Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.53.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
+Hex Voice Assistant updates itself from GitHub Releases inside the installed app. Version **0.54.0** is the current release. This page is the home of the **changelog**: the full version-by-version release notes are below, and the README keeps only a short overview. It also explains update checks, the single version card, the update helpers, release assets, the embedded What's new changelog, and what to do when an update does not work.
 
 See [Using Hex Voice Assistant](USAGE.md#updates) for where the Update controls appear, and [Troubleshooting](TROUBLESHOOTING.md#no-update-is-offered) for the broader checklist.
 
@@ -134,7 +134,7 @@ The tracked source is [src/HexVoiceAssistant/config/whats-new.json](../src/HexVo
 }
 ```
 
-Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.47.0, 0.46.0, 0.45.0, 0.44.0, 0.43.0, 0.42.0, 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.47.0 release notes](#0470-release-notes).
+Entries are ordered newest first when displayed. The in-app summary shows up to five changes per version. Since 0.32.0 the embedded notes are deliberately **short and generic** (five brief labels for 0.47.0, 0.46.0, 0.45.0, 0.44.0, 0.43.0, 0.42.0, 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0 and 0.32.0, two to five for every earlier version); the detailed write-up lives in the release notes below and on GitHub, not in the app. The full list for the current release is summarised under [0.54.0 release notes](#0540-release-notes).
 
 ### How the app decides what to show
 
@@ -155,9 +155,21 @@ The marker contains only version information. It is not a transcript or any othe
 - Once the marker is consumed and LastRunVersion is updated, old notes are not auto-shown on every launch.
 - Startup and reinstall behavior is independent of the notes: fresh installs do not auto-show old notes, and the summaries live entirely in the EXE.
 
+## 0.54.0 release notes
+
+**0.54.0 — current release**
+
+**Sharper wake detection on every speaker and a steadier hands-free guard.**
+
+- **Natural wake attention-word variants (0.54.0, free).** When your wake phrase starts with an attention word — **hey**, **okay**, **ok**, **hi** or **hello** — any of those five words before the same core phrase also wakes. With the default wake phrase **“hey computer”**, **“okay computer”**, **“ok computer”**, **“hi computer”** and **“hello computer”** all wake and the attention word is stripped from the command (say “okay computer, open Notepad” and the command is “open Notepad”). Only the leading attention word changes: the core phrase is matched with the selected **Wake matching** mode, so **Strict** (default) still requires it exactly; **Balanced** and **Broad** accept core near-homophones as before. Bare **“computer”**, filler lead-ins (**um**, **uh**, **so**) and **“hey hey computer”** do not wake; wake phrases that do not start with an attention word (**bot** or **rev**) keep their existing lead-in rules, and a short one-word wake stays exact-only in Strict. Exact variants count for partial waiting, retry boundaries and embedded-wake stripping, and near-miss diagnostics after a substitute attention word (for example “okay computor” for “hey computer”) show the usual notice.
+- **All-output speaker guard (0.54.0).** **Ignore speaker playback while listening** now reads the **maximum peak across every active playback output** — speakers, headphones, a second device or a device that just became the default — instead of only the default output. Audio on any active output pauses wake detection exactly as before. Each endpoint's meter is read separately; an endpoint with no readable meter is skipped, and the default playback endpoint is used only as a fallback when enumeration fails or no active endpoint yields a reading. The 0.48–0.49 behaviour is unchanged: first audible sample opens the guard (peak ≥ 0.02), ~600 ms hold, peak re-read before each partial/base-final check, wake-only handoff and empty-caption awake sessions suppressed while audio is audible, commands already being spoken unaffected, transient meter failures keep the last state for ~1 s, and sustained unavailability falls back to Strict matching. Still a local numeric peak only — no loopback capture, audio content, app identification or network.
+- **Store listing and screenshots (0.54.0).** The rewritten Store copy is in [store/listing-054.md](../store/listing-054.md), with the plain-text long description in [store/listing-054-long-description.txt](../store/listing-054-long-description.txt); it fits the Store limit and covers 0.53 and 0.54. The new 1920×1080 screenshot set is in `store/screenshots-054/` — no Windows title bar, branded dark design — showing Home, Hands-free, Commands, System Quick controls, Updates, Support, Pro and Snippets & notes.
+- **Tests and verification (0.54.0).** New unit coverage: natural wake attention-word variants (`HandsFreePolicyWakeAttentionVariantTests` plus substitute-attention near-miss rows in `HandsFreeDiagnosticsTests`); all-output speaker-peak aggregation/fallback (`SpeakerPeakAggregationTests`, 14 pure cases) and an opt-in read-only host probe (`SpeakerPlaybackGuardProbeTests`, `HEXVOICE_REAL_SPEAKER_PEAK_PROBE=1`). Final integrated 0.54 unit/harness counts are **pending final verification**; the 0.53 baseline is **6409 passed, 0 failed, 0 skipped**; the speaker branch reported full unit **6424/6424** and targeted speaker/runner **94/94**.
+- **Limits / notes (0.54.0).** Attention variants apply only when the configured wake starts with an attention word; bare core and filler lead-ins are not accepted. The speaker guard still depends on a readable Windows peak meter; if none is readable, wake detection continues with Strict matching. 0.54 adds no new capability, permission, network request or telemetry. Store package/upload status for 0.54.0 is tracked in [docs/STORE.md](STORE.md); 0.53.0 remains the live Store release until 0.54.0 is submitted and published.
+
 ## 0.53.0 release notes
 
-**0.53.0 — current release**
+**0.53.0 — previous release (live in the Store)**
 
 **Per-app volume and mute, on-device screen reading (OCR, Pro), Wi-Fi/Bluetooth and audio-output voice controls, local snippets and voice notes, and a quiet Store update check.**
 
