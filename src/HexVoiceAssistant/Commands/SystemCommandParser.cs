@@ -51,6 +51,13 @@ public enum SystemCommandKind
     KeepAwakeOn,
     KeepAwakeOff,
     KeepAwakeStatus,
+    // 0.53: per-app volume & mute over Windows Core Audio sessions (free; global volume kinds above unchanged).
+    AppVolumeUp,
+    AppVolumeDown,
+    AppMute,
+    AppUnmute,
+    AppSetVolume,
+    AppVolumeStatus,
 }
 
 /// <summary>One built-in deterministic system/media/power/window command (Value: percent or monitor number; AppTarget: app/window target or settings URI; Key: page/folder/info kind).</summary>
@@ -60,7 +67,8 @@ public sealed record SystemCommand(
     string? AppTarget = null,
     bool Pause = false,
     string? Key = null,
-    bool AllMonitors = false);
+    bool AllMonitors = false,
+    bool AllAudio = false);
 
 /// <summary>Wording/severity MainForm passes to its themed ConfirmActionDialog.</summary>
 public sealed record SystemConfirmation(string Title, string Message, string ConfirmLabel, bool Danger);
@@ -260,6 +268,78 @@ public static class SystemCommandParser
         @"|am\s+i\s+muted" +
         @")$",
         RegexOptions.Compiled);
+
+    // ----- 0.53: per-app volume & mute (free; Windows Core Audio sessions) -----
+    // These run AFTER the global volume/mute forms above, so "mute", "mute volume", "volume up", "set volume to 30"
+    // and "what's my volume" keep their exact existing behaviour. After VoiceCommandText normalisation an
+    // apostrophe becomes a space ("Chrome's" -> "chrome s", "what's" -> "what s"), so each app target accepts an
+    // optional trailing "s" possessive marker which the shared app-target cleanup removes. "all audio"/"everything"
+    // (plus small synonyms) are captured as an app target here and mapped to AllAudio by TryAppAudioTarget.
+    private static readonly Regex AppVolumeStatusWhat = new(
+        @"^what(?:s|\s+s|\s+is)\s+(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+(?:level|status))?$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusOf = new(
+        @"^what(?:s|\s+s|\s+is)\s+the\s+(?:volume|sound|audio)(?:\s+(?:level|status))?\s+(?:of|for|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusHowLoudFor = new(
+        @"^how\s+loud\s+is\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:of|for|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusHowLoud = new(
+        @"^how\s+loud\s+is\s+(?<app>.+?)(?:\s+s)?(?:\s+(?:volume|sound|audio))?$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusMutedOf = new(
+        @"^is\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:of|for|on|in)\s+(?<app>.+?)\s+muted$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusMuted = new(
+        @"^is\s+(?<app>.+?)(?:\s+s)?(?:\s+(?:volume|sound|audio|output))?\s+muted$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeStatusNamed = new(
+        @"^(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+(?:level|status)$", RegexOptions.Compiled);
+
+    private static readonly Regex AppMuteAudioFor = new(
+        @"^(?:mute|silence)\s+(?:the\s+)?(?:audio|sound|volume)\s+(?:for|of|on|in|from)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppMutePrefix = new(
+        @"^(?:mute|silence)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?(?:\s+(?:audio|sound|volume))?$", RegexOptions.Compiled);
+    private static readonly Regex AppUnmuteAudioFor = new(
+        @"^(?:unmute|unsilence)\s+(?:the\s+)?(?:audio|sound|volume)\s+(?:for|of|on|in|from)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppUnmutePrefix = new(
+        @"^(?:unmute|unsilence)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?(?:\s+(?:audio|sound|volume))?$", RegexOptions.Compiled);
+
+    private static readonly Regex AppSetVolumeFor = new(
+        @"^(?:set|change|put|adjust|turn)\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:for|of|on|in)\s+(?<app>.+?)\s+(?:to|at)\s+(?<pct>\d{1,3})(?:\s*percent)?$", RegexOptions.Compiled);
+    private static readonly Regex AppSetVolumeApp = new(
+        @"^(?:set|change|put|adjust|turn)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+level)?\s+(?:(?:to|at)\s+)?(?<pct>\d{1,3})(?:\s*percent)?$", RegexOptions.Compiled);
+    private static readonly Regex AppSetVolumeTo = new(
+        @"^(?:set|change|put|adjust|turn)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?(?:\s+(?:volume|sound|audio))?(?:\s+level)?\s+(?:to|at)\s+(?<pct>\d{1,3})(?:\s*percent)?$", RegexOptions.Compiled);
+    private static readonly Regex AppSetVolumeBare = new(
+        @"^(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+level)?\s+(?:(?:to|at)\s+)?(?<pct>\d{1,3})(?:\s*percent)?$", RegexOptions.Compiled);
+
+    private static readonly Regex AppVolumeUpPrefix = new(
+        @"^(?:turn\s+up|increase|raise|bump\s+up|bump|boost)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+level)?(?:\s+up)?$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownPrefix = new(
+        @"^(?:turn\s+down|decrease|lower|reduce|drop|bring\s+down)\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)(?:\s+level)?(?:\s+down)?$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpVerbFor = new(
+        @"^(?:turn\s+up|increase|raise|bump\s+up|bump|boost)\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownVerbFor = new(
+        @"^(?:turn\s+down|decrease|lower|reduce|drop|bring\s+down)\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpTurnFor = new(
+        @"^turn\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+up\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownTurnFor = new(
+        @"^turn\s+(?:the\s+)?(?:volume|sound|audio)(?:\s+level)?\s+down\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpFor = new(
+        @"^(?:turn\s+)?(?:the\s+)?(?:volume|sound|audio)\s+up\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownFor = new(
+        @"^(?:turn\s+)?(?:the\s+)?(?:volume|sound|audio)\s+down\s+(?:for|of|on|in)\s+(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpTurnApp = new(
+        @"^turn\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+up$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownTurnApp = new(
+        @"^turn\s+(?:the\s+)?(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+down$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpNamed = new(
+        @"^(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+up$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownNamed = new(
+        @"^(?<app>.+?)(?:\s+s)?\s+(?:volume|sound|audio)\s+down$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpTurn = new(
+        @"^turn\s+(?:the\s+)?(?<app>.+?)\s+up$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownTurn = new(
+        @"^turn\s+(?:the\s+)?(?<app>.+?)\s+down$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeUpVerbApp = new(
+        @"^(?:turn\s+up|increase|raise|bump\s+up|bump|boost)\s+(?:the\s+)?(?<app>.+)$", RegexOptions.Compiled);
+    private static readonly Regex AppVolumeDownVerbApp = new(
+        @"^(?:turn\s+down|decrease|lower|reduce|drop|bring\s+down)\s+(?:the\s+)?(?<app>.+)$", RegexOptions.Compiled);
 
     private static readonly Regex Sleep = new(@"^(?:sleep|sleep\s+(?:the\s+|my\s+)?(?:computer|pc)|put\s+(?:the\s+|my\s+)?(?:computer|pc)\s+to\s+sleep|go\s+to\s+sleep)$", RegexOptions.Compiled);
     private static readonly Regex SignOut = new(@"^(?:sign\s+out|log\s+off|log\s+out)(?:\s+of\s+(?:windows|my\s+pc|this\s+pc|the\s+pc))?$", RegexOptions.Compiled);
@@ -556,6 +636,13 @@ public static class SystemCommandParser
             return true;
         }
 
+        // ---- per-app volume & mute (0.53; Core Audio sessions; free; global forms above win) ----
+        if (TryParseAppAudio(text, out var appAudioCommand) && appAudioCommand is not null)
+        {
+            command = appAudioCommand;
+            return true;
+        }
+
         // ---- monitor brightness (DDC/CI; active monitor, optional "on all monitors") ----
         if (BrightnessUpRegex.IsMatch(text))
         {
@@ -756,6 +843,116 @@ public static class SystemCommandParser
         var total = count * multiplier;
         seconds = total > int.MaxValue ? int.MaxValue : (int)Math.Max(0, total);
         return true;
+    }
+
+    // ----- 0.53: per-app volume & mute parsing helpers -----
+
+    private static bool TryParseAppAudio(string text, out SystemCommand? command)
+    {
+        command = null;
+
+        // mute / unmute: "mute Chrome", "mute Chrome's audio", "mute the audio for Chrome", "unmute all audio".
+        if (AppAudioCommand(AppMuteAudioFor.Match(text), SystemCommandKind.AppMute) is { } muteFor) { command = muteFor; return true; }
+        if (AppAudioCommand(AppMutePrefix.Match(text), SystemCommandKind.AppMute) is { } mutePrefix) { command = mutePrefix; return true; }
+        if (AppAudioCommand(AppUnmuteAudioFor.Match(text), SystemCommandKind.AppUnmute) is { } unmuteFor) { command = unmuteFor; return true; }
+        if (AppAudioCommand(AppUnmutePrefix.Match(text), SystemCommandKind.AppUnmute) is { } unmutePrefix) { command = unmutePrefix; return true; }
+
+        // set: "set Spotify volume to 30%", "set Spotify to 30%", "set the volume for Spotify to 30", "Spotify volume 30".
+        if (AppSetVolumeCommand(AppSetVolumeFor.Match(text)) is { } setFor) { command = setFor; return true; }
+        if (AppSetVolumeCommand(AppSetVolumeApp.Match(text)) is { } setApp) { command = setApp; return true; }
+        if (AppSetVolumeCommand(AppSetVolumeTo.Match(text)) is { } setTo) { command = setTo; return true; }
+        if (AppSetVolumeCommand(AppSetVolumeBare.Match(text)) is { } setBare) { command = setBare; return true; }
+
+        // status: "what's Chrome's volume?", "Chrome volume status", "how loud is Chrome?", "is Chrome muted?".
+        if (AppAudioCommand(AppVolumeStatusWhat.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusWhat) { command = statusWhat; return true; }
+        if (AppAudioCommand(AppVolumeStatusOf.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusOf) { command = statusOf; return true; }
+        if (AppAudioCommand(AppVolumeStatusHowLoudFor.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusLoudFor) { command = statusLoudFor; return true; }
+        if (AppAudioCommand(AppVolumeStatusHowLoud.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusLoud) { command = statusLoud; return true; }
+        if (AppAudioCommand(AppVolumeStatusMutedOf.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusMutedOf) { command = statusMutedOf; return true; }
+        if (AppAudioCommand(AppVolumeStatusMuted.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusMuted) { command = statusMuted; return true; }
+        if (AppAudioCommand(AppVolumeStatusNamed.Match(text), SystemCommandKind.AppVolumeStatus) is { } statusNamed) { command = statusNamed; return true; }
+
+        // per-app volume up/down: "Chrome volume up", "turn Chrome volume up", "lower Chrome's volume", "turn up Chrome".
+        return TryParseAppAudioDirection(text, out command);
+    }
+
+    private static SystemCommand? AppAudioCommand(Match match, SystemCommandKind kind)
+    {
+        if (!match.Success) return null;
+        if (!TryAppAudioTarget(match.Groups["app"].Value, out var target, out var allAudio)) return null;
+        return new SystemCommand(kind, AppTarget: allAudio ? null : target, AllAudio: allAudio);
+    }
+
+    private static SystemCommand? AppSetVolumeCommand(Match match)
+    {
+        if (!match.Success) return null;
+        if (!int.TryParse(match.Groups["pct"].Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var percent)) return null;
+        if (!TryAppAudioTarget(match.Groups["app"].Value, out var target, out var allAudio)) return null;
+        return new SystemCommand(SystemCommandKind.AppSetVolume, Math.Clamp(percent, 0, 100), AppTarget: allAudio ? null : target, AllAudio: allAudio);
+    }
+
+    private static bool TryParseAppAudioDirection(string text, out SystemCommand? command)
+    {
+        command = null;
+        Match match;
+        if ((match = AppVolumeUpPrefix.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownPrefix.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpVerbFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownVerbFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpTurnFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownTurnFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownFor.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpTurnApp.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownTurnApp.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpNamed.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownNamed.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpTurn.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownTurn.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        if ((match = AppVolumeUpVerbApp.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeUp, out command);
+        if ((match = AppVolumeDownVerbApp.Match(text)).Success) return AppVolumeDirectionCommand(match, SystemCommandKind.AppVolumeDown, out command);
+        return false;
+    }
+
+    private static bool AppVolumeDirectionCommand(Match match, SystemCommandKind kind, out SystemCommand? command)
+    {
+        command = null;
+        if (!TryAppAudioTarget(match.Groups["app"].Value, out var target, out var allAudio)) return false;
+        command = new SystemCommand(kind, AppTarget: allAudio ? null : target, AllAudio: allAudio);
+        return true;
+    }
+
+    /// <summary>Cleans a captured app target, recognises the explicit all-audio fallback, and rejects phrases that belong to other built-ins.</summary>
+    private static bool TryAppAudioTarget(string? raw, out string target, out bool allAudio)
+    {
+        target = AppAudioTargets.Clean(raw);
+        allAudio = false;
+        if (target.Length == 0) return false;
+        if (AppAudioTargets.IsAll(target)) { allAudio = true; return true; }
+        if (IsReservedAppAudioTarget(target)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Targets that must keep their existing handler: any brightness phrase (0.31/0.50 DDC/CI commands), concise timer
+    /// phrases ("set timer to 30", handled earlier by the timer parser in the voice pipeline), and bare volume/audio
+    /// vocabulary with no app name (the global volume forms above, or phrases that stay unmatched exactly as before).
+    /// </summary>
+    private static bool IsReservedAppAudioTarget(string target)
+    {
+        if (target.Contains("brightness", StringComparison.Ordinal)) return true;
+        if (target == "timer" || target.EndsWith(" timer", StringComparison.Ordinal)) return true;
+        // A verb at the start belongs to the set/change/turn patterns (a malformed "set the sound to 30" must not be
+        // re-read as an app called "set the"); only the verb-less "Spotify volume 30" form may start with an app name.
+        if (target.StartsWith("set ", StringComparison.Ordinal) || target.StartsWith("change ", StringComparison.Ordinal) ||
+            target.StartsWith("turn ", StringComparison.Ordinal) || target.StartsWith("put ", StringComparison.Ordinal) ||
+            target.StartsWith("adjust ", StringComparison.Ordinal) || target.StartsWith("make ", StringComparison.Ordinal)) return true;
+        var words = target.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return true;
+        return words.All(word => word is "volume" or "sound" or "audio" or "brightness" or "level" or "output" or
+            "it" or "this" or "that" or "them" or "these" or "those" or "all" or "everything" or
+            "screen" or "display" or "monitor" or "off" or "on" or "pc" or "computer" or "laptop" or
+            "the" or "my" or "a" or "an");
     }
 
     public static SystemCommand? Parse(string? transcript) => TryParse(transcript, out var command) ? command : null;

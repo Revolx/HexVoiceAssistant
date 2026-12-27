@@ -45,6 +45,8 @@ internal sealed class SystemCommandExecutor
     private readonly Func<IReadOnlyList<ScreenshotPromptScreen>> _screenshotScreens;
     private readonly Func<string?> _findShareX;
     private readonly Func<ScreenshotPreferences> _screenshotPreferences;
+    private readonly IAppAudioSessions _appAudio;
+    private readonly List<AppAudioSession> _dryAppSessions = new();
     private int _dryVolumePercent = 50;
     private int _dryBrightnessPercent = 50;
     private bool _dryMuted;
@@ -71,7 +73,8 @@ internal sealed class SystemCommandExecutor
         Func<ScreenshotPromptRequest, ScreenshotPromptChoice>? screenshotPrompt = null,
         Func<IReadOnlyList<ScreenshotPromptScreen>>? screenshotScreens = null,
         Func<string?>? findShareX = null,
-        Func<ScreenshotPreferences>? screenshotPreferences = null)
+        Func<ScreenshotPreferences>? screenshotPreferences = null,
+        IAppAudioSessions? appAudioSessions = null)
     {
         _actions = actions;
         _dryRun = dryRun;
@@ -99,6 +102,17 @@ internal sealed class SystemCommandExecutor
         _screenshotScreens = screenshotScreens ?? ScreenshotEnvironment.GetScreens;
         _findShareX = findShareX ?? ShareXSupport.FindExecutable;
         _screenshotPreferences = screenshotPreferences ?? (() => ScreenshotPreferences.FromSettings(SettingsStore.Load()));
+        _appAudio = appAudioSessions ?? new CoreAudioAppSessions();
+        // Dry run never reads Core Audio: per-app volume works on deterministic in-memory sessions (Chrome has two
+        // streams, Spotify one, all 50% and unmuted - the same 50% baseline as the global dry-run volume state).
+        if (_dryRun) SeedDryAppSessions();
+    }
+
+    private void SeedDryAppSessions()
+    {
+        _dryAppSessions.Add(new AppAudioSession("dry-chrome-1", 1001, "chrome", "Chrome", new[] { "chrome", "google chrome" }, 50, false));
+        _dryAppSessions.Add(new AppAudioSession("dry-chrome-2", 1001, "chrome", "Chrome", new[] { "chrome", "google chrome" }, 50, false));
+        _dryAppSessions.Add(new AppAudioSession("dry-spotify-1", 1002, "spotify", "Spotify", new[] { "spotify" }, 50, false));
     }
 
     private ScreenshotPreferences ReadScreenshotPreferences()
@@ -143,6 +157,14 @@ internal sealed class SystemCommandExecutor
                 break;
             case SystemCommandKind.VolumeStatus:
                 ReportVolumeStatus();
+                break;
+            case SystemCommandKind.AppVolumeUp:
+            case SystemCommandKind.AppVolumeDown:
+            case SystemCommandKind.AppMute:
+            case SystemCommandKind.AppUnmute:
+            case SystemCommandKind.AppSetVolume:
+            case SystemCommandKind.AppVolumeStatus:
+                ExecuteAppAudio(command);
                 break;
             case SystemCommandKind.Sleep:
                 await ExecutePowerAsync(command, token).ConfigureAwait(false);
@@ -548,6 +570,300 @@ internal sealed class SystemCommandExecutor
             Record("Volume " + percent + "%", true);
         }
     }
+
+    // ----- per-app volume & mute (0.53; Windows Core Audio sessions; free) -----
+
+    private const int AppVolumeStep = 10;
+
+    /// <summary>
+    /// 0.53 per-app volume/mute over Windows Core Audio sessions. Resolves the spoken app to every non-expired
+    /// render session of that app (multi-session aware), applies to each session, then RE-READS the sessions and
+    /// reports the actual values/muted state. "all audio"/"everything" applies to every render session and falls
+    /// back to the existing master-volume path when there are no sessions. Dry run works only on in-memory
+    /// simulated sessions and never touches Core Audio; only app name + volume/muted state are logged (never
+    /// session identifiers, display names from arbitrary sources, paths or transcripts).
+    /// </summary>
+    private void ExecuteAppAudio(SystemCommand command)
+    {
+        var kind = command.Kind;
+        var action = AppAudioActionName(kind);
+        var logName = AppAudioLogName(kind);
+
+        if (!TryReadAppSessions(out var sessions))
+        {
+            if (command.AllAudio) { FallBackToSystemVolume(command, "read-failed"); return; }
+            _logWarn("APP_VOLUME_FAILED action=" + action + " app=" + AppAudioLogValue(command.AppTarget) + " reason=read");
+            _notify("I couldn't read the app audio sessions.");
+            Record("Couldn't read app audio sessions", false, "Core Audio audio sessions are unavailable.");
+            return;
+        }
+
+        AppAudioMatch match;
+        if (command.AllAudio)
+        {
+            if (sessions.Count == 0)
+            {
+                // Explicit "all audio"/"everything" with no app sessions: use the regular master output volume.
+                FallBackToSystemVolume(command, "no-sessions");
+                return;
+            }
+            match = AppAudioMatch.ForAll(sessions);
+        }
+        else
+        {
+            var target = (command.AppTarget ?? string.Empty).Trim();
+            if (target.Length == 0)
+            {
+                FailAppAudio(action, "unknown", "no-target", "Say the name of an app, or \"all audio\".", "Couldn't tell which app to change", "No app name was given.");
+                return;
+            }
+            AppEntry? mapped = null;
+            try { mapped = _catalog?.Resolve(target); }
+            catch (Exception ex) when (AppAudioExceptions.IsRecoverable(ex)) { }
+            match = AppAudioMatcher.Find(sessions, target, mapped);
+            if (match.Kind == AppAudioMatchKind.None)
+            {
+                _logWarn("APP_VOLUME_NO_SESSION app=" + AppAudioLogValue(target));
+                _notify("I couldn't find an audio session for " + target + ". It may not be playing audio right now.");
+                Record("No audio session for " + target, false, "No active audio session matched.");
+                return;
+            }
+            if (match.Kind == AppAudioMatchKind.Ambiguous)
+            {
+                var candidates = string.Join(", ", match.Candidates ?? Array.Empty<string>());
+                _logWarn("APP_VOLUME_AMBIGUOUS app=" + AppAudioLogValue(target) + " candidates=" + candidates);
+                _notify("I found more than one app with an audio session matching " + target + ". Say the full app name.");
+                Record("Couldn't tell which app to change", false, candidates.Length == 0 ? "More than one app matched." : candidates);
+                return;
+            }
+        }
+
+        var display = match.DisplayName;
+        var matched = match.Sessions ?? Array.Empty<AppAudioSession>();
+
+        if (kind == SystemCommandKind.AppVolumeStatus)
+        {
+            if (_dryRun) DryRun("appVolumeStatus");
+            var statusReadings = AppAudioText.FromSessions(matched);
+            LogAppAudioOutcome("APP_VOLUME_STATUS", display, statusReadings, 0);
+            _notify(AppAudioText.NotifySummary(display, statusReadings));
+            Record(AppAudioText.HistorySummary(display, statusReadings), true);
+            return;
+        }
+
+        int? requestedPercent = kind == SystemCommandKind.AppSetVolume ? Math.Clamp(command.Value, 0, 100) : null;
+        bool? requestedMute = kind switch
+        {
+            SystemCommandKind.AppMute => true,
+            SystemCommandKind.AppUnmute => false,
+            _ => null,
+        };
+        var delta = kind switch
+        {
+            SystemCommandKind.AppVolumeUp => AppVolumeStep,
+            SystemCommandKind.AppVolumeDown => -AppVolumeStep,
+            _ => 0,
+        };
+
+        if (_dryRun)
+        {
+            DryRun(kind switch
+            {
+                SystemCommandKind.AppMute => "appMute",
+                SystemCommandKind.AppUnmute => "appUnmute",
+                SystemCommandKind.AppVolumeUp => "appVolumeUp",
+                SystemCommandKind.AppVolumeDown => "appVolumeDown",
+                _ => "appVolumeSet:" + requestedPercent,
+            });
+        }
+
+        var succeeded = new HashSet<string>(StringComparer.Ordinal);
+        var attempted = 0;
+        foreach (var session in matched)
+        {
+            attempted++;
+            bool ok;
+            if (_dryRun)
+            {
+                ok = ApplyDryAppSession(session.Key, requestedPercent, requestedMute, delta);
+            }
+            else if (requestedMute is { } mute)
+            {
+                ok = TrySetAppMute(session.Key, mute);
+            }
+            else
+            {
+                var newPercent = requestedPercent ?? Math.Clamp(session.Percent + delta, 0, 100);
+                ok = TrySetAppVolume(session.Key, newPercent);
+            }
+            if (ok) succeeded.Add(session.Key);
+        }
+
+        if (succeeded.Count == 0)
+        {
+            var failureNotify = kind switch
+            {
+                SystemCommandKind.AppMute => "I couldn't mute " + display + ". The audio session may have closed.",
+                SystemCommandKind.AppUnmute => "I couldn't unmute " + display + ". The audio session may have closed.",
+                _ => "I couldn't change " + display + " volume. The audio session may have closed.",
+            };
+            var failureResult = kind switch
+            {
+                SystemCommandKind.AppMute => "Couldn't mute " + display,
+                SystemCommandKind.AppUnmute => "Couldn't unmute " + display,
+                _ => "Couldn't change " + display + " volume",
+            };
+            FailAppAudio(action, display, "set-failed", failureNotify, failureResult, "The audio session could not be changed.");
+            return;
+        }
+
+        // Report the actual read-back state, never just the requested value.
+        if (!TryReadAppSessions(out var after))
+        {
+            ReportAppAudioReadBackFailed(display);
+            return;
+        }
+        var afterByKey = new Dictionary<string, AppAudioSession>(StringComparer.Ordinal);
+        foreach (var session in after) afterByKey[session.Key] = session;
+        var readBack = new List<AppAudioSession>();
+        foreach (var session in matched)
+        {
+            if (succeeded.Contains(session.Key) && afterByKey.TryGetValue(session.Key, out var fresh)) readBack.Add(fresh);
+        }
+        if (readBack.Count == 0)
+        {
+            ReportAppAudioReadBackFailed(display);
+            return;
+        }
+
+        var unread = succeeded.Count - readBack.Count;
+        var failed = attempted - succeeded.Count;
+        var readings = AppAudioText.FromSessions(readBack);
+        LogAppAudioOutcome(logName, display, readings, failed + unread);
+        var notifySummary = AppAudioText.NotifySummary(display, readings);
+        var historySummary = AppAudioText.HistorySummary(display, readings);
+        if (failed + unread > 0)
+        {
+            _notify(notifySummary + AppAudioText.PartialNote);
+            Record(historySummary, false, (failed + unread) + " of " + attempted + " audio sessions could not be changed.");
+        }
+        else
+        {
+            _notify(notifySummary);
+            Record(historySummary, true);
+        }
+    }
+
+    /// <summary>Explicit all-audio fallback when no render sessions exist (or sessions cannot be inspected): reuse the existing master volume commands.</summary>
+    private void FallBackToSystemVolume(SystemCommand command, string reason)
+    {
+        _logInfo("APP_VOLUME_ALL_FALLBACK reason=" + reason);
+        switch (command.Kind)
+        {
+            case SystemCommandKind.AppMute: SetMute(true); break;
+            case SystemCommandKind.AppUnmute: SetMute(false); break;
+            case SystemCommandKind.AppSetVolume: SetVolumeExact(command.Value); break;
+            case SystemCommandKind.AppVolumeUp: AdjustVolume(AppVolumeStep, "volumeUp"); break;
+            case SystemCommandKind.AppVolumeDown: AdjustVolume(-AppVolumeStep, "volumeDown"); break;
+            case SystemCommandKind.AppVolumeStatus: ReportVolumeStatus(); break;
+        }
+    }
+
+    private void ReportAppAudioReadBackFailed(string display)
+    {
+        _logWarn("APP_VOLUME_READBACK_FAILED app=" + AppAudioLogValue(display));
+        _notify("I changed " + display + ", but couldn't read the new state back.");
+        Record("Couldn't confirm " + display + " volume", false, "Read-back failed after the change.");
+    }
+
+    private bool TryReadAppSessions(out IReadOnlyList<AppAudioSession> sessions)
+    {
+        if (_dryRun)
+        {
+            sessions = _dryAppSessions;
+            return true;
+        }
+        try
+        {
+            if (_appAudio.TryReadSessions(out var read) && read is not null)
+            {
+                sessions = read;
+                return true;
+            }
+        }
+        catch (Exception ex) when (AppAudioExceptions.IsRecoverable(ex))
+        {
+            _logWarn("APP_VOLUME_READ_FAILED type=" + ex.GetType().Name);
+        }
+        sessions = Array.Empty<AppAudioSession>();
+        return false;
+    }
+
+    private bool TrySetAppVolume(string sessionKey, int percent)
+    {
+        try { return _appAudio.TrySetVolume(sessionKey, Math.Clamp(percent, 0, 100)); }
+        catch (Exception ex) when (AppAudioExceptions.IsRecoverable(ex)) { return false; }
+    }
+
+    private bool TrySetAppMute(string sessionKey, bool muted)
+    {
+        try { return _appAudio.TrySetMute(sessionKey, muted); }
+        catch (Exception ex) when (AppAudioExceptions.IsRecoverable(ex)) { return false; }
+    }
+
+    private bool ApplyDryAppSession(string key, int? percent, bool? muted, int delta)
+    {
+        for (var index = 0; index < _dryAppSessions.Count; index++)
+        {
+            var session = _dryAppSessions[index];
+            if (!string.Equals(session.Key, key, StringComparison.Ordinal)) continue;
+            if (muted is { } mute) _dryAppSessions[index] = session with { Muted = mute };
+            else if (percent is { } value) _dryAppSessions[index] = session with { Percent = Math.Clamp(value, 0, 100) };
+            else _dryAppSessions[index] = session with { Percent = Math.Clamp(session.Percent + delta, 0, 100) };
+            return true;
+        }
+        return false;
+    }
+
+    private void LogAppAudioOutcome(string logName, string display, IReadOnlyList<AppVolumeReading> readings, int failed)
+    {
+        _logInfo(logName + " app=" + AppAudioLogValue(display) + " sessions=" + readings.Count + " " +
+                 AppAudioText.LogAttributes(readings) + (failed > 0 ? " failed=" + failed : string.Empty));
+    }
+
+    private void FailAppAudio(string action, string app, string reason, string notify, string recordResult, string detail)
+    {
+        _logWarn("APP_VOLUME_FAILED action=" + action + " app=" + AppAudioLogValue(app) + " reason=" + reason);
+        _notify(notify);
+        Record(recordResult, false, detail);
+    }
+
+    /// <summary>App name only, whitespace/control-free and bounded - never a path, session id or transcript.</summary>
+    private static string AppAudioLogValue(string? value)
+    {
+        var safe = AppAudioText.SanitizeName(value);
+        return safe.Length == 0 ? "unknown" : safe;
+    }
+
+    private static string AppAudioActionName(SystemCommandKind kind) => kind switch
+    {
+        SystemCommandKind.AppMute => "appMute",
+        SystemCommandKind.AppUnmute => "appUnmute",
+        SystemCommandKind.AppVolumeUp => "appVolumeUp",
+        SystemCommandKind.AppVolumeDown => "appVolumeDown",
+        SystemCommandKind.AppSetVolume => "appVolumeSet",
+        _ => "appVolumeStatus",
+    };
+
+    private static string AppAudioLogName(SystemCommandKind kind) => kind switch
+    {
+        SystemCommandKind.AppMute => "APP_VOLUME_MUTE",
+        SystemCommandKind.AppUnmute => "APP_VOLUME_UNMUTE",
+        SystemCommandKind.AppVolumeUp => "APP_VOLUME_UP",
+        SystemCommandKind.AppVolumeDown => "APP_VOLUME_DOWN",
+        SystemCommandKind.AppSetVolume => "APP_VOLUME_SET",
+        _ => "APP_VOLUME_STATUS",
+    };
 
     // ----- power / system (always confirmed) -----
 

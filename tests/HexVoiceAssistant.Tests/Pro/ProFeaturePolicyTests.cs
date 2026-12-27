@@ -46,6 +46,13 @@ public class ProFeaturePolicyTests
         (SystemCommandKind.KeepAwakeOn, null),
         (SystemCommandKind.KeepAwakeOff, null),
         (SystemCommandKind.KeepAwakeStatus, null),
+        // 0.53: per-app volume & mute over Core Audio sessions stay free (not a Pro voice feature).
+        (SystemCommandKind.AppVolumeUp, null),
+        (SystemCommandKind.AppVolumeDown, null),
+        (SystemCommandKind.AppMute, null),
+        (SystemCommandKind.AppUnmute, null),
+        (SystemCommandKind.AppSetVolume, null),
+        (SystemCommandKind.AppVolumeStatus, null),
         // Pro: screenshots by voice (6 kinds).
         (SystemCommandKind.Screenshot, Shot),
         (SystemCommandKind.ScreenshotScheduled, Shot),
@@ -110,6 +117,8 @@ public class ProFeaturePolicyTests
             SystemCommandKind.RestartScheduled, SystemCommandKind.ScreenOff, SystemCommandKind.EmptyRecycleBin,
             SystemCommandKind.SystemInfo, SystemCommandKind.OpenSettingsPage, SystemCommandKind.OpenSystemFolder,
             SystemCommandKind.KeepAwakeOn, SystemCommandKind.KeepAwakeOff, SystemCommandKind.KeepAwakeStatus,
+            SystemCommandKind.AppVolumeUp, SystemCommandKind.AppVolumeDown, SystemCommandKind.AppMute,
+            SystemCommandKind.AppUnmute, SystemCommandKind.AppSetVolume, SystemCommandKind.AppVolumeStatus,
         };
         foreach (var kind in mustStayFree)
         {
