@@ -9,7 +9,7 @@
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
   "submissionNumber": 6,
   "submissionId": "1152921505702850290",
-  "status": "0.55.0 is released on GitHub and submitted to the Microsoft Store (Submission 6, In certification — Pre-processing). 0.54.0 is live in the Store.",
+  "status": "0.55.0 is LIVE in the Microsoft Store — published via Submission 6 at ~21:48 NZDT on 27 Dec 2026 (Partner Center: “Congrats! Your product is now updated.”; Store presence Submission 6). 0.54.0 is the previous Store build. Public Store metadata/installed Store app auto-update were still propagating at last check 21:54 NZDT.",
   "submittedAtLocal": "2026-12-27T21:17:00+13:00",
   "autoPublishAfterCertification": true,
   "package": "packaging/out/HexVoiceAssistant-0.55.0-x64.msix",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 8,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Monitor Submission 6 (0.55.0) certification/publishing; 0.54.0 is live until it publishes. When live: verify public Store metadata/description/screenshots, update docs/status, and check installed Store app.",
-  "stage": "In certification — Pre-processing",
-  "stageNote": "0.55.0 Submission 6 (1152921505702850290) submitted 27 Dec 2026 ~21:17 NZDT, In certification — Pre-processing (Publishing Status 2). 0.55 MSIX uploaded/validated (0.54 removed after save); Store listing Updated with short 202, long 9,741, What’s new 644, 8 new screenshots-055 uploaded in order (old 8 screenshots-054 removed). GitHub v0.55.0 released 27 Dec 2026 08:11:17Z; CI unit 6637 passed; 0.54.0 remains live (Submission 5).",
-  "lastCheckedAtLocal": "2026-12-27T21:26:00+13:00",
+  "nextCheck": "Verify public Store metadata shows 0.55 (desc 9,741, short 202, what’s new 644, screenshots) and the installed Store app auto-updates to 0.55.0.0; then mark verified.",
+  "stage": "0.55 live — public metadata/installed auto-update propagating",
+  "stageNote": "0.55.0 Submission 6 (1152921505702850290) published in Partner Center at ~21:48 NZDT; Store presence shows Submission 6. 0.54.0 (Submission 5) is previous. At 21:54 NZDT the public metadata API still returned LastUpdateDateUtc 08:23:16 UTC / desc 8,651 (0.54) / short 169 and the installed Store package was still 0.54.0.0; propagation pending.",
+  "lastCheckedAtLocal": "2026-12-27T21:54:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -772,10 +772,10 @@
     "liveVerifiedAtLocal": "2026-12-27T20:45:00+13:00"
   },
   "certificationPassedAtLocal": "2026-12-27T17:46:00+13:00",
-  "publishedAtLocal": "2026-12-27T17:45:25+13:00",
+  "publishedAtLocal": "2026-12-27T21:48:00+13:00",
   "release055": {
     "version": "0.55.0",
-    "state": "Released on GitHub (tag v0.55.0 at e3bf41a; release published 27 Dec 2026 08:11:17Z) and Store Submission 6 submitted 27 Dec 2026 ~21:17 NZDT — In certification — Pre-processing; 0.54.0 live until it publishes.",
+    "state": "LIVE in the Microsoft Store — published via Submission 6 at ~21:48 NZDT 27 Dec 2026 (Partner Center congrats + Store presence Submission 6); public metadata/installed app auto-update propagating at last check.",
     "tag": "v0.55.0",
     "releaseUrl": "https://github.com/Revolx/HexVoiceAssistant/releases/tag/v0.55.0",
     "exe": {
@@ -817,6 +817,9 @@
       "screenshotsRemoved": 8,
       "screenshotsUploaded": 8,
       "state": "Store listing Status: Updated — saved into Submission 6"
-    }
-  }
+    },
+    "publishedAtLocal": "2026-12-27T21:48:00+13:00",
+    "liveVerified": "Partner Center: Congrats! Your product is now updated.; Store presence Submission 6"
+  },
+  "published": true
 }
