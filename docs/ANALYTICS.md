@@ -1,12 +1,14 @@
 # Owner usage analytics
 
-How many people are using Hex Voice Assistant, and how many have downloaded it? This guide is the owner's answer key: what can be measured, from where, what the numbers actually mean, and what cannot be known without telemetry. It accompanies the read-only report [`tools/usage-report.ps1`](../tools/usage-report.ps1); the baseline below is the output from this machine on 26 December 2026.
+How many people are using Hex Voice Assistant, and how many have downloaded it? This guide is the owner's answer key: what can be measured, from where, what the numbers actually mean, and what cannot be known without telemetry. It accompanies the read-only report [`tools/usage-report.ps1`](../tools/usage-report.ps1); the baseline below is the output from this machine on 26 December 2026. **Current status update (27 December 2026): the Pro add-on `9MTRVT81M9J5` is now in the Store** (listed; US$9.99 one-time add-on) — the 26 Dec raw snapshot below predates that and showed a 404.
 
-> **In one paragraph.** As of 26 December 2026 the public signals are: **238 GitHub EXE downloads across 54 releases** (latest v0.47.0: 3), a **live Microsoft Store listing** (released 24 Dec 2026 19:50 UTC, 0 ratings), **14-day repo traffic of 29 views / 8 uniques** and **2,184 clones / 492 uniques** (mostly automation), and **0 open issues** (1 open PR). These are downloads and traffic, **not unique people or active users**. Store installs, acquisitions, active devices and DAU are **not public**; they are only in Partner Center. Hex Voice Assistant has **no telemetry**, and 0.48 adds none.
+> **In one paragraph.** As of 26 December 2026 the public signals are: **238 GitHub EXE downloads across 54 releases** (latest v0.47.0: 3), a **live Microsoft Store listing** (released 24 Dec 2026 19:50 UTC, 0 ratings), **14-day repo traffic of 29 views / 8 uniques** and **2,184 clones / 492 uniques** (mostly automation), and **0 open issues** (1 open PR). These are downloads and traffic, **not unique people or active users**. Store installs, acquisitions, active devices and DAU are **not public**; they are only in Partner Center. Hex Voice Assistant has **no telemetry**, and 0.48 adds none. The **Pro add-on `9MTRVT81M9J5` is in the Store** (listed 27 Dec 2026); add-on sales, installs and revenue are still Partner Center-only.
 
 ## Baseline snapshot - 26 December 2026
 
 Captured with `pwsh tools/usage-report.ps1` (PowerShell 7.7.1) at **2026-12-26 17:16 NZDT = 2026-12-26T04:16:18Z**, repo `Revolx/HexVoiceAssistant`, Store market `US`, locale `en-US`, device family `Windows.Desktop`. The full text output is in Appendix A and per-release numbers in Appendix B. Counts grow; re-run for current numbers.
+
+> **Pro add-on status update (27 Dec 2026).** `9MTRVT81M9J5` is now **in the Store** (listed, US$9.99 one-time). The 26 Dec snapshot rows and raw Appendix A output still show “not publicly listed (HTTP 404)” because that is what the check returned that day; it is historical. Add-on purchases, installs and revenue are not public — use **Partner Center → Add-on acquisitions**.
 
 | Signal | Snapshot value | What it is |
 | --- | --- | --- |
@@ -16,7 +18,7 @@ Captured with `pwsh tools/usage-report.ps1` (PowerShell 7.7.1) at **2026-12-26 1
 | GitHub traffic, 14-day window | Views **29** (**8** unique); clones **2,184** (**492** unique) | Window 2026-12-11 to 2026-12-24 UTC (UTC dates); clones mostly CI/automation; not users |
 | Microsoft Store public listing | **Live**; released **2026-12-24T19:50:08Z**; last updated 2026-12-24T19:49:57Z | Public listing metadata only; title **Hex Voice Assistant**, product `9P78DSH18B13` |
 | Store rating | **0.0** from **0** ratings | No ratings yet; says nothing about installs |
-| Pro add-on `9MTRVT81M9J5` | **Not publicly listed** (HTTP 404 at check) | No public add-on sales/installs |
+| Pro add-on `9MTRVT81M9J5` | **In the Store** (listed 27 Dec 2026; US$9.99 one-time) — the 26 Dec snapshot showed HTTP 404 | Public listing only; add-on sales/installs/revenue are Partner Center-only |
 | GitHub open issues | **0** issues; **1** open PR (#70, Dependabot test dependencies) | GitHub's `open_issues_count` = 1 includes PRs; script reports both |
 
 **Recent releases (EXE downloads):** v0.47.0=3, v0.46.0=2, v0.45.0=5, v0.44.0=2, v0.43.0=2, v0.42.0=2, v0.41.0=2, v0.40.0=1, v0.39.0=2, v0.38.0=3, v0.37.0=5, v0.36.0=4.
@@ -34,7 +36,7 @@ Captured with `pwsh tools/usage-report.ps1` (PowerShell 7.7.1) at **2026-12-26 1
 | Is the Store listing live? Title, release/update times, rating? | Microsoft Store public product API (storeedgefd) | Public; the script does this | Listing metadata only; no installs, acquisitions or usage |
 | Store installs and acquisitions? | **Partner Center -> Insights -> Apps and games -> Acquisitions** | Owner sign-in only; **not public** | Installs, page views, conversion, install success rate for the **Store edition**; may lag |
 | Store active usage / DAU? | **Partner Center -> Insights -> Apps and games -> Usage** | Owner sign-in only; **not public** | Active **devices** (MAD, DAD/MAD), sessions, engagement duration, retention, uninstalls; not unique people |
-| Pro add-on sales/installs? | **Partner Center -> Add-on acquisitions** for the add-on | Owner sign-in only; **not public** | Add-on is not publicly listed at check (404); cannot know purchases publicly |
+| Pro add-on sales/installs? | **Partner Center -> Add-on acquisitions** for the add-on | Owner sign-in only; **not public** | Add-on is in the Store (listed since 27 Dec 2026); purchases/revenue still cannot be known publicly |
 | Open issues? | GitHub issues API | Public; script does this | Script counts non-PR issues; open PRs separately because GitHub's `open_issues_count` includes them |
 | Unique users, active users, feature usage, retention of the GitHub/direct edition? | **Nothing today** | n/a | No telemetry and no account. Would need an explicit opt-in backend (not added in 0.48; would change the privacy story) |
 
@@ -90,7 +92,7 @@ Snapshot at 26 Dec 2026 04:16 UTC (market US):
 
 What this endpoint **does** tell you: that the listing is publicly live, its title, release/update timestamps and public rating summary in the queried market. What it **does not** give you: installs, acquisitions, page views, active devices/users, DAU, revenue or the package version (the `Version` field was blank at check). The endpoint is a storefront service (not a documented analytics API) and may be cached or change; treat it as a live status check, not a contract.
 
-**Pro add-on 9MTRVT81M9J5:** the same product endpoint returns **HTTP 404**, i.e. the Pro add-on was **not publicly listed** at check. The script reports that explicitly (`proAddonListing.listed = false`, `statusCode = 404`). Add-on sales and installs are not public.
+**Pro add-on 9MTRVT81M9J5:** the Pro add-on is now **in the Store** (listed 27 December 2026; US$9.99 one-time). At the 26 Dec snapshot the same product endpoint returned **HTTP 404** (not publicly listed yet), which the script reports explicitly (`proAddonListing.listed = false`, `statusCode = 404`) — that output in Appendix A is historical. Re-run the script to read the current `proAddonListing` status. Add-on sales, installs and revenue are still not public; use Partner Center → Add-on acquisitions.
 
 ## Partner Center: the reliable source for Store installs and usage
 
@@ -102,7 +104,7 @@ Open **Partner Center -> Insights -> Apps and games -> Hex Voice Assistant** (ol
 | --- | --- | --- |
 | **Acquisitions** | How users discover and acquire the app: page views, **installs**, conversion, install success rate, acquisition funnel | "How many installs?" The **Installs** metric is part of this report; there is no separate "Installs" report page in the current docs |
 | **Usage** | **Monthly Active Devices (MAD)**, sessions, engagement duration, DAD/MAD stickiness, cohort retention, user-initiated uninstalls | "Are people using it?" The nearest thing to active users/DAU - measured in **devices**, not people |
-| **Add-on acquisitions** | Add-on purchases and revenue (subscription, durable and consumable add-ons; date-range and market filters), once the add-on is listed | Pro purchases/revenue, when available |
+| **Add-on acquisitions** | Add-on purchases and revenue (subscription, durable and consumable add-ons; date-range and market filters) — the Pro add-on is in the Store since 27 Dec 2026 | Pro purchases/revenue |
 
 **Date range and filters (per Microsoft docs):** Acquisitions defaults to *Last 1 month* and supports 3, 6 or 12 months or a custom range, with filters for market, device type, OS version and campaign ID; a *recent data view* gives near-real-time acquisition data for some reports. Usage has 1-month, 3-month, 6-month and custom ranges and filters for market, device type, package version and OS version. Add-on acquisitions has date-range and market filters.
 
@@ -177,7 +179,7 @@ Parameters: `-Repo` (default `Revolx/HexVoiceAssistant`; `owner/name` or a GitHu
 - Traffic is only the last 14 days, clones are mostly automation, views are not installs; unique counts are estimates, not verified people.
 - Store public data is listing metadata only. Installs, acquisitions, active users/devices, DAU and revenue are Partner Center-only; Store metrics are devices, Store-edition-only, aggregated and lagging.
 - Store analytics and GitHub downloads use different units and populations; never add them or treat either as a total user count.
-- Pro add-on is not publicly listed (404); no public sales/installs. Check Partner Center if/when it is listed.
+- Pro add-on is **in the Store** (listed 27 Dec 2026); public data is listing metadata only — sales, installs and revenue are Partner Center-only. The 26 Dec snapshot showed 404 (historical).
 - No telemetry exists. The direct edition has no unique/active user metric; adding one would require an opt-in backend and a privacy-policy change (not in 0.48).
 - The public Store endpoint and GitHub traffic API can be unavailable, rate-limited or changed; the script reports sections as unavailable rather than guessing. GitHub traffic needs push access.
 - Snapshot is point-in-time (26 Dec 2026 04:16 UTC); public numbers move. The v0.47.0 release was only ~1.8 days old and the Store listing ~1.3 days old, so both are early.
@@ -185,7 +187,7 @@ Parameters: `-Repo` (default `Revolx/HexVoiceAssistant`; `owner/name` or a GitHu
 <a id="appendix-a"></a>
 ## Appendix A - raw snapshot output
 
-Actual stdout of `pwsh tools/usage-report.ps1` on 26 Dec 2026 at 17:16:18 +13:00 (UTC 04:16:18):
+Actual stdout of `pwsh tools/usage-report.ps1` on 26 Dec 2026 at 17:16:18 +13:00 (UTC 04:16:18). **Historical note:** this snapshot predates the Pro add-on being listed in the Store (27 Dec 2026), so its “Pro add-on … not publicly listed (HTTP 404)” lines are out of date.
 
 <details>
 <summary>Expand the 99-line text report</summary>
