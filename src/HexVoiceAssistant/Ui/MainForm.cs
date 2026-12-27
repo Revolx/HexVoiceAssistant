@@ -3300,11 +3300,14 @@ internal sealed partial class MainForm : Form
         // handler closes the flyout first and defers restore/show so the closing popup cannot hide the main window.
         _trayFlyout = new TrayFlyout(_palette, _brandImage, BuildTrayFlyoutState());
         _trayFlyout.ActionRequested += OnTrayFlyoutActionRequested;
-        _trayFlyout.BrightnessStepRequested += OnTrayBrightnessStepRequested;
-        _trayFlyout.VolumeStepRequested += OnTrayVolumeStepRequested;
+        _trayFlyout.BrightnessValueChanged += OnTrayBrightnessSliderChanged;
+        _trayFlyout.VolumeValueChanged += OnTrayVolumeSliderChanged;
+        _trayFlyout.AllDisplaysChanged += OnTrayAllDisplaysChanged;
         _trayFlyout.MuteToggleRequested += OnTrayMuteToggleRequested;
         _trayFlyout.KeepAwakeToggleRequested += OnTrayKeepAwakeToggleRequested;
         _trayFlyout.SetKeepAwakeState(KeepAwakeService.IsEnabled);
+        // 0.56: All displays is shared with the System Quick controls toggle (the tray reads it on open as well).
+        _trayFlyout.SetAllDisplaysState(_quickAllDisplaysToggle.Checked);
         _trayFlyout.Hidden += () => _trayFlyoutHiddenAt = Environment.TickCount64;
 
         _tray = new NotifyIcon

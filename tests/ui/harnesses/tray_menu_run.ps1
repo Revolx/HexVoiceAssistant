@@ -66,7 +66,7 @@ try {
         $missing = @(); foreach($name in $items){ if(-not (Find-Button $menu $name)){ $missing += $name } }
         Check "tray flyout includes open/start/stop/commands/settings/updates/exit buttons" ($missing.Count -eq 0) ("missing=" + ($missing -join ", "))
         Check "tray flyout header shows brand, state pill and stat tiles" (($null -ne (Find-Text $menu "Hex Voice Assistant")) -and ($null -ne (Find-AnyByName $menu "Assistant status: Stopped")) -and ($null -ne (Find-AnyByName $menu "Assistant: Stopped")) -and ($null -ne (Find-AnyByName $menu "Mode: Push-to-talk")) -and ($null -ne (Find-AnyByName $menu "Edition: Free")) -and ($null -ne (Find-AnyByName $menu "Recent commands: 0"))) "header/tiles missing"
-        Check "tray flyout footer has gear, refresh, version and X" (($null -ne (Find-Button $menu "Tray settings")) -and ($null -ne (Find-Button $menu "Refresh tray status")) -and ($null -ne (Find-Button $menu "Close tray menu")) -and ($null -ne (Find-Text $menu "Version v\d+"))) "footer missing"
+        Check "tray flyout footer has gear, refresh, version, X and Quit" (($null -ne (Find-Button $menu "Tray settings")) -and ($null -ne (Find-Button $menu "Refresh tray status")) -and ($null -ne (Find-Button $menu "Close tray menu")) -and ($null -ne (Find-Button $menu "Quit Hex Voice Assistant")) -and ($null -ne (Find-Text $menu "Version v\d+"))) "footer missing"
         $startBtn = Find-Button $menu "Start assistant"; $stopBtn = Find-Button $menu "Stop assistant"
         Check "tray flyout dynamic state: Start enabled / Stop disabled while stopped" (($null -ne $startBtn -and $startBtn.Current.IsEnabled) -and ($null -ne $stopBtn -and -not $stopBtn.Current.IsEnabled)) "state wrong"
         $r = New-Object HexTrayCap+RECT; [void][HexTrayCap]::GetWindowRect($flyH, [ref]$r)
@@ -80,7 +80,7 @@ try {
         $bmp.Dispose()
         Write-Host ("saved " + $p)
         $brightness = ($px.R + $px.G + $px.B) / 3.0
-        Check "tray flyout uses the dark rounded themed surface" ($brightness -lt 90 -and $w -eq 520 -and $h -eq 480) ("sample rgb=" + $px.R + "," + $px.G + "," + $px.B + " size=" + $w + "x" + $h)
+        Check "tray flyout uses the dark rounded themed surface" ($brightness -lt 90 -and $w -eq 520 -and $h -eq 520) ("sample rgb=" + $px.R + "," + $px.G + "," + $px.B + " size=" + $w + "x" + $h)
         $commands = Find-Button $menu "Commands..."
         if($commands){
             try { $commands.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { [HexTrayCap]::PostMessage([IntPtr]$commands.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
