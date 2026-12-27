@@ -1,6 +1,15 @@
 {
   "versions": [
     {
+      "version": "0.54.0",
+      "title": "Sharper wake detection on every speaker and a steadier hands-free guard",
+      "changes": [
+        "Natural wake variants: with “hey computer”, “okay computer”, “ok computer”, “hi computer” and “hello computer” all wake",
+        "Your wake phrase’s core words still have to match exactly in Strict mode; short one-word wakes stay exact-only",
+        "Speaker playback guard now watches every active playback device, not just the default output — audio on headphones or a second output is caught too"
+      ]
+    },
+    {
       "version": "0.53.0",
       "title": "Per-app volume, screen reading, system toggles, snippets & notes — plus quiet Store checks",
       "changes": [

@@ -13,7 +13,9 @@ public static class HandsFreeSettings
     public const string DefaultStopPhrase = "stop listening";
 
     // 0.48 wake sensitivity. "strict" (default for settings/new installs) = exact phrase only (case/punctuation/
-    // spacing-insensitive, whole-word, optional attention lead-ins). "balanced" = the old fuzzy near-homophone
+    // spacing-insensitive, whole-word, optional attention lead-ins). 0.54 adds natural attention-word variants:
+    // when the wake starts with an attention word ("hey computer"), another attention word before the same core
+    // phrase ("okay computer") also wakes, with the core still exact in strict. "balanced" = the old fuzzy near-homophone
     // tolerance (1 edit for 3-5 letters, 2 edits for 6+, doubled-letter squeeze) but no short-wake prefix family.
     // "broad" = old fuzzy tolerance plus the 0.45 prefix family (words that start with a short wake, up to 5 added
     // letters). Direct HandsFreeOptions callers keep the legacy Broad default; the persisted setting defaults to Strict.
@@ -134,14 +136,30 @@ public static class HandsFreeSettings
         var normalized = VoiceCommandText.Normalize(wake);
         var single = normalized.Length > 0 && normalized.IndexOf(' ') < 0;
         var leadIn = single ? " (or with a lead-in such as \"hey " + wake + "\")" : string.Empty;
+        // 0.54: a wake phrase beginning with an attention word also accepts another attention word before the
+        // same core phrase ("okay computer" for "hey computer"), so show that beside the configured phrase.
+        var attentionVariant = AttentionVariantExample(normalized);
+        var variants = attentionVariant is null ? string.Empty : " (or an attention-word variant such as \"" + attentionVariant + "\")";
         return NormalizeWakeSensitivity(sensitivity) switch
         {
             WakeSensitivityBalanced =>
-                "Balanced: \"" + wake + "\"" + leadIn + " wakes, plus close spellings with 1-2 letters different. Look-alike words that only start with it do not.",
+                "Balanced: \"" + wake + "\"" + leadIn + variants + " wakes, plus close spellings with 1-2 letters different. Look-alike words that only start with it do not.",
             WakeSensitivityBroad =>
-                "Broad: \"" + wake + "\"" + leadIn + " wakes, plus close spellings and look-alike words that start with it.",
-            _ => "Strict: only the exact phrase \"" + wake + "\"" + leadIn + " wakes. Close spellings and look-alike words are ignored.",
+                "Broad: \"" + wake + "\"" + leadIn + variants + " wakes, plus close spellings and look-alike words that start with it.",
+            _ => "Strict: only the exact phrase \"" + wake + "\"" + leadIn + variants + " wakes. Close spellings and look-alike words are ignored.",
         };
+    }
+
+    /// <summary>
+    /// Example of a natural attention-word variant for an attention-leading wake ("okay computer" for
+    /// "hey computer"), or null when the wake does not begin with an attention word plus a core phrase.
+    /// </summary>
+    private static string? AttentionVariantExample(string normalizedWake)
+    {
+        var words = normalizedWake.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2 || !HandsFreeWakeText.IsAttentionWord(words[0])) return null;
+        var replacement = string.Equals(words[0], "hey", StringComparison.Ordinal) ? "okay" : "hey";
+        return replacement + " " + string.Join(" ", words, 1, words.Length - 1);
     }
 
     /// <summary>
