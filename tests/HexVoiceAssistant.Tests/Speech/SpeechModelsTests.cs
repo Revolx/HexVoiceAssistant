@@ -210,4 +210,140 @@ public class SpeechModelsTests
         Assert.Equal(1, entries.Count(entry => entry.Contains("extracted=true")));
         Assert.Equal(5, entries.Count(entry => entry.Contains("extracted=false")));
     }
+
+    // ---------------------------------------------------------------- in-memory loading and legacy cleanup
+
+    [Fact]
+    public void OpenEmbedded_ReturnsTheBundledBytes_WithTheManifestLength()
+    {
+        using var stream = SpeechModels.OpenEmbedded(SpeechModels.TinyEnglish);
+        Assert.NotNull(stream);
+        Assert.Equal(SpeechModels.TinyEnglishSizeBytes, stream.Length);
+        var hash = Convert.ToHexString(SHA256.HashData(stream));
+        Assert.Equal(SpeechModels.TinyEnglishSha256, hash, ignoreCase: true);
+
+        using var byKind = SpeechModels.OpenEmbedded(SpeechModelKind.BaseEnglish);
+        Assert.Equal(SpeechModels.BaseEnglishSizeBytes, byKind.Length);
+    }
+
+    [Fact]
+    public void OpenEmbedded_FailsClearly_WhenTheResourceIsMissing()
+    {
+        var missing = new SpeechModelDefinition(
+            SpeechModelKind.TinyEnglish, "missing", "missing.bin", Synthetic.Length,
+            Convert.ToHexString(SHA256.HashData(Synthetic)), "HexVoiceAssistant.Tests.does-not-exist");
+
+        var error = Assert.Throws<InvalidOperationException>(() => SpeechModels.OpenEmbedded(missing));
+
+        Assert.Contains("missing", error.Message);
+    }
+
+    [Fact]
+    public void VerifyEmbedded_AcceptsTheBundledModels()
+    {
+        SpeechModels.VerifyEmbedded(SpeechModels.TinyEnglish);
+        SpeechModels.VerifyEmbedded(SpeechModels.BaseEnglish);
+    }
+
+    [Fact]
+    public async Task VerifyEmbeddedAsync_AcceptsTheBundledBaseModel()
+    {
+        await SpeechModels.VerifyEmbeddedAsync(SpeechModelKind.BaseEnglish);
+    }
+
+    [Fact]
+    public void VerifyEmbedded_RejectsWrongLengthAndWrongHash()
+    {
+        var wrongLength = new SpeechModelDefinition(
+            SpeechModelKind.TinyEnglish, "test", "test.bin", 1, new string('0', 64), "HexVoiceAssistant.LICENSE");
+        var lengthError = Assert.Throws<InvalidDataException>(() => SpeechModels.VerifyEmbedded(wrongLength));
+        Assert.Contains("corrupt", lengthError.Message, StringComparison.OrdinalIgnoreCase);
+
+        long resourceLength;
+        using (var stream = typeof(SpeechModels).Assembly.GetManifestResourceStream("HexVoiceAssistant.LICENSE")!)
+            resourceLength = stream.Length;
+        var wrongHash = new SpeechModelDefinition(
+            SpeechModelKind.TinyEnglish, "test", "test.bin", resourceLength, new string('0', 64), "HexVoiceAssistant.LICENSE");
+        var hashError = Assert.Throws<InvalidDataException>(() => SpeechModels.VerifyEmbedded(wrongHash));
+        Assert.Contains("corrupt", hashError.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void CleanupLegacyExtractions_RemovesKnownModelsAndStagingFiles_ButKeepsUnrelatedFilesAndFolder()
+    {
+        using var temp = new TempDir();
+        var tinyPath = System.IO.Path.Combine(temp.Path, SpeechModels.TinyEnglish.FileName);
+        var basePath = System.IO.Path.Combine(temp.Path, SpeechModels.BaseEnglish.FileName);
+        var stagingPath = System.IO.Path.Combine(temp.Path, SpeechModels.TinyEnglish.FileName + ".0123456789abcdef.tmp");
+        var unrelatedPath = System.IO.Path.Combine(temp.Path, "keep.txt");
+        File.WriteAllBytes(tinyPath, Synthetic);
+        File.WriteAllBytes(basePath, Synthetic);
+        File.WriteAllBytes(stagingPath, Synthetic);
+        File.WriteAllText(unrelatedPath, "keep");
+        var log = new List<string>();
+
+        var removed = SpeechModels.CleanupLegacyExtractions(temp.Path, log.Add);
+
+        Assert.Equal(3, removed);
+        Assert.False(File.Exists(tinyPath));
+        Assert.False(File.Exists(basePath));
+        Assert.False(File.Exists(stagingPath));
+        Assert.True(File.Exists(unrelatedPath));
+        Assert.True(Directory.Exists(temp.Path));
+        var line = Assert.Single(log);
+        Assert.StartsWith("SPEECH_MODEL_LEGACY_CLEANED: files=3; bytes=", line);
+        Assert.DoesNotContain("synthetic model payload", line);
+
+        Assert.Equal(0, SpeechModels.CleanupLegacyExtractions(temp.Path, log.Add));
+        Assert.Single(log);
+    }
+
+    [Fact]
+    public void CleanupLegacyExtractions_RemovesTheFolderWhenItOnlyHeldLegacyModels()
+    {
+        using var temp = new TempDir();
+        var dir = System.IO.Path.Combine(temp.Path, "speech-models");
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(System.IO.Path.Combine(dir, SpeechModels.BaseEnglish.FileName), Synthetic);
+
+        Assert.Equal(1, SpeechModels.CleanupLegacyExtractions(dir));
+
+        Assert.False(Directory.Exists(dir));
+        Assert.True(Directory.Exists(temp.Path));
+    }
+
+    [Fact]
+    public void CleanupLegacyExtractions_IsSafeWhenTheFolderIsMissing_OrTheFolderIsNull()
+    {
+        using var temp = new TempDir();
+        var log = new List<string>();
+
+        Assert.Equal(0, SpeechModels.CleanupLegacyExtractions(System.IO.Path.Combine(temp.Path, "speech-models"), log.Add));
+        Assert.Equal(0, SpeechModels.CleanupLegacyExtractions(string.Empty, log.Add));
+        Assert.Empty(log);
+    }
+
+    [Fact]
+    public void CleanupLegacyExtractions_SkipsLockedModelFiles()
+    {
+        using var temp = new TempDir();
+        var lockedPath = System.IO.Path.Combine(temp.Path, SpeechModels.TinyEnglish.FileName);
+        var basePath = System.IO.Path.Combine(temp.Path, SpeechModels.BaseEnglish.FileName);
+        File.WriteAllBytes(lockedPath, Synthetic);
+        File.WriteAllBytes(basePath, Synthetic);
+        var log = new List<string>();
+
+        using (var hold = new FileStream(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var removed = SpeechModels.CleanupLegacyExtractions(temp.Path, log.Add);
+            Assert.Equal(1, removed);
+            Assert.True(File.Exists(lockedPath));
+            Assert.False(File.Exists(basePath));
+            Assert.StartsWith("SPEECH_MODEL_LEGACY_CLEANED: files=1; bytes=", Assert.Single(log));
+            Assert.True(Directory.Exists(temp.Path));
+        }
+
+        Assert.Equal(1, SpeechModels.CleanupLegacyExtractions(temp.Path, log.Add));
+        Assert.False(Directory.Exists(temp.Path));
+    }
 }

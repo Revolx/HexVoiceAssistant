@@ -234,6 +234,9 @@ internal static class Program
         {
             UpdateService.CleanupLeftovers();
             ExtractionCache.CleanupCurrentUserCaches();
+            // 0.57: models load from the embedded resources, so remove the ~88.6 MiB of copies older versions
+            // extracted to speech-models. Missing folders are a no-op; only counts are logged.
+            SpeechModels.CleanupLegacyExtractions();
         });
         Application.Run(form);
         return 0;
