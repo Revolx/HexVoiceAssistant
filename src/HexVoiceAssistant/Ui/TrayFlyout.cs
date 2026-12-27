@@ -52,23 +52,29 @@ internal sealed class TrayFlyout : Form
     private readonly Label _versionLabel;
     private readonly Label _brightnessIconLabel;
     private readonly Label _brightnessLabel;
-    private readonly TrayButton _brightnessDownButton;
-    private readonly TrayButton _brightnessUpButton;
-    private bool _brightnessAvailable;
+    private readonly QuickPercentSlider _brightnessSlider = new();
+    private readonly ToggleSwitch _allDisplaysToggle = new();
     private readonly Label _volumeIconLabel;
     private readonly Label _volumeLabel;
-    private readonly TrayButton _volumeDownButton;
-    private readonly TrayButton _volumeUpButton;
-    private readonly TrayButton _muteButton;
+    private readonly QuickPercentSlider _volumeSlider = new();
+    private readonly ToggleSwitch _muteToggle = new();
+    private readonly TrayButton _quitButton;
     private readonly ToggleSwitch _keepAwakeToggle;
     private bool _keepAwakeSyncing;
+    private bool _brightnessSyncing;
+    private bool _volumeSyncing;
+    private bool _allDisplaysSyncing;
+    private bool _volumeMuted;
 
     public event Action<string>? ActionRequested;
-    /// <summary>0.50 tray brightness row: asks the owner to apply a ±10 step (latest wins, active display only).</summary>
-    public event Action<int>? BrightnessStepRequested;
-    /// <summary>0.51 tray volume row: ±10 step and mute toggle requests; the owner applies them through QuickControlsService.</summary>
-    public event Action<int>? VolumeStepRequested;
-    public event Action? MuteToggleRequested;
+    /// <summary>0.56 tray brightness slider: the user picked a new 0-100 value (the owner applies it debounced/latest-wins).</summary>
+    public event Action<int>? BrightnessValueChanged;
+    /// <summary>0.56 tray volume slider: the user picked a new 0-100 value (the owner applies it debounced/latest-wins).</summary>
+    public event Action<int>? VolumeValueChanged;
+    /// <summary>0.56 tray All displays toggle: applies the current brightness with the new all-monitors flag.</summary>
+    public event Action<bool>? AllDisplaysChanged;
+    /// <summary>0.56 tray Mute toggle: the new requested mute state; the owner reads back and rolls back on failure.</summary>
+    public event Action<bool>? MuteToggleRequested;
     /// <summary>0.51 tray Keep awake toggle request; bound to KeepAwakeService by the owner (Changed → SetKeepAwakeState).</summary>
     public event Action<bool>? KeepAwakeToggleRequested;
     public event Action? Hidden;
@@ -89,7 +95,7 @@ internal sealed class TrayFlyout : Form
         DoubleBuffered = true;
         BackColor = palette.CardBackground;
         ForeColor = palette.TextPrimary;
-        ClientSize = new Size(520, 480); // 0.51: brightness + volume + Keep awake rows above the footer
+        ClientSize = new Size(520, 520); // 0.56: brightness + volume sliders, All displays + Mute toggles, Keep awake and the Quit footer
         Padding = new Padding(0);
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
 
@@ -146,19 +152,31 @@ internal sealed class TrayFlyout : Form
         Controls.Add(_updateButton);
         Controls.Add(_exitButton);
 
-        _gearButton = NewIconButton("Tray settings", "\uE713", 16, 440);
-        _refreshButton = NewIconButton("Refresh tray status", "\uE72C", 50, 440);
-        _closeButton = NewIconButton("Close tray menu", "\uE711", 474, 440, danger: true);
+        _gearButton = NewIconButton("Tray settings", "\uE713", 16, 479);
+        _refreshButton = NewIconButton("Refresh tray status", "\uE72C", 50, 479);
+        // 0.56: X stays available immediately left of the new bottom-right Quit button.
+        _closeButton = NewIconButton("Close tray menu", "\uE711", 380, 479, danger: true);
+        _quitButton = new TrayButton(_palette)
+        {
+            Text = "Quit",
+            Glyph = "\uE7E8",
+            Danger = true,
+            Location = new Point(416, 478),
+            Size = new Size(88, 30),
+        };
+        _quitButton.AccessibleName = "Quit Hex Voice Assistant";
+        _quitButton.AccessibleDescription = "Quits Hex Voice Assistant completely, including the tray icon.";
         Controls.Add(_gearButton);
         Controls.Add(_refreshButton);
         Controls.Add(_closeButton);
+        Controls.Add(_quitButton);
 
-        // 0.50: compact brightness quick row (sun icon + live value + -10/+10 buttons), above the footer divider.
+        // 0.56: brightness quick row — sun icon, live value, All displays toggle + themed 0-100 slider.
         _brightnessIconLabel = new Label
         {
             Text = "\uE706",
             AutoSize = false,
-            Location = new Point(16, 300),
+            Location = new Point(16, 298),
             Size = new Size(26, 28),
             Font = new Font("Segoe MDL2 Assets", 12F, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = palette.TextSecondary,
@@ -166,37 +184,61 @@ internal sealed class TrayFlyout : Form
             TextAlign = ContentAlignment.MiddleCenter,
             UseMnemonic = false,
             AccessibleName = "Brightness",
-            AccessibleDescription = "Screen brightness for the active display",
+            AccessibleDescription = "Screen brightness for the active display or all displays",
         };
         _brightnessLabel = new Label
         {
             Text = "Brightness —",
             AutoSize = false,
-            Location = new Point(46, 300),
-            Size = new Size(370, 28),
+            Location = new Point(46, 298),
+            Size = new Size(310, 28),
             Font = new Font("Segoe UI", 9.25F, FontStyle.Bold, GraphicsUnit.Point),
             ForeColor = palette.TextPrimary,
             BackColor = palette.CardBackground,
             TextAlign = ContentAlignment.MiddleLeft,
             UseMnemonic = false,
         };
-        _brightnessDownButton = NewIconButton("Brightness down", "\uE738", 428, 300);
-        _brightnessUpButton = NewIconButton("Brightness up", "\uE710", 470, 300);
-        _brightnessDownButton.Enabled = false;
-        _brightnessUpButton.Enabled = false;
-        _brightnessDownButton.Click += (_, _) => BrightnessStepRequested?.Invoke(-10);
-        _brightnessUpButton.Click += (_, _) => BrightnessStepRequested?.Invoke(10);
+        _allDisplaysToggle.Location = new Point(366, 299);
+        _allDisplaysToggle.Size = new Size(46, 26);
+        _allDisplaysToggle.AccessibleName = "All displays";
+        _allDisplaysToggle.AccessibleDescription = "Applies brightness changes to all monitors (DDC/CI-capable displays).";
+        _allDisplaysToggle.Enabled = false;
+        _allDisplaysToggle.CheckedChanged += OnAllDisplaysToggleChanged;
+        Controls.Add(_allDisplaysToggle);
+        var allDisplaysLabel = new Label
+        {
+            Text = "All displays",
+            AutoSize = false,
+            Location = new Point(418, 298),
+            Size = new Size(86, 28),
+            Font = new Font("Segoe UI", 9.25F, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = palette.TextPrimary,
+            BackColor = palette.CardBackground,
+            TextAlign = ContentAlignment.MiddleLeft,
+            UseMnemonic = false,
+        };
+        Controls.Add(allDisplaysLabel);
+        _brightnessSlider.Location = new Point(16, 326);
+        _brightnessSlider.Size = new Size(488, 36);
+        _brightnessSlider.Minimum = 0;
+        _brightnessSlider.Maximum = 100;
+        _brightnessSlider.SmallChange = 1;
+        _brightnessSlider.LargeChange = 10;
+        _brightnessSlider.Value = 60;
+        _brightnessSlider.Enabled = false;
+        _brightnessSlider.SetAccessibleName("Brightness");
+        _brightnessSlider.ValueChanged += OnBrightnessSliderChanged;
+        _brightnessSlider.ApplyTheme(palette, palette.CardBackground);
         Controls.Add(_brightnessIconLabel);
         Controls.Add(_brightnessLabel);
-        Controls.Add(_brightnessDownButton);
-        Controls.Add(_brightnessUpButton);
+        Controls.Add(_brightnessSlider);
 
-        // 0.51: volume quick row (speaker icon + live value + -10/+10 + Mute/Unmute).
+        // 0.56: volume quick row — speaker icon, live value, Mute toggle + the same themed 0-100 slider.
         _volumeIconLabel = new Label
         {
             Text = "\uE767",
             AutoSize = false,
-            Location = new Point(16, 344),
+            Location = new Point(16, 368),
             Size = new Size(26, 28),
             Font = new Font("Segoe MDL2 Assets", 12F, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = palette.TextSecondary,
@@ -210,33 +252,55 @@ internal sealed class TrayFlyout : Form
         {
             Text = "Volume —",
             AutoSize = false,
-            Location = new Point(46, 344),
-            Size = new Size(330, 28),
+            Location = new Point(46, 368),
+            Size = new Size(310, 28),
             Font = new Font("Segoe UI", 9.25F, FontStyle.Bold, GraphicsUnit.Point),
             ForeColor = palette.TextPrimary,
             BackColor = palette.CardBackground,
             TextAlign = ContentAlignment.MiddleLeft,
             UseMnemonic = false,
         };
-        _volumeDownButton = NewIconButton("Volume down", "\uE738", 390, 344);
-        _volumeUpButton = NewIconButton("Volume up", "\uE710", 430, 344);
-        _muteButton = NewIconButton("Mute", "\uE74F", 470, 344);
-        _volumeDownButton.Enabled = false;
-        _volumeUpButton.Enabled = false;
-        _muteButton.Enabled = false;
-        _volumeDownButton.Click += (_, _) => VolumeStepRequested?.Invoke(-10);
-        _volumeUpButton.Click += (_, _) => VolumeStepRequested?.Invoke(10);
-        _muteButton.Click += (_, _) => MuteToggleRequested?.Invoke();
+        _muteToggle.Location = new Point(366, 369);
+        _muteToggle.Size = new Size(46, 26);
+        _muteToggle.AccessibleName = "Mute";
+        _muteToggle.AccessibleDescription = "Mutes or unmutes the default audio output.";
+        _muteToggle.Enabled = false;
+        _muteToggle.CheckedChanged += OnMuteToggleCheckedChanged;
+        Controls.Add(_muteToggle);
+        var muteLabel = new Label
+        {
+            Text = "Mute",
+            AutoSize = false,
+            Location = new Point(418, 368),
+            Size = new Size(86, 28),
+            Font = new Font("Segoe UI", 9.25F, FontStyle.Bold, GraphicsUnit.Point),
+            ForeColor = palette.TextPrimary,
+            BackColor = palette.CardBackground,
+            TextAlign = ContentAlignment.MiddleLeft,
+            UseMnemonic = false,
+        };
+        Controls.Add(muteLabel);
+        _volumeSlider.Location = new Point(16, 392);
+        _volumeSlider.Size = new Size(488, 36);
+        _volumeSlider.Minimum = 0;
+        _volumeSlider.Maximum = 100;
+        _volumeSlider.SmallChange = 1;
+        _volumeSlider.LargeChange = 10;
+        _volumeSlider.Value = 50;
+        _volumeSlider.Enabled = false;
+        _volumeSlider.SetAccessibleName("Volume");
+        _volumeSlider.ValueChanged += OnVolumeSliderChanged;
+        _volumeSlider.ApplyTheme(palette, palette.CardBackground);
+        _muteToggle.ApplyTheme(palette, palette.CardBackground);
+        _allDisplaysToggle.ApplyTheme(palette, palette.CardBackground);
         Controls.Add(_volumeIconLabel);
         Controls.Add(_volumeLabel);
-        Controls.Add(_volumeDownButton);
-        Controls.Add(_volumeUpButton);
-        Controls.Add(_muteButton);
+        Controls.Add(_volumeSlider);
 
         // 0.51: Keep awake toggle row (shares KeepAwakeService with Home and voice; free).
         _keepAwakeToggle = new ToggleSwitch
         {
-            Location = new Point(16, 390),
+            Location = new Point(16, 438),
             Size = new Size(46, 26),
             AccessibleName = "Keep this PC awake",
             AccessibleDescription = "Stops Windows sleeping or turning off the display while this is on. Turn off, or exit the app, to let the PC sleep again.",
@@ -247,7 +311,7 @@ internal sealed class TrayFlyout : Form
         {
             Text = "Keep this PC awake",
             AutoSize = false,
-            Location = new Point(72, 388),
+            Location = new Point(72, 436),
             Size = new Size(360, 28),
             Font = new Font("Segoe UI", 9.25F, FontStyle.Bold, GraphicsUnit.Point),
             ForeColor = palette.TextPrimary,
@@ -261,8 +325,8 @@ internal sealed class TrayFlyout : Form
         _versionLabel = new Label
         {
             AutoSize = false,
-            Location = new Point(88, 444),
-            Size = new Size(380, 20),
+            Location = new Point(88, 483),
+            Size = new Size(284, 20),
             Font = new Font("Segoe UI", 8.5F, FontStyle.Regular, GraphicsUnit.Point),
             ForeColor = palette.TextSecondary,
             BackColor = palette.CardBackground,
@@ -281,6 +345,7 @@ internal sealed class TrayFlyout : Form
         _gearButton.Click += (_, _) => Raise("settings");
         _updateButton.Click += (_, _) => Raise("update");
         _exitButton.Click += (_, _) => Raise("exit");
+        _quitButton.Click += (_, _) => Raise("exit");
         _closeButton.Click += (_, _) => Raise("close");
         _refreshButton.Click += (_, _) => ActionRequested?.Invoke("refresh");
 
@@ -355,7 +420,7 @@ internal sealed class TrayFlyout : Form
         UiDrawing.DrawRounded(g, new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f),
             UiDrawing.Blend(_palette.CardBackground, _palette.TextSecondary, _palette.IsDark ? 0.34f : 0.26f), 16f, 1f);
         using var divider = new Pen(_palette.Divider, 1f);
-        g.DrawLine(divider, 16, 430, Width - 16, 430);
+        g.DrawLine(divider, 16, 470, Width - 16, 470);
     }
 
     /// <summary>Applies a state snapshot to the existing controls (used on open and by the refresh footer action).</summary>
@@ -453,84 +518,129 @@ internal sealed class TrayFlyout : Form
         base.OnFormClosing(e);
     }
 
-    /// <summary>0.50: brightness read pending — show the em dash and keep both step buttons disabled.</summary>
+    /// <summary>0.56: brightness read pending — em dash; the slider and All displays stay disabled until the value is known.</summary>
     public void SetBrightnessPending()
     {
-        _brightnessAvailable = false;
         _brightnessLabel.Text = "Brightness —";
-        _brightnessDownButton.Enabled = false;
-        _brightnessUpButton.Enabled = false;
+        _brightnessSlider.Enabled = false;
+        _allDisplaysToggle.Enabled = false;
         Invalidate(true);
     }
 
-    /// <summary>0.50: read-back or successful set value, e.g. 'Brightness 72%'; enables Brightness down/up.</summary>
+    /// <summary>0.56: read-back or successful set value, e.g. 'Brightness 72%'; syncs the slider (no ValueChanged) and enables it + All displays.</summary>
     public void SetBrightnessValue(int percent)
     {
-        _brightnessAvailable = true;
-        _brightnessLabel.Text = "Brightness " + Math.Clamp(percent, 0, 100).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
-        _brightnessDownButton.Enabled = true;
-        _brightnessUpButton.Enabled = true;
+        var clean = Math.Clamp(percent, 0, 100);
+        _brightnessSyncing = true;
+        try { if (_brightnessSlider.Value != clean) _brightnessSlider.Value = clean; }
+        finally { _brightnessSyncing = false; }
+        _brightnessLabel.Text = "Brightness " + clean.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+        _brightnessSlider.Enabled = true;
+        _allDisplaysToggle.Enabled = true;
         Invalidate(true);
     }
 
-    /// <summary>0.50: DDC/CI unsupported or failed — unavailable label and both step buttons disabled.</summary>
+    /// <summary>0.56: DDC/CI unsupported or failed — unavailable label, slider and All displays disabled.</summary>
     public void SetBrightnessUnavailable()
     {
-        _brightnessAvailable = false;
         _brightnessLabel.Text = "Brightness unavailable";
-        _brightnessDownButton.Enabled = false;
-        _brightnessUpButton.Enabled = false;
+        _brightnessSlider.Enabled = false;
+        _allDisplaysToggle.Enabled = false;
         Invalidate(true);
     }
 
-    /// <summary>0.50: a ±10 apply is in flight; disable both buttons until the read-back result arrives.</summary>
-    public void SetBrightnessBusy(bool busy)
+    /// <summary>0.56: syncs the All displays toggle from the System Quick controls toggle without raising AllDisplaysChanged.</summary>
+    public void SetAllDisplaysState(bool allDisplays)
     {
-        _brightnessAvailable = !busy && _brightnessAvailable;
-        _brightnessDownButton.Enabled = !busy;
-        _brightnessUpButton.Enabled = !busy;
+        if (_allDisplaysToggle.Checked == allDisplays) return;
+        _allDisplaysSyncing = true;
+        try { _allDisplaysToggle.Checked = allDisplays; }
+        finally { _allDisplaysSyncing = false; }
         Invalidate(true);
     }
 
-    // ----- 0.51 volume row -----
+    // ----- 0.56 volume row -----
 
     public void SetVolumePending()
     {
         _volumeLabel.Text = "Volume —";
-        _volumeDownButton.Enabled = false;
-        _volumeUpButton.Enabled = false;
-        _muteButton.Enabled = false;
+        _volumeSlider.Enabled = false;
+        _muteToggle.Enabled = false;
         Invalidate(true);
     }
 
-    /// <summary>Live volume label: 'Volume 42%' or 'Volume 42% (muted)'; enables down/up + Mute/Unmute.</summary>
+    /// <summary>Live volume label: 'Volume 42%' or 'Volume 42% (muted)'; syncs the slider + Mute toggle and enables them.</summary>
     public void SetVolumeValue(int percent, bool muted)
     {
-        var clean = Math.Clamp(percent, 0, 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        _volumeLabel.Text = "Volume " + clean + "%" + (muted ? " (muted)" : string.Empty);
-        _muteButton.Text = muted ? "Unmute" : "Mute";
-        _muteButton.Glyph = muted ? "\uE767" : "\uE74F";
-        _volumeDownButton.Enabled = true;
-        _volumeUpButton.Enabled = true;
-        _muteButton.Enabled = true;
+        var clean = Math.Clamp(percent, 0, 100);
+        _volumeMuted = muted;
+        _volumeSyncing = true;
+        try
+        {
+            if (_volumeSlider.Value != clean) _volumeSlider.Value = clean;
+            if (_muteToggle.Checked != muted) _muteToggle.Checked = muted;
+        }
+        finally { _volumeSyncing = false; }
+        _volumeLabel.Text = FormatVolumeLabel(clean, muted);
+        _volumeSlider.Enabled = true;
+        _muteToggle.Enabled = true;
+        Invalidate(true);
+    }
+
+    /// <summary>0.56: syncs the Mute toggle/label from read-back or a failed-toggle rollback without raising MuteToggleRequested.</summary>
+    public void SetMuteState(bool muted)
+    {
+        _volumeMuted = muted;
+        _volumeSyncing = true;
+        try { if (_muteToggle.Checked != muted) _muteToggle.Checked = muted; }
+        finally { _volumeSyncing = false; }
+        if (_volumeSlider.Enabled) _volumeLabel.Text = FormatVolumeLabel(_volumeSlider.Value, muted);
         Invalidate(true);
     }
 
     public void SetVolumeUnavailable()
     {
         _volumeLabel.Text = "Volume unavailable";
-        _volumeDownButton.Enabled = false;
-        _volumeUpButton.Enabled = false;
-        _muteButton.Enabled = false;
+        _volumeSlider.Enabled = false;
+        _muteToggle.Enabled = false;
         Invalidate(true);
     }
 
-    public void SetVolumeBusy(bool busy)
+    private static string FormatVolumeLabel(int percent, bool muted) =>
+        "Volume " + percent.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%" + (muted ? " (muted)" : string.Empty);
+
+    private void OnBrightnessSliderChanged(object? sender, EventArgs e)
     {
-        _volumeDownButton.Enabled = !busy;
-        _volumeUpButton.Enabled = !busy;
-        _muteButton.Enabled = !busy;
+        if (_brightnessSyncing) return;
+        var value = Math.Clamp(_brightnessSlider.Value, 0, 100);
+        _brightnessLabel.Text = "Brightness " + value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
         Invalidate(true);
+        BrightnessValueChanged?.Invoke(value);
+    }
+
+    private void OnAllDisplaysToggleChanged(object? sender, EventArgs e)
+    {
+        if (_allDisplaysSyncing) return;
+        Invalidate(true);
+        AllDisplaysChanged?.Invoke(_allDisplaysToggle.Checked);
+    }
+
+    private void OnVolumeSliderChanged(object? sender, EventArgs e)
+    {
+        if (_volumeSyncing) return;
+        var value = Math.Clamp(_volumeSlider.Value, 0, 100);
+        _volumeLabel.Text = FormatVolumeLabel(value, _volumeMuted);
+        Invalidate(true);
+        VolumeValueChanged?.Invoke(value);
+    }
+
+    private void OnMuteToggleCheckedChanged(object? sender, EventArgs e)
+    {
+        if (_volumeSyncing) return;
+        _volumeMuted = _muteToggle.Checked;
+        if (_volumeSlider.Enabled) _volumeLabel.Text = FormatVolumeLabel(_volumeSlider.Value, _volumeMuted);
+        Invalidate(true);
+        MuteToggleRequested?.Invoke(_volumeMuted);
     }
 
     // ----- 0.51 Keep awake row -----
