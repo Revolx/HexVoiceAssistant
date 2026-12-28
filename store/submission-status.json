@@ -7,15 +7,15 @@
   "packageFamilyName": "Revolx.HexVoiceAssistant_qxc3jn0q7r664",
   "storeUrl": "https://apps.microsoft.com/detail/9P78DSH18B13",
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
-  "submissionNumber": 7,
-  "submissionId": "1152921505702851104",
-  "status": "0.56.0 is released on GitHub and submitted to the Microsoft Store (Submission 7, In certification — Pre-processing). 0.55.0 is live in the Store; 0.54.0 previous.",
-  "submittedAtLocal": "2026-12-27T22:54:00+13:00",
+  "submissionNumber": 8,
+  "submissionId": "1152921505702857915",
+  "status": "0.57.0 is released on GitHub and submitted to the Microsoft Store (Submission 8, In certification — Pre-processing). 0.56.0 is live in the Store; 0.55.0 previous.",
+  "submittedAtLocal": "2026-12-28T13:10:07+13:00",
   "autoPublishAfterCertification": true,
-  "package": "packaging/out/HexVoiceAssistant-0.56.0-x64.msix",
-  "packageVersion": "0.56.0.0",
-  "packageSizeBytes": 156194918,
-  "packageSha256": "23d648b1f8c822f6eef3fe0b96e781e137dbfde5b138a5adc069d674edf1e08b",
+  "package": "packaging/out/HexVoiceAssistant-0.57.0-x64.msix",
+  "packageVersion": "0.57.0.0",
+  "packageSizeBytes": 132165523,
+  "packageSha256": "769b9cb0b339853eaef59663c828747489e80754f539e814b24589a0af35e4a8",
   "devCertificateThumbprint": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
   "storeListing": "English (United States)",
   "ageRatings": "ESRB Everyone; IARC 3+; PEGI 3; USK Everyone; Microsoft 3+",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 9,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "Monitor Submission 7 (0.56.0) certification/publishing; 0.55.0 is live until it publishes. When live: verify public Store page/metadata and installed Store auto-update, update docs/status.",
+  "nextCheck": "Monitor Submission 8 (0.57.0) certification/publishing; 0.56.0 is live until it publishes. When live: verify public Store page/metadata and installed Store auto-update, update docs/status.",
   "stage": "In certification — Pre-processing",
-  "stageNote": "0.56.0 Submission 7 (1152921505702851104) submitted 27 Dec 2026 22:54 NZDT, In certification — Pre-processing (Publishing Status 2). 0.56 MSIX uploaded/validated (0.55 removed after save); Store listing Updated with short 202, long 9,760, What’s new 631, 9 new screenshots-056 uploaded in order (old 8 removed). GitHub v0.56.0 released 27 Dec 2026 09:47:11Z; CI unit 6639 passed; 0.55.0 remains live.",
-  "lastCheckedAtLocal": "2026-12-27T22:56:00+13:00",
+  "stageNote": "0.57.0 Submission 8 (1152921505702857915) submitted 28 Dec 2026 13:10:07 NZDT, In certification — Pre-processing (Publishing Status 2). 0.57 MSIX uploaded/validated (0.56 removed after save); Store listing Updated with short 234, long 9,773, What’s new 542, 9 new screenshots-057 uploaded in order (old 9 screenshots-056 removed). GitHub v0.57.0 released 2026-12-27T23:59:29Z (EXE 146,730,587, SHA 2e38…); CI green; full local unit 6,661 passed; 0.56.0 remains live.",
+  "lastCheckedAtLocal": "2026-12-28T13:10:30+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -627,7 +627,7 @@
       "Not rerun on 0.50: support_run, local_speech_run, utility_run, pro_run, settings_ux pending, system_page."
     ]
   },
-  "lastReleasedVersion": "0.52.0",
+  "lastReleasedVersion": "0.56.0",
   "lastReleasedAtUtc": "2026-12-26T23:28:38Z",
   "release051": {
     "version": "0.51.0",
@@ -824,7 +824,7 @@
   "published": true,
   "release056": {
     "version": "0.56.0",
-    "state": "Released on GitHub (tag v0.56.0 at 9233586; release published 27 Dec 2026 09:47:11Z) and Store Submission 7 submitted 27 Dec 2026 22:54 NZDT — In certification — Pre-processing; 0.55.0 live until it publishes.",
+    "state": "LIVE in the Microsoft Store — Submission 7 published; installed Store app auto-updated to 0.56.0.0 and Partner Center overview offers Start update on 28 Dec 2026. 0.55.0 previous.",
     "tag": "v0.56.0",
     "releaseUrl": "https://github.com/Revolx/HexVoiceAssistant/releases/tag/v0.56.0",
     "exe": {
@@ -838,7 +838,7 @@
       "bytes": 156194918,
       "sha256": "23d648b1f8c822f6eef3fe0b96e781e137dbfde5b138a5adc069d674edf1e08b",
       "built": "2026-12-27 on main after PR #90, without E2eTestHooks; local dev-signed (Store re-signs); manifest includes DeviceCapability radios",
-      "state": "uploaded to Submission 7 — validated; 0.55 package removed after save; submitted for certification, Pre-processing"
+      "state": "published LIVE via Submission 7 (0.56.0.0); confirmed in Partner Center and installed Store app on 28 Dec 2026"
     },
     "tests": {
       "unitTotal": 6639,
@@ -863,6 +863,71 @@
       "520×520 flyout; footer gear/refresh/version/X/Quit; Keep awake moved to 438."
     ],
     "screenshots": "store/screenshots-056/ refreshed 0.56 set — 9 PNGs (8 refreshed + 09-tray-quick-menu.png), 1920×1080, no title bar, Version 0.56.0; README/hashes/generators; README hero now 056 05-system-quick-controls; old 8 removed from Store listing.",
-    "listing": "store/listing-056.md + listing-056-long-description.txt: long 9,760 (body 9,840), short 202, What’s new 631; 20 bullets; 9 screenshot refs; listing-055 is 0.55 live history."
-  }
+    "listing": "store/listing-056.md + listing-056-long-description.txt: long 9,760 (body 9,840), short 202, What’s new 631; 20 bullets; 9 screenshot refs; listing-055 is 0.55 live history.",
+    "liveVerified": "Partner Center Application overview (28 Dec 2026, before Submission 8): 0.56.0 live and Start update available for 0.57.0; installed Store package Revolx.HexVoiceAssistant 0.56.0.0; public Store metadata still 0.55 at earlier check."
+  },
+  "release057": {
+    "version": "0.57.0",
+    "state": "Released on GitHub (tag v0.57.0 at ec86777; release published 2026-12-27T23:59:29Z) and Store Submission 8 submitted 2026-12-28 13:10:07 NZDT — In certification — Pre-processing; 0.56.0 live until it publishes.",
+    "tag": "v0.57.0",
+    "releaseUrl": "https://github.com/Revolx/HexVoiceAssistant/releases/tag/v0.57.0",
+    "exe": {
+      "name": "HexVoiceAssistant-0.57.0.exe",
+      "bytes": 146730587,
+      "sha256": "2e38b55c33c342af06379749378e11a10a424c597b3682ebf6b048d23e3cc0c6"
+    },
+    "storePackage": {
+      "version": "0.57.0.0",
+      "path": "packaging/out/HexVoiceAssistant-0.57.0-x64.msix",
+      "bytes": 132165523,
+      "sha256": "769b9cb0b339853eaef59663c828747489e80754f539e814b24589a0af35e4a8",
+      "built": "2026-12-28 on main after PR #92, without E2eTestHooks; local dev-signed (Store re-signs); manifest includes DeviceCapability radios; EXE inside 146,462,154 bytes",
+      "state": "uploaded to Submission 8 — validated; 0.56 package removed after save; submitted for certification, Pre-processing"
+    },
+    "sizes": {
+      "exeBeforeBytes": 169545113,
+      "exeAfterBytes": 146730587,
+      "exeSavedBytes": 22814526,
+      "exeSavedPercent": 13.46,
+      "msixBeforeBytes": 156194918,
+      "msixAfterBytes": 132165523,
+      "msixSavedBytes": 24029395,
+      "msixSavedPercent": 15.38,
+      "installedBeforeApprox": "250 MB (161.8 MB app dir + 88.6 MB speech-models copies)",
+      "installedAfterApprox": "149 MB (146.5 MB app + 2,225,664-byte speech-native; no speech-models copies)",
+      "tempExtraction": "0.56 and earlier extracted ~250 MB per build to %TEMP%\\.net\\HexVoiceAssistant; 0.57 no longer does (0 new dirs in tests); legacy caches older than 1 h cleaned"
+    },
+    "tests": {
+      "unitTotal": 6661,
+      "unitCi": "6,661 passed, 0 failed (full local suite 28 Dec 2026; CI PR #92 and v0.57.0 tag run green); 22 new tests",
+      "ui": {
+        "quick_controls_run": "66/66",
+        "tray_flyout_run": "49/49",
+        "whats_new_run": "18/18",
+        "quiet_polish_run": "36/36",
+        "local_speech_run": "146/146 (earlier v1 of same build)",
+        "ui_run": "99/102 — 2 stale attention-word expectations + 1 keyboard-focus timing check, pre-existing/out of scope"
+      }
+    },
+    "changes": [
+      "Single-file-only trim target drops unused WPF, WinForms designer, VB, diagnostics and WPF VC runtime + 12 NuGet Whisper win-* native copies",
+      "IncludeAllContentForSelfExtract=false: no ~250 MB %TEMP% runtime extraction; ExtractionCache uses AppContext.BaseDirectory, MaxCacheAge 1 h, cleans legacy caches, skips locked",
+      "4 win-x64 Whisper native DLLs (2,225,664 bytes) embedded and extracted to %LOCALAPPDATA%\\HexVoiceAssistant\\speech-native\\runtimes\\win-x64; RuntimeOptions.LibraryPath",
+      "Speech models loaded in memory via WhisperFactory.FromStream; no speech-models copies; legacy ggml-*.bin cleanup; SpeechModels.Ensure kept for compatibility"
+    ],
+    "screenshots": "store/screenshots-057/ refreshed 0.57 set — 9 PNGs, 1920×1080, no title bar, Version 0.57.0; README/hashes/generators; README hero now 057 05-system-quick-controls; old 9 screenshots-056 removed from Store listing; screenshots-056 remains 0.56 history.",
+    "listing": "store/listing-057.md + store/listing-057-long-description.txt: short 234, long 9,773 (md body 9,857), What’s new 542; 20 bullets; 9 screenshot refs; listing-056 is 0.56 history.",
+    "storeListing": {
+      "shortChars": 234,
+      "longChars": 9773,
+      "whatsNewChars": 542,
+      "screenshotsRemoved": 9,
+      "screenshotsUploaded": 9,
+      "state": "Store listing Status: Updated — saved into Submission 8"
+    },
+    "submittedAtLocal": "2026-12-28T13:10:07+13:00",
+    "submissionNumber": 8,
+    "submissionId": "1152921505702857915"
+  },
+  "manualCleanupByLead": "On 28 Dec 2026 this PC: removed 28 old %TEMP%\\.net\\HexVoiceAssistant cache dirs (6,991 MB; kept the in-use 0.56 cache), removed .net\\HexVoiceAssistant-0.37.0 and .net\\Probe, removed 58 old dev worktrees (~31.7 GB), removed temp probes; manual, not automatic app behaviour. Remaining in-use 0.56 cache will be cleaned by 0.57 after it is older than 1 h once 0.56 exits."
 }
