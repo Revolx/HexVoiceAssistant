@@ -1097,6 +1097,8 @@ public class HandsFreeRunnerTests
         Assert.DoesNotContain("HANDSFREE_BASE_FINAL", scope.Log);
         Assert.DoesNotContain("HANDSFREE_DISCARDED", scope.Log);
         Assert.Equal(HandsFreeWakeDiagnosticKind.WakeHeard, Assert.Single(scope.Diagnostics).Kind);
+        // A real wake-triggered command still gets the normal "Transcribing..." bubble while the final runs.
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Transcribing && r.Message == "Transcribing...");
     }
 
     [Fact]
@@ -1135,6 +1137,9 @@ public class HandsFreeRunnerTests
         Assert.Contains("HANDSFREE_FINISHED: reason=base-final; wake=yes; result=ok", log);
         Assert.DoesNotContain("HANDSFREE_DISCARDED", log);
         Assert.Equal(HandsFreeWakeDiagnosticKind.WakeHeard, Assert.Single(scope.Diagnostics).Kind);
+        // 0.57.1: the passive base-final check must stay visually silent; only the matched wake starts the bubble.
+        Assert.DoesNotContain(scope.Reports, r => r.State == AssistantState.Transcribing || r.Message == "Transcribing...");
+        Assert.Contains(scope.Reports, r => r.State == AssistantState.Processing);
         // Privacy: the pre-wake and final transcript text never reaches the activity log.
         Assert.DoesNotContain("Red, open", log);
         Assert.DoesNotContain("example app", log);
@@ -1177,6 +1182,10 @@ public class HandsFreeRunnerTests
         Assert.Empty(scope.Diagnostics); // unrelated ambient speech stays log-only
         Assert.DoesNotContain("hello there", log);
         Assert.DoesNotContain("example app", log);
+        // 0.57.1 regression: unrelated speech checked by the passive base final must not flash any
+        // Recording/Transcribing/Processing bubble state — waiting for the wake phrase stays completely quiet.
+        Assert.DoesNotContain(scope.Reports, r => r.State is AssistantState.Recording or AssistantState.Transcribing or AssistantState.Processing);
+        Assert.DoesNotContain(scope.Reports, r => r.Message.Contains("Transcribing", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1241,6 +1250,11 @@ public class HandsFreeRunnerTests
         Assert.DoesNotContain("example app", log);
         // The primed second session reports the awake "Listening..." state, not passive wake-idle.
         Assert.Contains(scope.Reports, r => r.State == AssistantState.Recording && r.Message == "Listening...");
+        // The base-final wake-only check itself must not show the Transcribing bubble before the next session is awake.
+        var firstAwake = Array.FindIndex(scope.Reports, r => r.State == AssistantState.Recording && r.Message == "Listening...");
+        var firstTranscribing = Array.FindIndex(scope.Reports, r => r.State == AssistantState.Transcribing || r.Message == "Transcribing...");
+        Assert.True(firstAwake >= 0);
+        Assert.True(firstTranscribing > firstAwake, "No passive Transcribing report may occur before the primed awake session.");
     }
 
     [Fact]

@@ -444,7 +444,10 @@ internal sealed class HandsFreeRunner
             }
 
             AppLog.Info("HANDSFREE_BASE_FINAL: partials=" + (lastPartialProgressAt == DateTimeOffset.MinValue ? "none" : "seen"));
-            _report(AssistantState.Transcribing, "Transcribing...");
+            // 0.57.1: this is a passive wake check, not a wake-triggered transcription. Keep the UI in its quiet
+            // Listening state while the base model checks the utterance, so unrelated ambient speech cannot flash
+            // the "Transcribing..." speech bubble. Once a wake phrase actually matches, the next state (Processing for
+            // a command, or the primed awake session's Recording for a wake-only phrase) brings the bubble back.
             string transcript;
             try
             {

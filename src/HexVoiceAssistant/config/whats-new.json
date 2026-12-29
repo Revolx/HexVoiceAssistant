@@ -1,6 +1,15 @@
 {
   "versions": [
     {
+      "version": "0.57.1",
+      "title": "No more “Transcribing…” flash for ambient speech",
+      "changes": [
+        "The “Transcribing…” bubble no longer flashes for unrelated speech that didn’t contain your wake phrase",
+        "Ambient speech is still checked silently, so a missed wake phrase can still be rescued",
+        "Everything from 0.57.0 — smaller install and updates, less disk used — is included"
+      ]
+    },
+    {
       "version": "0.57.0",
       "title": "A lighter install: smaller downloads and less disk used",
       "changes": [
