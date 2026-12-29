@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.57.0** (released 27 December 2026 23:59:29Z; Store Submission 8 in certification; 0.56.0 LIVE in the Microsoft Store until 0.57.0 publishes).
+Current version: **0.57.1** (small bug-fix patch in preparation — fix `79557f1`; PR #94 — CI pending; release tag/time, MSIX and Store Submission 9 pending; 0.57.0 is LIVE in the Microsoft Store, installed Store package 0.57.0.0; 0.56.0 is the previous Store build).
 
 ## How speech is handled at a glance
 
@@ -60,18 +60,22 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 **Short wake phrases — historical (0.45.0; Broad mode only since 0.48.0).** The old tolerant short-wake rules matched close recognizer spellings and one longer word that begins with the whole wake plus up to five letters — for example **rev** matched “review”, “reverse”, “revenue” and “Reverend”; **test** matched “testing”, “tested” and “testament”. This could make short wake phrases more reliable, but also made them more likely to be triggered by ordinary speech, so **0.48 made Strict the default**: Strict matches only the exact wake phrase (plus optional attention lead-ins) and none of the look-alike words above. **Balanced** permits close spellings (edit-distance) but no look-alike longer words; **Broad** is the explicit opt-in that restores the 0.45 fuzzy + prefix-family behaviour. Choose a distinctive wake phrase (a two-word phrase works best). Repeated/retry wake tokens are stripped from the command, not logged.
 
+## Quieter hands-free wake checks (0.57.1)
+
+- **No new data, capture, storage or network.** 0.57.1 removes only a premature Transcribing UI report from the passive local wake check; ambient speech is still checked locally and silently so a missed wake phrase can still be rescued. No transcript, audio or new metadata is logged; logs remain the existing privacy-safe metadata (e.g. `HANDSFREE_BASE_FINAL`, `HANDSFREE_DISCARDED: reason=no-wake`). Nothing new is stored or sent. **0.57.0** is LIVE in the Store (installed Store package 0.57.0.0; Submission 8); **0.56.0** is the previous Store build; **0.57.1** is a patch in preparation.
+
 ## Smaller download, less disk use and speech files (0.57.0)
 
 - **Speech models load in memory.** Since 0.57 the bundled `tiny.en`/`base.en` models are read directly from the app's embedded resources; they are not copied to `%LOCALAPPDATA%\HexVoiceAssistant\speech-models` (saving about 89 MB after first use). Legacy `ggml-*.bin` copies from 0.56 and earlier are deleted on first speech use; locked files are skipped. No new data is written.
 - **Only four speech native DLLs are extracted.** On first speech use, the four embedded win-x64 Whisper native DLLs (2,225,664 bytes total) are written to `%LOCALAPPDATA%\HexVoiceAssistant\speech-native\runtimes\win-x64` after size/SHA-256 verification (`SPEECH_NATIVE_READY`); metadata only is logged. No new data is collected, and no new capture, network request, permission or capability is added.
 - **Legacy runtime caches are cleaned.** 0.57 no longer unpacks the .NET runtime to `%TEMP%\.net\HexVoiceAssistant`; that was a local runtime cache only (0.56 and earlier). On launch old legacy caches older than **1 hour** are removed when not in use; in-use/locked caches are skipped. This is a local cleanup of app-created files; a one-time cleanup on the maintainer's PC was manual, not app behaviour.
-- **No new telemetry, cloud processing or sharing.** The size optimization is entirely local. 0.56.0 is LIVE in the Store (Submission 7); 0.57.0 is released on GitHub (tag `v0.57.0`, 27 December 2026 23:59:29Z) and submitted as Store Submission 8 — In certification — Pre-processing; 0.56.0 remains live until 0.57.0 publishes.
+- **No new telemetry, cloud processing or sharing.** The size optimization is entirely local. 0.57.0 is LIVE in the Store (installed Store package 0.57.0.0; Submission 8); 0.56.0 is the previous Store build.
 
 ## Tray quick menu: Quit, sliders, All displays and Mute (0.56.0)
 
 - **Tray sliders and toggles read only local display/audio state.** Brightness and volume sliders are 0–100 and use the same local QuickControlsService paths as the System Quick controls (DDC/CI active/all-displays read/read-back; default playback endpoint volume/mute). No audio content is read or recorded; no new capture, storage, network request or permission. Writes are debounced 300 ms latest-wins and tagged `source=tray`; failed writes roll back.
 - **All displays and Mute share the existing settings.** The All displays toggle mirrors the System Quick controls one (no echo loops); the labelled Mute toggle reads back the OS mute flag and rolls back on failure (`QUICK_MUTE_ROLLBACK: source=tray`). No new data is logged beyond the existing metadata counters/labels.
-- **Quit and X are local UI actions.** Quit exits through the existing exit path; X/outside-click/Esc only close the flyout. No new data collection, telemetry, capability or network request. 0.56.0 is LIVE in the Store (Submission 7); 0.55.0 is the previous Store build; 0.57.0 is released on GitHub (tag `v0.57.0`, 27 December 2026 23:59:29Z) and submitted as Store Submission 8 — In certification — Pre-processing; 0.56.0 remains live until 0.57.0 publishes.
+- **Quit and X are local UI actions.** Quit exits through the existing exit path; X/outside-click/Esc only close the flyout. No new data collection, telemetry, capability or network request. 0.57.0 is LIVE in the Store (installed Store package 0.57.0.0; Submission 8); 0.56.0 is the previous Store build; 0.55.0 came before it.
 
 ## Clickable overview, private IP preview and Hex fallback (0.55.0)
 
