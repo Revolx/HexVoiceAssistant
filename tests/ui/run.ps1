@@ -88,6 +88,7 @@ $catalog = @(
     [pscustomobject]@{ Name = "custom_theme_run"; Tier = "core"; Type = "ps1"; File = "custom_theme_run.ps1"; What = "Custom accent theme (Pro): colour wheel picker, single/gradient colours, dark/light base, persistence" },
     [pscustomobject]@{ Name = "custom_theme_gate_run"; Tier = "core"; Type = "ps1"; File = "custom_theme_gate_run.ps1"; What = "0.46 Custom theme is Pro: free fallback/lock/upsell, saved colours kept, restore on Pro, built-ins stay free" },
 [pscustomobject]@{ Name = "speech_bubble_run"; Tier = "core"; Type = "ps1"; File = "speech_bubble_run.ps1"; What = "Hex-style triggered speech bubble: hidden while waiting, animated dot scope only during wake/command, fades when done" },
+[pscustomobject]@{ Name = "passive_wake_bubble_run"; Tier = "core"; Type = "ps1"; File = "passive_wake_bubble_run.ps1"; What = "0.57.1 regression: passive local base-final wake check for ambient speech stays silent - no Transcribing bubble until a wake matches" },
     [pscustomobject]@{ Name = "volume_history_run"; Tier = "core"; Type = "ps1"; File = "volume_history_run.ps1"; What = "Hands-free fake-API run: volume history and mapped command execution" },
     [pscustomobject]@{ Name = "audio_info_run"; Tier = "core"; Type = "ps1"; File = "audio_info_run.ps1"; What = "How hands-free handles audio dialog and consent flow" },
     [pscustomobject]@{ Name = "hotkey_guard_run"; Tier = "core"; Type = "ps1"; File = "hotkey_guard_run.ps1"; What = "Hex shortcut guard: temporary rebind, restore, crash recovery" },
