@@ -2,7 +2,7 @@
 
 Hex Voice Assistant runs locally on your Windows PC. This page explains what happens to speech in each listening mode, what the app can and cannot see, what is stored where, and how to remove your data. [SECURITY.md](../SECURITY.md) covers the security properties, trust model, and private vulnerability reporting.
 
-Current version: **0.57.1** (small bug-fix patch in preparation — fix `79557f1`; PR #94 — CI pending; release tag/time, MSIX and Store Submission 9 pending; 0.57.0 is LIVE in the Microsoft Store, installed Store package 0.57.0.0; 0.56.0 is the previous Store build).
+Current version: **0.57.1** (released 2026-12-29T20:01:08Z; tag `v0.57.1`; PR #94 merged, main `5dd9c2a`; CI green; Store Submission 9 not created — sign-in timed out; 0.57.0 is LIVE in the Microsoft Store, installed Store package 0.57.0.0; 0.56.0 is the previous Store build).
 
 ## How speech is handled at a glance
 
@@ -62,7 +62,7 @@ The **Hands-free page** mode hint can show small wake diagnostics in the UI: a n
 
 ## Quieter hands-free wake checks (0.57.1)
 
-- **No new data, capture, storage or network.** 0.57.1 removes only a premature Transcribing UI report from the passive local wake check; ambient speech is still checked locally and silently so a missed wake phrase can still be rescued. No transcript, audio or new metadata is logged; logs remain the existing privacy-safe metadata (e.g. `HANDSFREE_BASE_FINAL`, `HANDSFREE_DISCARDED: reason=no-wake`). Nothing new is stored or sent. **0.57.0** is LIVE in the Store (installed Store package 0.57.0.0; Submission 8); **0.56.0** is the previous Store build; **0.57.1** is a patch in preparation.
+- **No new data, capture, storage or network.** 0.57.1 removes only a premature Transcribing UI report from the passive local wake check; ambient speech is still checked locally and silently so a missed wake phrase can still be rescued. No transcript, audio or new metadata is logged; logs remain the existing privacy-safe metadata (e.g. `HANDSFREE_BASE_FINAL`, `HANDSFREE_DISCARDED: reason=no-wake`). Nothing new is stored or sent. **0.57.0** is LIVE in the Store (installed Store package 0.57.0.0; Submission 8); **0.56.0** is the previous Store build; **0.57.1** is released on GitHub but was not submitted to the Store (Submission 9 not created — sign-in timed out).
 
 ## Smaller download, less disk use and speech files (0.57.0)
 

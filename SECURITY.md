@@ -58,7 +58,7 @@ Out of scope:
 
 ### 0.57.1 — Passive wake checks stay silent in the UI
 
-- **No new data, capture, storage or network.** 0.57.1 removes only the `Transcribing...` UI report from the passive local base-final wake check (`HandsFreeRunner.FinishPassiveAttemptWithBaseAsync`); the check still runs silently and can rescue a missed wake phrase. A real wake still shows the bubble (Processing / primed awake Recording / normal Finish path unchanged). The activity log remains privacy-safe metadata (e.g. `HANDSFREE_BASE_FINAL`, `HANDSFREE_DISCARDED: reason=no-wake`); no transcript text is logged. 0.57.0 is LIVE in the Store (installed Store package 0.57.0.0; Submission 8); 0.56.0 is the previous Store build; 0.57.1 is a patch in preparation.
+- **No new data, capture, storage or network.** 0.57.1 removes only the `Transcribing...` UI report from the passive local base-final wake check (`HandsFreeRunner.FinishPassiveAttemptWithBaseAsync`); the check still runs silently and can rescue a missed wake phrase. A real wake still shows the bubble (Processing / primed awake Recording / normal Finish path unchanged). The activity log remains privacy-safe metadata (e.g. `HANDSFREE_BASE_FINAL`, `HANDSFREE_DISCARDED: reason=no-wake`); no transcript text is logged. 0.57.0 is LIVE in the Store (installed Store package 0.57.0.0; Submission 8); 0.56.0 is the previous Store build; 0.57.1 is released on GitHub but was not submitted to the Store (Submission 9 not created — sign-in timed out).
 
 ### 0.57.0 — Smaller single-file footprint, fewer extracted files, in-memory models
 
