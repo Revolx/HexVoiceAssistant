@@ -66,8 +66,6 @@ public class StoreModeTests
         Assert.Equal("Checking the Microsoft Store for a newer version...", StoreMode.UpdatesCheckingStatus);
         Assert.Equal("A newer version is available in the Microsoft Store.", StoreMode.UpdatesAvailableStatus);
         Assert.Contains("Could not check the Microsoft Store", StoreMode.UpdatesCheckFailedStatus);
-        Assert.Equal("Start with Windows is not available in the Microsoft Store build yet.", StoreMode.StartupUnavailableNote);
-        Assert.Equal("Start with Windows isn't available in the Microsoft Store build.", StoreMode.SignInUnavailableSummary);
         Assert.Contains("Windows Settings", StoreMode.UninstallNote);
         Assert.Contains("Microsoft Store", StoreMode.UninstallNote);
         Assert.Contains("Microsoft Store", StoreMode.UpdatesNote);

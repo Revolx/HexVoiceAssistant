@@ -310,7 +310,7 @@ public static class InstallationService
     public static void SetStartWithWindows(bool enabled)
     {
         if (StoreMode.IsPackaged)
-            throw new InvalidOperationException("Start with Windows is not available in the Microsoft Store build yet.");
+            throw new InvalidOperationException("The Microsoft Store build manages Start with Windows through the Windows startup task, not a startup shortcut.");
         if (!AppPaths.IsCurrentProcessInstalled)
             throw new InvalidOperationException("Start with Windows is available only for the installed app.");
 
@@ -335,6 +335,27 @@ public static class InstallationService
         if (!AppPaths.IsCurrentProcessInstalled) return;
         try { SetStartWithWindows(enabled); }
         catch (Exception ex) { AppLog.Warn("STARTUP_SHORTCUT_SYNC_FAILED: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// 0.58: once the Microsoft Store startup task is enabled, remove a leftover direct-build Startup-folder shortcut
+    /// so Windows does not launch both copies at sign-in. Only called from the packaged Start with Windows path.
+    /// </summary>
+    public static bool RemoveLegacyStartupShortcutForStoreStartup()
+    {
+        try
+        {
+            var path = AppPaths.StartupShortcutPath;
+            if (!File.Exists(path)) return false;
+            File.Delete(path);
+            AppLog.Info("STORE_STARTUP_LEGACY_SHORTCUT_REMOVED: " + path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn("STORE_STARTUP_LEGACY_SHORTCUT_REMOVE_FAILED: " + ex.Message);
+            return false;
+        }
     }
 
     public static void CopyExecutable(string source, string destination, TimeSpan timeout)

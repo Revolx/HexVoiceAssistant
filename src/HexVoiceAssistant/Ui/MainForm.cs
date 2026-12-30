@@ -247,6 +247,7 @@ internal sealed partial class MainForm : Form
     private bool _shutdownStarted;
     private bool _maintenanceBusy;
     private bool _suppressSettingEvents;
+    private bool _storeStartupBusy;
     private bool _trayHintShown;
     private LoadingView? _loadingView;
     private LoadingSplash? _loadingSplash;
@@ -2377,20 +2378,10 @@ internal sealed partial class MainForm : Form
 
         rows.Controls.Add(MakeSettingRow("Minimize to system tray when closed", "Closing the window keeps the assistant running in the tray.", _minimizeToggle), 0, 0);
         rows.Controls.Add(MakeSettingRow("Start listening when this app opens", "Begin listening automatically when the app launches, using hands-free when it is on.", _startToggle), 0, 1);
-        if (StoreMode.IsPackaged)
-        {
-            // 0.38: the Store build does not implement the StartupTask yet; no toggle and never a startup shortcut.
-            _startWithWindowsToggle.Enabled = false;
-            var startupNote = MakeLabel(StoreMode.StartupUnavailableNote, 9F, FontStyle.Regular, "muted");
-            startupNote.AutoSize = true;
-            startupNote.MaximumSize = new Size(620, 0);
-            startupNote.Margin = new Padding(0, 10, 0, 4);
-            rows.Controls.Add(startupNote, 0, 2);
-        }
-        else
-        {
-            rows.Controls.Add(MakeSettingRow("Start with Windows (runs minimized to the tray)", "Open this app automatically when you sign in.", _startWithWindowsToggle), 0, 2);
-        }
+        // 0.58: both builds support Start with Windows. The direct build uses a Startup-folder shortcut with
+        // --minimized; the Store build uses the manifest windows.startupTask extension (see StartupTaskService), and
+        // Program detects StartupTask activation to take the same minimized-to-tray path.
+        rows.Controls.Add(MakeSettingRow("Start with Windows (runs minimized to the tray)", "Open this app automatically when you sign in.", _startWithWindowsToggle), 0, 2);
         AddAutoRow(behaviorLayout, rows);
 
         var shortcut = new CardPanel { Height = 560, Padding = new Padding(24), Margin = new Padding(0, 0, 0, 16) };

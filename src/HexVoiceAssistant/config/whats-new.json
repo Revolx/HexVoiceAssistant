@@ -1,6 +1,16 @@
 {
   "versions": [
     {
+      "version": "0.58.0",
+      "title": "Start with Windows in the Microsoft Store build",
+      "changes": [
+        "Start with Windows now works in the Microsoft Store build too: turn it on in Settings and Hex Voice Assistant opens minimized to the tray when you sign in",
+        "Your existing Start with Windows preference from the direct build carries over — the Store build enables its Windows startup task and removes the old Startup-folder shortcut",
+        "Windows stays in control: if the startup task is turned off in Windows Settings or Task Manager, the toggle reflects that and explains how to turn it back on",
+        "Includes everything from 0.57.1: unrelated speech that doesn’t match the wake phrase no longer flashes the Transcribing bubble"
+      ]
+    },
+    {
       "version": "0.57.1",
       "title": "No more “Transcribing…” flash for ambient speech",
       "changes": [
