@@ -3,8 +3,9 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap10 rescap">
+  IgnorableNamespaces="uap uap10 uap5 rescap">
   <Identity Name="{{IDENTITY_NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>{{DISPLAY_NAME}}</DisplayName>
@@ -24,6 +25,14 @@
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square310x310Logo="Assets\Square310x310Logo.png" ShortName="{{SHORT_NAME}}" />
         <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#0E131B" />
       </uap:VisualElements>
+      <!-- 0.58: Start with Windows for the Microsoft Store build. The task is off until enabled from Settings; the
+           app reads/changes it through Windows.ApplicationModel.StartupTask (TaskId must match StoreTaskId). Windows
+           launches this EXE with StartupTask activation at sign-in, which Program treats as a minimized-to-tray start. -->
+      <Extensions>
+        <uap5:Extension Category="windows.startupTask" Executable="HexVoiceAssistant.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="HexVoiceAssistantStartup" Enabled="false" DisplayName="Hex Voice Assistant" />
+        </uap5:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

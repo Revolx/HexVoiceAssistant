@@ -14,6 +14,7 @@ public static class StoreCap {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
     public static IntPtr Find(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p != pid || !IsWindowVisible(h)) return true; var b = new StringBuilder(256); GetWindowText(h, b, 256); if (b.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
 }
 "@
@@ -51,6 +52,10 @@ $env:HEXVOICE_E2E_STORE_OPEN_DRY_RUN="1"
 $storeUpdateFake = Join-Path $root "store-update-fake.txt"
 [System.IO.File]::WriteAllText($storeUpdateFake, "available", $utf8)
 $env:HEXVOICE_E2E_STORE_UPDATE = "@" + $storeUpdateFake
+$storeStartupStateFile = Join-Path $root "store-startup-state.txt"
+[System.IO.File]::WriteAllText($storeStartupStateFile, "Disabled", $utf8)
+$env:HEXVOICE_E2E_STORE_STARTUP_STATE_FILE = $storeStartupStateFile
+$env:HEXVOICE_E2E_STORE_STARTUP_ACTIVATION = "0"
 $regKeyPath = "Software\HexVoiceAssistant-E2E\StoreMode-" + $stamp
 $env:HEXVOICE_UNINSTALL_REGISTRY_KEY = $regKeyPath
 foreach ($k in @("HEXVOICE_HEX_API_CONFIG","HEXVOICE_UPDATE_FEED_URL","HEXVOICE_E2E_LOADING_MS","HEXVOICE_E2E_SHOW_TRAY_MENU","HEXVOICE_E2E_QUICK_ACTIONS_DRY_RUN","HEXVOICE_E2E_SYSTEM_ACTIONS_DRY_RUN","HEXVOICE_E2E_SCREENSHOT_DIR","HEXVOICE_E2E_SHAREX_PATH","HEXVOICE_E2E_STORE_OPEN_DRY_RUN_X")) { Remove-Item ("Env:" + $k) -ErrorAction SilentlyContinue }
@@ -177,10 +182,13 @@ try {
     # ===== D: Settings in Store mode =====
     Click-Button $win "Settings"
     Start-Sleep -Milliseconds 800
-    $oldStartupTitle = Find-ByName $win "Start with Windows (runs minimized to the tray)"
-    $oldStartupDesc = Find-ByName $win "Open this app automatically when you sign in."
-    $startupNote = Find-TextContaining $win "Start with Windows is not available in the Microsoft Store build yet."
-    Check "0.38 Settings hides the Start with Windows row/toggle and shows the Store note" (($null -eq $oldStartupTitle) -and ($null -eq $oldStartupDesc) -and ($null -ne $startupNote)) ("oldTitle=" + ($null -ne $oldStartupTitle) + " oldDesc=" + ($null -ne $oldStartupDesc) + " note=" + ($null -ne $startupNote))
+    $startupToggle = Find-CheckBox $win "Start with Windows (runs minimized to the tray)"
+    $startupDesc = Find-ByName $win "Open this app automatically when you sign in."
+    $startupUnavailable = Find-TextContaining $win "Start with Windows is not available"
+    $startupInitialState = (Get-Content -Raw -LiteralPath $storeStartupStateFile).Trim()
+    $savedInitial = Get-Content -Raw -LiteralPath (Join-Path $data "app-settings.json") | ConvertFrom-Json
+    Check "0.58 Store Settings shows the Start with Windows toggle instead of an unavailable note" (($null -ne $startupToggle) -and ($null -ne $startupDesc) -and ($null -eq $startupUnavailable)) ("toggle=" + ($null -ne $startupToggle) + " desc=" + ($null -ne $startupDesc) + " oldNote=" + ($null -ne $startupUnavailable))
+    Check "0.58 Store Start with Windows starts Off when the Windows startup task is disabled" (($null -ne $startupToggle) -and ((Get-ToggleState $startupToggle) -eq "Off") -and ($startupInitialState -eq "Disabled") -and ($savedInitial.StartWithWindows -eq $false)) ("toggle=" + (Get-ToggleState $startupToggle) + " stateFile=" + $startupInitialState + " saved=" + $savedInitial.StartWithWindows)
     $uninstallBtn = Find-Button $win "Uninstall Hex Voice Assistant..."
     $oldUninstallNote = Find-ByName $win "Uninstalling asks whether to also remove your settings, logs, and command mappings."
     $storeUninstallNote = Find-TextContaining $win "To uninstall Hex Voice Assistant, use Windows Settings"
@@ -189,15 +197,28 @@ try {
     $storeStartupHeading = Find-Text $win "Startup & behavior"
     $storeAdvancedHeading = Find-Text $win "Advanced"
     Check "0.38 Settings keeps Startup & behavior / Advanced cards and avoids the old uninstall wording" (($null -ne $storeStartupHeading) -and ($null -ne $storeAdvancedHeading) -and ($null -eq (Find-TextContaining $win "Troubleshoot the assistant or remove it from this Windows account."))) ("startup=" + ($null -ne $storeStartupHeading) + " advanced=" + ($null -ne $storeAdvancedHeading))
-    $storeNoteBounds = if ($startupNote) { $startupNote.Current.BoundingRectangle } else { $null }
-    $advancedNoteBounds = if ($storeUninstallNote) { $storeUninstallNote.Current.BoundingRectangle } else { $null }
-    Check "0.38 Store notes fit inside their auto-fit cards (Startup note before Advanced; uninstall note inside Advanced)" (($null -ne $storeNoteBounds) -and ($null -ne $advancedNoteBounds) -and ($null -ne $storeStartupHeading) -and ($null -ne $storeAdvancedHeading) -and ($storeNoteBounds.Top -gt $storeStartupHeading.Current.BoundingRectangle.Top) -and ($storeNoteBounds.Bottom -le $storeAdvancedHeading.Current.BoundingRectangle.Top) -and ($advancedNoteBounds.Top -gt $storeAdvancedHeading.Current.BoundingRectangle.Top) -and ($advancedNoteBounds.Bottom -le $advancedNoteBounds.Top + 48)) ("note=" + $storeNoteBounds + " advHeading=" + $(if ($storeAdvancedHeading) { $storeAdvancedHeading.Current.BoundingRectangle } else { "missing" }) + " advNote=" + $advancedNoteBounds)
 
-    # ===== E: Hands-free sign-in summary in Store mode =====
+    # ===== E: Store Start with Windows enable / sign-in summary =====
+    $legacyShortcut = Join-Path $root "startup\Hex Voice Assistant.lnk"
+    Set-Content -LiteralPath $legacyShortcut -Value "legacy startup shortcut placeholder" -Encoding ASCII
+    if ($startupToggle) { $startupToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 1200 }
+    $logEnable = Wait-LogContaining "STORE_STARTUP_CHANGE requested=enable; state=Enabled; enabled=True; succeeded=True" 10
+    $stateAfterEnable = (Get-Content -Raw -LiteralPath $storeStartupStateFile).Trim()
+    $savedAfterEnable = Get-Content -Raw -LiteralPath (Join-Path $data "app-settings.json") | ConvertFrom-Json
+    Check "0.58 Store Start with Windows toggles On, enables the Windows startup task and persists" (((Get-ToggleState $startupToggle) -eq "On") -and ($stateAfterEnable -eq "Enabled") -and ($savedAfterEnable.StartWithWindows -eq $true) -and ($logEnable -match "STORE_STARTUP_CHANGE requested=enable; state=Enabled; enabled=True; succeeded=True")) ("toggle=" + (Get-ToggleState $startupToggle) + " stateFile=" + $stateAfterEnable + " saved=" + $savedAfterEnable.StartWithWindows)
+    Check "0.58 Store Start with Windows removes a leftover direct-build Startup-folder shortcut when enabled" ((-not (Test-Path -LiteralPath $legacyShortcut)) -and ($logEnable -match "STORE_STARTUP_LEGACY_SHORTCUT_REMOVED")) ("shortcutExists=" + (Test-Path -LiteralPath $legacyShortcut))
     Click-Button $win "Hands-free"
     Start-Sleep -Milliseconds 750
-    $storeSummary = Find-TextContaining $win "isn't available in the Microsoft Store build."
-    Check "0.38 Hands-free sign-in summary explains Start with Windows is unavailable in the Store build" (($null -ne $storeSummary) -and ($null -eq (Find-TextContaining $win "Sign-in start is available in the installed app.")) -and ($null -eq (Find-TextContaining $win "At sign-in: Hex does not start automatically."))) ("storeSummary=" + ($null -ne $storeSummary))
+    $storeSummaryOn = Find-TextContaining $win "opens; the assistant does not start."
+    Check "0.58 Store Hands-free sign-in summary reflects Start with Windows On" (($null -ne $storeSummaryOn) -and ($null -eq (Find-TextContaining $win "isn't available in the Microsoft Store build."))) ("summary=" + $(if ($storeSummaryOn) { $storeSummaryOn.Current.Name } else { "missing" }))
+    Click-Button $win "Settings"
+    Start-Sleep -Milliseconds 800
+    $startupToggle = Find-CheckBox $win "Start with Windows (runs minimized to the tray)"
+    if ($startupToggle) { $startupToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 1200 }
+    $logDisable = Wait-LogContaining "STORE_STARTUP_CHANGE requested=disable; state=Disabled; enabled=False; succeeded=True" 10
+    $stateAfterDisable = (Get-Content -Raw -LiteralPath $storeStartupStateFile).Trim()
+    $savedAfterDisable = Get-Content -Raw -LiteralPath (Join-Path $data "app-settings.json") | ConvertFrom-Json
+    Check "0.58 Store Start with Windows toggles Off, disables the Windows startup task and persists" (((Get-ToggleState $startupToggle) -eq "Off") -and ($stateAfterDisable -eq "Disabled") -and ($savedAfterDisable.StartWithWindows -eq $false) -and ($logDisable -match "STORE_STARTUP_CHANGE requested=disable; state=Disabled; enabled=False; succeeded=True")) ("toggle=" + (Get-ToggleState $startupToggle) + " stateFile=" + $stateAfterDisable + " saved=" + $savedAfterDisable.StartWithWindows)
 
     # ===== F: Store mode ignores the custom uninstall/apply-update command modes =====
     $logBaseU = (Read-Log).Length
@@ -222,7 +243,14 @@ try {
     Check "0.38 activity log has no ERROR lines in Store mode" ($errors.Count -eq 0) ("errors=" + $errors.Count + " first=" + $(if ($errors.Count -gt 0) { $errors[0].Substring(0, [Math]::Min(300, $errors[0].Length)) } else { "" }))
     Check "0.38 Store-mode page screenshots rendered (Updates/Settings/Hands-free)" ((Test-Path (Join-Path $shotDir "page-updates.png")) -and (Test-Path (Join-Path $shotDir "page-settings.png")) -and (Test-Path (Join-Path $shotDir "page-hands-free.png"))) ("shotDir=" + $shotDir)
 
-    # ===== H: launch-check Off relaunch: no auto request, no badge, initial card =====
+    # ===== H: launch-check Off relaunch: saved direct StartWithWindows preference migrates to the Store startup task =====
+    # After disabling in E, seed the saved setting On (as a direct-build user upgrading would have) with the task
+    # Disabled and a leftover Startup-folder shortcut; the relaunch must auto-enable the task and remove the shortcut.
+    [System.IO.File]::WriteAllText($storeStartupStateFile, "Disabled", $utf8)
+    $settingsBeforeH = Get-Content -Raw -LiteralPath (Join-Path $data "app-settings.json") | ConvertFrom-Json
+    $settingsBeforeH.StartWithWindows = $true
+    [System.IO.File]::WriteAllText((Join-Path $data "app-settings.json"), ($settingsBeforeH | ConvertTo-Json -Depth 10), $utf8)
+    Set-Content -LiteralPath $legacyShortcut -Value "legacy startup shortcut placeholder" -Encoding ASCII
     Set-StoreUpdateFake "available"
     $logBaseOff = (Read-Log).Length
     $proc = Start-Process -FilePath $Exe -PassThru
@@ -240,11 +268,31 @@ try {
     Start-Sleep -Milliseconds 800
     $autoToggle2 = Find-CheckBox $win "Check for updates when this app opens"
     Check "0.53 launch-check Off relaunch shows the Store initial status, no Open Microsoft Store and toggle Off" (($null -ne (Find-Text $win "Updates are handled by the Microsoft Store.")) -and ($null -eq (Find-Button $win "Open Microsoft Store")) -and ($null -ne $autoToggle2) -and ((Get-ToggleState $autoToggle2) -eq "Off")) ("initial=" + ($null -ne (Find-Text $win "Updates are handled by the Microsoft Store.")) + " toggle=" + (Get-ToggleState $autoToggle2))
+    Click-Button $win "Settings"
+    Start-Sleep -Milliseconds 800
+    $startupToggle2 = Find-CheckBox $win "Start with Windows (runs minimized to the tray)"
+    $syncLog = Read-Log
+    $savedSynced = Get-Content -Raw -LiteralPath (Join-Path $data "app-settings.json") | ConvertFrom-Json
+    $stateAfterH = (Get-Content -Raw -LiteralPath $storeStartupStateFile).Trim()
+    Check "0.58 Store migration enables the Windows startup task from a saved direct-build preference" (($null -ne $startupToggle2) -and ((Get-ToggleState $startupToggle2) -eq "On") -and ($savedSynced.StartWithWindows -eq $true) -and ($stateAfterH -eq "Enabled") -and ($syncLog -match "STORE_STARTUP_MIGRATING_FROM_SETTING") -and ($syncLog -match "STORE_STARTUP_CHANGE requested=enable; state=Enabled; enabled=True; succeeded=True") -and ($syncLog -match "STORE_STARTUP_SYNC state=Enabled; enabled=True; changed=False")) ("toggle=" + (Get-ToggleState $startupToggle2) + " stateFile=" + $stateAfterH + " saved=" + $savedSynced.StartWithWindows)
+    Check "0.58 Store migration removes the leftover direct-build Startup-folder shortcut" ((-not (Test-Path -LiteralPath $legacyShortcut)) -and ($syncLog -match "STORE_STARTUP_LEGACY_SHORTCUT_REMOVED")) ("shortcutExists=" + (Test-Path -LiteralPath $legacyShortcut))
     Close-App $proc $hwnd
     $closed2 = $proc.HasExited
     Check "0.53 relaunched Store-mode app quits cleanly" $closed2 ("hasExited=" + $closed2)
     $errors2 = @((Read-Log) -split "`r?`n" | Where-Object { $_ -match "\[ERROR\]" })
     Check "0.53 activity log has no ERROR lines after relaunch" ($errors2.Count -eq 0) ("errors=" + $errors2.Count + " first=" + $(if ($errors2.Count -gt 0) { $errors2[0].Substring(0, [Math]::Min(300, $errors2[0].Length)) } else { "" }))
+
+    # ===== I: StartupTask activation launches minimized to the tray =====
+    $env:HEXVOICE_E2E_STORE_STARTUP_ACTIVATION = "1"
+    $logBaseAct = (Read-Log).Length
+    $actProc = Start-Process -FilePath $Exe -PassThru
+    $actHwnd = Wait-Window $actProc.Id "Hex Voice Assistant" 25
+    Start-Sleep -Milliseconds 1000
+    $actLog = Read-Log
+    $actDelta = if ($actLog.Length -gt $logBaseAct) { $actLog.Substring($logBaseAct) } else { "" }
+    Check "0.58 Store StartupTask activation is detected and starts minimized to the tray" (($actHwnd -ne [IntPtr]::Zero) -and [StoreCap]::IsIconic($actHwnd) -and ($actDelta -match "STORE_STARTUP_ACTIVATION startupTask=true; startMinimized=true")) ("hwnd=" + $actHwnd + " iconic=" + $(if ($actHwnd -ne [IntPtr]::Zero) { [StoreCap]::IsIconic($actHwnd) } else { "n/a" }) + " delta=" + $actDelta.Substring(0, [Math]::Min(400, $actDelta.Length)))
+    Close-App $actProc $actHwnd
+    $env:HEXVOICE_E2E_STORE_STARTUP_ACTIVATION = "0"
 }
 catch { Check "store-mode harness exception" $false ($_.Exception.Message + " @ " + $_.ScriptStackTrace) }
 finally {

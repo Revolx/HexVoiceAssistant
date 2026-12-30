@@ -135,6 +135,13 @@ internal static class Program
                 AppLog.Info("STORE_MODE_COMMAND_SKIPPED mode=" + requestedMode + " handledByStore=true");
                 return 0;
             }
+            // 0.58: Windows StartupTask cannot pass --minimized, so detect its StartupTask activation kind here and
+            // use the same minimized-to-tray path as the direct build's Startup-folder shortcut.
+            if (StartupTaskService.IsStartedByStartupTask())
+            {
+                options = options with { StartMinimized = true };
+                AppLog.Info("STORE_STARTUP_ACTIVATION startupTask=true; startMinimized=true");
+            }
         }
 
         if (options.Mode == AppMode.ApplyUpdate)

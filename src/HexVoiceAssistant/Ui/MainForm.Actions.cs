@@ -467,13 +467,12 @@ internal sealed partial class MainForm
         SaveSettings();
     }
 
-    private void OnStartWithWindowsChanged(object? sender, EventArgs e)
+    private async void OnStartWithWindowsChanged(object? sender, EventArgs e)
     {
         if (_suppressSettingEvents) return;
         if (StoreMode.IsPackaged)
         {
-            // 0.38: the Store build has no StartupTask yet; never write a Startup shortcut/registry entry.
-            AppLog.Info("STORE_MODE_STARTUP_UNAVAILABLE");
+            await ApplyStoreStartupTaskAsync(_startWithWindowsToggle.Checked);
             return;
         }
         var enabled = _startWithWindowsToggle.Checked;
@@ -492,6 +491,91 @@ internal sealed partial class MainForm
             Ask("Could not update the Windows startup shortcut:" + Environment.NewLine + Environment.NewLine + ex.Message, AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         RefreshHandsFreeUi();
+    }
+
+    /// <summary>0.58: reads the real Windows startup-task state after a packaged launch and syncs the saved toggle.</summary>
+    private async Task SyncStoreStartupTaskAsync()
+    {
+        if (!StoreMode.IsPackaged) return;
+        try
+        {
+            var registration = StartupTaskService.CreateDefault();
+            var state = await registration.ReadStateAsync();
+            if (IsDisposed || _shutdownStarted) return;
+            if (state == StartupRegistrationState.Disabled && _settings.StartWithWindows)
+            {
+                // 0.58 migration: a saved Start with Windows preference from the direct build (Startup-folder shortcut)
+                // should carry over to the Store startup task after an update. Windows only reports Disabled (not
+                // DisabledByUser) when the task has not been turned on, so this does not override a user refusal.
+                AppLog.Info("STORE_STARTUP_MIGRATING_FROM_SETTING: saved StartWithWindows=true; task=Disabled");
+                var migrated = await registration.SetEnabledAsync(true);
+                if (IsDisposed || _shutdownStarted) return;
+                PostToUi(() => ApplyStoreStartupStateFromSync(migrated.State));
+                return;
+            }
+            PostToUi(() => ApplyStoreStartupStateFromSync(state));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AppLog.Warn("STORE_STARTUP_SYNC_FAILED: " + ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private void ApplyStoreStartupStateFromSync(StartupRegistrationState state)
+    {
+        if (IsDisposed || _shutdownStarted || state == StartupRegistrationState.Unavailable) return;
+        var enabled = StartupTaskService.IsEnabledState(state);
+        var changed = _settings.StartWithWindows != enabled;
+        _settings.StartWithWindows = enabled;
+        if (changed) SaveSettings();
+        _suppressSettingEvents = true;
+        _startWithWindowsToggle.Checked = enabled;
+        _suppressSettingEvents = false;
+        AppLog.Info("STORE_STARTUP_SYNC state=" + state + "; enabled=" + enabled + "; changed=" + changed);
+        if (enabled) InstallationService.RemoveLegacyStartupShortcutForStoreStartup();
+        RefreshHandsFreeUi();
+    }
+
+    /// <summary>
+    /// 0.58: Store-mode Start with Windows uses Windows.ApplicationModel.StartupTask through the manifest
+    /// windows.startupTask extension. Windows may refuse (DisabledByUser / policy); the result is then read back,
+    /// the toggle reflects the actual state, and a clear message tells the user where to change it.
+    /// </summary>
+    private async Task ApplyStoreStartupTaskAsync(bool enabled)
+    {
+        if (_storeStartupBusy || _shutdownStarted || IsDisposed) return;
+        _storeStartupBusy = true;
+        _startWithWindowsToggle.Enabled = false;
+        try
+        {
+            var result = await StartupTaskService.CreateDefault().SetEnabledAsync(enabled);
+            if (IsDisposed || _shutdownStarted) return;
+            _suppressSettingEvents = true;
+            _startWithWindowsToggle.Checked = result.IsEnabled;
+            _suppressSettingEvents = false;
+            var changed = _settings.StartWithWindows != result.IsEnabled;
+            _settings.StartWithWindows = result.IsEnabled;
+            if (changed) SaveSettings();
+            if (result.IsEnabled) InstallationService.RemoveLegacyStartupShortcutForStoreStartup();
+            RefreshHandsFreeUi();
+            if (!result.Succeeded && result.Message is not null)
+            {
+                AppLog.Warn("STORE_STARTUP_CHANGE_REFUSED requested=" + (enabled ? "enable" : "disable") + "; state=" + result.State);
+                Ask(result.Message, "Start with Windows", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AppLog.Error("STORE_STARTUP_CHANGE_UI_FAILED: " + ex.GetType().Name + ": " + ex.Message);
+            _suppressSettingEvents = true;
+            _startWithWindowsToggle.Checked = _settings.StartWithWindows;
+            _suppressSettingEvents = false;
+        }
+        finally
+        {
+            _storeStartupBusy = false;
+            if (!IsDisposed) _startWithWindowsToggle.Enabled = true;
+        }
     }
 
     private void SaveSettings()
@@ -1048,6 +1132,9 @@ internal sealed partial class MainForm
     private void RunPostShowStartup()
     {
         if (!_interfaceReady || IsDisposed) return;
+        // 0.58: read the real Windows startup-task state only once the window/handle exists (InitializeInterfaceCore
+        // runs before the handle in quiet/minimized launches), then sync the saved setting/toggle from it.
+        if (StoreMode.IsPackaged) _ = SyncStoreStartupTaskAsync();
         if (_startMinimized)
         {
             Hide();
