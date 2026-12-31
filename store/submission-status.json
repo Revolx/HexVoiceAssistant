@@ -7,15 +7,15 @@
   "packageFamilyName": "Revolx.HexVoiceAssistant_qxc3jn0q7r664",
   "storeUrl": "https://apps.microsoft.com/detail/9P78DSH18B13",
   "storeProtocolLink": "ms-windows-store://pdp/?productid=9P78DSH18B13",
-  "submissionNumber": 8,
-  "submissionId": "1152921505702857915",
-  "status": "0.57.0 is LIVE in the Microsoft Store (Submission 8); 0.56.0 previous. 0.57.1 is released on GitHub (tag v0.57.1, 29 Dec 2026) — Store submission pending Partner Center sign-in; Submission 9 not created.",
-  "submittedAtLocal": "2026-12-28T13:10:07+13:00",
+  "submissionNumber": 9,
+  "submissionId": "1152921505702897991",
+  "status": "0.58.0 is released on GitHub and submitted to the Microsoft Store (Submission 9, In certification — Pre-processing). 0.57.0 is live in the Store; 0.56.0 previous. 0.57.1 was GitHub-only and is superseded.",
+  "submittedAtLocal": "2026-12-31T13:13:22+13:00",
   "autoPublishAfterCertification": true,
-  "package": "packaging/out/HexVoiceAssistant-0.57.0-x64.msix",
-  "packageVersion": "0.57.0.0",
-  "packageSizeBytes": 132165523,
-  "packageSha256": "769b9cb0b339853eaef59663c828747489e80754f539e814b24589a0af35e4a8",
+  "package": "packaging/out/HexVoiceAssistant-0.58.0-x64.msix",
+  "packageVersion": "0.58.0.0",
+  "packageSizeBytes": 132182713,
+  "packageSha256": "48855ca2025c1bf34bcc18ee08c9fefb4bb58ce3a8a3e0ee0f9a38bd05be2fa6",
   "devCertificateThumbprint": "8E57DE1CD4A180083E3DC78CEBD4E7C7105CABEB",
   "storeListing": "English (United States)",
   "ageRatings": "ESRB Everyone; IARC 3+; PEGI 3; USK Everyone; Microsoft 3+",
@@ -24,10 +24,10 @@
   "certificationNotes": "Saved in Additional Testing Information",
   "screenshotsUploaded": 9,
   "storeTileIconUploaded": "store/listing-assets/StoreLogo-300.png",
-  "nextCheck": "User sign in to Partner Center; start Submission 9; upload packaging/out/HexVoiceAssistant-0.57.1-x64.msix (132,165,974 bytes), listing-0571 copy (short 251, long 9,858, What’s new 275), retain 9 screenshots-057; submit; then verify. 0.57.0 remains live until 0.57.1 publishes.",
-  "stage": "0.57.0 live in Store; 0.57.1 GitHub release out — Store submission pending sign-in",
-  "stageNote": "0.57.0 Submission 8 (1152921505702857915) is live; installed Store package 0.57.0.0 confirmed 30 Dec 2026. 0.57.1 GitHub release published 2026-12-29T20:01:08Z (EXE 146,731,099, SHA eff852…; tag v0.57.1 at main 5dd9c2a; PR #94). 0.57.1 MSIX built (132,165,974, SHA 2fd577…, v0.57.1.0) but NOT submitted: Partner Center asked to sign in again and the sign-in prompt timed out after 10 min; Submission 9 not created. 0.57.0 stays live.",
-  "lastCheckedAtLocal": "2026-12-30T09:12:00+13:00",
+  "nextCheck": "Monitor Submission 9 (0.58.0) certification/publishing; 0.57.0 is live until it publishes. When live: verify public Store page/metadata and installed Store auto-update, update docs/status. 0.57.1 was never submitted and is superseded.",
+  "stage": "In certification — Pre-processing",
+  "stageNote": "0.58.0 Submission 9 (1152921505702897991) submitted 31 Dec 2026 13:13:22 NZDT, In certification — Pre-processing (Publishing Status 2). 0.58 MSIX uploaded/validated (0.57 package removed after save); Store listing Updated with short 241, long 9,903, What’s new 617; retained 9 screenshots-057 unchanged. GitHub v0.58.0 released 2026-12-31T00:00:58Z (EXE 146,747,483, SHA aa895…); CI green; 0.57.0 remains live.",
+  "lastCheckedAtLocal": "2026-12-31T13:14:00+13:00",
   "proAddOn": {
     "productId": "HexVoiceAssistantPro",
     "storeId": "9MTRVT81M9J5",
@@ -627,8 +627,8 @@
       "Not rerun on 0.50: support_run, local_speech_run, utility_run, pro_run, settings_ux pending, system_page."
     ]
   },
-  "lastReleasedVersion": "0.57.1",
-  "lastReleasedAtUtc": "2026-12-29T20:01:08Z",
+  "lastReleasedVersion": "0.58.0",
+  "lastReleasedAtUtc": "2026-12-31T00:00:58Z",
   "release051": {
     "version": "0.51.0",
     "state": "Merged 0.51 root 44939b8 (plus System relocation merge); unit 5354 passed; merged-root harnesses quick 63/63, tray 31/31, ui_run 102/102, quiet 36/36, whats_new 12/12; system_page 232/232 and system_actions 49/49 on branches; MSIX built (156,096,750 bytes fec25d…); release pending",
@@ -942,7 +942,7 @@
   },
   "release0571": {
     "version": "0.57.1",
-    "state": "Released on GitHub (tag v0.57.1 at main 5dd9c2a; release published 2026-12-29T20:01:08Z) — Store Submission 9 NOT created: Partner Center sign-in prompt timed out 30 Dec 2026; 0.57.0 remains live in the Store.",
+    "state": "GitHub-only release 2026-12-29T20:01:08Z (v0.57.1) — never submitted to the Store; superseded by 0.58.0. 0.57.0 remains live.",
     "tag": "v0.57.1",
     "releaseUrl": "https://github.com/Revolx/HexVoiceAssistant/releases/tag/v0.57.1",
     "exe": {
@@ -977,15 +977,55 @@
     },
     "storeState": "Not submitted; 0.57.0 remains live",
     "submittedAtLocal": null,
-    "submissionNumber": null
+    "submissionNumber": null,
+    "supersededBy": "0.58.0"
   },
-  "pendingStoreSubmission": {
-    "version": "0.57.1",
-    "status": "not submitted",
-    "blockedBy": "Partner Center requested Microsoft sign-in again; sign-in prompt timed out after 10 min on 30 Dec 2026; a new Brave sign-in window was left open. No credentials entered by assistant.",
-    "msix": "packaging/out/HexVoiceAssistant-0.57.1-x64.msix",
-    "listing": "store/listing-0571.md",
-    "screenshots": "store/screenshots-057 (retained)",
-    "next": "After user signs in: start update/Submission 9, upload MSIX, set short 251 / long 9,858 / What’s new 275, keep 9 screenshots-057 (old 9 already 057 set; no screenshot changes), save, submit; record ID/time; update status JSON/docs; verify live."
+  "pendingStoreSubmission": null,
+  "release058": {
+    "version": "0.58.0",
+    "state": "Released on GitHub (tag v0.58.0 at main 258799c; release published 2026-12-31T00:00:58Z) and Store Submission 9 submitted 2026-12-31 13:13:22 NZDT — In certification — Pre-processing; 0.57.0 live until it publishes.",
+    "tag": "v0.58.0",
+    "releaseUrl": "https://github.com/Revolx/HexVoiceAssistant/releases/tag/v0.58.0",
+    "exe": {
+      "name": "HexVoiceAssistant-0.58.0.exe",
+      "bytes": 146747483,
+      "sha256": "aa895063a13d9397745734d3b2e1761eac39ba7809d4bb22b301ce57915ee738"
+    },
+    "storePackage": {
+      "version": "0.58.0.0",
+      "path": "packaging/out/HexVoiceAssistant-0.58.0-x64.msix",
+      "bytes": 132182713,
+      "sha256": "48855ca2025c1bf34bcc18ee08c9fefb4bb58ce3a8a3e0ee0f9a38bd05be2fa6",
+      "built": "2026-12-31 on main after PR #96, without E2eTestHooks; local dev-signed (Store re-signs); manifest includes DeviceCapability radios & uap5 windows.startupTask HexVoiceAssistantStartup; EXE inside 146,477,514 bytes",
+      "state": "uploaded to Submission 9 — validated; 0.57.0 package removed after save; submitted for certification, Pre-processing"
+    },
+    "features": [
+      "Start with Windows in the Microsoft Store build via manifest uap5 windows.startupTask (TaskId HexVoiceAssistantStartup, Enabled=false) + Windows.ApplicationModel.StartupTask (GetAsync/RequestEnableAsync/Disable, read-back).",
+      "Store Settings now shows Start with Windows (runs minimized to the tray); old unavailable note & Hands-free unavailable summary removed. Windows state authoritative: Enabled/EnabledByPolicy On; Disabled/DisabledByUser/DisabledByPolicy Off; DisabledByUser/policy refusals show guidance (Settings → Apps → Startup / policy).",
+      "Startup sync on launch; saved direct-build StartWithWindows=true against Disabled auto-enables Store startup task once (migration) and removes legacy Startup-folder shortcut; DisabledByUser/policy sets saved false.",
+      "StartupTask launch detection via AppInstance.GetActivatedEventArgs().Kind == ActivationKind.StartupTask reuses --minimized so Store copy opens minimized to tray at sign-in; direct build Startup shortcut path unchanged.",
+      "E2E file/activation seams compiled only under E2E hooks; production uses real WinRT. Includes 0.57.1 passive wake bubble fix."
+    ],
+    "tests": {
+      "unitTotal": 6678,
+      "unitCi": "PR #96 CI green; v0.58.0 tag rerun green (first tag run hit unrelated QuickControls debounce timing flake 6,677/6,678; rerun passed) — 6,678 total, 6,675 passed locally with 3 known live-YouTube-audio ScriptedSpeechTests timeouts (earlier quiet full 6,661 passed); StartupTaskServiceTests 17 new",
+      "ui": {
+        "store_mode_run": "48/48",
+        "whats_new_run": "20/20",
+        "passive_wake_bubble_run": "4/4"
+      },
+      "realSmoke": "Registered dev MSIX launched via app identity: saved StartWithWindows=true migrated the real StartupTask (STORE_STARTUP_MIGRATING_FROM_SETTING → requested=enable state=Enabled; Windows registry HexVoiceAssistantStartup State=2), legacy Startup shortcut removed; real UI toggle Off → requested=disable state=Disabled, registry State=0, settings false; restored user settings/shortcut, unregistered dev package, relaunched Store app."
+    },
+    "screenshots": "store/screenshots-057/ retained unchanged for 0.58.0 (screenshot set does not show Settings/startup row; visible pill 0.57.0); no new 0.58 set claimed; 9 stayed in Store listing.",
+    "listing": "store/listing-058.md + listing-058-long-description.txt: short 241, long 9,903 (md body 9,995), What’s new 617; 20 bullets; 9 screenshot refs; listing-0571 marked history/superseded; listing-057 is 0.57.0 live history.",
+    "storeListing": {
+      "shortChars": 241,
+      "longChars": 9903,
+      "whatsNewChars": 617,
+      "state": "Store listing Status: Updated — saved into Submission 9; 9 screenshots-057 retained unchanged"
+    },
+    "submittedAtLocal": "2026-12-31T13:13:22+13:00",
+    "submissionNumber": 9,
+    "submissionId": "1152921505702897991"
   }
 }
